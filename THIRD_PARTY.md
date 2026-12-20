@@ -23,4 +23,12 @@ its top.
 | `port/gpu/gpu3d.c`, `port/gpu/gpu3d.h` | `port/gpu/gpu3d.c`, `port/gpu/gpu3d.h` (the software 3D rasteriser, the reference; marker and mod cases left out) | 2037f79a171524eafcf40a1d641b16da14667a64 |
 | `port/gpu/texdecode.c`, `port/gpu/texdecode.h` | `port/gpu/texdecode.c`, `port/gpu/texdecode.h` (the DS texture formats; names changed only) | 2037f79a171524eafcf40a1d641b16da14667a64 |
 
+The MobiClip frame decoder comes from khdays-decomp
+(https://github.com/Yokimitsuro/khdays-decomp, CC0 1.0), copied unchanged with a
+source note at the top of each file:
+
+| File here | Source in khdays-decomp | Commit |
+|---|---|---|
+| `port/movie/mobiclip_frame_core.cpp`, `.h`, `port/movie/mobiclip_reference.cpp`, `.hpp` | `libs/mobiclip/video/portable/` (same names) | 93535afd7ca082f3d856bbf1cadae65be16d44ba |
+
 SDL2 (https://github.com/libsdl-org/SDL) is used under the zlib licence.

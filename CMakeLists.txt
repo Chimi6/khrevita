@@ -74,6 +74,9 @@ set(KHR_PORT_SOURCES
   port/hal/os_context.c
   port/hal/os_cpu.c
   port/hal/os_irq.c
+  port/movie/khr_movie.c
+  port/movie/mobiclip_frame_core.cpp
+  port/movie/mobiclip_reference.cpp
   port/render/khr_display.c
   port/render/khr_gl3d.c
   port/render/khr_gl_present.c
@@ -97,10 +100,12 @@ set(KHR_PORT_SOURCES
   port/host/linux/context_ucontext.c
   port/host/linux/gl_offscreen.c)
 add_library(port OBJECT ${KHR_PORT_SOURCES})
-target_compile_options(port PRIVATE ${KHR_ARCH_FLAGS} -fno-pie -fno-strict-aliasing -O1 -g -Wall)
-# the 2D engines and the 3D run every frame
+target_compile_options(port PRIVATE ${KHR_ARCH_FLAGS} -fno-pie -fno-strict-aliasing -O1 -g -Wall
+  $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti -fno-threadsafe-statics -isystem ${KHR_CXX_TARGET_INCLUDE}>)
+# the 2D engines, the 3D and the movie decoder run every frame
 set_source_files_properties(port/gpu/gpu2d.c port/gpu/vram_map.c port/gfx/g3d_geometry.c port/gpu/gpu3d.c
-  port/gpu/texdecode.c port/render/khr_gl3d.c port/render/khr_gx.c PROPERTIES COMPILE_OPTIONS -O2)
+  port/gpu/texdecode.c port/render/khr_gl3d.c port/render/khr_gx.c
+  port/movie/mobiclip_frame_core.cpp port/movie/mobiclip_reference.cpp PROPERTIES COMPILE_OPTIONS -O2)
 target_include_directories(port PRIVATE port/include port/runtime port/hal)
 target_link_libraries(port PRIVATE PkgConfig::SDL2 ${KHR_GLES2_LIB} ${KHR_EGL_LIB})
 file(GENERATE OUTPUT ${KHR_LINK}/port_objects.txt CONTENT "$<JOIN:$<TARGET_OBJECTS:port>,\n>\n")
