@@ -79,6 +79,7 @@ set(KHR_PORT_SOURCES
   port/render/khr_gl_present.c
   port/render/khr_gx.c
   port/render/khr_render3d.c
+  port/runtime/khr_alarm.c
   port/runtime/khr_arena.c
   port/runtime/khr_backup.c
   port/runtime/khr_card.c

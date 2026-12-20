@@ -26,6 +26,7 @@ unsigned int khr_vblank_ticks(void);
 double khr_seconds(void);
 /* Sound alarms that fell due go to the ARM9 (khr_pxi.c); called at delivery points. */
 void khr_sound_alarms(void);
+void khr_alarm_poll(void); /* khr_alarm.c: OS alarms (timer 1) */
 
 /* --- threads (khr_threads.c) ------------------------------------------------ */
 /* OS_InitContext: give the OSContext a fresh host context that will call
