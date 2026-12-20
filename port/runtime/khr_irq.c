@@ -103,3 +103,14 @@ void khr_irq_wait(void)
     khr_irq_poll();
 }
 
+/* func_01ff80d4 (ITCM): returns the VBlank handler's frame counter
+ * (data_020569cc). The movie scene's loop (MovieScene_Run) spins on it with no
+ * other SDK call, waiting for the count to change; natively nothing delivers
+ * VBlank or the movie's frame alarm during such a spin, so reading the counter
+ * is a delivery point. */
+extern unsigned int data_020569cc[];
+unsigned int func_01ff80d4(void)
+{
+    khr_irq_poll();
+    return data_020569cc[0];
+}
