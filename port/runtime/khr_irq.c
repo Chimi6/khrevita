@@ -83,7 +83,10 @@ void khr_irq_poll(void)
 void khr_irq_wait(void)
 {
     unsigned long long due = ticks_due();
-    if (due <= ticks_done) {
+    /* an interrupt already pending (a PXI reply queued while the thread went
+     * to sleep) wakes the CPU at once */
+    int pending = IO32(0x208) && (IO32(0x210) & IO32(0x214));
+    if (due <= ticks_done && !pending) {
         /* sleep to the next tick */
         Uint64 next = start_count + (Uint64)((double)(ticks_done + 1) / VBLANK_HZ *
                                              (double)frequency) + 1;
