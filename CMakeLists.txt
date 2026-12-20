@@ -129,3 +129,21 @@ target_link_options(khrevita PRIVATE ${KHR_ARCH_FLAGS} -no-pie -rdynamic
 target_link_libraries(khrevita PRIVATE PkgConfig::SDL2 ${KHR_GLES2_LIB} ${KHR_EGL_LIB} m)
 set_property(TARGET khrevita APPEND PROPERTY LINK_DEPENDS
   ${KHR_LINK}/objects.rsp ${KHR_LINK}/aliases.ld ${KHR_LINK}/link.stamp)
+
+# The 3D pipeline's tests (port/tests/g3d_test.c): hand-written command streams through the geometry
+# engine and the GX hook, drawn by the reference rasteriser and the GL ES 2 renderer.
+enable_testing()
+add_executable(g3d_test
+  port/tests/g3d_test.c
+  port/gfx/g3d_geometry.c
+  port/gpu/gpu3d.c
+  port/gpu/texdecode.c
+  port/render/khr_gl3d.c
+  port/render/khr_gx.c
+  port/runtime/khr_hw.c
+  port/host/linux/gl_offscreen.c)
+target_compile_options(g3d_test PRIVATE ${KHR_ARCH_FLAGS} -fno-pie -O1 -g -Wall)
+target_include_directories(g3d_test PRIVATE port/include port/runtime)
+target_link_options(g3d_test PRIVATE ${KHR_ARCH_FLAGS} -no-pie)
+target_link_libraries(g3d_test PRIVATE ${KHR_GLES2_LIB} ${KHR_EGL_LIB} m)
+add_test(NAME g3d_test COMMAND g3d_test)
