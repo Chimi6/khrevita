@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "matches": [
+    {"module": "arm9", "symbol": "func_02000000", "name": "First", "language": "c",
+     "source": "src/arm9/First_02000000.c", "mode": "thumb"},
+    {"module": "ov000", "symbol": "func_ov000_02100000", "name": "Second", "language": "cpp",
+     "source": "src/ov000/Second_02100000.c", "mode": "arm"}
+  ]
+}

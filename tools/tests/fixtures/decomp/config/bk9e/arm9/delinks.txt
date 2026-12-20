@@ -1,0 +1,2 @@
+    .text       start:0x02000000 end:0x02000100 kind:code align:32
+    .rodata     start:0x02000100 end:0x02000140 kind:rodata align:4

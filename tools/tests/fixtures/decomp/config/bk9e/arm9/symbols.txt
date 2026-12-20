@@ -1,0 +1,4 @@
+func_02000000 kind:function(thumb,size=0x40) addr:0x02000000
+func_02000040 kind:function(arm,size=0x40) addr:0x02000040
+func_020000f0 kind:function(arm,size=0x0) addr:0x020000f0
+data_02000100 kind:data(any) addr:0x02000100

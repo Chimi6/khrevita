@@ -1,0 +1,6 @@
+{
+  "matches": [
+    {"module": "arm9", "symbol": "func_02000040", "name": "Third", "language": "asm",
+     "source": "src/arm9/asm/Third_02000040.c", "mode": "arm"}
+  ]
+}

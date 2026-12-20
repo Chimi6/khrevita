@@ -1,0 +1,6 @@
+{
+  "data": [
+    {"module": "arm9", "section": ".rodata", "start": "0x02000100", "end": "0x02000140",
+     "source": "src/arm9/data/Rodata_arm9_02000100.c"}
+  ]
+}
