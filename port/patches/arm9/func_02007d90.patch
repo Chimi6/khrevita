@@ -1,0 +1,25 @@
+# lcdc-address: the LCDC block addresses the load routines write through are DS addresses built at run time (from a table or HW_LCDC_VRAM_*); natively they become the host VRAM model's address (khr_hw_ptr).
+--- a/src/arm9/library_nitro_gx/func_02007d90.c
++++ b/src/arm9/library_nitro_gx/func_02007d90.c
+@@ -92,6 +92,8 @@
+ #define sBGExtPlttLCDCBlk data_02056f0c.sBGExtPlttLCDCBlk
+ #define sBGExtPltt data_02056f0c.sBGExtPltt
+ 
++void *khr_hw_ptr(unsigned int address); /* port */
++
+ void func_02007d90 (void)
+ {
+ 
+@@ -99,10 +101,10 @@
+ 
+ 	switch (sOBJExtPltt) {
+ 	case GX_VRAM_OBJEXTPLTT_0_F:
+-		sOBJExtPlttLCDCBlk = HW_LCDC_VRAM_F;
++		sOBJExtPlttLCDCBlk = (u32)khr_hw_ptr(HW_LCDC_VRAM_F); /* port */
+ 		break;
+ 	case GX_VRAM_OBJEXTPLTT_0_G:
+-		sOBJExtPlttLCDCBlk = HW_LCDC_VRAM_G;
++		sOBJExtPlttLCDCBlk = (u32)khr_hw_ptr(HW_LCDC_VRAM_G); /* port */
+ 		break;
+ 	case GX_VRAM_OBJEXTPLTT_NONE:
+ 		break;

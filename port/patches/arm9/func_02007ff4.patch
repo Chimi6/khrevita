@@ -1,0 +1,19 @@
+# lcdc-address: the LCDC block addresses the load routines write through are DS addresses built at run time (from a table or HW_LCDC_VRAM_*); natively they become the host VRAM model's address (khr_hw_ptr).
+--- a/src/arm9/library_nitro_gx/func_02007ff4.c
++++ b/src/arm9/library_nitro_gx/func_02007ff4.c
+@@ -27,11 +27,13 @@
+ #define sTexLCDCBlk2 data_02056f28.sTexLCDCBlk2
+ #define sSzTexBlk1 data_02056f28.sSzTexBlk1
+ 
++void *khr_hw_ptr(unsigned int address); /* port */
++
+ void GX_BeginLoadTex_02007ff4(void)
+ {
+     sTex = GX_ResetBankForTex();
+ 
+-    sTexLCDCBlk1 = (u32)(sTexStartAddrTable[sTex].blk1 << 12);
+-    sTexLCDCBlk2 = (u32)(sTexStartAddrTable[sTex].blk2 << 12);
++    sTexLCDCBlk1 = (u32)khr_hw_ptr((u32)(sTexStartAddrTable[sTex].blk1 << 12)); /* port */
++    sTexLCDCBlk2 = (u32)khr_hw_ptr((u32)(sTexStartAddrTable[sTex].blk2 << 12)); /* port */
+     sSzTexBlk1 = (u32)(sTexStartAddrTable[sTex].szBlk1 << 12);
+ }

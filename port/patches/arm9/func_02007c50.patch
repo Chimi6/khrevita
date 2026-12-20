@@ -1,0 +1,32 @@
+# lcdc-address: the LCDC block addresses the load routines write through are DS addresses built at run time (from a table or HW_LCDC_VRAM_*); natively they become the host VRAM model's address (khr_hw_ptr).
+--- a/src/arm9/library_nitro_gx/func_02007c50.c
++++ b/src/arm9/library_nitro_gx/func_02007c50.c
+@@ -92,6 +92,8 @@
+ #define sBGExtPlttLCDCBlk data_02056f0c.sBGExtPlttLCDCBlk
+ #define sBGExtPltt data_02056f0c.sBGExtPltt
+ 
++void *khr_hw_ptr(unsigned int address); /* port */
++
+ void GX_BeginLoadBGExtPltt_02007c50 (void)
+ {
+ 
+@@ -99,16 +101,16 @@
+ 
+ 	switch (sBGExtPltt) {
+ 	case GX_VRAM_BGEXTPLTT_0123_E:
+-		sBGExtPlttLCDCBlk = HW_LCDC_VRAM_E;
++		sBGExtPlttLCDCBlk = (u32)khr_hw_ptr(HW_LCDC_VRAM_E); /* port */
+ 		sBGExtPlttLCDCOffset = 0;
+ 		break;
+ 	case GX_VRAM_BGEXTPLTT_23_G:
+-		sBGExtPlttLCDCBlk = HW_LCDC_VRAM_G;
++		sBGExtPlttLCDCBlk = (u32)khr_hw_ptr(HW_LCDC_VRAM_G); /* port */
+ 		sBGExtPlttLCDCOffset = 0x4000;
+ 		break;
+ 	case GX_VRAM_BGEXTPLTT_0123_FG:
+ 	case GX_VRAM_BGEXTPLTT_01_F:
+-		sBGExtPlttLCDCBlk = HW_LCDC_VRAM_F;
++		sBGExtPlttLCDCBlk = (u32)khr_hw_ptr(HW_LCDC_VRAM_F); /* port */
+ 		sBGExtPlttLCDCOffset = 0;
+ 		break;
+ 	case GX_VRAM_BGEXTPLTT_NONE:
