@@ -1,5 +1,5 @@
-/* Host entry for Linux (SDL2). Bring-up stage: no window yet; set up crash
- * reporting and the runtime (shared work area from the ROM, register model,
+/* Host entry for Linux (SDL2). Sets up crash reporting, the window (unless
+ * KHR_HEADLESS=1; host/sdl2/video.c) and the runtime (shared work area from the ROM, register model,
  * VBlank clock), then call the game's main (arm9 `main`, renamed khr_game_main at
  * link time so the host owns `main`) and see how far boot gets.
  *
@@ -31,6 +31,10 @@ int main(int argc, char **argv)
         alarm((unsigned)atoi(getenv("KHR_WATCHDOG")));
     if (SDL_Init(SDL_INIT_TIMER) != 0) {
         fprintf(stderr, "khrevita: SDL_Init failed: %s\n", SDL_GetError());
+        return 1;
+    }
+    if (!khr_headless() && khr_host_video_init() != 0) {
+        fprintf(stderr, "khrevita: no window (KHR_HEADLESS=1 runs without one)\n");
         return 1;
     }
     if (!rom)

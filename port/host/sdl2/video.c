@@ -1,0 +1,165 @@
+/* The window and input on SDL2: both DS screens stacked (top above bottom) in
+ * a 256x384 streaming texture, scaled 2x to start with (the window can be
+ * resized; the picture keeps its aspect), presented with vsync, so at the
+ * host's refresh. Keyboard and game controllers map to DS buttons:
+ *
+ *   keyboard: arrows = D-pad, X = A, Z = B, S = X, A = Y, Q = L, W = R,
+ *             Enter = Start, Right Shift or Backspace = Select, Escape quits
+ *   controller (SDL's Xbox layout): right face (B) = DS A, bottom (A) = DS B,
+ *             top (Y) = DS X, left (X) = DS Y, shoulders = L/R, Start, Back =
+ *             Select, D-pad or left stick = D-pad
+ *
+ * (DS A on the right face button and DS B on the bottom one, as khdays-port
+ * maps them; this file's code is our own.) */
+#include <SDL.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "khr_runtime.h"
+
+static SDL_Window *window;
+static SDL_Renderer *renderer;
+static SDL_Texture *texture;
+static SDL_GameController *pads[4];
+
+static void open_pad(int index)
+{
+    int i;
+    if (!SDL_IsGameController(index))
+        return;
+    for (i = 0; i < 4; i++) {
+        if (!pads[i]) {
+            pads[i] = SDL_GameControllerOpen(index);
+            if (pads[i])
+                fprintf(stderr, "khrevita: controller %s\n", SDL_GameControllerName(pads[i]));
+            return;
+        }
+    }
+}
+
+int khr_host_video_init(void)
+{
+    int i;
+    if (SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
+        fprintf(stderr, "khrevita: SDL video: %s\n", SDL_GetError());
+        return -1;
+    }
+    window = SDL_CreateWindow("khReVita", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 512, 768,
+                              SDL_WINDOW_RESIZABLE);
+    if (!window) {
+        fprintf(stderr, "khrevita: window: %s\n", SDL_GetError());
+        return -1;
+    }
+    renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    if (!renderer)
+        renderer = SDL_CreateRenderer(window, -1, 0);
+    if (!renderer) {
+        fprintf(stderr, "khrevita: renderer: %s\n", SDL_GetError());
+        return -1;
+    }
+    SDL_RenderSetLogicalSize(renderer, 256, 384);
+    texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, 256, 384);
+    if (!texture) {
+        fprintf(stderr, "khrevita: texture: %s\n", SDL_GetError());
+        return -1;
+    }
+    for (i = 0; i < SDL_NumJoysticks(); i++)
+        open_pad(i);
+    return 0;
+}
+
+static unsigned int keyboard_keys(void)
+{
+    const Uint8 *k = SDL_GetKeyboardState(NULL);
+    unsigned int keys = 0;
+    if (k[SDL_SCANCODE_X]) keys |= KHR_KEY_A;
+    if (k[SDL_SCANCODE_Z]) keys |= KHR_KEY_B;
+    if (k[SDL_SCANCODE_S]) keys |= KHR_KEY_X;
+    if (k[SDL_SCANCODE_A]) keys |= KHR_KEY_Y;
+    if (k[SDL_SCANCODE_Q]) keys |= KHR_KEY_L;
+    if (k[SDL_SCANCODE_W]) keys |= KHR_KEY_R;
+    if (k[SDL_SCANCODE_RETURN]) keys |= KHR_KEY_START;
+    if (k[SDL_SCANCODE_RSHIFT] || k[SDL_SCANCODE_BACKSPACE]) keys |= KHR_KEY_SELECT;
+    if (k[SDL_SCANCODE_UP]) keys |= KHR_KEY_UP;
+    if (k[SDL_SCANCODE_DOWN]) keys |= KHR_KEY_DOWN;
+    if (k[SDL_SCANCODE_LEFT]) keys |= KHR_KEY_LEFT;
+    if (k[SDL_SCANCODE_RIGHT]) keys |= KHR_KEY_RIGHT;
+    return keys;
+}
+
+static unsigned int pad_keys(SDL_GameController *c)
+{
+    static const struct {
+        SDL_GameControllerButton button;
+        unsigned int key;
+    } map[] = {
+        {SDL_CONTROLLER_BUTTON_B, KHR_KEY_A},
+        {SDL_CONTROLLER_BUTTON_A, KHR_KEY_B},
+        {SDL_CONTROLLER_BUTTON_Y, KHR_KEY_X},
+        {SDL_CONTROLLER_BUTTON_X, KHR_KEY_Y},
+        {SDL_CONTROLLER_BUTTON_LEFTSHOULDER, KHR_KEY_L},
+        {SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, KHR_KEY_R},
+        {SDL_CONTROLLER_BUTTON_START, KHR_KEY_START},
+        {SDL_CONTROLLER_BUTTON_BACK, KHR_KEY_SELECT},
+        {SDL_CONTROLLER_BUTTON_DPAD_UP, KHR_KEY_UP},
+        {SDL_CONTROLLER_BUTTON_DPAD_DOWN, KHR_KEY_DOWN},
+        {SDL_CONTROLLER_BUTTON_DPAD_LEFT, KHR_KEY_LEFT},
+        {SDL_CONTROLLER_BUTTON_DPAD_RIGHT, KHR_KEY_RIGHT},
+    };
+    const int dead = 16000;
+    unsigned int keys = 0;
+    size_t i;
+    int x, y;
+    for (i = 0; i < sizeof map / sizeof map[0]; i++)
+        if (SDL_GameControllerGetButton(c, map[i].button))
+            keys |= map[i].key;
+    x = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX);
+    y = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY);
+    if (x < -dead) keys |= KHR_KEY_LEFT;
+    if (x > dead) keys |= KHR_KEY_RIGHT;
+    if (y < -dead) keys |= KHR_KEY_UP;
+    if (y > dead) keys |= KHR_KEY_DOWN;
+    return keys;
+}
+
+unsigned int khr_host_poll(void)
+{
+    SDL_Event ev;
+    unsigned int keys;
+    int i;
+    while (SDL_PollEvent(&ev)) {
+        if (ev.type == SDL_QUIT || (ev.type == SDL_KEYDOWN && ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE)) {
+            fprintf(stderr, "khrevita: window closed\n");
+            exit(0);
+        }
+        if (ev.type == SDL_CONTROLLERDEVICEADDED)
+            open_pad(ev.cdevice.which);
+        if (ev.type == SDL_CONTROLLERDEVICEREMOVED) {
+            for (i = 0; i < 4; i++) {
+                if (pads[i] && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pads[i])) == ev.cdevice.which) {
+                    SDL_GameControllerClose(pads[i]);
+                    pads[i] = NULL;
+                }
+            }
+        }
+    }
+    keys = keyboard_keys();
+    for (i = 0; i < 4; i++)
+        if (pads[i])
+            keys |= pad_keys(pads[i]);
+    /* the D-pad cannot hold both opposites */
+    if ((keys & (KHR_KEY_LEFT | KHR_KEY_RIGHT)) == (KHR_KEY_LEFT | KHR_KEY_RIGHT))
+        keys &= ~(KHR_KEY_LEFT | KHR_KEY_RIGHT);
+    if ((keys & (KHR_KEY_UP | KHR_KEY_DOWN)) == (KHR_KEY_UP | KHR_KEY_DOWN))
+        keys &= ~(KHR_KEY_UP | KHR_KEY_DOWN);
+    return keys;
+}
+
+void khr_host_present(const unsigned int *pixels, int w, int h)
+{
+    SDL_UpdateTexture(texture, NULL, pixels, w * 4);
+    (void)h;
+    SDL_RenderClear(renderer);
+    SDL_RenderCopy(renderer, texture, NULL, NULL);
+    SDL_RenderPresent(renderer);
+}

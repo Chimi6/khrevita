@@ -65,4 +65,31 @@ unsigned int khr_card_read(void *dst, unsigned int offset, unsigned int length);
 /* The card's chip id (the value the boot ROM also leaves in the shared area). */
 unsigned int khr_card_chip_id(void);
 
+/* --- display and input (render/khr_display.c, host/sdl2/video.c) ------------ */
+/* DS buttons as host input reports them (KEYINPUT bits, then X and Y). */
+#define KHR_KEY_A 0x001u
+#define KHR_KEY_B 0x002u
+#define KHR_KEY_SELECT 0x004u
+#define KHR_KEY_START 0x008u
+#define KHR_KEY_RIGHT 0x010u
+#define KHR_KEY_LEFT 0x020u
+#define KHR_KEY_UP 0x040u
+#define KHR_KEY_DOWN 0x080u
+#define KHR_KEY_R 0x100u
+#define KHR_KEY_L 0x200u
+#define KHR_KEY_X 0x400u
+#define KHR_KEY_Y 0x800u
+/* At each VBlank: input in, both screens rendered, presented and/or dumped. */
+void khr_display_vblank(void);
+/* KHR_HEADLESS=1: no window. */
+int khr_headless(void);
+/* VBlanks (frames) so far. */
+unsigned long khr_frame_number(void);
+/* The host: opens the window (0 on success). */
+int khr_host_video_init(void);
+/* The host: handles pending events; returns the DS buttons held (KHR_KEY_*). */
+unsigned int khr_host_poll(void);
+/* The host: shows a w x h picture of 0x00RRGGBB pixels. */
+void khr_host_present(const unsigned int *pixels, int w, int h);
+
 #endif
