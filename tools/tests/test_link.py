@@ -147,7 +147,25 @@ def test_placed_module_data_moves_into_runtime_storage():
     res = link.resolve(mods, units, {"d.c": o}, set())
     assert res.renames["d.c"] == {"data_027e0058": "khr_init_data_027e0058"}
     assert res.aliases["data_027e0058"] == "khr_hw_dtcm + 0x58"
-    assert "khr_hw_dtcm[0x58 + i] = khr_init_data_027e0058[i]" in link.stubs_c(res)
+    assert "khr_copy(khr_hw_dtcm + 0x58, khr_init_data_027e0058, 16u)" in link.stubs_c(res)
+
+
+def test_module_image_keeps_ds_layout_and_drops_bss_copies():
+    mods = modules()
+    units = {"d.c": Unit("d.c", "arm9", "data", address=0x02001000, end=0x02001100),
+             "b.c": Unit("b.c", "arm9", "data", address=0x02001100, end=0x02001140, bss=True)}
+    d, b = ObjectSymbols(), ObjectSymbols()
+    d.defined["data_02001000"] = "object"
+    d.sizes["data_02001000"] = 8
+    b.defined["data_02001100"] = "common"
+    b.sizes["data_02001100"] = 0x40
+    res = link.resolve(mods, units, {"d.c": d, "b.c": b}, set())
+    assert res.images["arm9"] == ("khr_image_arm9", 0x02001000, 0x140)
+    assert res.aliases["data_02001100"] == "khr_image_arm9 + 0x100"
+    assert "data_02001100" in res.weaken["b.c"] and "b.c" not in res.renames
+    text = link.stubs_c(res)
+    assert "unsigned char khr_image_arm9[0x140]" in text
+    assert 'khr_module_init(const char *module)' in text
 
 
 def test_unbound_reference_resolves_by_name_in_own_module_first():

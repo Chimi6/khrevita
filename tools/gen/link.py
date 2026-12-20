@@ -50,10 +50,13 @@ SUFFIX_RE = re.compile(r"_([0-9a-f]{8})$")
 RESERVED_HOST = {"main", "_start", "_init", "_fini", "environ", "errno"}
 DATA_STUB_MAX = 1 << 20
 DATA_STUB_DEFAULT = 4096
-# Modules whose data lives in the runtime's fixed-address storage (khr_hw.h): the
-# DTCM's variables sit in khr_hw_dtcm at their DS offsets, below the stacks the
-# SDK places there by address; the ITCM's in khr_hw_itcm.
-PLACED = {"dtcm": ("khr_hw_dtcm", 0x027e0000), "itcm": ("khr_hw_itcm", 0x01ff8000)}
+# Every module's data units (.data, .rodata, .bss) are laid out as on the DS, in
+# one host image per module at their DS offsets: the decomp splits data at dsd
+# symbols, not at struct bounds, so a struct may run across several units and
+# only the DS layout keeps it whole. The DTCM and ITCM images are the runtime's
+# fixed-address storage (khr_hw.h), below the stacks the SDK places there by
+# address; other modules get `khr_image_<module>`, generated with the stubs.
+FIXED_IMAGES = {"dtcm": ("khr_hw_dtcm", 0x027e0000), "itcm": ("khr_hw_itcm", 0x01ff8000)}
 
 
 @dataclass
@@ -91,6 +94,7 @@ class Unit:
     size: int = 0
     end: int = 0
     bindings: dict[str, int] = field(default_factory=dict)
+    bss: bool = False              # data units: an uninitialised section
 
 
 @dataclass
@@ -117,7 +121,9 @@ class Resolution:
     interior: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
     overridden: list[str] = field(default_factory=list)                 # "source:name"
-    placed: list[tuple[str, str, int, int]] = field(default_factory=list)  # name, init, off, size
+    placed: list[tuple[str, str, str, int, int, bool]] = field(default_factory=list)
+    # (module, name, init name, offset, size, has initial data)
+    images: dict[str, tuple[str, int, int]] = field(default_factory=dict)  # module -> array, base, size
 
 
 def host_storage(address: int) -> str | None:
@@ -200,7 +206,8 @@ def load_units(root: Path, modules: dict[str, Module]) -> dict[str, Unit]:
              for k, v in e.get("bindings", {}).items()})
     for e in js("data_matches.json").get("data", []):
         units[e["source"]] = Unit(e["source"], e["module"], "data", address=int(e["start"], 16),
-                                  end=int(e["end"], 16))
+                                  end=int(e["end"], 16),
+                                  bss=e.get("section", "").startswith(".bss"))
     return units
 
 
@@ -527,23 +534,45 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
     for name, address in res.absolutes.items():
         res.aliases[name] = host_storage(address) or f"{address:#010x}"
 
-    # data of placed modules: the object's definition becomes the initial image
-    # (khr_init_<name>), the name an alias into the runtime's storage
+    # module images: each data unit global becomes an alias into its module's
+    # image; an initialised one keeps its object's definition, renamed
+    # khr_init_<name>, as the image's initial bytes (copied at start-up and when
+    # an overlay loads)
+    spans: dict[str, list[int]] = {}
+    for u in units.values():
+        if u.kind == "data" and u.address is not None and u.end:
+            lo, hi = spans.get(u.module, [u.address, u.end])
+            spans[u.module] = [min(lo, u.address), max(hi, u.end)]
+    for module, (lo, hi) in spans.items():
+        if module in FIXED_IMAGES:
+            array, base = FIXED_IMAGES[module]
+            res.images[module] = (array, base, 0)
+        else:
+            base = lo & ~31
+            res.images[module] = (f"khr_image_{module}", base, (hi - base + 31) & ~31)
     for source in order:
         u = units[source]
-        if u.kind != "data" or u.module not in PLACED:
+        if u.kind != "data" or u.module not in res.images:
             continue
-        array, base = PLACED[u.module]
+        array, base, _ = res.images[u.module]
         for name, kind in objects[source].defined.items():
             m = SUFFIX_RE.search(name)
             final = final_name.get((source, name), name)
             if not m or kind not in ("object", "common") or final != name:
                 continue
             address = int(m.group(1), 16)
-            init = f"khr_init_{name}"
-            rename(source, name, init)
+            if not (u.address <= address < u.end):
+                continue
+            init = kind == "object" and not u.bss
             res.aliases[name] = f"{array} + {address - base:#x}"
-            res.placed.append((name, init, address - base, objects[source].sizes.get(name, 0)))
+            if init:
+                rename(source, name, f"khr_init_{name}")
+            else:
+                # zero storage: the object's copy is not needed; weakened so the
+                # image (through the alias) is the one definition
+                res.weaken.setdefault(source, set()).add(name)
+            res.placed.append((u.module, name, f"khr_init_{name}", address - base,
+                               objects[source].sizes.get(name, 0), init))
     return res
 
 
@@ -580,24 +609,60 @@ def stubs_c(res: Resolution) -> str:
 
 
 def placed_c(res: Resolution) -> str:
-    """The start-up copy of placed modules' initial data into the runtime's storage."""
-    out = ["", "/* Placed modules (DTCM, ITCM): initial images copied to khr_hw.h storage. */"]
-    for name, init, _, _ in res.placed:
-        out.append(f"extern unsigned char {init}[];")
-    out.append("extern unsigned char khr_hw_dtcm[], khr_hw_itcm[];")
+    """Module images and their start-up copy (khr_module_init)."""
+    out = ["", "/* Module images: data units at their DS offsets (link.py, module images). */"]
+    for module, (array, base, size) in sorted(res.images.items()):
+        if size:
+            out.append(f"unsigned char {array}[{size:#x}] __attribute__((aligned(32)));"
+                       f"  /* {module}: DS {base:#010x} */")
+        else:
+            out.append(f"extern unsigned char {array}[];")
+    for _, name, init, _, _, has in res.placed:
+        if has:
+            out.append(f"extern const unsigned char {init}[];")
+    out += ["", "static void khr_copy(unsigned char *d, const unsigned char *s, unsigned int n)",
+            "{", "    while (n--)", "        *d++ = *s++;", "}", ""]
+    by_module: dict[str, list] = defaultdict(list)
+    for entry in res.placed:
+        by_module[entry[0]].append(entry)
+    names = sorted(res.images, key=module_order)
+    for module in names:
+        array, base, size = res.images[module]
+        out.append(f"static void khr_init_module_{module}(void)")
+        out.append("{")
+        out.append("    unsigned int i;")
+        if size:
+            out.append(f"    for (i = 0; i < {size:#x}u; i++)")
+            out.append(f"        {array}[i] = 0;")
+        for _, name, init, off, sz, has in by_module[module]:
+            if has and sz:
+                out.append(f"    khr_copy({array} + {off:#x}, {init}, {sz}u);  /* {name} */")
+            elif not size and sz:   # fixed storage is not cleared as a whole
+                out.append(f"    for (i = 0; i < {sz}u; i++) {array}[{off:#x} + i] = 0;"
+                           f"  /* {name} */")
+        out.append("    (void)i;")
+        out.append("}")
+    out.append("")
+    out.append("/* Re-initialises a module's data image as the DS loads it: initial data")
+    out.append(" * copied, the rest zero. Returns 0, or -1 for an unknown module. */")
+    out.append("int khr_module_init(const char *module)")
+    out.append("{")
+    out.append("    const char *a, *b;")
+    for module in names:
+        out.append(f"    for (a = module, b = \"{module}\"; *a && *a == *b; a++, b++)")
+        out.append("        ;")
+        out.append(f"    if (*a == 0 && *b == 0) {{ khr_init_module_{module}(); return 0; }}")
+    out.append("    return -1;")
+    out.append("}")
+    out.append("")
+    out.append("/* The modules resident from boot: arm9, ITCM, DTCM. */")
     out.append("void khr_placed_init(void)")
     out.append("{")
-    out.append("    unsigned int i;")
-    for name, init, off, size in res.placed:
-        array = next(a for a, base in PLACED.values() if name and a in _alias_target(res, name))
-        out.append(f"    for (i = 0; i < {size}u; i++) {array}[{off:#x} + i] = {init}[i];"
-                   f"  /* {name} */")
+    for module in ("arm9", "itcm", "dtcm"):
+        if module in res.images:
+            out.append(f"    khr_init_module_{module}();")
     out.append("}")
     return "\n".join(out) + "\n"
-
-
-def _alias_target(res: Resolution, name: str) -> str:
-    return res.aliases.get(name, "")
 
 
 def aliases_ld(res: Resolution) -> str:
@@ -621,7 +686,9 @@ def report(res: Resolution, units: dict[str, Unit], compiled: int) -> dict:
         "interior": res.interior,
         "problems": res.problems,
         "overridden_by_port": res.overridden,
-        "placed": [{"name": n, "offset": o, "size": z} for n, _, o, z in res.placed],
+        "images": {m: {"array": a, "base": f"{b:#010x}", "size": z}
+                   for m, (a, b, z) in sorted(res.images.items())},
+        "placed": len(res.placed),
         "stub_list": [asdict(s) for _, s in sorted(res.stubs.items())],
     }
 
@@ -655,7 +722,8 @@ def port_names(root: Path, modules: dict[str, Module], units: dict[str, Unit],
                 names[name] = by_symbol.get(name)
         for name, called in syms.undefined.items():
             wants[name] = wants.get(name, False) or called
-    return names, {n: c for n, c in wants.items() if n not in names}
+    # khr_* names are the port's own (some are generated with the stubs)
+    return names, {n: c for n, c in wants.items() if n not in names and not n.startswith("khr_")}
 
 
 def run(root: Path, objects: list[str], out_dir: Path, host_libs: list[Path],
