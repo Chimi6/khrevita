@@ -97,3 +97,9 @@ def test_main_ram_symbol_address_becomes_the_global():
                                symbols={0x02056f64: "data_02056f64"})
     assert text.startswith('extern char khr_sym_data_02056f64[] __asm__("data_02056f64");')
     assert "u32 v = ((unsigned int)khr_sym_data_02056f64);" in text
+
+
+def test_thumb_function_address_becomes_the_function():
+    text, _ = redirect.rewrite("void f(void) { g(0x20094e5); }", symbols={0x020094e5: "func_020094e4"})
+    assert "g(((unsigned int)khr_sym_func_020094e4));" in text
+

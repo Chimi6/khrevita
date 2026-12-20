@@ -65,6 +65,7 @@ class DsdSymbol:
     kind: str      # function, data, bss, label
     address: int
     size: int      # 0 when symbols.txt has none
+    thumb: bool = False
 
 
 @dataclass
@@ -177,7 +178,8 @@ def load_modules(root: Path) -> dict[str, Module]:
             size = re.search(r"size=0x([0-9a-f]+)", found.group(3) or "")
             address = int(found.group(4), 16)
             m.symbols.setdefault(address, DsdSymbol(found.group(1), found.group(2), address,
-                                                    int(size.group(1), 16) if size else 0))
+                                                    int(size.group(1), 16) if size else 0,
+                                                    "thumb" in (found.group(3) or "")))
         header = _read(d / "delinks.txt").split("\n\n", 1)[0]
         m.spans = [(kind, int(a, 16), int(b, 16)) for _, a, b, kind in SPAN_RE.findall(header)]
         for line in _read(d / "relocs.txt").splitlines():

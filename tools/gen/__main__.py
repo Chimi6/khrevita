@@ -116,11 +116,17 @@ def cmd_cmake(args) -> None:
     redirect_dir.mkdir(parents=True, exist_ok=True)
     redirect._write(redirect_dir / "macros.json", json.dumps(literal, indent=0, sort_keys=True))
     headers = redirect.overlay_headers(inv.root / "include", redirect_dir / "include", literal)
-    # data symbols everywhere; ITCM functions too (their addresses are taken as
-    # numbers, e.g. the VBlank handler at 0x01ff8000)
-    all_symbols = {name: {a: s.name for a, s in mod.symbols.items()
-                          if s.kind in ("data", "bss") or (name == "itcm" and s.kind == "function")}
-                   for name, mod in link.load_modules(inv.root).items()}
+    # data symbols everywhere; functions too, at their address with the Thumb
+    # bit set for Thumb code (their addresses are taken as numbers: the VBlank
+    # handler at 0x01ff8000, card tasks such as 0x020099a5)
+    all_symbols = {}
+    for name, mod in link.load_modules(inv.root).items():
+        table = all_symbols[name] = {}
+        for a, s in mod.symbols.items():
+            if s.kind in ("data", "bss"):
+                table[a] = s.name
+            elif s.kind == "function":
+                table[a | 1 if s.thumb else a] = s.name
     redirect._write(redirect_dir / "symbols.json", json.dumps(
         {m: {f"{a:08x}": n for a, n in sorted(t.items())} for m, t in all_symbols.items()},
         indent=0))
