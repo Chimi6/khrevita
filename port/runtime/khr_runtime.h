@@ -22,6 +22,10 @@ void khr_irq_raise(unsigned int bits);
 void khr_irq_ack(unsigned int bits);
 /* VBlank ticks since start. */
 unsigned int khr_vblank_ticks(void);
+/* Seconds on the host clock since khr_time_start. */
+double khr_seconds(void);
+/* Sound alarms that fell due go to the ARM9 (khr_pxi.c); called at delivery points. */
+void khr_sound_alarms(void);
 
 /* --- threads (khr_threads.c) ------------------------------------------------ */
 /* OS_InitContext: give the OSContext a fresh host context that will call

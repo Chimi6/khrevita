@@ -5,7 +5,8 @@
  * (host pointers do not fit the DS packet's 26 bits).
  *
  * Services so far:
- * - SOUND (tag 7): a command list arrives; the list is walked (SHARED_WORK
+ * - SOUND (tag 7): a command list arrives; the list is walked (SHARED_WORK,
+ *   and the alarms: SETUP_ALARM, START_TIMER, STOP_TIMER fire on the host clock;
  *   records the shared work area) and its tag is marked finished in the shared
  *   work's finishCommandTag, as the ARM7 driver does after running it. No
  *   sound is made yet.
@@ -76,15 +77,79 @@ int khr_pxi_recv(uint32_t *tag, uint32_t *data, uint32_t *err)
     return 0;
 }
 
+/* The sound driver's alarms (SND_SetupAlarm, started and stopped with the
+ * timer commands): when one falls due the ARM7 sends the ARM9 its number and
+ * id on the sound tag, which calls the callback the ARM9 registered (the
+ * stream players run on these). Ticks are the ARM7 timer's 33.513982 MHz / 64. */
+#define SND_COMMAND_START_TIMER 0x0c
+#define SND_COMMAND_STOP_TIMER 0x0d
+#define SND_COMMAND_SETUP_ALARM 0x12
+#define SND_ALARMS 8
+#define SND_TICK_HZ (33513982.0 / 64.0)
+
+static struct {
+    uint32_t tick, period, id;
+    int active;
+    double due; /* seconds on the VBlank clock */
+} alarms[SND_ALARMS];
+
+static double now_seconds(void)
+{
+    return khr_seconds();
+}
+
 static void sound(uint32_t data)
 {
     const SndCommand *c;
+    unsigned int i;
     for (c = (const SndCommand *)(uintptr_t)data; c; c = c->next) {
-        if (c->id == SND_COMMAND_SHARED_WORK)
+        switch (c->id) {
+        case SND_COMMAND_SHARED_WORK:
             snd_shared_work = (volatile uint32_t *)(uintptr_t)c->arg[0];
+            break;
+        case SND_COMMAND_SETUP_ALARM:
+            if (c->arg[0] < SND_ALARMS) {
+                alarms[c->arg[0]].tick = c->arg[1];
+                alarms[c->arg[0]].period = c->arg[2];
+                alarms[c->arg[0]].id = c->arg[3] & 0xff;
+            }
+            break;
+        case SND_COMMAND_START_TIMER:
+            for (i = 0; i < SND_ALARMS; i++) {
+                if (c->arg[2] & (1u << i)) {
+                    alarms[i].active = 1;
+                    alarms[i].due = now_seconds() + alarms[i].tick / SND_TICK_HZ;
+                }
+            }
+            break;
+        case SND_COMMAND_STOP_TIMER:
+            for (i = 0; i < SND_ALARMS; i++)
+                if (c->arg[2] & (1u << i))
+                    alarms[i].active = 0;
+            break;
+        }
     }
     if (snd_shared_work)
         snd_shared_work[0]++; /* finishCommandTag */
+}
+
+void khr_sound_alarms(void)
+{
+    double now = now_seconds();
+    unsigned int i;
+    int fired;
+    for (i = 0; i < SND_ALARMS; i++) {
+        for (fired = 0; alarms[i].active && alarms[i].due <= now && fired < 4; fired++) {
+            khr_pxi_reply(TAG_SOUND, i | alarms[i].id << 8, 0);
+            if (alarms[i].period == 0) {
+                alarms[i].active = 0;
+            } else {
+                alarms[i].due += alarms[i].period / SND_TICK_HZ;
+            }
+        }
+        if (alarms[i].active && alarms[i].due <= now)
+            alarms[i].due = now; /* far behind: do not catch up */
+    }
 }
 
 static void spi(uint32_t tag, uint32_t data)
