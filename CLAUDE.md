@@ -24,9 +24,16 @@ then ask the user what to start.
   into `build/linux/khrevita` (CMake + `tools.gen cmake`/`link`), 15 units through
   named patches in `port/patches/`, 144 function and 22 data stubs. Boot stops at
   the first stub, `OS_DisableInterrupts` in `OS_Init` (`docs/port/boot_log.md`).
-- Next: HAL C for the asm routines boot reaches, then the shared work area and I/O
-  register model (fixed-address redirection); fill US gaps in the fork as boot
-  needs them.
+- Boot bring-up (branch `boot-osinit`, `docs/port/boot_log.md`): HAL C for the
+  asm SDK routines boot reaches (`port/hal/`), build-time redirection of fixed DS
+  addresses to host storage (`tools/gen/redirect.py`, `docs/port/memory.md`), module
+  data images at DS offsets, threads on ucontext, VBlank from the host clock, PXI
+  ARM7 services, ROM card reads, DMA, overlay data re-init. Boot runs OS_Init, the
+  engine init and the main loop into `InitTitleScreen` (overlay 0) and stops on a
+  NULL archive in `LoadPanelBgGraphics` (a file open or allocation failed).
+  Run: `build/linux/khrevita <rom.nds>`; `KHR_WATCHDOG=<s>` reports hangs.
+- Next: why the title's panel BG archive load fails; then the 2D engines and a
+  window (milestone 2), real ARM7 services (sound, RTC, touch), overlay `.sinit`.
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from

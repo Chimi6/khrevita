@@ -101,6 +101,23 @@ the DS address behind every external name. The rules (in `tools/gen/link.py`):
    Data gets zeroed storage sized to the gap before the next DS symbol (4 bytes to
    1 MiB; 4 KiB when nothing is known).
 
+## Port objects, overrides and gap fills (boot-osinit)
+
+- `--port-objects` lists the port's own objects (HAL, runtime). A port definition
+  named like an asm unit's or C unit's `source_symbol` (or dsd name) stands at that
+  routine's address: it replaces the stub, or overrides the C unit (the game's
+  copy is weakened; `overridden_by_port` in the report). The port's references to
+  game names resolve like unbound game references.
+- `port/gapfill.json` lists sources inside the decomp checkout (EU files, drafts)
+  compiled like game units and linked as the C unit at a US address, with explicit
+  bindings (`tools/gen/gapfill.py`). Used for `OS_InitLock` so far.
+- Absolute aliases (`abs_<address>`) in modelled regions point at host storage
+  (`host_storage` in `link.py`).
+- Data units are laid out in module images (`docs/port/memory.md`); `stubs.c` also
+  defines the images and `khr_module_init`/`khr_placed_init`.
+- `link.stamp` is written on every run so the executable relinks whenever an
+  object changed.
+
 ## Result
 
 | | Count |

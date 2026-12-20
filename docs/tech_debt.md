@@ -2,6 +2,46 @@
 
 Shortcuts taken and things left open, newest first.
 
+- Boot bring-up (branch boot-osinit), the runtime is minimal:
+  - I/O registers are plain memory; side effects exist only where a patch or hook
+    calls the runtime: DMA start (`MIi_DmaSetParameters` patch), IF acknowledge
+    (`OS_ResetRequestIrqMask` patch; `OS_GetTick`, `OS_SetTick`, `PM_GoSleepMode`
+    still store to IF directly), divider/sqrt/VCOUNT reads (`KHR_HW_HOOK`; a
+    pointer formed once and read in a loop sees no update). No write hooks.
+  - DMA: immediate transfers at once; VBlank-timed at VBlank; HBlank, display,
+    card and GX-FIFO timings run once at start.
+  - The geometry FIFO (`GX_SendFifo48B`, `GXi_NopClearFifo128_`, MI sends) drops its
+    words; no 2D/3D engines, VRAM bank mapping or display yet.
+  - ARM7 services: sound only marks command lists finished (no audio); SPI devices
+    (NVRAM, touch panel, power, mic) answer "done" to everything; RTC
+    (`RtcWaitBusy` returns at once), WM, FS-on-ARM7, CTRDG get no reply (logged).
+    The touch panel reads "not touched" from the shared area, never updated.
+  - The card: every ROM read takes the CPU path (`CARDi_IsDmaReadable` replaced to
+    return 0), synchronous, from the ROM file; the chip id comes from the ROM size.
+  - Overlays: load re-initialises the data image only; `.sinit` static initialisers
+    are not run; unload does nothing; overlays sharing an address range are not
+    tracked.
+  - Threads: 512 KiB host stack per thread (mmap), at most 64; `swapcontext` saves
+    the signal mask each switch (a syscall). The game's stack canaries are written
+    to the game-provided stack, which the thread does not run on.
+  - Interrupts are delivered only at defined points (unmask, halt, BIOS waits); a
+    thread spinning on memory with interrupts enabled and no SDK call never sees
+    VBlank.
+  - Shared work area values are hand-set (`khr_shared.c`): chip id, boot type,
+    user settings (English, typical touch calibration), lock flags, PXI masks.
+  - Fixed-address rewriting misses integer uses of `#define` addresses outside
+    casts (except shared/DTCM), and DS-mirror arithmetic (one case patched in
+    `OS_InitException`).
+  - Main-RAM literals equal to a data symbol in a code unit are taken as that
+    symbol; a coincidental equal constant would be wrong.
+  - Port patches added: `PXI_InitFifo`, `PXI_SendWordByFifo`,
+    `PXIi_HandlerRecvFifoNotEmpty`, `OS_ResetRequestIrqMask` (func_02001fbc),
+    `func_02009b38` (card id), `MIi_DmaSetParameters`, `OS_GetInitArenaLo/Hi`,
+    `OS_InitException`. Port overrides: `func_02009c4c` (CARDi_ReadRomWithCPU),
+    `func_02009e00`, `func_0200bd64`/`func_0200bdb8` (FS_Load/UnloadOverlay).
+  - Gap fill `OS_InitLock` uses the EU source; the US routine is a 94% fuzzy
+    draft in the fork.
+
 - Link stubs stand in for 144 functions and 22 data objects
   (`build/linux/link/link_report.json`): 114 original-assembly routines, 22
   functions with no C unit, 8 functions and 15 data objects at DS addresses with no
@@ -14,15 +54,13 @@ Shortcuts taken and things left open, newest first.
 - Six references from ov001 and ov035 to addresses several overlays share, with no
   symbol in any of them, were stubbed in the first overlay (`problems` in the link
   report).
-- The game's `.data`/`.bss` are ordinary native globals; overlays are all linked
-  at once and their `.data` is not re-initialised on load yet.
+- Overlays are all linked at once (data re-initialised on load through module
+  images; see above).
 - Game units build with `-w`; warnings are visible only by rebuilding a unit
   without it. `-fcommon` merges tentative definitions as mwcc does.
 - The `.cpp` units are still skipped (no `gcc-c++` in the container; no `sudo` to
   install it): `tools.gen cmake --cxx` compiles them once a C++ compiler exists,
   and `CMakeLists.txt` would then need `CXX` enabled.
-- Fixed DS addresses are not redirected: the first one boot touches (0x02ffff88)
-  crashes, as `docs/port/boot_log.md` shows.
 - The 15 CodeWarrior-syntax patches (`port/patches/`) are port-side; they could go
   to the fork if mwcc still matches with them.
 - The native flags need `-fpermissive` (or `-Wno-error=int-conversion` and friends):

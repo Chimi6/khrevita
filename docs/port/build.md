@@ -26,6 +26,12 @@ All other names resolved unchanged on the image. The SDL2 package is the
 (the decomp has five `.cpp` units); install them in an existing container with
 `tools/container.sh enter` then `sudo dnf install gcc-c++ libstdc++-devel.i686`.
 
+As of 2026-12-20 the container has `gcc-c++` and `libstdc++-devel.i686`. For
+`g++ -m32` add `-isystem /usr/include/c++/16/i686-redhat-linux` (otherwise
+`bits/c++config.h` is not found); with it `g++ -m32` builds and runs. The five
+ov022 `.cpp` units are still not compiled (`tools.gen cmake --cxx` and
+`enable_language(CXX)` with that flag are the remaining step).
+
 ## Disk use
 
 Check with `podman system df`. After creating the container the host's whole podman
