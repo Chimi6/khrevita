@@ -1,0 +1,42 @@
+# game data and anything derived from it: never commit
+/orig/
+*.nds
+*.srl
+*.sav
+*.bin
+*.dsv
+*.mods
+*.vxds
+/data/
+saves/
+screenshots/
+docs/generated/
+
+# build output
+build/
+/out/
+*.o
+*.a
+*.so
+*.elf
+*.self
+*.velf
+*.vpk
+compile_commands.json
+
+# tools
+/.venv
+__pycache__/
+*.pyc
+/tools/bin/
+
+# editors and OS
+.vscode/
+.idea/
+.DS_Store
+
+# plan-execution scratch
+.superpowers/
+
+# Claude Code local state
+.claude/

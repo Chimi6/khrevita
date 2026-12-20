@@ -1,0 +1,19 @@
+khReVita
+========
+
+A native port of Kingdom Hearts Re:coded (Nintendo DS) built from its matching
+decompilation: the game's C compiled for the host, with a new platform layer in
+place of the DS hardware. No emulator. Linux first, PS Vita next.
+
+This repository does **not** contain any game data, assets, ROM or binaries. You
+need your own legally obtained copy of the game (US `BK9E`, revision 0).
+
+Status: early. Nothing runs yet; see `docs/superpowers/specs/` for the design.
+
+What comes from outside the repository
+--------------------------------------
+
+- Your US ROM of the game (kept outside the repository).
+- The decompilation, as a submodule: `git submodule update --init`.
+- Linux build tools: a 32-bit GCC toolchain, SDL2 and GL development files
+  (set-up notes will be in `docs/port/build.md`).
