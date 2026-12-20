@@ -33,17 +33,33 @@ static void start(unsigned int lo)
     abort();
 }
 
+/* Stacks live below 0x80000000: the game tests bit 31 of a pointer it was
+ * handed as a file name to tell a packed file id from a string
+ * (FileLoader_LoadAlloc), and on the DS no address has it set. mmap is asked
+ * for addresses from 0x40000000 up and the result checked. */
+static void *low_stack(unsigned int size)
+{
+    static unsigned long hint = 0x40000000ul;
+    void *p = mmap((void *)hint, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (p == MAP_FAILED) {
+        perror("khrevita: context stack");
+        abort();
+    }
+    if ((unsigned long)p + size > 0x80000000ul) {
+        fprintf(stderr, "khrevita: context stack at %p: not below 0x80000000\n", p);
+        abort();
+    }
+    hint = (unsigned long)p + size + 0x1000; /* a gap page between stacks */
+    return p;
+}
+
 khr_host_context *khr_host_context_create(void (*entry)(void *), void *arg,
                                           unsigned int stack_size)
 {
     khr_host_context *c = calloc(1, sizeof *c);
     if (!c)
         abort();
-    c->stack = mmap(0, stack_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (c->stack == MAP_FAILED) {
-        perror("khrevita: context stack");
-        abort();
-    }
+    c->stack = low_stack(stack_size);
     c->stack_size = stack_size;
     c->entry = entry;
     c->arg = arg;

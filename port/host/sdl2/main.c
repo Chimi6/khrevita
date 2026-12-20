@@ -10,11 +10,22 @@
 #include <sys/resource.h>
 #include <unistd.h>
 
+#include "khr_context.h"
 #include "khr_runtime.h"
 #include "stub_support.h"
 
 int khr_game_main(void);
 void khr_placed_init(void); /* generated with the link stubs */
+
+/* The game's main runs on a context of its own, whose stack is below
+ * 0x80000000 like every game thread's (host/linux/context_ucontext.c). */
+static void game_entry(void *arg)
+{
+    (void)arg;
+    khr_game_main();
+    fprintf(stderr, "khrevita: the game's main returned\n");
+    exit(0);
+}
 
 int main(int argc, char **argv)
 {
@@ -45,8 +56,7 @@ int main(int argc, char **argv)
     khr_card_open(rom);
     khr_time_start();
     fprintf(stderr, "khrevita: calling the game's main\n");
-    khr_game_main();
-    fprintf(stderr, "khrevita: the game's main returned\n");
-    SDL_Quit();
-    return 0;
+    khr_host_context_switch(khr_host_context_current(),
+                            khr_host_context_create(game_entry, 0, 1024 * 1024));
+    return 0; /* not reached: game_entry exits */
 }
