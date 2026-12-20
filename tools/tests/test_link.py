@@ -103,8 +103,51 @@ def test_absolute_addresses_get_absolute_symbols():
                            {"REG_X": 0x04000208})}
     objs = {"b.c": obj(["B_02000040"], ["REG_X"])}
     res = link.resolve(modules(), units, objs, set())
-    assert res.aliases["abs_04000208"] == "0x04000208"
+    assert res.aliases["abs_04000208"] == "khr_hw_io + 0x208"   # the register model
     assert res.aliases["REG_X"] == "abs_04000208"
+
+
+def test_host_storage_follows_khr_hw_mapping():
+    assert link.host_storage(0x02fffc30) == "khr_hw_shared + 0xc30"
+    assert link.host_storage(0x027ffc30) == "khr_hw_shared + 0xc30"
+    assert link.host_storage(0x04100010) == "khr_hw_io + 0x2010"
+    assert link.host_storage(0x05000400) == "khr_hw_pal + 0x400"
+    assert link.host_storage(0x00000040) is None
+
+
+def test_port_definition_replaces_stub_and_overrides_game_unit():
+    units = {"a.c": c_unit("a.c", "arm9", "func_02000000", "First_02000000", 0x02000000),
+             "b.c": c_unit("b.c", "arm9", "func_02000040", "Second_02000040", 0x02000040,
+                           {"First": 0x02000001, "Asm": 0x02000080})}
+    objs = {"a.c": obj(["First_02000000"]),
+            "b.c": obj(["Second_02000040"], ["First", "Asm"], ["First", "Asm"])}
+    port = {"First_02000000": ("arm9", 0x02000000), "Asm_02000080": ("arm9", 0x02000080)}
+    res = link.resolve(modules(), units, objs, set(), port)
+    assert res.aliases["Asm"] == "Asm_02000080" and not res.stubs
+    assert res.aliases["First"] == "First_02000000"
+    assert "First_02000000" in res.weaken["a.c"]          # the game's copy yields
+    assert res.overridden == ["a.c:First_02000000"]
+
+
+def test_port_reference_to_a_game_name_resolves():
+    units = {"a.c": c_unit("a.c", "arm9", "func_02000000", "First_02000000", 0x02000000)}
+    objs = {"a.c": obj(["First_02000000"])}
+    res = link.resolve(modules(), units, objs, set(), {}, {"data_02001000": False})
+    assert res.stubs["data_02001000"].kind == "data"
+
+
+def test_placed_module_data_moves_into_runtime_storage():
+    mods = modules()
+    mods["dtcm"] = Module("dtcm", spans=[("data", 0x027e0000, 0x027e0100)])
+    mods["dtcm"].symbols[0x027e0058] = DsdSymbol("data_027e0058", "data", 0x027e0058, 0x10)
+    units = {"d.c": Unit("d.c", "dtcm", "data", address=0x027e0058, end=0x027e0068)}
+    o = ObjectSymbols()
+    o.defined["data_027e0058"] = "object"
+    o.sizes["data_027e0058"] = 0x10
+    res = link.resolve(mods, units, {"d.c": o}, set())
+    assert res.renames["d.c"] == {"data_027e0058": "khr_init_data_027e0058"}
+    assert res.aliases["data_027e0058"] == "khr_hw_dtcm + 0x58"
+    assert "khr_hw_dtcm[0x58 + i] = khr_init_data_027e0058[i]" in link.stubs_c(res)
 
 
 def test_unbound_reference_resolves_by_name_in_own_module_first():

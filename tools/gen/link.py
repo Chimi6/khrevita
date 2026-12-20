@@ -50,6 +50,10 @@ SUFFIX_RE = re.compile(r"_([0-9a-f]{8})$")
 RESERVED_HOST = {"main", "_start", "_init", "_fini", "environ", "errno"}
 DATA_STUB_MAX = 1 << 20
 DATA_STUB_DEFAULT = 4096
+# Modules whose data lives in the runtime's fixed-address storage (khr_hw.h): the
+# DTCM's variables sit in khr_hw_dtcm at their DS offsets, below the stacks the
+# SDK places there by address; the ITCM's in khr_hw_itcm.
+PLACED = {"dtcm": ("khr_hw_dtcm", 0x027e0000), "itcm": ("khr_hw_itcm", 0x01ff8000)}
 
 
 @dataclass
@@ -112,6 +116,28 @@ class Resolution:
     absolutes: dict[str, int] = field(default_factory=dict)
     interior: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
+    overridden: list[str] = field(default_factory=list)                 # "source:name"
+    placed: list[tuple[str, str, int, int]] = field(default_factory=list)  # name, init, off, size
+
+
+def host_storage(address: int) -> str | None:
+    """The runtime's storage behind a fixed DS address (as KHR_HW in
+    port/include/khr_hw.h maps it), as a linker expression; None outside the
+    modelled regions (overlay ids, sizes and other plain numbers)."""
+    if 0x04000000 <= address <= 0x04ffffff:
+        off = (address & 0x1fff if address < 0x04002000 else
+               0x2000 + (address & 0xfff) if address & 0x00f00000 == 0x00100000 else
+               0x3000 + (address & 0xfff))
+        return f"khr_hw_io + {off:#x}"
+    if 0x027ff000 <= address <= 0x027fffff or 0x02fff000 <= address <= 0x02ffffff:
+        return f"khr_hw_shared + {address & 0xfff:#x}"
+    if 0x027e0000 <= address <= 0x027e3fff:
+        return f"khr_hw_dtcm + {address & 0x3fff:#x}"
+    if 0x05000000 <= address <= 0x05ffffff:
+        return f"khr_hw_pal + {address & 0x7ff:#x}"
+    if 0x07000000 <= address <= 0x07ffffff:
+        return f"khr_hw_oam + {address & 0x7ff:#x}"
+    return None
 
 
 def module_order(name: str) -> tuple:
@@ -184,12 +210,15 @@ def map_objects(objects: list[str], sources: set[str]) -> dict[str, str]:
     for obj in objects:
         p = obj.replace("\\", "/")
         stem = p[:-2] if p.endswith(".o") else p[:-4] if p.endswith(".obj") else p
-        idx = stem.rfind("/src/")
-        while idx >= 0:
-            if stem[idx + 1:] in sources:
-                result[stem[idx + 1:]] = obj
+        for top in ("/src/", "/eu/"):
+            idx = stem.rfind(top)
+            while idx >= 0:
+                if stem[idx + 1:] in sources:
+                    result[stem[idx + 1:]] = obj
+                    break
+                idx = stem.rfind(top, 0, idx)
+            if obj in result.values():
                 break
-            idx = stem.rfind("/src/", 0, idx)
     return result
 
 
@@ -202,15 +231,27 @@ def host_symbols(libraries: list[Path]) -> set[str]:
 
 
 def resolve(modules: dict[str, Module], units: dict[str, Unit],
-            objects: dict[str, elf32.ObjectSymbols], host: set[str]) -> Resolution:
+            objects: dict[str, elf32.ObjectSymbols], host: set[str],
+            port: dict[str, tuple[str, int] | None] | None = None,
+            port_wants: dict[str, bool] | None = None) -> Resolution:
+    """`port`: names the port's own objects (HAL, runtime) define, each with the
+    (module, DS address) it stands for when it replaces a game routine (an
+    original-assembly unit, or a C unit the port overrides), else None."""
     res = Resolution()
+    port = port or {}
     order = sorted(objects, key=lambda s: (module_order(units[s].module), s))
+    # a game definition the port replaces yields to it: weakened in its object
+    for source in order:
+        for name in list(objects[source].defined):
+            if name in port:
+                res.weaken.setdefault(source, set()).add(name)
+                res.overridden.append(f"{source}:{name}")
 
     # --- definitions ----------------------------------------------------------
     definers: dict[str, list[str]] = defaultdict(list)
     for source in order:
         for name, kind in objects[source].defined.items():
-            if kind != "common" and name not in objects[source].weak:
+            if kind != "common" and name not in objects[source].weak and name not in port:
                 definers[name].append(source)
     final_name: dict[tuple[str, str], str] = {}   # (source, defined name) -> native name
 
@@ -247,10 +288,14 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
     defined_final = set(final_name.values())
     for source in order:   # common symbols and weak definitions stay as they are
         for name, kind in objects[source].defined.items():
-            if (source, name) not in final_name:
+            if (source, name) not in final_name and name not in port:
                 defined_final.add(name)
 
+    defined_final |= set(port)
     canon: dict[tuple[str, int], str] = {}
+    for name, where in port.items():
+        if where is not None:
+            canon.setdefault(where, name)
     for source in order:
         u = units[source]
         defined = objects[source].defined
@@ -441,6 +486,26 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
                                                "unknown name")
             wanted[name][source] = target
 
+    # the port's references to game names (HAL C naming a game global or routine)
+    for name, called in sorted((port_wants or {}).items()):
+        if name in defined_final or name in host or name in wanted:
+            continue
+        hits = index.get(name, [])
+        hit = next((h for m in ("arm9", "itcm", "dtcm") for h in hits if h[0] == m), None)
+        if hit is None and len(set(hits)) == 1:
+            hit = hits[0]
+        if hit is None:
+            m = SUFFIX_RE.search(name)
+            if m:
+                for mod in ("arm9", "itcm", "dtcm"):
+                    if int(m.group(1), 16) in modules.get(mod, Module(mod)).symbols:
+                        hit = (mod, int(m.group(1), 16))
+                        break
+        if hit is None:
+            res.problems.append(f"port: {name} names nothing in the game")
+            continue
+        wanted[name]["<port>"] = target_name(hit[0], hit[1], called, name)
+
     for name, per_source in wanted.items():
         targets = set(per_source.values())
         if targets == {name}:
@@ -451,7 +516,7 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
             res.aliases[name] = targets.pop()
             continue
         for source, target in per_source.items():
-            if target == name:
+            if target == name or source == "<port>":
                 continue
             if "+" in target:
                 # objcopy cannot rename to an expression: give it a name of its own
@@ -460,7 +525,25 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
                 target = alias
             rename(source, name, target)
     for name, address in res.absolutes.items():
-        res.aliases[name] = f"{address:#010x}"
+        res.aliases[name] = host_storage(address) or f"{address:#010x}"
+
+    # data of placed modules: the object's definition becomes the initial image
+    # (khr_init_<name>), the name an alias into the runtime's storage
+    for source in order:
+        u = units[source]
+        if u.kind != "data" or u.module not in PLACED:
+            continue
+        array, base = PLACED[u.module]
+        for name, kind in objects[source].defined.items():
+            m = SUFFIX_RE.search(name)
+            final = final_name.get((source, name), name)
+            if not m or kind not in ("object", "common") or final != name:
+                continue
+            address = int(m.group(1), 16)
+            init = f"khr_init_{name}"
+            rename(source, name, init)
+            res.aliases[name] = f"{array} + {address - base:#x}"
+            res.placed.append((name, init, address - base, objects[source].sizes.get(name, 0)))
     return res
 
 
@@ -493,7 +576,28 @@ def stubs_c(res: Resolution) -> str:
             out.append(f'void {name}(void) {{ khr_stub_hit("{shown}", "{s.module}", {where}); }}')
         else:
             out.append(f"unsigned char {name}[{s.size}] __attribute__((aligned(32)));")
+    return "\n".join(out) + "\n" + placed_c(res)
+
+
+def placed_c(res: Resolution) -> str:
+    """The start-up copy of placed modules' initial data into the runtime's storage."""
+    out = ["", "/* Placed modules (DTCM, ITCM): initial images copied to khr_hw.h storage. */"]
+    for name, init, _, _ in res.placed:
+        out.append(f"extern unsigned char {init}[];")
+    out.append("extern unsigned char khr_hw_dtcm[], khr_hw_itcm[];")
+    out.append("void khr_placed_init(void)")
+    out.append("{")
+    out.append("    unsigned int i;")
+    for name, init, off, size in res.placed:
+        array = next(a for a, base in PLACED.values() if name and a in _alias_target(res, name))
+        out.append(f"    for (i = 0; i < {size}u; i++) {array}[{off:#x} + i] = {init}[i];"
+                   f"  /* {name} */")
+    out.append("}")
     return "\n".join(out) + "\n"
+
+
+def _alias_target(res: Resolution, name: str) -> str:
+    return res.aliases.get(name, "")
 
 
 def aliases_ld(res: Resolution) -> str:
@@ -516,20 +620,63 @@ def report(res: Resolution, units: dict[str, Unit], compiled: int) -> dict:
         "left_to_host": {k: len(v) for k, v in sorted(res.left_to_host.items())},
         "interior": res.interior,
         "problems": res.problems,
+        "overridden_by_port": res.overridden,
+        "placed": [{"name": n, "offset": o, "size": z} for n, _, o, z in res.placed],
         "stub_list": [asdict(s) for _, s in sorted(res.stubs.items())],
     }
 
 
+def port_names(root: Path, modules: dict[str, Module], units: dict[str, Unit],
+               port_objects: list[str]) -> tuple[dict[str, tuple[str, int] | None],
+                                                 dict[str, bool]]:
+    """Names the port's objects define, each mapped to the game routine it stands
+    for: an asm unit's or C unit's `source_symbol` (or dsd name) gives its
+    (module, address); other names are the port's own (None)."""
+    by_symbol: dict[str, tuple[str, int]] = {}
+    for m, mod in modules.items():
+        for sym in mod.symbols.values():
+            by_symbol.setdefault(sym.name, (m, sym.address))
+    for u in units.values():
+        if u.kind == "c" and u.address is not None and u.source_symbol:
+            by_symbol[u.source_symbol] = (u.module, u.address)
+    path = root / "asm_matches.json"
+    if path.is_file():
+        for e in json.loads(path.read_text(encoding="utf-8")).get("matches", []):
+            sym = next((s for s in modules[e["module"]].symbols.values()
+                        if s.name == e["symbol"]), None) if e["module"] in modules else None
+            if sym and e.get("source_symbol"):
+                by_symbol[e["source_symbol"]] = (e["module"], sym.address)
+    names: dict[str, tuple[str, int] | None] = {}
+    wants: dict[str, bool] = {}
+    for obj in port_objects:
+        syms = elf32.read(Path(obj).read_bytes())
+        for name in syms.defined:
+            if name not in syms.weak:
+                names[name] = by_symbol.get(name)
+        for name, called in syms.undefined.items():
+            wants[name] = wants.get(name, False) or called
+    return names, {n: c for n, c in wants.items() if n not in names}
+
+
 def run(root: Path, objects: list[str], out_dir: Path, host_libs: list[Path],
-        objcopy: str = "objcopy") -> dict:
+        objcopy: str = "objcopy", port_objects: list[str] | None = None,
+        fills: list | None = None) -> dict:
     modules = load_modules(root)
     units = load_units(root, modules)
+    for fill in fills or []:   # gap fills stand as the C unit at their address
+        sym = next((s for s in modules[fill.module].symbols.values() if s.name == fill.symbol),
+                   None)
+        if sym is None:
+            raise ToolError(f"gap fill: no {fill.symbol} in {fill.module}")
+        units[fill.source] = Unit(fill.source, fill.module, "c", fill.symbol, fill.source_symbol,
+                                  sym.address, sym.size, 0, dict(fill.bindings))
     mapping = map_objects(objects, set(units))
     unmapped = [o for o in objects if o not in mapping.values()]
     if unmapped:
         raise ToolError(f"objects with no registered source: {unmapped[:5]}")
     syms = {s: elf32.read(Path(o).read_bytes()) for s, o in mapping.items()}
-    res = resolve(modules, units, syms, host_symbols(host_libs))
+    port, port_wants = port_names(root, modules, units, port_objects or [])
+    res = resolve(modules, units, syms, host_symbols(host_libs), port, port_wants)
     label_stubs(root, modules, res)
     out_dir = Path(out_dir)
     renamed_dir = out_dir / "renamed"
@@ -566,6 +713,9 @@ def run(root: Path, objects: list[str], out_dir: Path, host_libs: list[Path],
     _write(out_dir / "objects.rsp", "".join(f'"{o}"\n' for o in final_objects))
     rep = report(res, units, len(mapping))
     _write(out_dir / "link_report.json", json.dumps(rep, indent=1) + "\n")
+    # always touched: the executable relinks whenever an object changed, even when
+    # the lists above came out the same
+    (out_dir / "link.stamp").write_text(f"{len(final_objects)}\n", encoding="utf-8")
     return rep
 
 
