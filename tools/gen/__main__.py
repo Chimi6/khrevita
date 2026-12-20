@@ -8,7 +8,7 @@ from pathlib import Path
 
 from collections import Counter
 
-from . import decomp, gaps, hwaddr, inventory, survey, units
+from . import cmake, decomp, gaps, hwaddr, inventory, link, patches, survey, units
 
 DEFAULT_BUILD = decomp.REPO_ROOT / "build" / "gen"
 
@@ -100,6 +100,37 @@ def cmd_hwaddr(args) -> None:
     print(f"wrote {path}")
 
 
+PATCH_DIR = decomp.REPO_ROOT / "port" / "patches"
+
+
+def cmd_cmake(args) -> None:
+    inv = inventory.load(args.decomp)
+    unit_list = units.build_list(inv)
+    survey_map = cmake.read_survey(args.survey or args.build / "compile_survey.json")
+    p = cmake.plan(unit_list, survey_map, patches.load_dir(PATCH_DIR), cxx=args.cxx)
+    if p.missing_patches:
+        raise decomp.ToolError("codewarrior-syntax units with no patch in port/patches: "
+                               + ", ".join(p.missing_patches))
+    path = cmake.write(cmake.render(p, decomp.REPO_ROOT), args.build)
+    print(f"{len(p.sources):,} units ({len(p.permissive)} permissive, {len(p.patched)} patched), "
+          f"{len(p.skipped)} skipped; wrote {path}")
+
+
+def cmd_patch(args) -> None:
+    root = decomp.find(args.decomp)
+    patches.apply_file(args.patch, root, args.out)
+
+
+def cmd_link(args) -> None:
+    root = decomp.find(args.decomp)
+    objects = [line.strip() for line in args.objects.read_text().splitlines() if line.strip()]
+    rep = link.run(root, objects, args.out, args.host_lib or [], args.objcopy)
+    print(f"linked units {rep['units_linked']:,}; stubs {rep['stubs']['functions']:,} functions, "
+          f"{rep['stubs']['data']:,} data; duplicates {len(rep['duplicates'])}; "
+          f"aliases {rep['aliases']:,}; renamed objects {rep['renamed_objects']:,}; "
+          f"absolutes {rep['absolutes']}; problems {len(rep['problems'])}")
+
+
 COMMANDS = {
     "inventory": (cmd_inventory, "per-module function counts and code bytes"),
     "gaps": (cmd_gaps, "write build/gen/gaps.json: what lacks C, by code bytes"),
@@ -107,6 +138,9 @@ COMMANDS = {
     "units": (cmd_units, "write build/gen/units.json: C and data sources per module"),
     "survey": (cmd_survey, "compile every unit natively; write build/gen/compile_survey.json"),
     "hwaddr": (cmd_hwaddr, "write build/gen/hwaddr.json: fixed DS addresses used as pointers"),
+    "cmake": (cmd_cmake, "write build/gen/game_units.cmake: the native build's file list"),
+    "patch": (cmd_patch, "apply one port/patches file to a copy of its decomp source"),
+    "link": (cmd_link, "resolve symbols of compiled objects: stubs, aliases, renames"),
 }
 
 
@@ -123,6 +157,17 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name, help=help_text, parents=[common])
         if name == "survey":
             p.add_argument("--jobs", type=int, default=None)
+        elif name == "cmake":
+            p.add_argument("--survey", type=Path, default=None)
+            p.add_argument("--cxx", action="store_true", help="compile the .cpp units too")
+        elif name == "patch":
+            p.add_argument("patch", type=Path)
+            p.add_argument("out", type=Path)
+        elif name == "link":
+            p.add_argument("--objects", type=Path, required=True, help="file listing objects")
+            p.add_argument("--out", type=Path, required=True)
+            p.add_argument("--host-lib", type=Path, action="append")
+            p.add_argument("--objcopy", default="objcopy")
     args = parser.parse_args(argv)
     args.decomp = getattr(args, "decomp", None)
     args.build = getattr(args, "build", DEFAULT_BUILD)

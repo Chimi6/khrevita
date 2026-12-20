@@ -1,0 +1,141 @@
+import shutil
+import subprocess
+
+import pytest
+
+from tools.gen import elf32, link
+from tools.gen.elf32 import ObjectSymbols
+from tools.gen.link import DsdSymbol, Module, Unit
+
+
+def modules():
+    arm9 = Module("arm9", spans=[("code", 0x02000000, 0x02001000),
+                                 ("bss", 0x02001000, 0x02002000)])
+    for name, kind, addr, size in [("func_02000000", "function", 0x02000000, 0x40),
+                                   ("func_02000040", "function", 0x02000040, 0x40),
+                                   ("func_02000080", "function", 0x02000080, 0x40),
+                                   ("data_02001000", "bss", 0x02001000, 0),
+                                   ("data_02001100", "bss", 0x02001100, 0)]:
+        arm9.symbols[addr] = DsdSymbol(name, kind, addr, size)
+    ov0 = Module("ov000", spans=[("code", 0x02100000, 0x02100100)])
+    ov0.symbols[0x02100000] = DsdSymbol("func_ov000_02100000", "function", 0x02100000, 0x40)
+    ov1 = Module("ov001", spans=[("code", 0x02100000, 0x02100100)])
+    ov1.symbols[0x02100000] = DsdSymbol("func_ov001_02100000", "function", 0x02100000, 0x40)
+    return {"arm9": arm9, "ov000": ov0, "ov001": ov1}
+
+
+def obj(defined=(), undefined=(), called=()):
+    o = ObjectSymbols()
+    for name in defined:
+        o.defined[name] = "func"
+        o.sizes[name] = 4
+    for name in undefined:
+        o.undefined[name] = name in called
+    return o
+
+
+def c_unit(source, module, symbol, source_symbol, address, bindings=None):
+    return Unit(source, module, "c", symbol, source_symbol, address, 0x40, 0, bindings or {})
+
+
+def test_bound_name_becomes_alias_to_the_definition():
+    units = {"a.c": c_unit("a.c", "arm9", "func_02000000", "First_02000000", 0x02000000),
+             "b.c": c_unit("b.c", "arm9", "func_02000040", "Second_02000040", 0x02000040,
+                           {"First": 0x02000001})}
+    objs = {"a.c": obj(["First_02000000"]), "b.c": obj(["Second_02000040"], ["First"], ["First"])}
+    res = link.resolve(modules(), units, objs, set())
+    assert res.aliases == {"First": "First_02000000"}
+    assert not res.renames and not res.stubs
+
+
+def test_missing_function_and_data_become_stubs():
+    units = {"b.c": c_unit("b.c", "arm9", "func_02000040", "Second_02000040", 0x02000040,
+                           {"Helper": 0x02000080, "gBuf": 0x02001000})}
+    objs = {"b.c": obj(["Second_02000040"], ["Helper", "gBuf"], ["Helper"])}
+    res = link.resolve(modules(), units, objs, set())
+    assert res.stubs["func_02000080"].kind == "func"
+    assert res.stubs["data_02001000"].kind == "data"
+    assert res.stubs["data_02001000"].size == 0x100   # gap to the next DS symbol
+    assert res.aliases["Helper"] == "func_02000080"
+    text = link.stubs_c(res)
+    assert 'khr_stub_hit("func_02000080", "arm9", 0x02000080u)' in text
+    assert "unsigned char data_02001000[256]" in text
+
+
+def test_overlay_duplicates_are_renamed_and_references_follow():
+    units = {"x.c": c_unit("x.c", "ov000", "func_ov000_02100000", "Same_02100000", 0x02100000),
+             "y.c": c_unit("y.c", "ov001", "func_ov001_02100000", "Same_02100000", 0x02100000),
+             "z.c": c_unit("z.c", "ov001", "func_02000000", "Caller_02000000", None,
+                           {"Same_02100000": 0x02100000})}
+    objs = {"x.c": obj(["Same_02100000"]), "y.c": obj(["Same_02100000"]),
+            "z.c": obj(["Caller_02000000"], ["Same_02100000"], ["Same_02100000"])}
+    res = link.resolve(modules(), units, objs, set())
+    assert res.renames["y.c"] == {"Same_02100000": "Same_02100000__ov001"}
+    assert res.renames["z.c"] == {"Same_02100000": "Same_02100000__ov001"}
+    assert [d["name"] for d in res.duplicates] == ["Same_02100000"]
+
+
+def test_same_module_duplicates_are_weakened():
+    units = {"p.c": c_unit("p.c", "arm9", "func_02000000", "P_02000000", 0x02000000),
+             "q.c": c_unit("q.c", "arm9", "func_02000040", "Q_02000040", 0x02000040)}
+    objs = {"p.c": obj(["P_02000000", "sShared"]), "q.c": obj(["Q_02000040", "sShared"])}
+    res = link.resolve(modules(), units, objs, set())
+    assert "sShared" in res.weaken["q.c"] and "p.c" not in res.weaken
+    assert "q.c" not in res.renames
+
+
+def test_host_names_are_renamed_and_never_aliased():
+    units = {"m.c": c_unit("m.c", "arm9", "func_02000000", "main", 0x02000000),
+             "s.c": c_unit("s.c", "arm9", "func_02000040", "strlen_02000040", 0x02000040),
+             "u.c": c_unit("u.c", "arm9", "func_02000080", "User_02000080", 0x02000080,
+                           {"strlen": 0x02000040})}
+    objs = {"m.c": obj(["main"]), "s.c": obj(["strlen_02000040"]),
+            "u.c": obj(["User_02000080"], ["strlen", "memcpy"], ["strlen", "memcpy"])}
+    res = link.resolve(modules(), units, objs, {"strlen", "memcpy"} | link.RESERVED_HOST)
+    assert res.renames["m.c"] == {"main": "khr_game_main"}
+    assert res.renames["u.c"] == {"strlen": "strlen_02000040"}   # not an alias
+    assert "strlen" not in res.aliases
+    assert res.left_to_host == {"memcpy": ["u.c"]}
+
+
+def test_absolute_addresses_get_absolute_symbols():
+    units = {"b.c": c_unit("b.c", "arm9", "func_02000040", "B_02000040", 0x02000040,
+                           {"REG_X": 0x04000208})}
+    objs = {"b.c": obj(["B_02000040"], ["REG_X"])}
+    res = link.resolve(modules(), units, objs, set())
+    assert res.aliases["abs_04000208"] == "0x04000208"
+    assert res.aliases["REG_X"] == "abs_04000208"
+
+
+def test_unbound_reference_resolves_by_name_in_own_module_first():
+    data = Unit("d.c", "ov001", "data", address=0x02100080, end=0x02100090)
+    units = {"d.c": data,
+             "x.c": c_unit("x.c", "ov000", "func_ov000_02100000", "func_ov000_02100000", 0x02100000)}
+    objs = {"d.c": obj([], ["func_ov001_02100000"]), "x.c": obj(["func_ov000_02100000"])}
+    res = link.resolve(modules(), units, objs, set())
+    assert "func_ov001_02100000" in res.stubs
+    assert res.stubs["func_ov001_02100000"].module == "ov001"
+
+
+def test_map_objects_by_path_tail():
+    objects = ["/b/CMakeFiles/game.dir/external/kh/src/arm9/a.c.o",
+               "/b/CMakeFiles/game.dir/patched/src/ov001/src/x.c.o"]
+    mapping = link.map_objects(objects, {"src/arm9/a.c", "src/ov001/src/x.c"})
+    assert mapping == {"src/arm9/a.c": objects[0], "src/ov001/src/x.c": objects[1]}
+
+
+@pytest.mark.skipif(shutil.which("gcc") is None, reason="needs gcc")
+def test_elf_reader_on_a_real_object(tmp_path):
+    src = tmp_path / "t.c"
+    src.write_text("extern int gData; extern void callee(void);\n"
+                   "int defined_var = 1; int common_var;\n"
+                   "void f(void) { callee(); gData = 2; }\n")
+    out = tmp_path / "t.o"
+    proc = subprocess.run(["gcc", "-m32", "-fcommon", "-fno-pie", "-O2", "-c", str(src),
+                           "-o", str(out)], capture_output=True)
+    if proc.returncode:
+        pytest.skip("gcc -m32 not available")
+    syms = elf32.read(out.read_bytes())
+    assert syms.defined["f"] == "func" and syms.defined["defined_var"] == "object"
+    assert syms.defined["common_var"] == "common"
+    assert syms.undefined == {"callee": True, "gData": False}

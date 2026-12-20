@@ -1,0 +1,574 @@
+"""Symbol resolution for the native link: renames, aliases, stubs and a report.
+
+Game units name each other by DS-address-suffixed names that need not agree: one
+unit calls `OS_DisableIrqMask` while the unit at that address defines
+`OS_DisableIrqMask_02001f8c`. Each C unit's `bindings` (matches.json) give the DS
+address behind every external name, so a reference resolves to the native name
+defined at that (module, address). The rules, in order:
+
+1. Canonical names. At each (module, address) the name an object defines wins:
+   a C unit's `source_symbol`, or a data unit's global whose name ends in that
+   address. Elsewhere the dsd name from `symbols.txt` is used, and becomes a stub.
+2. Duplicate definitions (one global defined by two objects): the object in the
+   earliest module (arm9, itcm, dtcm, ov000...) keeps the name; the others are
+   renamed `<name>__<module>` in their own object. A name a host library defines
+   (libc, libm, SDL2, or `main`) is renamed `khr_game_<name>` so the game never
+   interposes on the host.
+3. The owner of a bound address: the module the DS relocations inside the
+   referencing function name for that target; else the referencing module, arm9,
+   itcm or dtcm if one has a symbol there; else the module whose range holds it;
+   else the address is absolute (I/O, BIOS) and gets an `abs_<address>` symbol.
+4. A reference without a binding (data units, compiler helpers) keeps its name if
+   an object defines it or a host library does; else it is looked up by name in the
+   dsd symbols and matched C names (own module first, then arm9, itcm, dtcm).
+5. A reference named differently from its target becomes a linker alias
+   (`name = target;`) when no object defines the name, no host library does and
+   every reference agrees on the target; otherwise it is renamed in the referring
+   object with objcopy.
+6. Targets nothing defines become stubs: functions log their name, module and DS
+   address once and abort; data gets zeroed placeholder storage sized to the gap
+   before the next DS symbol (at most 1 MiB, at least 4 bytes).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from collections import defaultdict
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from . import elf32
+from .decomp import ToolError
+
+CONFIG = Path("config/bk9e/arm9")
+SYMBOL_RE = re.compile(r"^(\S+) kind:(\w+)(?:\(([^)]*(?:\([^)]*\))?[^)]*)\))? addr:0x([0-9a-f]+)")
+SPAN_RE = re.compile(r"^\s*(\S+)\s+start:0x([0-9a-f]+) end:0x([0-9a-f]+) kind:(\w+)", re.M)
+RELOC_RE = re.compile(r"^from:0x([0-9a-f]+) kind:\S+ to:0x([0-9a-f]+)(?: add:\S+)? module:(\S+)")
+SUFFIX_RE = re.compile(r"_([0-9a-f]{8})$")
+RESERVED_HOST = {"main", "_start", "_init", "_fini", "environ", "errno"}
+DATA_STUB_MAX = 1 << 20
+DATA_STUB_DEFAULT = 4096
+
+
+@dataclass
+class DsdSymbol:
+    name: str
+    kind: str      # function, data, bss, label
+    address: int
+    size: int      # 0 when symbols.txt has none
+
+
+@dataclass
+class Module:
+    name: str
+    symbols: dict[int, DsdSymbol] = field(default_factory=dict)
+    spans: list[tuple[str, int, int]] = field(default_factory=list)   # (kind, start, end)
+    relocs: dict[int, tuple[int, str]] = field(default_factory=dict)  # from -> (to, module text)
+
+    def range(self) -> tuple[int, int]:
+        if not self.spans:
+            return (0, 0)
+        return (min(s for _, s, _ in self.spans), max(e for _, _, e in self.spans))
+
+    def span_of(self, address: int) -> tuple[str, int, int] | None:
+        return next((s for s in self.spans if s[1] <= address < s[2]), None)
+
+
+@dataclass
+class Unit:
+    source: str
+    module: str
+    kind: str                      # "c" or "data"
+    symbol: str = ""               # dsd name (C units)
+    source_symbol: str = ""
+    address: int | None = None     # C: function start; data: section start
+    size: int = 0
+    end: int = 0
+    bindings: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass
+class Stub:
+    name: str
+    kind: str          # "func" or "data"
+    module: str
+    address: int | None
+    size: int
+    reason: str
+    label: str = ""    # readable name from asm_matches.json, when the decomp has one
+
+
+@dataclass
+class Resolution:
+    renames: dict[str, dict[str, str]] = field(default_factory=dict)   # source -> {old: new}
+    weaken: dict[str, set[str]] = field(default_factory=dict)          # source -> names
+    aliases: dict[str, str] = field(default_factory=dict)              # name -> target expr
+    stubs: dict[str, Stub] = field(default_factory=dict)
+    duplicates: list[dict] = field(default_factory=list)
+    host_renamed: dict[str, str] = field(default_factory=dict)          # "source:name" -> new
+    left_to_host: dict[str, list[str]] = field(default_factory=dict)    # name -> sources
+    absolutes: dict[str, int] = field(default_factory=dict)
+    interior: list[str] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
+
+
+def module_order(name: str) -> tuple:
+    return ({"arm9": 0, "itcm": 1, "dtcm": 2}.get(name, 3), name)
+
+
+def _module_dir(root: Path, name: str) -> Path:
+    base = root / CONFIG
+    return base if name == "arm9" else base / name if name in ("itcm", "dtcm") \
+        else base / "overlays" / name
+
+
+def _read(path: Path) -> str:
+    return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+
+def load_modules(root: Path) -> dict[str, Module]:
+    base = root / CONFIG
+    names = ["arm9"] + [n for n in ("itcm", "dtcm") if (base / n).is_dir()]
+    if (base / "overlays").is_dir():
+        names += sorted(p.name for p in (base / "overlays").iterdir()
+                        if re.fullmatch(r"ov\d{3}", p.name))
+    modules = {}
+    for name in names:
+        d = _module_dir(root, name)
+        m = Module(name)
+        for line in _read(d / "symbols.txt").splitlines():
+            found = SYMBOL_RE.match(line)
+            if not found or found.group(2) == "label":
+                continue
+            size = re.search(r"size=0x([0-9a-f]+)", found.group(3) or "")
+            address = int(found.group(4), 16)
+            m.symbols.setdefault(address, DsdSymbol(found.group(1), found.group(2), address,
+                                                    int(size.group(1), 16) if size else 0))
+        header = _read(d / "delinks.txt").split("\n\n", 1)[0]
+        m.spans = [(kind, int(a, 16), int(b, 16)) for _, a, b, kind in SPAN_RE.findall(header)]
+        for line in _read(d / "relocs.txt").splitlines():
+            found = RELOC_RE.match(line)
+            if found:
+                m.relocs[int(found.group(1), 16)] = (int(found.group(2), 16), found.group(3))
+        modules[name] = m
+    return modules
+
+
+def load_units(root: Path, modules: dict[str, Module]) -> dict[str, Unit]:
+    def js(name):
+        path = root / name
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+    by_name = {(m, s.name): s for m, mod in modules.items() for s in mod.symbols.values()}
+    units = {}
+    for e in js("matches.json").get("matches", []):
+        if e.get("language") not in ("c", "cpp"):
+            continue
+        sym = by_name.get((e["module"], e["symbol"]))
+        units[e["source"]] = Unit(
+            e["source"], e["module"], "c", e["symbol"], e.get("source_symbol", ""),
+            sym.address if sym else None, sym.size if sym else 0, 0,
+            {k: int(v, 0) if isinstance(v, str) else int(v)
+             for k, v in e.get("bindings", {}).items()})
+    for e in js("data_matches.json").get("data", []):
+        units[e["source"]] = Unit(e["source"], e["module"], "data", address=int(e["start"], 16),
+                                  end=int(e["end"], 16))
+    return units
+
+
+def map_objects(objects: list[str], sources: set[str]) -> dict[str, str]:
+    """source -> object path, matching each object path's tail to a source path."""
+    result = {}
+    for obj in objects:
+        p = obj.replace("\\", "/")
+        stem = p[:-2] if p.endswith(".o") else p[:-4] if p.endswith(".obj") else p
+        idx = stem.rfind("/src/")
+        while idx >= 0:
+            if stem[idx + 1:] in sources:
+                result[stem[idx + 1:]] = obj
+                break
+            idx = stem.rfind("/src/", 0, idx)
+    return result
+
+
+def host_symbols(libraries: list[Path]) -> set[str]:
+    names = set(RESERVED_HOST)
+    for lib in libraries:
+        syms = elf32.read(Path(lib).read_bytes(), elf32.SHT_DYNSYM)
+        names.update(syms.defined)
+    return names
+
+
+def resolve(modules: dict[str, Module], units: dict[str, Unit],
+            objects: dict[str, elf32.ObjectSymbols], host: set[str]) -> Resolution:
+    res = Resolution()
+    order = sorted(objects, key=lambda s: (module_order(units[s].module), s))
+
+    # --- definitions ----------------------------------------------------------
+    definers: dict[str, list[str]] = defaultdict(list)
+    for source in order:
+        for name, kind in objects[source].defined.items():
+            if kind != "common" and name not in objects[source].weak:
+                definers[name].append(source)
+    final_name: dict[tuple[str, str], str] = {}   # (source, defined name) -> native name
+
+    def rename(source: str, old: str, new: str) -> None:
+        if old != new:
+            res.renames.setdefault(source, {})[old] = new
+
+    for name, sources in definers.items():
+        first_module = units[sources[0]].module
+        seen_modules: set[str] = set()
+        for source in sources:
+            module = units[source].module
+            new = name
+            if name in host:
+                new = f"khr_game_{name}"
+                res.host_renamed[f"{source}:{name}"] = new
+            if module != first_module:
+                new = f"{new}__{module}"
+            if module in seen_modules:
+                # a second definition in one module is the same DS object (library
+                # sources the decomp repeats per function): it yields to the first
+                res.weaken.setdefault(source, set()).update({name, new})
+            seen_modules.add(module)
+            final_name[(source, name)] = new
+            rename(source, name, new)
+        if len(sources) > 1:
+            res.duplicates.append({
+                "name": name, "kept": sources[0],
+                "renamed": {s: final_name[(s, name)] for s in sources[1:]
+                            if units[s].module != first_module},
+                "weakened": [s for s in sources[1:] if name in res.weaken.get(s, ())
+                             or final_name[(s, name)] in res.weaken.get(s, ())],
+                "modules": sorted({units[s].module for s in sources}, key=module_order)})
+    defined_final = set(final_name.values())
+    for source in order:   # common symbols and weak definitions stay as they are
+        for name, kind in objects[source].defined.items():
+            if (source, name) not in final_name:
+                defined_final.add(name)
+
+    canon: dict[tuple[str, int], str] = {}
+    for source in order:
+        u = units[source]
+        defined = objects[source].defined
+        if u.kind == "c" and u.address is not None and u.source_symbol in defined:
+            canon.setdefault((u.module, u.address), final_name.get((source, u.source_symbol),
+                                                                   u.source_symbol))
+        for name in defined:
+            m = SUFFIX_RE.search(name)
+            if not m:
+                continue
+            address = int(m.group(1), 16)
+            if u.kind == "data" and not (u.address <= address < u.end):
+                continue
+            if u.kind == "c" and name != u.source_symbol and address != u.address:
+                # an extra helper named for another address: only if the module agrees
+                if address not in modules[u.module].symbols:
+                    continue
+            canon.setdefault((u.module, address), final_name.get((source, name), name))
+
+    # data objects by module for interior addresses: (start, size, name)
+    data_ranges: dict[str, list[tuple[int, int, str]]] = defaultdict(list)
+    for source in order:
+        u = units[source]
+        if u.kind != "data":
+            continue
+        for name, kind in objects[source].defined.items():
+            m = SUFFIX_RE.search(name)
+            if m and kind in ("object", "common"):
+                data_ranges[u.module].append((int(m.group(1), 16), objects[source].sizes[name],
+                                              final_name.get((source, name), name)))
+
+    def interior(module: str, address: int) -> str | None:
+        for start, size, name in data_ranges.get(module, ()):
+            if start < address < start + size:
+                return f"{name} + {address - start:#x}"
+        return None
+
+    # name index for unbound references: name -> [(module, address)]
+    index: dict[str, list[tuple[str, int]]] = defaultdict(list)
+    for m, mod in modules.items():
+        for s in mod.symbols.values():
+            index[s.name].append((m, s.address))
+    for u in units.values():
+        if u.kind == "c" and u.address is not None and u.source_symbol:
+            index[u.source_symbol].append((u.module, u.address))
+
+    stub_names: dict[tuple[str, int], str] = {}
+    used_names = set(defined_final) | set(host)
+
+    def target_name(owner: str, address: int, called: bool, want: str) -> str:
+        """Native name at (owner, address), creating a stub if nothing defines it."""
+        mod = modules[owner]
+        for a in ((address, address & ~1) if address & 1 else (address,)):
+            if (owner, a) in canon:
+                return canon[(owner, a)]
+        a = address & ~1 if address & 1 and (address & ~1) in mod.symbols else address
+        if (owner, a) in stub_names:
+            return stub_names[(owner, a)]
+        sym = mod.symbols.get(a)
+        if sym is None and not called and not want.startswith("func_"):
+            inside = interior(owner, a)
+            if inside:
+                res.interior.append(f"{want} -> {owner}:{inside}")
+                return inside
+        base = sym.name if sym else (want if not SUFFIX_RE.search(want) else
+                                     f"{'func' if called else 'data'}_{owner}_{a:08x}")
+        name = base
+        if name in host:
+            name = f"khr_game_{name}"
+        if name in used_names:
+            name = f"{name}__{owner}"
+        used_names.add(name)
+        stub_names[(owner, a)] = name
+        if sym is not None:
+            kind = "func" if sym.kind == "function" else "data"
+            reason = "no C unit" if kind == "func" else "no data unit"
+        else:
+            kind = "func" if called else "data"
+            reason = "no DS symbol at this address"
+        size = 0
+        if kind == "data":
+            size = sym.size if sym and sym.size else 0
+            if not size:
+                span = mod.span_of(a)
+                later = [s for s in mod.symbols if s > a]
+                end = min(later) if later else (span[2] if span else a + DATA_STUB_DEFAULT)
+                if span:
+                    end = min(end, span[2])
+                size = end - a if end > a else DATA_STUB_DEFAULT
+            size = max(4, min(size, DATA_STUB_MAX))
+        res.stubs[name] = Stub(name, kind, owner, a, size, reason)
+        return name
+
+    ranges = {m: mod.range() for m, mod in modules.items()}
+
+    def reloc_hints(u: Unit, candidates: tuple[int, ...]) -> list[str]:
+        if u.kind != "c" or u.address is None or not u.size:
+            return []
+        mod = modules[u.module]
+        found = []
+        for site in range(u.address, u.address + u.size, 2):
+            r = mod.relocs.get(site)
+            if r and r[0] in candidates:
+                text = r[1]
+                if text == "main":
+                    found.append("arm9")
+                elif text in ("itcm", "dtcm"):
+                    found.append(text)
+                else:
+                    nums = re.findall(r"\d+", text)
+                    found += [f"ov{int(n):03d}" for n in nums if text.startswith("overlay")]
+        return [m for m in dict.fromkeys(found) if m in modules]
+
+    def owner_of(u: Unit, address: int) -> str | None:
+        candidates = (address, address & ~1) if address & 1 else (address,)
+        hints = reloc_hints(u, candidates)
+        known = lambda m: any((m, c) in canon or c in modules[m].symbols for c in candidates)
+        if hints:
+            good = [m for m in hints if known(m)]
+            return (good or hints)[0]
+        prefer = [u.module, "arm9", "itcm", "dtcm"]
+        for m in prefer:
+            if m in modules and known(m):
+                return m
+        for m in prefer:
+            if m in modules and ranges[m][0] <= address < ranges[m][1]:
+                return m
+        holders = [m for m, (lo, hi) in ranges.items() if lo <= address < hi]
+        if len(holders) == 1:
+            return holders[0]
+        if holders:
+            res.problems.append(f"{u.source}: {address:#010x} lies in several overlays "
+                                f"({', '.join(holders)}); took {holders[0]}")
+            return holders[0]
+        return None
+
+    # --- references ----------------------------------------------------------------
+    wanted: dict[str, dict[str, str]] = defaultdict(dict)   # name -> {source: target}
+    for source in order:
+        u = units[source]
+        syms = objects[source]
+        for name, called in syms.undefined.items():
+            target = None
+            if u.kind == "c" and name in u.bindings:
+                address = u.bindings[name]
+                owner = owner_of(u, address)
+                if owner is None:
+                    target = f"abs_{address:08x}"
+                    res.absolutes[target] = address
+                else:
+                    target = target_name(owner, address, called, name)
+            elif name in definers:
+                # unbound but defined: prefer a definer in this module, then the kept one
+                choices = definers[name]
+                pick = next((s for s in choices if units[s].module == u.module), choices[0])
+                target = final_name[(pick, name)]
+            elif name in defined_final:
+                target = name
+            elif name in host:
+                res.left_to_host.setdefault(name, []).append(source)
+                continue
+            else:
+                hits = index.get(name, [])
+                hit = None
+                for m in (u.module, "arm9", "itcm", "dtcm"):
+                    hit = next((h for h in hits if h[0] == m), None)
+                    if hit:
+                        break
+                if hit is None and len(set(hits)) == 1:
+                    hit = hits[0]
+                if hit is None and not hits:
+                    m = SUFFIX_RE.search(name)
+                    if m:
+                        owner = owner_of(u, int(m.group(1), 16))
+                        if owner:
+                            hit = (owner, int(m.group(1), 16))
+                if hit is not None:
+                    target = target_name(hit[0], hit[1], called, name)
+                else:
+                    if hits:
+                        res.problems.append(f"{source}: {name} is ambiguous between "
+                                            f"{', '.join(sorted({h[0] for h in hits}))}")
+                    target = name
+                    if name not in res.stubs and name not in defined_final:
+                        used_names.add(name)
+                        res.stubs[name] = Stub(name, "func" if called else "data", u.module,
+                                               None, 0 if called else DATA_STUB_DEFAULT,
+                                               "unknown name")
+            wanted[name][source] = target
+
+    for name, per_source in wanted.items():
+        targets = set(per_source.values())
+        if targets == {name}:
+            continue
+        can_alias = (len(targets) == 1 and name not in defined_final and name not in host
+                     and name not in res.stubs and name not in res.absolutes)
+        if can_alias:
+            res.aliases[name] = targets.pop()
+            continue
+        for source, target in per_source.items():
+            if target == name:
+                continue
+            if "+" in target:
+                # objcopy cannot rename to an expression: give it a name of its own
+                alias = "khr_at_" + re.sub(r"\W+", "_", target).strip("_")
+                res.aliases.setdefault(alias, target)
+                target = alias
+            rename(source, name, target)
+    for name, address in res.absolutes.items():
+        res.aliases[name] = f"{address:#010x}"
+    return res
+
+
+def label_stubs(root: Path, modules: dict[str, Module], res: Resolution) -> None:
+    """Mark stubs that stand for an original-assembly unit with the decomp's name."""
+    path = root / "asm_matches.json"
+    if not path.is_file():
+        return
+    names = {(e["module"], e["symbol"]): e.get("name", "")
+             for e in json.loads(path.read_text(encoding="utf-8")).get("matches", [])}
+    for stub in res.stubs.values():
+        sym = modules[stub.module].symbols.get(stub.address) if stub.address is not None else None
+        key = (stub.module, sym.name) if sym else None
+        if key in names:
+            stub.reason = "original assembly (needs HAL C)"
+            stub.label = names[key] if names[key] != sym.name else ""
+
+
+# --- outputs -------------------------------------------------------------------------
+
+def stubs_c(res: Resolution) -> str:
+    out = ["/* Generated by python3 -m tools.gen link. Do not edit. */",
+           "/* Functions: log once and abort. Data: zeroed placeholder storage. */",
+           '#include "stub_support.h"', ""]
+    for name in sorted(res.stubs):
+        s = res.stubs[name]
+        where = f"0x{s.address:08x}u" if s.address is not None else "0u"
+        if s.kind == "func":
+            shown = f"{name} ({s.label})" if s.label else name
+            out.append(f'void {name}(void) {{ khr_stub_hit("{shown}", "{s.module}", {where}); }}')
+        else:
+            out.append(f"unsigned char {name}[{s.size}] __attribute__((aligned(32)));")
+    return "\n".join(out) + "\n"
+
+
+def aliases_ld(res: Resolution) -> str:
+    lines = ["/* Generated by python3 -m tools.gen link: names that mean another symbol. */"]
+    lines += [f"{name} = {target};" for name, target in sorted(res.aliases.items())]
+    return "\n".join(lines) + "\n"
+
+
+def report(res: Resolution, units: dict[str, Unit], compiled: int) -> dict:
+    stub_funcs = sum(s.kind == "func" for s in res.stubs.values())
+    return {
+        "units_linked": compiled,
+        "stubs": {"functions": stub_funcs, "data": len(res.stubs) - stub_funcs},
+        "renamed_objects": len(set(res.renames) | set(res.weaken)),
+        "renames": sum(len(v) for v in res.renames.values()),
+        "aliases": len(res.aliases),
+        "absolutes": len(res.absolutes),
+        "duplicates": res.duplicates,
+        "host_renamed": res.host_renamed,
+        "left_to_host": {k: len(v) for k, v in sorted(res.left_to_host.items())},
+        "interior": res.interior,
+        "problems": res.problems,
+        "stub_list": [asdict(s) for _, s in sorted(res.stubs.items())],
+    }
+
+
+def run(root: Path, objects: list[str], out_dir: Path, host_libs: list[Path],
+        objcopy: str = "objcopy") -> dict:
+    modules = load_modules(root)
+    units = load_units(root, modules)
+    mapping = map_objects(objects, set(units))
+    unmapped = [o for o in objects if o not in mapping.values()]
+    if unmapped:
+        raise ToolError(f"objects with no registered source: {unmapped[:5]}")
+    syms = {s: elf32.read(Path(o).read_bytes()) for s, o in mapping.items()}
+    res = resolve(modules, units, syms, host_symbols(host_libs))
+    label_stubs(root, modules, res)
+    out_dir = Path(out_dir)
+    renamed_dir = out_dir / "renamed"
+    renamed_dir.mkdir(parents=True, exist_ok=True)
+    keep = set()
+    final_objects = []
+    for source in sorted(mapping):
+        obj = mapping[source]
+        if source in res.renames or source in res.weaken:
+            stem = source.replace("/", "__")
+            new = renamed_dir / (stem + ".o")
+            symfile = renamed_dir / (stem + ".syms")
+            weakfile = renamed_dir / (stem + ".weak")
+            cmd = [objcopy]
+            if res.renames.get(source):
+                symfile.write_text("".join(f"{a} {b}\n"
+                                           for a, b in sorted(res.renames[source].items())))
+                cmd.append(f"--redefine-syms={symfile}")
+                keep.add(symfile.name)
+            if res.weaken.get(source):
+                # objcopy fails without a message on an empty list file
+                weakfile.write_text("".join(f"{n}\n" for n in sorted(res.weaken[source])))
+                cmd.append(f"--weaken-symbols={weakfile}")
+                keep.add(weakfile.name)
+            subprocess.run(cmd + [obj, str(new)], check=True)
+            keep.add(new.name)
+            obj = str(new)
+        final_objects.append(obj)
+    for stale in renamed_dir.iterdir():
+        if stale.name not in keep:
+            stale.unlink()
+    _write(out_dir / "stubs.c", stubs_c(res))
+    _write(out_dir / "aliases.ld", aliases_ld(res))
+    _write(out_dir / "objects.rsp", "".join(f'"{o}"\n' for o in final_objects))
+    rep = report(res, units, len(mapping))
+    _write(out_dir / "link_report.json", json.dumps(rep, indent=1) + "\n")
+    return rep
+
+
+def _write(path: Path, text: str) -> None:
+    if not path.is_file() or path.read_text(encoding="utf-8") != text:
+        path.write_text(text, encoding="utf-8")
