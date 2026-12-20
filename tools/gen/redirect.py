@@ -12,6 +12,8 @@ What is rewritten (the same sites `hwaddr.py` counts):
   `(vu16 *)KHR_HW(0x04000304)`, also `(vu16 *)(0x04001000 + 8)`;
 - a `#define NAME 0x...` (in the file or in a header) used right after a pointer
   cast: `(u16 *)NAME` becomes `(u16 *)KHR_HW(NAME)`;
+- in generated leaf units, `u32 valueN = 0x04001000U;` (any modelled region)
+  becomes `KHR_HW_U(...)`;
 - a bare shared-work-area or DTCM address used as a number (also in a
   `#define`) becomes `KHR_HW_U(0x02fffc40)` (the host address as an integer);
 - headers under `include/` that do either get a rewritten copy in an overlay
@@ -87,6 +89,9 @@ ADDEND_RE = re.compile(r"(?<=[(+?:])(\s*)(0[xX][0-9a-fA-F]{7,8})([uUlL]*)(?=\s*[
 
 BARE_RE = re.compile(r"(?<![\w.])(0[xX]0?2(?:[7f]ff|7e[0-3])[0-9a-fA-F]{3})([uUlL]*)(?!\w)")
 BARE_REGIONS = {"shared", "dtcm"}
+# generated leaf units hold an address in a local first: `u32 value0 = 0x4001000U;`
+LEAF_RE = re.compile(r"\bu32\s+value\d+\s*=\s*(0[xX]0?[4-7][0-9a-fA-F]{6})([uUlL]*)\s*;")
+MAIN_RE = re.compile(r"(?<![\w.])(0[xX]0?(?:2[0-9a-fA-F]{6}|1ff[89a-fA-F][0-9a-fA-F]{3}))([uUlL]*)(?!\w)")
 
 
 def _in_directive(text: str, pos: int) -> bool:
@@ -113,17 +118,32 @@ def _matching_paren(text: str, start: int) -> int:
 
 
 def rewrite(text: str, literal_macros: dict[str, int] | None = None,
-            hooks: bool = True) -> tuple[str, int]:
+            hooks: bool = True, symbols: dict[int, str] | None = None) -> tuple[str, int]:
     """(new text, number of sites rewritten). `literal_macros` are header
-    `#define NAME 0x...` values; the file's own are added."""
+    `#define NAME 0x...` values; the file's own are added. `symbols` (DS address ->
+    dsd name, for the unit's module and arm9) turns a main-RAM literal that is
+    exactly a global's address into that global's native address."""
     clean = strip_comments(text)
     local, _ = defines(text)
     literal = {**(literal_macros or {}), **local}
     literal.update(expression_defines(text, literal))
     edits: list[tuple[int, int, str]] = []
+    used: dict[str, str] = {}
+
+    def symbol_at(address: int) -> str | None:
+        if symbols and region(address) in ("mainram", "itcm"):
+            name = symbols.get(address)
+            if name:
+                used[name] = f"khr_sym_{name}"
+                return f"((unsigned int)khr_sym_{name})"
+        return None
+
     for m in CAST_LITERAL_RE.finditer(clean):
         address = int(m.group(1), 16)
-        if redirected(address):
+        sym = symbol_at(address)
+        if sym:
+            edits.append((m.start(1), m.end(2), sym))
+        elif redirected(address):
             macro = "KHR_HW_HOOK" if hooks and address in HOOKED else "KHR_HW"
             edits.append((m.start(1), m.end(2), f"{macro}({m.group(1)})"))
     for m in CAST_NAME_RE.finditer(clean):
@@ -150,6 +170,26 @@ def rewrite(text: str, literal_macros: dict[str, int] | None = None,
         if region(int(m.group(1), 16)) in BARE_REGIONS and not _in_directive(clean, m.start()):
             if not any(a <= m.start(1) < b for a, b, _ in edits):
                 edits.append((m.start(1), m.end(2), f"KHR_HW_U({m.group(1)})"))
+    # a main-RAM global's address held as a number (`u32 p = 0x2056f64U;`), in
+    # function code: the global's native address, through an asm-label alias so
+    # the file's own declaration of the name (any type) does not clash
+    for m in LEAF_RE.finditer(clean):
+        address = int(m.group(1), 16)
+        if redirected(address) and not any(a <= m.start(1) < b for a, b, _ in edits):
+            hook = hooks and address in HOOKED
+            edits.append((m.start(1), m.end(2),
+                          f"KHR_U(KHR_HW_HOOK({m.group(1)}))" if hook else f"KHR_HW_U({m.group(1)})"))
+    if symbols:
+        for m in MAIN_RE.finditer(clean):
+            address = int(m.group(1), 16)
+            name = symbols.get(address)
+            if (name is None or region(address) not in ("mainram", "itcm")
+                    or _in_directive(clean, m.start())):
+                continue
+            if any(a <= m.start(1) < b for a, b, _ in edits):
+                continue
+            used[name] = f"khr_sym_{name}"
+            edits.append((m.start(1), m.end(2), f"((unsigned int)khr_sym_{name})"))
     edits = sorted(set(edits))
     if not edits:
         return text, 0
@@ -163,6 +203,10 @@ def rewrite(text: str, literal_macros: dict[str, int] | None = None,
         pos = end
         applied += 1
     out.append(text[pos:])
+    if used:
+        decls = "".join(f'extern char {alias}[] __asm__("{name}");\n'
+                        for name, alias in sorted(used.items()))
+        out.insert(0, f"{decls}#line 1\n")
     return "".join(out), applied
 
 
@@ -205,15 +249,38 @@ def overlay_headers(include_dir: Path, out_dir: Path, literal: dict[str, int]) -
     return written
 
 
-def needs_rewrite(text: str, literal: dict[str, int]) -> bool:
-    return rewrite(text, literal)[1] > 0
+def needs_rewrite(text: str, literal: dict[str, int], symbols: dict[int, str] | None = None,
+                  data_unit: bool = False) -> bool:
+    return rewrite(text, literal, not data_unit, None if data_unit else symbols)[1] > 0
+
+
+def module_of(source: str) -> str:
+    """The module a decomp source belongs to, from its path (src/<module>/...)."""
+    parts = source.replace("\\", "/").split("/")
+    return parts[1] if len(parts) > 2 and parts[0] == "src" else "arm9"
+
+
+def symbol_table(all_symbols: dict[str, dict[int, str]], module: str) -> dict[int, str]:
+    """Data symbols a unit of `module` can name by address: its module's, then
+    arm9's and the ITCM's (always loaded)."""
+    table = dict(all_symbols.get("itcm", {}))
+    table.update(all_symbols.get("arm9", {}))
+    if module != "arm9":
+        table.update(all_symbols.get(module, {}))
+    return table
 
 
 def rewrite_file(src: Path, out: Path, macros_json: Path, original: str | None = None,
-                 data_unit: bool = False) -> int:
+                 data_unit: bool = False, symbols_json: Path | None = None,
+                 module: str = "arm9") -> int:
     literal = json.loads(Path(macros_json).read_text(encoding="utf-8"))
+    symbols = None
+    if symbols_json and not data_unit:
+        raw = json.loads(Path(symbols_json).read_text(encoding="utf-8"))
+        symbols = symbol_table({m: {int(a, 16): n for a, n in t.items()} for m, t in raw.items()},
+                               module)
     text = Path(src).read_text(encoding="utf-8-sig", errors="replace")
-    new, count = rewrite(text, literal, hooks=not data_unit)
+    new, count = rewrite(text, literal, hooks=not data_unit, symbols=symbols)
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     _write(Path(out), with_header(new, original or str(src)))
     return count

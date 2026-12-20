@@ -116,9 +116,18 @@ def cmd_cmake(args) -> None:
     redirect_dir.mkdir(parents=True, exist_ok=True)
     redirect._write(redirect_dir / "macros.json", json.dumps(literal, indent=0, sort_keys=True))
     headers = redirect.overlay_headers(inv.root / "include", redirect_dir / "include", literal)
+    # data symbols everywhere; ITCM functions too (their addresses are taken as
+    # numbers, e.g. the VBlank handler at 0x01ff8000)
+    all_symbols = {name: {a: s.name for a, s in mod.symbols.items()
+                          if s.kind in ("data", "bss") or (name == "itcm" and s.kind == "function")}
+                   for name, mod in link.load_modules(inv.root).items()}
+    redirect._write(redirect_dir / "symbols.json", json.dumps(
+        {m: {f"{a:08x}": n for a, n in sorted(t.items())} for m, t in all_symbols.items()},
+        indent=0))
     moved = {s for s in unit_list.all_sources()
-             if redirect.needs_rewrite((inv.root / s).read_text(encoding="utf-8",
-                                                                  errors="replace"), literal)}
+             if redirect.needs_rewrite(
+                 (inv.root / s).read_text(encoding="utf-8", errors="replace"), literal,
+                 redirect.symbol_table(all_symbols, redirect.module_of(s)), "/data/" in s)}
     p = cmake.plan(unit_list, survey_map, patches.load_dir(PATCH_DIR), cxx=args.cxx,
                    redirected=moved)
     if p.missing_patches:
@@ -131,7 +140,8 @@ def cmd_cmake(args) -> None:
 
 
 def cmd_redirect(args) -> None:
-    n = redirect.rewrite_file(args.input, args.out, args.macros, args.original, args.data_unit)
+    n = redirect.rewrite_file(args.input, args.out, args.macros, args.original, args.data_unit,
+                              args.symbols, args.module)
     if n == 0:
         print(f"note: no fixed DS addresses in {args.input}")
 
@@ -193,6 +203,8 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--macros", type=Path, required=True)
             p.add_argument("--original", default=None)
             p.add_argument("--data-unit", action="store_true")
+            p.add_argument("--symbols", type=Path, default=None)
+            p.add_argument("--module", default="arm9")
             p.add_argument("input", type=Path)
             p.add_argument("out", type=Path)
         elif name == "link":

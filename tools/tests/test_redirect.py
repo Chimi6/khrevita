@@ -84,3 +84,16 @@ def test_gapfill_entries(tmp_path):
                                      "source_symbol": "F"}]))
     with pytest.raises(ToolError):
         gapfill.load(manifest, tmp_path)
+
+
+def test_leaf_unit_local_address():
+    text, n = redirect.rewrite("u32 f(void) { u32 value0 = 0x4001000U; return *(u32 *)value0; }")
+    assert "u32 value0 = KHR_HW_U(0x4001000);" in text and n == 1
+    assert redirect.rewrite("x = y | 0x04000000;") == ("x = y | 0x04000000;", 0)
+
+
+def test_main_ram_symbol_address_becomes_the_global():
+    text, _ = redirect.rewrite("u32 f(void) { u32 v = 0x2056f64U; return v; }",
+                               symbols={0x02056f64: "data_02056f64"})
+    assert text.startswith('extern char khr_sym_data_02056f64[] __asm__("data_02056f64");')
+    assert "u32 v = ((unsigned int)khr_sym_data_02056f64);" in text

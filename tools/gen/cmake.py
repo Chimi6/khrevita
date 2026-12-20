@@ -67,6 +67,11 @@ def plan(units: UnitList, survey: dict[str, str], patches: dict[str, Patch],
     return result
 
 
+def _module_of(source: str) -> str:
+    parts = source.split("/")
+    return parts[1] if len(parts) > 2 and parts[0] == "src" else "arm9"
+
+
 def _q(text: str) -> str:
     return '"' + text.replace("\\", "/").replace('"', '\\"') + '"'
 
@@ -122,11 +127,12 @@ def render(p: Plan, repo_root: Path) -> str:
         out += [
             f"add_custom_command(OUTPUT {_q(path_of[source])}",
             f"  COMMAND ${{Python3_EXECUTABLE}} -m tools.gen redirect --macros"
-            f" ${{KHR_REDIRECT}}/macros.json --original {_q('${KHR_DECOMP}/' + source)}{data}"
+            f" ${{KHR_REDIRECT}}/macros.json --symbols ${{KHR_REDIRECT}}/symbols.json"
+            f" --module {_module_of(source)} --original {_q('${KHR_DECOMP}/' + source)}{data}"
             f" {_q(input_of[source])} {_q(path_of[source])}",
             f"  WORKING_DIRECTORY ${{KHR_ROOT}}",
             f"  DEPENDS {_q(input_of[source])} ${{KHR_ROOT}}/tools/gen/redirect.py"
-            f" ${{KHR_REDIRECT}}/macros.json",
+            f" ${{KHR_REDIRECT}}/macros.json ${{KHR_REDIRECT}}/symbols.json",
             f"  COMMENT {_q('Redirecting fixed addresses in ' + source)} VERBATIM)",
         ]
         if source not in p.patched:
