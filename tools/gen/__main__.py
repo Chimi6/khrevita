@@ -8,7 +8,7 @@ from pathlib import Path
 
 from collections import Counter
 
-from . import decomp, gaps, inventory, survey, units
+from . import decomp, gaps, hwaddr, inventory, survey, units
 
 DEFAULT_BUILD = decomp.REPO_ROOT / "build" / "gen"
 
@@ -84,12 +84,29 @@ def cmd_survey(args) -> None:
     print(f"wrote {args.build / 'compile_survey.json'}")
 
 
+def cmd_hwaddr(args) -> None:
+    inv = inventory.load(args.decomp)
+    unit_list = units.build_list(inv)
+    report = hwaddr.scan_tree(inv.root, unit_list.all_sources())
+    path = hwaddr.write(report, inv.commit, args.build)
+    print("uses per region (distinct addresses):")
+    for name, addresses in sorted(report.items(), key=lambda kv: -sum(map(len, kv[1].values()))):
+        print(f"  {name:8} {sum(map(len, addresses.values())):7,} ({len(addresses):,})")
+    print("most-used addresses:")
+    every = [(len(where), address, name) for name, addresses in report.items()
+             for address, where in addresses.items()]
+    for n, address, name in sorted(every, key=lambda t: (-t[0], t[1]))[:20]:
+        print(f"  {address} {name:8} {n:6,}")
+    print(f"wrote {path}")
+
+
 COMMANDS = {
     "inventory": (cmd_inventory, "per-module function counts and code bytes"),
     "gaps": (cmd_gaps, "write build/gen/gaps.json: what lacks C, by code bytes"),
     "summary": (cmd_summary, "per-module and per-kind gap totals from gaps.json"),
     "units": (cmd_units, "write build/gen/units.json: C and data sources per module"),
     "survey": (cmd_survey, "compile every unit natively; write build/gen/compile_survey.json"),
+    "hwaddr": (cmd_hwaddr, "write build/gen/hwaddr.json: fixed DS addresses used as pointers"),
 }
 
 
