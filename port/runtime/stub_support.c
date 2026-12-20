@@ -60,9 +60,15 @@ static void describe(const char *what, void *address)
         write(2, line, (size_t)len < sizeof line ? (size_t)len : sizeof line - 1);
 }
 
+int khr_div_fixup(void *ctx); /* host/linux/div_fixup.c */
+
 static void on_crash(int sig, siginfo_t *si, void *ctx)
 {
     ucontext_t *uc = ctx;
+    /* x86 division by zero: the DS's result, and on (port/host/linux/div_fixup.c) */
+    if (sig == SIGFPE && (si->si_code == FPE_INTDIV || si->si_code == FPE_INTOVF) &&
+        khr_div_fixup(ctx))
+        return;
     void *pc = 0;
     void *frames[48];
     int n;
