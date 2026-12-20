@@ -722,6 +722,11 @@ def port_names(root: Path, modules: dict[str, Module], units: dict[str, Unit],
         for name in syms.defined:
             if name not in syms.weak:
                 names[name] = by_symbol.get(name)
+                # an entry with no DS symbol (a second entry point of a routine)
+                # by the stub's own name, func_<module>_<address>
+                m = re.fullmatch(r"func_(arm9|itcm|dtcm|ov\d{3})_([0-9a-f]{8})", name)
+                if names[name] is None and m and m.group(1) in modules:
+                    names[name] = (m.group(1), int(m.group(2), 16))
         for name, called in syms.undefined.items():
             wants[name] = wants.get(name, False) or called
     # khr_* names are the port's own (some are generated with the stubs)

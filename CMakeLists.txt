@@ -51,6 +51,7 @@ set(KHR_PORT_SOURCES
   port/hal/bios.c
   port/hal/gx_mtx.c
   port/hal/mi_copy.c
+  port/hal/msl_rt.c
   port/hal/os_context.c
   port/hal/os_cpu.c
   port/hal/os_irq.c
