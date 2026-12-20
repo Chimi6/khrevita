@@ -1,0 +1,89 @@
+/* Interrupts and time. VBlank runs at the DS's 59.8261 Hz on the host clock:
+ * the ticks due are worked out from the elapsed time at each delivery point, so
+ * there is no timer thread and nothing runs behind the game's back. A tick
+ * raises VBlank (IF bit 0, when DISPSTAT enables it), advances the vblank
+ * counter the ARM7 keeps at 0x027ffc3c, and refreshes the ARM7's button word.
+ * The IRQ is then taken if IME, IE and the CPSR allow (hal/os_irq.c). */
+#include "khr_runtime.h"
+
+#include <SDL.h>
+
+#include "khr_hw.h"
+
+/* the ARM7 clock over 263 lines of 2130 cycles: 59.8261 Hz */
+#define VBLANK_HZ (33513982.0 / (263.0 * 2130.0))
+
+#define IO16(off) (*(volatile unsigned short *)(khr_hw_io + (off)))
+#define IO32(off) (*(volatile unsigned int *)(khr_hw_io + (off)))
+
+int khr_irq_take(void); /* hal/os_irq.c */
+
+static Uint64 start_count, frequency;
+static unsigned long long ticks_done;
+
+void khr_time_start(void)
+{
+    frequency = SDL_GetPerformanceFrequency();
+    start_count = SDL_GetPerformanceCounter();
+    ticks_done = 0;
+}
+
+static unsigned long long ticks_due(void)
+{
+    Uint64 elapsed = SDL_GetPerformanceCounter() - start_count;
+    return (unsigned long long)((double)elapsed / (double)frequency * VBLANK_HZ);
+}
+
+unsigned int khr_vblank_ticks(void)
+{
+    return (unsigned int)ticks_done;
+}
+
+void khr_irq_raise(unsigned int bits)
+{
+    IO32(0x214) |= bits;
+}
+
+void khr_irq_ack(unsigned int bits)
+{
+    IO32(0x214) &= ~bits;
+}
+
+static void vblank(unsigned long long count)
+{
+    volatile unsigned int *counter = (volatile unsigned int *)KHR_HW(0x027ffc3cu);
+    *counter += (unsigned int)count;
+    IO16(0x004) |= 1;   /* DISPSTAT: in VBlank */
+    IO16(0x006) = 192;  /* VCOUNT: first VBlank line */
+    if (IO16(0x004) & 0x0008)
+        khr_irq_raise(1);
+}
+
+void khr_irq_poll(void)
+{
+    unsigned long long due = ticks_due();
+    if (due > ticks_done) {
+        vblank(due - ticks_done);
+        ticks_done = due;
+    }
+    khr_irq_take();
+}
+
+void khr_irq_wait(void)
+{
+    unsigned long long due = ticks_due();
+    if (due <= ticks_done) {
+        /* sleep to the next tick */
+        Uint64 next = start_count + (Uint64)((double)(ticks_done + 1) / VBLANK_HZ *
+                                             (double)frequency) + 1;
+        Uint64 now = SDL_GetPerformanceCounter();
+        if (next > now) {
+            Uint32 ms = (Uint32)((next - now) * 1000 / frequency);
+            if (ms)
+                SDL_Delay(ms);
+            while (SDL_GetPerformanceCounter() < next)
+                ;
+        }
+    }
+    khr_irq_poll();
+}

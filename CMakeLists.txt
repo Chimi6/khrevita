@@ -14,6 +14,7 @@ set(KHR_DECOMP ${KHR_ROOT}/external/kh-recoded-decomp CACHE PATH "decomp checkou
 set(KHR_GEN ${CMAKE_BINARY_DIR}/gen)
 set(KHR_PATCHED ${CMAKE_BINARY_DIR}/patched)
 set(KHR_LINK ${CMAKE_BINARY_DIR}/link)
+set(KHR_REDIRECT ${KHR_GEN}/redirect)
 
 # The file list comes from the decomp's registries; regenerate when they change.
 execute_process(
@@ -26,7 +27,8 @@ if(NOT gen_result EQUAL 0)
 endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   ${KHR_DECOMP}/matches.json ${KHR_DECOMP}/data_matches.json
-  ${KHR_ROOT}/tools/gen/cmake.py ${KHR_ROOT}/build/gen/compile_survey.json)
+  ${KHR_ROOT}/tools/gen/cmake.py ${KHR_ROOT}/tools/gen/redirect.py
+  ${KHR_ROOT}/tools/gen/hwaddr.py ${KHR_ROOT}/build/gen/compile_survey.json)
 file(GLOB_RECURSE khr_patches CONFIGURE_DEPENDS ${KHR_ROOT}/port/patches/*.patch)
 include(${KHR_GEN}/game_units.cmake)
 
@@ -39,7 +41,28 @@ set(CMAKE_C_EXTENSIONS ON)
 
 add_library(game OBJECT ${KHR_GAME_SOURCES})
 target_compile_options(game PRIVATE ${KHR_GAME_FLAGS})
-target_include_directories(game PRIVATE ${KHR_DECOMP}/include)
+# the redirected header copies come before the decomp's own (docs/port/memory.md)
+target_include_directories(game PRIVATE ${KHR_REDIRECT}/include ${KHR_DECOMP}/include
+  ${KHR_ROOT}/port/include)
+
+# The port's own code linked with the game: the HAL (C for the original-assembly
+# SDK routines, named for the routines they replace) and the runtime.
+set(KHR_PORT_SOURCES
+  port/hal/bios.c
+  port/hal/mi_copy.c
+  port/hal/os_context.c
+  port/hal/os_cpu.c
+  port/hal/os_irq.c
+  port/runtime/khr_hw.c
+  port/runtime/khr_irq.c
+  port/runtime/khr_shared.c
+  port/runtime/khr_threads.c
+  port/host/linux/context_ucontext.c)
+add_library(port OBJECT ${KHR_PORT_SOURCES})
+target_compile_options(port PRIVATE ${KHR_ARCH_FLAGS} -fno-pie -fno-strict-aliasing -O1 -g -Wall)
+target_include_directories(port PRIVATE port/include port/runtime port/hal)
+target_link_libraries(port PRIVATE PkgConfig::SDL2)
+file(GENERATE OUTPUT ${KHR_LINK}/port_objects.txt CONTENT "$<JOIN:$<TARGET_OBJECTS:port>,\n>\n")
 
 # Symbol resolution over the compiled objects: stubs, aliases, renamed copies.
 file(GENERATE OUTPUT ${KHR_LINK}/game_objects.txt CONTENT "$<JOIN:$<TARGET_OBJECTS:game>,\n>\n")
@@ -51,12 +74,13 @@ find_library(KHR_SDL2_LIB NAMES SDL2-2.0 SDL2 PATHS /usr/lib NO_DEFAULT_PATH)
 get_filename_component(KHR_SDL2_REAL ${KHR_SDL2_LIB} REALPATH)
 add_custom_command(
   OUTPUT ${KHR_LINK}/stubs.c ${KHR_LINK}/aliases.ld ${KHR_LINK}/objects.rsp
-         ${KHR_LINK}/link_report.json
+         ${KHR_LINK}/link_report.json ${KHR_LINK}/link.stamp
   COMMAND ${Python3_EXECUTABLE} -m tools.gen link --decomp ${KHR_DECOMP}
           --objects ${KHR_LINK}/game_objects.txt --out ${KHR_LINK}
           --host-lib ${KHR_LIBC} --host-lib ${KHR_LIBM} --host-lib ${KHR_SDL2_REAL}
-          --objcopy ${CMAKE_OBJCOPY}
+          --objcopy ${CMAKE_OBJCOPY} --port-objects ${KHR_LINK}/port_objects.txt
   DEPENDS game $<TARGET_OBJECTS:game> ${KHR_LINK}/game_objects.txt
+          port $<TARGET_OBJECTS:port> ${KHR_LINK}/port_objects.txt
           ${KHR_ROOT}/tools/gen/link.py ${KHR_ROOT}/tools/gen/elf32.py
   WORKING_DIRECTORY ${KHR_ROOT}
   COMMENT "Resolving game symbols"
@@ -65,11 +89,12 @@ add_custom_command(
 add_executable(khrevita
   port/host/sdl2/main.c
   port/runtime/stub_support.c
+  $<TARGET_OBJECTS:port>
   ${KHR_LINK}/stubs.c)
 target_compile_options(khrevita PRIVATE ${KHR_ARCH_FLAGS} -fno-pie -O1 -g -Wall)
-target_include_directories(khrevita PRIVATE port/runtime)
+target_include_directories(khrevita PRIVATE port/runtime port/include)
 target_link_options(khrevita PRIVATE ${KHR_ARCH_FLAGS} -no-pie -rdynamic
   "@${KHR_LINK}/objects.rsp" "${KHR_LINK}/aliases.ld")
 target_link_libraries(khrevita PRIVATE PkgConfig::SDL2 m)
 set_property(TARGET khrevita APPEND PROPERTY LINK_DEPENDS
-  ${KHR_LINK}/objects.rsp ${KHR_LINK}/aliases.ld)
+  ${KHR_LINK}/objects.rsp ${KHR_LINK}/aliases.ld ${KHR_LINK}/link.stamp)

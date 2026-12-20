@@ -98,7 +98,7 @@ void khr_install_crash_handler(void)
     static char altstack[64 * 1024];
     stack_t ss;
     struct sigaction sa;
-    int sigs[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
+    int sigs[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGALRM};
     unsigned i;
 
     ss.ss_sp = altstack;

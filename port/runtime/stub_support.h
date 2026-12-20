@@ -8,7 +8,8 @@
 void khr_stub_hit(const char *name, const char *module, unsigned ds_address);
 
 /* Installs SIGSEGV/SIGBUS/SIGILL/SIGFPE/SIGABRT handlers that print the faulting
- * address, the PC and the nearest symbol, and a backtrace. */
+ * address, the PC and the nearest symbol, and a backtrace. SIGALRM gets the same
+ * report: KHR_WATCHDOG=<seconds> makes main arm it, to show where a hang is. */
 void khr_install_crash_handler(void);
 
 #endif

@@ -1,0 +1,44 @@
+/* The runtime's services to the HAL and the host: interrupts, time, threads,
+ * the shared work area. */
+#ifndef KHR_RUNTIME_H
+#define KHR_RUNTIME_H
+
+/* --- interrupts and time (khr_irq.c) --------------------------------------- */
+/* Starts the VBlank clock: 59.83 Hz on the host clock (a host thread counts
+ * ticks; nothing game-side runs on it). */
+void khr_time_start(void);
+/* A delivery point: brings the ARM7 side and the interrupt flags up to date
+ * (VBlank ticks that fell due raise IF bit 0, the vblank counter advances) and
+ * takes the IRQ if IME, IE and the CPSR allow it. Called where the DS would let
+ * an interrupt in: unmasking (OS_EnableInterrupts, OS_RestoreInterrupts), halt,
+ * BIOS waits. */
+void khr_irq_poll(void);
+/* OS_Halt and the BIOS waits: blocks until the next VBlank tick (or returns at
+ * once if one is pending), then polls. */
+void khr_irq_wait(void);
+/* Raises interrupt request bits (IF) from the runtime (timers, PXI replies). */
+void khr_irq_raise(unsigned int bits);
+/* Clears IF bits (the write-one-to-clear the game's acknowledgements mean). */
+void khr_irq_ack(unsigned int bits);
+/* VBlank ticks since start. */
+unsigned int khr_vblank_ticks(void);
+
+/* --- threads (khr_threads.c) ------------------------------------------------ */
+/* OS_InitContext: give the OSContext a fresh host context that will call
+ * its pc with r0 and then its lr when first switched to. */
+void khr_thread_init(void *os_context);
+/* OS_SaveContext: the running host context belongs to this OSContext. */
+void khr_thread_adopt(void *os_context);
+/* OS_LoadContext: run the OSContext's host context (returns when the calling
+ * one is switched back to; never if the caller's context was replaced). */
+void khr_thread_switch(void *os_context);
+
+/* --- shared work area and boot state (khr_shared.c) ------------------------- */
+/* Fills the shared work area as the boot ROM and ARM7 leave it; the cartridge
+ * header comes from the ROM at `rom_path` (may be NULL: zeroes). Returns 0 on
+ * success. */
+int khr_shared_init(const char *rom_path);
+/* Resets the I/O register model to its power-on values (khr_hw.c). */
+void khr_io_init(void);
+
+#endif
