@@ -1,0 +1,35 @@
+# Build environment
+
+All native builds happen in a distrobox container named `khrevita`, based on
+`registry.fedoraproject.org/fedora-toolbox:44` (that tag exists; no fallback was needed).
+The host is an immutable Fedora with no sudo, so nothing is installed on the host.
+
+## Commands
+
+    tools/container.sh create        # make the container and install packages
+    tools/container.sh enter         # interactive shell inside it
+    tools/container.sh run <cmd...>  # run one command inside, from the repo root
+    tools/container.sh run tools/check_env.sh   # prints "environment OK" when ready
+
+## Packages
+
+    gcc glibc-devel.i686 libgcc.i686 libatomic.i686 sdl2-compat-devel.i686
+    mesa-libGL-devel.i686 pkgconf-pkg-config cmake ninja-build python3 python3-pytest
+
+Deviation from the original list: `libatomic.i686` was added. Without it
+`gcc -m32` fails to link (`cannot find /usr/lib/libatomic.so.1.2.0`).
+All other names resolved unchanged on the image. The SDL2 package is the
+`sdl2-compat` shim over SDL3; `pkg-config sdl2` works with
+`PKG_CONFIG_PATH=/usr/lib/pkgconfig` (the i686 `.pc` files live there).
+
+## Disk use
+
+Check with `podman system df`. After creating the container the host's whole podman
+store showed images 23.8 GB (shared with other containers) and containers 7.6 GB;
+the khrevita container is one image plus its package layer.
+
+## Native compile flags
+
+    -m32 -malign-double -fsigned-char -fno-strict-aliasing -fwrapv -std=gnu99 -O2 -g
+
+These match the DS's 32-bit ARM layout and char/overflow behaviour that the decomp assumes.
