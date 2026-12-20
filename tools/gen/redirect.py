@@ -11,7 +11,8 @@ What is rewritten (the same sites `hwaddr.py` counts):
 - a hex literal right after a pointer cast: `(vu16 *)0x04000304` becomes
   `(vu16 *)KHR_HW(0x04000304)`, also `(vu16 *)(0x04001000 + 8)`;
 - a `#define NAME 0x...` (in the file or in a header) used right after a pointer
-  cast: `(u16 *)NAME` becomes `(u16 *)KHR_HW(NAME)`;
+  cast: `(u16 *)NAME` becomes `(u16 *)KHR_HW(NAME)`, also through an integer
+  cast, `(vu16 *)((u32)NAME + id * 4)`;
 - in generated leaf units, `u32 valueN = 0x04001000U;` (any modelled region)
   becomes `KHR_HW_U(...)`;
 - a bare shared-work-area or DTCM address used as a number (also in a
@@ -38,7 +39,10 @@ from .hwaddr import CAST, DEFINE_RE, defines, region, strip_comments
 
 REDIRECTED = {"io", "shared", "palette", "vram", "oam", "itcm", "dtcm"}
 CAST_LITERAL_RE = re.compile(CAST + r"[\s(]*(0[xX][0-9a-fA-F]+)([uUlL]*)")
-CAST_NAME_RE = re.compile(CAST + r"[\s(]*([A-Za-z_]\w*)")
+# also through an integer cast in the pointer's parentheses:
+# `(vu16 *)((u32)REG_TM0CNT_H_ADDR + id * 4)` (the SDK's timer inlines)
+CAST_NAME_RE = re.compile(CAST + r"[\s(]*?(?:\(\s*(?:u32|s32|int|unsigned(?:\s+int|\s+long)?)\s*\)\s*)?"
+                          r"([A-Za-z_]\w*)")
 HEADER = '#include "khr_hw.h"\n'
 
 # Reads with side effects in the register model (port/runtime/khr_io.c). Kept in

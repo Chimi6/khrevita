@@ -23,6 +23,12 @@ def test_literal_macro_after_cast_and_offset_inside_cast():
     assert "(i * 4 + ((char *)KHR_HW(0x02fffdc4)))" in text
 
 
+def test_literal_macro_behind_an_integer_cast():
+    text, _ = redirect.rewrite("#define TM 0x04000102\n"
+                               "*((vu16 *)((u32)TM + id * 4)) = c;\n")
+    assert "((vu16 *)((u32)KHR_HW(TM) + id * 4))" in text
+
+
 def test_header_macro_values_and_expressions():
     text, _ = redirect.rewrite("p = (u8 *)HW_X;\n", {"HW_X": 0x06000000})
     assert "KHR_HW(HW_X)" in text

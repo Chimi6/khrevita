@@ -25,7 +25,9 @@ REGION_NAMES = ("io", "shared", "palette", "vram", "oam", "mainram", "itcm", "dt
 # a cast to a pointer type: identifiers, spaces and at least one `*`, e.g. (volatile u16 *)
 CAST = r"\(\s*[A-Za-z_][\w\s]*\*[\s\*]*(?:const|volatile)?\s*\)"
 CAST_LITERAL_RE = re.compile(CAST + r"[\s(]*(0[xX][0-9a-fA-F]+)")
-CAST_NAME_RE = re.compile(CAST + r"[\s(]*([A-Za-z_]\w*)")
+# a name may follow an integer cast inside the pointer's parentheses
+CAST_NAME_RE = re.compile(CAST + r"[\s(]*?(?:\(\s*(?:u32|s32|int|unsigned(?:\s+int|\s+long)?)\s*\)\s*)?"
+                          r"([A-Za-z_]\w*)")
 DEFINE_RE = re.compile(r"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)(?![\w(])[ \t]*(.*)$", re.M)
 LITERAL_BODY_RE = re.compile(r"^\(*\s*(0[xX][0-9a-fA-F]+)[uUlL]*\s*\)*$")
 IDENT_RE = re.compile(r"[A-Za-z_]\w*")
