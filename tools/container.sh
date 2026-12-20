@@ -3,7 +3,7 @@
 set -euo pipefail
 NAME=khrevita
 IMAGE=registry.fedoraproject.org/fedora-toolbox:44
-PACKAGES="gcc glibc-devel.i686 libgcc.i686 libatomic.i686 sdl2-compat-devel.i686 mesa-libGL-devel.i686 pkgconf-pkg-config cmake ninja-build python3 python3-pytest"
+PACKAGES="gcc gcc-c++ libstdc++-devel.i686 glibc-devel.i686 libgcc.i686 libatomic.i686 sdl2-compat-devel.i686 mesa-libGL-devel.i686 pkgconf-pkg-config cmake ninja-build python3 python3-pytest"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 case "${1:-}" in

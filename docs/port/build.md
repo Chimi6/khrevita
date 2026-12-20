@@ -13,7 +13,7 @@ The host is an immutable Fedora with no sudo, so nothing is installed on the hos
 
 ## Packages
 
-    gcc glibc-devel.i686 libgcc.i686 libatomic.i686 sdl2-compat-devel.i686
+    gcc gcc-c++ libstdc++-devel.i686 glibc-devel.i686 libgcc.i686 libatomic.i686 sdl2-compat-devel.i686
     mesa-libGL-devel.i686 pkgconf-pkg-config cmake ninja-build python3 python3-pytest
 
 Deviation from the original list: `libatomic.i686` was added. Without it
@@ -21,6 +21,10 @@ Deviation from the original list: `libatomic.i686` was added. Without it
 All other names resolved unchanged on the image. The SDL2 package is the
 `sdl2-compat` shim over SDL3; `pkg-config sdl2` works with
 `PKG_CONFIG_PATH=/usr/lib/pkgconfig` (the i686 `.pc` files live there).
+
+`gcc-c++` and `libstdc++-devel.i686` were added after the container was first made
+(the decomp has five `.cpp` units); install them in an existing container with
+`tools/container.sh enter` then `sudo dnf install gcc-c++ libstdc++-devel.i686`.
 
 ## Disk use
 

@@ -6,7 +6,9 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import decomp, gaps, inventory, units
+from collections import Counter
+
+from . import decomp, gaps, inventory, survey, units
 
 DEFAULT_BUILD = decomp.REPO_ROOT / "build" / "gen"
 
@@ -67,11 +69,27 @@ def cmd_units(args) -> None:
           f"{sum(s not in c for s in every):,} data sources, {len(result.sources)} modules")
 
 
+def cmd_survey(args) -> None:
+    inv = inventory.load(args.decomp)
+    unit_list = units.build_list(inv)
+    results = survey.run(inv.root, unit_list, args.build, args.jobs)
+    counts = Counter(r.category for r in results)
+    print(f"{len(results):,} sources compiled with gcc {' '.join(survey.FLAGS)}")
+    for category in survey.CATEGORIES:
+        print(f"  {category:20} {counts[category]:7,}")
+    print("most common messages:")
+    common = Counter(survey.normalise(r.message) for r in results if not r.ok)
+    for message, n in common.most_common(20):
+        print(f"  {n:6,}  {message}")
+    print(f"wrote {args.build / 'compile_survey.json'}")
+
+
 COMMANDS = {
     "inventory": (cmd_inventory, "per-module function counts and code bytes"),
     "gaps": (cmd_gaps, "write build/gen/gaps.json: what lacks C, by code bytes"),
     "summary": (cmd_summary, "per-module and per-kind gap totals from gaps.json"),
     "units": (cmd_units, "write build/gen/units.json: C and data sources per module"),
+    "survey": (cmd_survey, "compile every unit natively; write build/gen/compile_survey.json"),
 }
 
 
