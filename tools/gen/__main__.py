@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import decomp, gaps, inventory
+from . import decomp, gaps, inventory, units
 
 DEFAULT_BUILD = decomp.REPO_ROOT / "build" / "gen"
 
@@ -51,10 +51,27 @@ def cmd_summary(args) -> None:
               + " ".join(f"{kinds[k]:12,}" for k in gaps.KINDS))
 
 
+def cmd_units(args) -> None:
+    inv = inventory.load(args.decomp)
+    result = units.build_list(inv)
+    path = units.write(result, args.build)
+    for module, paths in result.sources.items():
+        print(f"{module:6} {len(paths):6,} sources")
+    for problem in result.problems:
+        print(f"problem: {problem}")
+    c = {u.source for u in inv.units if u.kind == "c"}
+    every = result.all_sources()
+    print(f"wrote {path}")
+    print(f"problems: {len(result.problems)}")
+    print(f"total: {sum(s in c for s in every):,} function sources, "
+          f"{sum(s not in c for s in every):,} data sources, {len(result.sources)} modules")
+
+
 COMMANDS = {
     "inventory": (cmd_inventory, "per-module function counts and code bytes"),
     "gaps": (cmd_gaps, "write build/gen/gaps.json: what lacks C, by code bytes"),
     "summary": (cmd_summary, "per-module and per-kind gap totals from gaps.json"),
+    "units": (cmd_units, "write build/gen/units.json: C and data sources per module"),
 }
 
 
