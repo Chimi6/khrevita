@@ -1,0 +1,13 @@
+# gx-registers: the matrix registers through a pointer formed once would be one store for the port's GX hook; naming them at each use sends each store to the geometry engine (render/khr_gx.c).
+--- a/src/itcm/library_nns_g3d/NNSi_G3dFuncSbcNODEMIX_01ffec28.c
++++ b/src/itcm/library_nns_g3d/NNSi_G3dFuncSbcNODEMIX_01ffec28.c
+@@ -73,7 +73,8 @@
+     u32 count;
+     NNSG3dNodeMixResult accum;
+     u32 i;
+-    volatile G3MatrixRegisters *registers = (volatile G3MatrixRegisters *)0x04000440;
++    /* port: each use names the registers again (render/khr_gx.c) */
++#define registers ((volatile G3MatrixRegisters *)0x04000440)
+     model = state->pRenderObj->pResMdl;
+     command = (const NNSG3dSbcNodeMix *)state->pSbc;
+     count = command->numEntries;

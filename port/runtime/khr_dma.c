@@ -4,7 +4,8 @@
  * Immediate transfers run at once and clear the enable bit (so busy-waits end);
  * VBlank-timed ones run at each VBlank (khr_dma_vblank). Other timings (HBlank,
  * display, card, geometry FIFO) run once at start for now. Addresses are DS
- * values or host addresses; both go through khr_hw_ptr. */
+ * values or host addresses; both go through khr_hw_ptr. Word transfers to
+ * GXFIFO or the command ports go to the geometry engine (render/khr_gx.c). */
 #include "khr_runtime.h"
 
 #include <stdint.h>
@@ -31,6 +32,13 @@ static void run(unsigned int n)
     case 1: sstep = -(int)unit; break;
     case 2: sstep = 0; break;
     default: sstep = (int)unit; break;
+    }
+    if (unit == 4 && sstep == 4 && khr_gx_block((const volatile void *)(uintptr_t)dst, s, count, dstep == 0)) {
+        /* to GXFIFO or the command ports: the geometry engine (render/khr_gx.c) */
+        REG(n, 0) = src + 4 * count;
+        if (ctrl & (1u << 30))
+            khr_irq_raise(1u << (8 + n));
+        return;
     }
     for (i = 0; i < count; i++) {
         if (unit == 4)

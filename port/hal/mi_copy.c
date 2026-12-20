@@ -5,6 +5,8 @@
 
 #include <string.h>
 
+#include "khr_runtime.h"
+
 void MIi_CpuClear16_01ff8684(u16 value, void *dst, u32 size)
 {
     volatile u16 *d = dst;
@@ -41,6 +43,8 @@ void MIi_CpuClear32_01ff86fc(u32 value, void *dst, u32 size)
 
 void MIi_CpuCopy32_01ff8710(const void *src, void *dst, u32 size)
 {
+    if (khr_gx_block(dst, src, size / 4, 0))
+        return; /* to the geometry engine's ports (render/khr_gx.c) */
     const volatile u32 *s = src;
     volatile u32 *d = dst;
     u32 i;
@@ -51,6 +55,8 @@ void MIi_CpuCopy32_01ff8710(const void *src, void *dst, u32 size)
 /* every word to the same destination: a FIFO port */
 void MIi_CpuSend32_01ff8728(const void *src, volatile void *dst, u32 size)
 {
+    if (khr_gx_block(dst, src, size / 4, 1))
+        return; /* GXFIFO or a command port (render/khr_gx.c) */
     const volatile u32 *s = src;
     volatile u32 *d = dst;
     u32 i;
@@ -68,9 +74,10 @@ void MIi_CpuCopyFast_01ff878c(const void *src, void *dst, u32 size)
     MIi_CpuCopy32_01ff8710(src, dst, size);
 }
 
-void MI_Copy36B_01ff87c4(void *src, void *dst) { memmove(dst, src, 36); }
-void MI_Copy48B_01ff87e0(void *src, void *dst) { memmove(dst, src, 48); }
-void MI_Copy64B_01ff8804(void *src, void *dst) { memmove(dst, src, 64); }
+/* (the geometry commands' matrices go to GXFIFO this way: render/khr_gx.c) */
+void MI_Copy36B_01ff87c4(void *src, void *dst) { if (!khr_gx_block(dst, src, 9, 0)) memmove(dst, src, 36); }
+void MI_Copy48B_01ff87e0(void *src, void *dst) { if (!khr_gx_block(dst, src, 12, 0)) memmove(dst, src, 48); }
+void MI_Copy64B_01ff8804(void *src, void *dst) { if (!khr_gx_block(dst, src, 16, 0)) memmove(dst, src, 64); }
 void MI_Zero36B_01ff90dc(void *dst) { memset(dst, 0, 36); }
 
 void MI_CpuFill8_01ff8830(void *dst, u32 value, u32 size)

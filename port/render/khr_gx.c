@@ -1,0 +1,184 @@
+/* The geometry engine's registers (0x04000400-0x040006a3) between the game and the geometry engine
+ * (gfx/g3d.h).
+ *
+ * The register model is plain memory, and a store to a command port has no hook. So the build's
+ * KHR_HW (port/include/khr_hw.h) sends every use of an address in this range here: khr_gx_reg hands
+ * out the register's word in khr_hw_io, which holds a marker value, and arms it; the game's store
+ * replaces the marker; at the next use of any geometry register (or a block send, or VBlank) every
+ * armed word that no longer holds the marker goes to the geometry engine, in the order they were
+ * handed out, as a GXFIFO word (0x400-0x43f) or a command port store (0x440-0x5ff), and the marker
+ * goes back. A word still holding the marker stays armed (its address may have been taken before
+ * the store: a pointer formed at the top of a function, or an address evaluated before a call on
+ * the right-hand side), up to ARMED of them. When a word handed out since the last delivery was not
+ * stored to, the store may have gone beside it (the SDK's G3_Direct1 adds the command's offset to
+ * MTX_MODE's address): then every port word is looked at and the changed ones delivered, in address
+ * order. Each `reg_G3_X = v` re-evaluates the address, so a run of stores arrives one by one and in
+ * order. What this cannot see: several stores to one word through a pointer formed once (a loop
+ * over a fixed pointer) between two uses; khr_gx_check reports a port word that changed and was not
+ * delivered.
+ *
+ * Block sends to a GX address (DMA, MIi_CpuSend32, MI_Copy36B/48B/64B, GX_SendFifo48B) come in
+ * through khr_gx_block. Reads of the status and result registers (GXSTAT, RAM_COUNT, the test
+ * results, the clip and vector matrices) find them brought up to date first; a GXSTAT store is seen
+ * at the next use (stack error acknowledge, FIFO IRQ mode). */
+#include "khr_runtime.h"
+
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "../gfx/g3d.h"
+#include "khr_hw.h"
+
+#define MARK 0x7e5a1e7du /* "no store yet": a command word or parameter of this value is taken as none */
+#define IO32(off) (*(volatile uint32_t *)(khr_hw_io + (off)))
+
+static int ready;
+#define ARMED 32
+static uint32_t armed[ARMED]; /* offsets of the words handed out and not stored to yet, in order */
+static int narmed, fresh; /* armed[fresh..] were handed out since the last delivery */
+static uint32_t gxstat_stored;
+static unsigned long missed;
+
+static void init(void)
+{
+    uint32_t off;
+    ready = 1;
+    for (off = 0x400; off < 0x600; off += 4)
+        IO32(off) = MARK;
+    khr_g3d_reset();
+}
+
+static void deliver(uint32_t off, uint32_t value)
+{
+    if (off < 0x440)
+        khr_g3d_words(&value, 1);
+    else
+        khr_g3d_port(off, value);
+}
+
+void khr_gx_flush(void)
+{
+    int i, kept = 0, beside = 0;
+    if (!ready)
+        init();
+    for (i = 0; i < narmed; i++) {
+        const uint32_t off = armed[i], value = IO32(off);
+        if (value == MARK) {
+            beside |= i >= fresh;
+            armed[kept++] = off;
+            continue;
+        }
+        IO32(off) = MARK;
+        deliver(off, value);
+    }
+    narmed = fresh = kept;
+    if (beside) {
+        uint32_t off;
+        for (off = 0x400; off < 0x600; off += 4) {
+            const uint32_t value = IO32(off);
+            if (value != MARK) {
+                IO32(off) = MARK;
+                deliver(off, value);
+            }
+        }
+    }
+}
+
+static void arm(uint32_t off)
+{
+    int i;
+    for (i = 0; i < narmed; i++)
+        if (armed[i] == off)
+            return;
+    if (narmed == ARMED) { /* the oldest word never stored to is let go */
+        memmove(armed, armed + 1, sizeof armed[0] * (ARMED - 1));
+        narmed--;
+        if (fresh > 0)
+            fresh--;
+    }
+    armed[narmed++] = off;
+}
+
+static void refresh_status(void)
+{
+    uint32_t off;
+    if (IO32(0x600) != gxstat_stored)
+        khr_g3d_status_written(IO32(0x600));
+    gxstat_stored = khr_g3d_read(0x600);
+    IO32(0x600) = gxstat_stored;
+    IO32(0x604) = khr_g3d_read(0x604);
+    for (off = 0x620; off < 0x630; off += 4)
+        IO32(off) = khr_g3d_read(off);
+    for (off = 0x630; off < 0x636; off += 2)
+        *(volatile uint16_t *)(khr_hw_io + off) = (uint16_t)khr_g3d_read(off);
+    for (off = 0x640; off < 0x6a4; off += 4)
+        IO32(off) = khr_g3d_read(off);
+}
+
+void *khr_gx_reg(unsigned int address)
+{
+    uint32_t off = (address - 0x04000000u) & ~3u;
+    khr_gx_flush();
+    if (off >= 0x600) {
+        refresh_status();
+        return khr_hw_io + (address - 0x04000000u);
+    }
+    arm(off);
+    return khr_hw_io + (address - 0x04000000u);
+}
+
+int khr_gx_target(const volatile void *p, uint32_t *offset)
+{
+    const volatile unsigned char *c = (const volatile unsigned char *)p;
+    uint32_t a = (uint32_t)(uintptr_t)p;
+    if (c >= khr_hw_io + 0x400 && c < khr_hw_io + 0x600) {
+        *offset = (uint32_t)(c - khr_hw_io) & ~3u;
+        return 1;
+    }
+    if (a >= 0x04000400u && a < 0x04000600u) {
+        *offset = (a - 0x04000000u) & ~3u;
+        return 1;
+    }
+    return 0;
+}
+
+int khr_gx_block(const volatile void *dst, const void *src, uint32_t words, int fixed)
+{
+    const unsigned char *s = (const unsigned char *)src;
+    uint32_t off, i, w;
+    if (!khr_gx_target(dst, &off))
+        return 0;
+    khr_gx_flush();
+    for (i = 0; i < words; i++) {
+        memcpy(&w, s + 4 * i, 4);
+        /* GXFIFO is 0x400-0x43f: a copy walking through it still feeds the FIFO */
+        deliver(fixed || off < 0x440 ? off : off + 4 * i, w);
+    }
+    return 1;
+}
+
+void khr_gx_vblank(void)
+{
+    khr_gx_flush();
+    khr_g3d_vblank();
+}
+
+int khr_gx_check(void)
+{
+    uint32_t off;
+    int found = 0;
+    if (!ready)
+        return 0;
+    khr_gx_flush();
+    for (off = 0x400; off < 0x600; off += 4) {
+        if (IO32(off) != MARK) {
+            if (missed++ < 16)
+                fprintf(stderr, "khrevita: a store to GX register 0x%08x (0x%08x) did not reach the geometry engine\n",
+                        0x04000000u + off, IO32(off));
+            IO32(off) = MARK;
+            found++;
+        }
+    }
+    return found;
+}

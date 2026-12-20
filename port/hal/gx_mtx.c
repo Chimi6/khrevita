@@ -5,28 +5,23 @@
 
 #include <string.h>
 
+#include "khr_runtime.h"
+
 #define FX_ONE 0x1000
 
-/* Words written to the geometry FIFO (GXFIFO 0x04000400 and the command
- * ports). No geometry engine yet: the words are counted and dropped. */
-static unsigned int gx_words_dropped;
-static void gx_fifo(const u32 *words, u32 count)
-{
-    (void)words;
-    gx_words_dropped += count;
-}
-
+/* Words written to the geometry FIFO (GXFIFO 0x04000400 and the command ports) go to the geometry
+ * engine (render/khr_gx.c). */
 void GXi_NopClearFifo128__02006d4c(void *dest)
 {
     static const u32 zeros[128];
-    (void)dest;
-    gx_fifo(zeros, 128);
+    if (!khr_gx_block(dest, zeros, 128, 1))
+        khr_gx_block((void *)0x04000400u, zeros, 128, 1);
 }
 
 void GX_SendFifo48B_01ffa1c4(void *src, void *dst)
 {
-    (void)dst;
-    gx_fifo(src, 12);
+    if (!khr_gx_block(dst, src, 12, 0))
+        khr_gx_block((void *)0x04000400u, src, 12, 1);
 }
 
 void MTX_Identity22__02005930(s32 *m)

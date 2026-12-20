@@ -37,6 +37,13 @@ extern unsigned char khr_hw_pal[KHR_PAL_SIZE];
 extern unsigned char khr_hw_oam[KHR_OAM_SIZE];
 extern unsigned char khr_hw_vram[KHR_VRAM_SIZE];
 
+/* The geometry engine's registers, 0x04000400-0x040006a3 (render/khr_gx.c): the command ports and
+ * GXFIFO are written, not stored, so each use of one of their addresses hands out its storage word
+ * and the store into it reaches the geometry engine at the next use (or the next VBlank); a use of
+ * the status and result registers first brings them up to date. Never in a static initialiser
+ * (KHR_HW folds to a constant only for other addresses). */
+void *khr_gx_reg(unsigned int address);
+
 #define KHR_U(a) ((unsigned int)(a))
 #define KHR_IN(a, lo, hi) (KHR_U(a) >= (lo) && KHR_U(a) <= (hi))
 
@@ -55,7 +62,8 @@ extern unsigned char khr_hw_vram[KHR_VRAM_SIZE];
      : 0x100000u + (KHR_VRAM_REL(a) & 0xfffffu) % 0xa4000u)
 
 #define KHR_HW(a)                                                                  \
-    (KHR_IN(a, 0x04000000u, 0x04ffffffu)   ? (void *)(khr_hw_io + KHR_IO_OFF(a))      \
+    (KHR_IN(a, 0x04000400u, 0x040006a3u)   ? khr_gx_reg(KHR_U(a))                     \
+     : KHR_IN(a, 0x04000000u, 0x04ffffffu) ? (void *)(khr_hw_io + KHR_IO_OFF(a))      \
      : KHR_IN(a, 0x027ff000u, 0x027fffffu) ? (void *)(khr_hw_shared + (KHR_U(a) & 0xfffu)) \
      : KHR_IN(a, 0x02fff000u, 0x02ffffffu) ? (void *)(khr_hw_shared + (KHR_U(a) & 0xfffu)) \
      : KHR_IN(a, 0x027e0000u, 0x027e3fffu) ? (void *)(khr_hw_dtcm + (KHR_U(a) & 0x3fffu))  \

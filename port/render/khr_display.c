@@ -11,7 +11,8 @@
  * extended-palette and 3D areas read the banks' LCDC storage. A bank remapped
  * from one use to another does not carry its contents across (docs/tech_debt.md).
  *
- * 3D: not drawn yet; engine A's BG0 shows nothing where the 3D would be.
+ * 3D: at each VBlank the geometry engine (gfx/g3d.h, fed by render/khr_gx.c) shows the oldest
+ * polygon list a SwapBuffers closed; not drawn yet: engine A's BG0 shows nothing where the 3D would be.
  *
  * Switches: KHR_HEADLESS=1 (no window), KHR_DUMP_FRAME=N[,N...] (write frame N
  * as build/frame_<N>.ppm, or under KHR_DUMP_DIR; headless runs exit after the
@@ -163,6 +164,8 @@ void khr_display_vblank(void)
     if (headless < 0)
         setup();
     frame_no++;
+    khr_gx_vblank();
+    khr_gx_check();
 
     /* input for the frame that starts now */
     host_keys = headless ? 0 : khr_host_poll();

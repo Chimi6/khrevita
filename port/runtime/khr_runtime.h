@@ -69,6 +69,20 @@ unsigned int khr_card_read(void *dst, unsigned int offset, unsigned int length);
 /* The card's chip id (the value the boot ROM also leaves in the shared area). */
 unsigned int khr_card_chip_id(void);
 
+/* --- the geometry engine's registers (render/khr_gx.c) ----------------------- */
+/* The pending command port or GXFIFO store goes to the geometry engine. */
+void khr_gx_flush(void);
+/* Whether `p` (a host pointer or a DS address) is a GXFIFO or command port address; its offset
+ * from 0x04000000 in *offset. */
+int khr_gx_target(const volatile void *p, unsigned int *offset);
+/* `words` 32-bit words from `src` to the GX address `dst`, all to the same one (`fixed`) or walking
+ * through the ports. Returns 0 (and does nothing) when `dst` is not a GX address. */
+int khr_gx_block(const volatile void *dst, const void *src, unsigned int words, int fixed);
+/* VBlank: the pending store delivered, the oldest closed polygon list shown. */
+void khr_gx_vblank(void);
+/* Reports and clears GX port words that were stored to and never delivered; returns how many. */
+int khr_gx_check(void);
+
 /* --- display and input (render/khr_display.c, host/sdl2/video.c) ------------ */
 /* DS buttons as host input reports them (KEYINPUT bits, then X and Y). */
 #define KHR_KEY_A 0x001u
