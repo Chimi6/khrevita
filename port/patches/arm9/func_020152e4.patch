@@ -1,0 +1,12 @@
+# static-after-extern: mwcc accepts a `static inline` function definition after an `extern` declaration of the same name; GCC does not. Drop the extern declarations the file shadows.
+--- a/src/arm9/library_nns_g2d/func_020152e4.c
++++ b/src/arm9/library_nns_g2d/func_020152e4.c
+@@ -101,8 +101,6 @@
+     GX_OBJVRAMMODE_CHAR_1D_128K = (1 << 4 ) | (2 << 20 ),
+     GX_OBJVRAMMODE_CHAR_1D_256K = (1 << 4 ) | (3 << 20 )
+ } GXOBJVRamModeChar;
+-extern void GX_SetOBJVRamModeChar(GXOBJVRamModeChar mode);
+-extern void GXS_SetOBJVRamModeChar(GXOBJVRamModeChar mode);
+ static inline void GX_SetOBJVRamModeChar (GXOBJVRamModeChar mode)
+ {
+     (*( REGType32v *) (0x04000000 + 0x000)) = (u32)((*( REGType32v *) (0x04000000 + 0x000)) &

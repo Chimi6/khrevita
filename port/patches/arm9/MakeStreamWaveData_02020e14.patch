@@ -1,0 +1,13 @@
+# cast-lvalue: mwcc accepts `*((AdpcmState *)src)++`; GCC does not. Copy the state, then advance src by its size.
+--- a/src/arm9/library_nns_snd/MakeStreamWaveData_02020e14.c
++++ b/src/arm9/library_nns_snd/MakeStreamWaveData_02020e14.c
+@@ -274,7 +274,8 @@
+                     u32 end;
+ 
+                     if (blockOffsetSample == 0) {
+-                        *state = *((AdpcmState *)src)++;
++                        *state = *(AdpcmState *)src;
++                        src += sizeof(AdpcmState);
+                     }
+ 
+                     end = blockOffsetSample + samples;

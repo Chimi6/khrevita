@@ -1,0 +1,27 @@
+# cast-lvalue: mwcc accepts a cast pointer as an lvalue (`++((int *)p)`); GCC does not. Assign the stepped pointer back instead; same word loop.
+--- a/src/arm9/library_msl_c/strcpy_02021e60.c
++++ b/src/arm9/library_msl_c/strcpy_02021e60.c
+@@ -32,11 +32,11 @@
+     t &= K1;
+     if (t)
+         goto bytecopy;
+-    --((int *)(destb));
++    (destb = (void *)((int *)(destb) - 1), (int *)(destb));
+ 
+     do {
+-        *(++((int *)(destb))) = w;
+-        w = *(++((int *)(fromb)));
++        *((destb = (void *)((int *)(destb) + 1), (int *)(destb))) = w;
++        w = *((fromb = (void *)((int *)(fromb) + 1), (int *)(fromb)));
+ 
+         t = w + K2;
+         t &= ~w;
+@@ -46,7 +46,7 @@
+     } while (1);
+ 
+ adjust:
+-    ++((int *)(destb));
++    (destb = (void *)((int *)(destb) + 1), (int *)(destb));
+ bytecopy:
+     if ((*destb = *fromb) == 0)
+         return dst;

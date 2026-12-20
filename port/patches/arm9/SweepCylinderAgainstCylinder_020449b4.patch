@@ -1,0 +1,33 @@
+# rvalue-address: mwcc lets code take the address of a returned struct (`&F(...)`); GCC does not. Use a one-element compound literal holding the result, which lives to the end of the enclosing block.
+--- a/src/arm9/spatial_queries/SweepCylinderAgainstCylinder_020449b4.c
++++ b/src/arm9/spatial_queries/SweepCylinderAgainstCylinder_020449b4.c
+@@ -227,7 +227,7 @@
+     fx32 halfLengthA;
+ 
+     if (parallel) {
+-        GetUnitRejectionFromAxis_0204aea8(&axis, &delta, &Normalized(&halfA));
++        GetUnitRejectionFromAxis_0204aea8(&axis, &delta, ((VecFx32[1]){Normalized(&halfA)}));
+         VEC_NormalizeUnchecked_01ff9f88(&axis, &axis);
+     } else {
+         VEC_NormalizeUnchecked_01ff9f88(&cross, &axis);
+@@ -257,9 +257,9 @@
+ 
+             if (AreVecsWithinRange16_0204a8f4(&side, &data_02053438)) {
+                 const VecFx32 *otherHalf = halves[other];
+-                const VecFx32 *nearEnd = &VecAdd(&delta, &Negated(*otherHalf));
++                const VecFx32 *nearEnd = ((VecFx32[1]){VecAdd(&delta, ((VecFx32[1]){Negated(*otherHalf)}))});
+                 VecFx32 rejA = RejectFromAxis(nearEnd, axisI, VEC_DotProduct_01ff9e6c(nearEnd, axisI));
+-                const VecFx32 *farEnd = &VecAdd(&delta, otherHalf);
++                const VecFx32 *farEnd = ((VecFx32[1]){VecAdd(&delta, otherHalf)});
+                 VecFx32 rejB = RejectFromAxis(farEnd, axisI, VEC_DotProduct_01ff9e6c(farEnd, axisI));
+ 
+                 if (VEC_Mag_01ff9f28(&rejA) < VEC_Mag_01ff9f28(&rejB)) {
+@@ -268,7 +268,7 @@
+                     axis = Normalized(&rejB);
+                 }
+             } else {
+-                const VecFx32 *unitSide = &Normalized(&side);
++                const VecFx32 *unitSide = ((VecFx32[1]){Normalized(&side)});
+                 VecFx32 normal = *unitSide;
+                 VecFx32 perp = Cross(&normal, axisI);
+                 dist = VEC_DotProduct_01ff9e6c(&normal, &delta);

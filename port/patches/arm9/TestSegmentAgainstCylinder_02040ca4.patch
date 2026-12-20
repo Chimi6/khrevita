@@ -1,0 +1,23 @@
+# rvalue-address: mwcc lets code take the address of a returned struct (`&F(...)`); GCC does not. Use a one-element compound literal holding the result, which lives to the end of the enclosing block.
+--- a/src/arm9/spatial_queries/TestSegmentAgainstCylinder_02040ca4.c
++++ b/src/arm9/spatial_queries/TestSegmentAgainstCylinder_02040ca4.c
+@@ -62,7 +62,7 @@
+     u8 i;
+ 
+     if (parallel) {
+-        ComputeVectorRejection_02040aec(&normal, &delta, &NormalizedVector_0203f580(&segmentHalf));
++        ComputeVectorRejection_02040aec(&normal, &delta, ((VecFx32[1]){NormalizedVector_0203f580(&segmentHalf)}));
+         if (func_0203f534(&normal)) {
+             func_0204ad4c(&normal, &segmentHalf);
+         }
+@@ -90,8 +90,8 @@
+                 VecFx32 *axis = axes[i];
+                 VecFx32 *otherHalf = halves[(u8)(i ^ 1)];
+                 fx32 extent;
+-                VecFx32 toNear = VectorRejection_02040aec(&AddVecFx32Into_0203f980(&delta, &NegateVecFx32Into_0203f9b0(otherHalf)), axis);
+-                VecFx32 toFar = VectorRejection_02040aec(&AddVecFx32Into_0203f980(&delta, otherHalf), axis);
++                VecFx32 toNear = VectorRejection_02040aec(((VecFx32[1]){AddVecFx32Into_0203f980(&delta, ((VecFx32[1]){NegateVecFx32Into_0203f9b0(otherHalf)}))}), axis);
++                VecFx32 toFar = VectorRejection_02040aec(((VecFx32[1]){AddVecFx32Into_0203f980(&delta, otherHalf)}), axis);
+                 if (VEC_Mag_01ff9f28(&toNear) < VEC_Mag_01ff9f28(&toFar)) {
+                     NormalizeVectorInto_0203f580(&normal, &toNear);
+                 } else {
