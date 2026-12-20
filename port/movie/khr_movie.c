@@ -14,12 +14,9 @@
  * written from the reference in its decomp unit
  * (src/ov022/asm/func_ov022_020aa300_020aa2e0.c).
  *
- * KHR_MOVIE=skip ends every movie at its first frame, as if it had played to
- * the end (the stream reports no further frame). */
+ * Movies are skipped as on the DS: START during a movie (KHR_INPUT scripts it
+ * headless). */
 #include "mobiclip_frame_core.h"
-
-#include <stdlib.h>
-#include <string.h>
 
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -28,16 +25,6 @@ typedef unsigned int u32;
 static int movie_decode(MobiClipDecoderState *state)
 {
     return MobiClip_DecodeFrameCore(state);
-}
-
-static int movie_skip(void)
-{
-    static int skip = -1;
-    if (skip < 0) {
-        const char *v = getenv("KHR_MOVIE");
-        skip = v && strcmp(v, "skip") == 0;
-    }
-    return skip;
 }
 
 /* getCachedMovieDecoderCode (get_cached_movie_decoder_code_020aa8fc): the
