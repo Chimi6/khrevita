@@ -2,7 +2,7 @@
 #   tools/container.sh run cmake -S . -B build/linux -G Ninja
 #   tools/container.sh run ninja -C build/linux
 cmake_minimum_required(VERSION 3.20)
-project(khrevita C)
+project(khrevita C CXX)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 find_package(PkgConfig REQUIRED)
@@ -24,7 +24,7 @@ set(KHR_REDIRECT ${KHR_GEN}/redirect)
 # The file list comes from the decomp's registries; regenerate when they change.
 execute_process(
   COMMAND ${Python3_EXECUTABLE} -m tools.gen cmake --decomp ${KHR_DECOMP} --build ${KHR_GEN}
-          --survey ${KHR_ROOT}/build/gen/compile_survey.json
+          --survey ${KHR_ROOT}/build/gen/compile_survey.json --cxx
   WORKING_DIRECTORY ${KHR_ROOT}
   RESULT_VARIABLE gen_result)
 if(NOT gen_result EQUAL 0)
@@ -46,6 +46,15 @@ set(CMAKE_C_EXTENSIONS ON)
 
 add_library(game OBJECT ${KHR_GAME_SOURCES})
 target_compile_options(game PRIVATE ${KHR_GAME_FLAGS})
+# The five ov022 movie units are C++ (classes over the game's own reader vtable).
+# They use no library: no exceptions, no RTTI, nothing from libstdc++ is linked.
+# Fedora's i686 libstdc++ keeps bits/c++config.h in a target directory g++ -m32
+# does not search by itself.
+string(REGEX MATCH "^[0-9]+" khr_gxx_major "${CMAKE_CXX_COMPILER_VERSION}")
+set(KHR_CXX_TARGET_INCLUDE /usr/include/c++/${khr_gxx_major}/i686-redhat-linux
+    CACHE PATH "i686 libstdc++ target headers")
+target_compile_options(game PRIVATE
+  $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti -fno-threadsafe-statics -isystem ${KHR_CXX_TARGET_INCLUDE}>)
 # the redirected header copies come before the decomp's own (docs/port/memory.md)
 target_include_directories(game PRIVATE ${KHR_REDIRECT}/include ${KHR_DECOMP}/include
   ${KHR_ROOT}/port/include)
