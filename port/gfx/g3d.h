@@ -1,0 +1,136 @@
+/* Adapted from khdays-port port/gfx/g3d.h, commit 2037f79a171524eafcf40a1d641b16da14667a64,
+ * MIT, Copyright (c) 2026 Yokimitsuro and contributors. Changes: khdays_/KHDAYS_ names renamed
+ * khr_/KHR_; the mod models, character shadows, HUD/marker/sequence flags, texture banks and
+ * model-draw keys left out; the list shown before the current one kept for interpolation. */
+/* The DS's geometry engine in software: it takes the commands the game sends (GXFIFO words, command
+ * port stores), keeps the engine's state in the DS's fixed point, and builds a polygon list per
+ * SwapBuffers that a renderer draws: the GL ES 2 renderer (render/khr_gl3d.c) or the reference
+ * rasteriser (gpu/gpu3d.c). Commands run at once: no FIFO, never busy; SwapBuffers closes the list.
+ * Plain C, no host dependencies (docs/port/render.md). */
+#ifndef KHR_GFX_G3D_H
+#define KHR_GFX_G3D_H
+
+#include <stdint.h>
+
+/* The DS's polygon and vertex RAM: what the DS draws of a list, in the order the polygons come (the
+ * rest it drops). The lists have no such limit: the polygons beyond are kept, marked
+ * KHR_G3D_BEYOND_DS, and the renderers leave them out as the DS does. */
+#define KHR_G3D_DS_POLYS 2048
+#define KHR_G3D_DS_VERTS 6144
+
+/* A vertex of a list: clipped, through the viewport. */
+typedef struct KhrG3dVertex {
+    float x, y;    /* screen, pixels (y down) */
+    float z;       /* z / w, -1..1 */
+    float w;       /* clip w, 12 fractional bits as a float */
+    float r, g, b; /* 6 bits each */
+    float s, t;    /* texels, 4 fractional bits as a float */
+    float a;       /* vertex alpha factor, 0..1 (the game's: 1) */
+} KhrG3dVertex;
+
+typedef struct KhrG3dPolygon {
+    uint32_t attr, tex, pltt; /* POLYGON_ATTR, TEXIMAGE_PARAM, PLTT_BASE */
+    int32_t first, count;     /* in the vertex list */
+    float ymin, ymax;
+    int32_t translucent;
+    int32_t flags; /* KHR_G3D_BEYOND_DS */
+} KhrG3dPolygon;
+
+#define KHR_G3D_BEYOND_DS 0x2 /* the DS's polygon or vertex RAM would not have held it */
+
+/* A polygon as the game sent it, before clipping (a list's `pre` arrays): its vertices in clip space
+ * in the DS's fixed point (ten words each), and the key that finds the same polygon in the next list
+ * (its material and its place among that material's polygons), for interpolation. */
+typedef struct KhrG3dPreVertex {
+    int32_t word[10];
+} KhrG3dPreVertex;
+
+typedef struct KhrG3dPreInfo {
+    uint32_t occurrence; /* the material's key */
+    uint32_t ordinal;    /* the polygon's place among that material's */
+    uint8_t viewport[4]; /* x1, y1, x2, y2 */
+    int32_t widen;       /* the clip factor, in 1/4096 */
+} KhrG3dPreInfo;
+
+/* A list in drawing order: opaque, then translucent (Y-sorted unless manual). It holds its polygons
+ * and vertices in memory of its own. */
+typedef struct KhrG3dList {
+    int32_t npolys, nverts;
+    uint32_t swap_params; /* the SwapBuffers bits it is drawn with (bit 0 manual sort, bit 1 w-buffer) */
+    float widen;          /* its horizontal clip factor (1 at 4:3) */
+    int32_t beyond_ds;    /* how many of its polygons the DS would have dropped */
+    KhrG3dPolygon *polys;
+    KhrG3dVertex *verts;
+    int32_t poly_capacity, vert_capacity;
+    /* The same polygons before clipping, in the order sent, the culled ones too. */
+    int32_t npre, npre_verts;
+    KhrG3dPolygon *pre;
+    KhrG3dPreInfo *pre_info;
+    KhrG3dPreVertex *pre_verts;
+    int32_t pre_capacity, pre_vert_capacity;
+    uint32_t serial; /* the SwapBuffers that closed it, counted from 1 (0: none) */
+} KhrG3dList;
+
+/* `to` becomes a copy of `from`, its memory grown as needed; 0 when there is no memory for it (`to` is
+ * then left empty). */
+int khr_g3d_list_copy(KhrG3dList *to, const KhrG3dList *from);
+
+/* Room in `list` for `polys` polygons and `verts` vertices; 0 if there is no memory. */
+int khr_g3d_list_reserve(KhrG3dList *list, int32_t polys, int32_t verts);
+
+void khr_g3d_list_free(KhrG3dList *list);
+
+/* `out` becomes the list built from `from`'s polygons before clipping -- culled, clipped and put
+ * through the viewport as the game's lists are -- with `vertices` in place of `from`'s pre_verts when
+ * not NULL (for interpolation). Touches nothing shared. 0 when out of memory. */
+int khr_g3d_finish(const KhrG3dList *from, const KhrG3dPreVertex *vertices, KhrG3dList *out);
+
+void khr_g3d_reset(void);
+
+/* --- What the game sends ---------------------------------------------------------- */
+
+/* How many parameter words `command` takes; -1 for a number that is no command. */
+int khr_g3d_param_count(unsigned command);
+
+/* One command with its parameters, run at once. */
+void khr_g3d_command(unsigned command, const uint32_t *params);
+
+/* Words as GXFIFO takes them: a word of up to four packed command numbers, then their parameters in
+ * order. A packed command's parameters may come in later calls (the decoding carries over). */
+void khr_g3d_words(const uint32_t *words, uint32_t count);
+
+/* One store to a command port, 0x04000440-0x040005ff (`offset` from 0x04000000): one parameter of
+ * its command, or the command itself for one that takes none. */
+void khr_g3d_port(uint32_t offset, uint32_t value);
+
+/* --- What the game reads back ----------------------------------------------------- */
+
+/* A status or result register, 0x04000600-0x040006a3 (`offset` from 0x04000000): GXSTAT (never
+ * busy, the FIFO always empty, the matrix stack levels and error, the box test), RAM_COUNT, the
+ * position and vector test results, the clip and vector matrices. */
+uint32_t khr_g3d_read(uint32_t offset);
+
+/* GXSTAT written: bit 15 acknowledges a matrix stack error, bits 30-31 the FIFO's IRQ mode. */
+void khr_g3d_status_written(uint32_t value);
+
+/* --- The lists ---------------------------------------------------------------------- */
+
+/* SwapBuffers so far. */
+uint32_t khr_g3d_swap_count(void);
+
+/* VBlank: the oldest closed list becomes the one shown (and the one shown before is kept as the
+ * previous); returns whether one did. */
+int khr_g3d_vblank(void);
+
+/* The list shown, in drawing order (valid until the next VBlank). */
+const KhrG3dList *khr_g3d_shown(void);
+
+/* The list shown before it (empty until two have been shown): with khr_g3d_shown, the last two
+ * frames' lists, for 60 fps interpolation. */
+const KhrG3dList *khr_g3d_previous(void);
+
+/* A wider picture (widescreen): from the next list on, polygons are clipped at x = +-k*w instead of
+ * +-w. 1 is the DS's. */
+void khr_g3d_set_widen(float k);
+
+#endif

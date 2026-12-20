@@ -19,5 +19,8 @@ its top.
 | `port/runtime/khr_backup.c` | `port/runtime/core/arm7.c` (backup memory service: request protocol, identify) | 2037f79a171524eafcf40a1d641b16da14667a64 |
 | `port/gpu/gpu2d.c`, `port/gpu/gpu2d.h` | `port/gpu/gpu2d.c`, `port/gpu/gpu2d.h` (the 2D engines; names changed only) | 2037f79a171524eafcf40a1d641b16da14667a64 |
 | `port/gpu/vram_map.c`, `port/gpu/vram_map.h` | `port/gpu/vram_map.c`, `port/gpu/vram_map.h` (VRAM bank placement; names changed only) | 2037f79a171524eafcf40a1d641b16da14667a64 |
+| `port/gfx/g3d_geometry.c`, `port/gfx/g3d.h` | `port/gfx/g3d_geometry.c`, `port/gfx/g3d.h` (the geometry engine; mod models, shadows, HUD and draw keys left out) | 2037f79a171524eafcf40a1d641b16da14667a64 |
+| `port/gpu/gpu3d.c`, `port/gpu/gpu3d.h` | `port/gpu/gpu3d.c`, `port/gpu/gpu3d.h` (the software 3D rasteriser, the reference; marker and mod cases left out) | 2037f79a171524eafcf40a1d641b16da14667a64 |
+| `port/gpu/texdecode.c`, `port/gpu/texdecode.h` | `port/gpu/texdecode.c`, `port/gpu/texdecode.h` (the DS texture formats; names changed only) | 2037f79a171524eafcf40a1d641b16da14667a64 |
 
 SDL2 (https://github.com/libsdl-org/SDL) is used under the zlib licence.
