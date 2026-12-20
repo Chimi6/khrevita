@@ -70,6 +70,7 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_pxi.c
   port/runtime/khr_shared.c
   port/runtime/khr_threads.c
+  port/runtime/khr_tick.c
   port/host/linux/context_ucontext.c)
 add_library(port OBJECT ${KHR_PORT_SOURCES})
 target_compile_options(port PRIVATE ${KHR_ARCH_FLAGS} -fno-pie -fno-strict-aliasing -O1 -g -Wall)
