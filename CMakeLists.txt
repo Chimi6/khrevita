@@ -1,0 +1,75 @@
+# Native 32-bit Linux build of the game's C (see docs/port/link.md).
+#   tools/container.sh run cmake -S . -B build/linux -G Ninja
+#   tools/container.sh run ninja -C build/linux
+cmake_minimum_required(VERSION 3.20)
+project(khrevita C)
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+find_package(PkgConfig REQUIRED)
+set(ENV{PKG_CONFIG_PATH} "/usr/lib/pkgconfig:$ENV{PKG_CONFIG_PATH}")
+pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+
+set(KHR_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
+set(KHR_DECOMP ${KHR_ROOT}/external/kh-recoded-decomp CACHE PATH "decomp checkout")
+set(KHR_GEN ${CMAKE_BINARY_DIR}/gen)
+set(KHR_PATCHED ${CMAKE_BINARY_DIR}/patched)
+set(KHR_LINK ${CMAKE_BINARY_DIR}/link)
+
+# The file list comes from the decomp's registries; regenerate when they change.
+execute_process(
+  COMMAND ${Python3_EXECUTABLE} -m tools.gen cmake --decomp ${KHR_DECOMP} --build ${KHR_GEN}
+          --survey ${KHR_ROOT}/build/gen/compile_survey.json
+  WORKING_DIRECTORY ${KHR_ROOT}
+  RESULT_VARIABLE gen_result)
+if(NOT gen_result EQUAL 0)
+  message(FATAL_ERROR "python3 -m tools.gen cmake failed")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  ${KHR_DECOMP}/matches.json ${KHR_DECOMP}/data_matches.json
+  ${KHR_ROOT}/tools/gen/cmake.py ${KHR_ROOT}/build/gen/compile_survey.json)
+file(GLOB_RECURSE khr_patches CONFIGURE_DEPENDS ${KHR_ROOT}/port/patches/*.patch)
+include(${KHR_GEN}/game_units.cmake)
+
+# Flags from the design: DS (ARM EABI) layout and mwcc char/overflow/common rules.
+set(KHR_ARCH_FLAGS -m32 -malign-double)
+set(KHR_GAME_FLAGS ${KHR_ARCH_FLAGS} -fsigned-char -fno-strict-aliasing -fwrapv -fcommon
+    -fno-pie -O2 -g -w)
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_EXTENSIONS ON)
+
+add_library(game OBJECT ${KHR_GAME_SOURCES})
+target_compile_options(game PRIVATE ${KHR_GAME_FLAGS})
+target_include_directories(game PRIVATE ${KHR_DECOMP}/include)
+
+# Symbol resolution over the compiled objects: stubs, aliases, renamed copies.
+file(GENERATE OUTPUT ${KHR_LINK}/game_objects.txt CONTENT "$<JOIN:$<TARGET_OBJECTS:game>,\n>\n")
+execute_process(COMMAND ${CMAKE_C_COMPILER} -m32 -print-file-name=libc.so.6
+                OUTPUT_VARIABLE KHR_LIBC OUTPUT_STRIP_TRAILING_WHITESPACE)
+execute_process(COMMAND ${CMAKE_C_COMPILER} -m32 -print-file-name=libm.so.6
+                OUTPUT_VARIABLE KHR_LIBM OUTPUT_STRIP_TRAILING_WHITESPACE)
+find_library(KHR_SDL2_LIB NAMES SDL2-2.0 SDL2 PATHS /usr/lib NO_DEFAULT_PATH)
+get_filename_component(KHR_SDL2_REAL ${KHR_SDL2_LIB} REALPATH)
+add_custom_command(
+  OUTPUT ${KHR_LINK}/stubs.c ${KHR_LINK}/aliases.ld ${KHR_LINK}/objects.rsp
+         ${KHR_LINK}/link_report.json
+  COMMAND ${Python3_EXECUTABLE} -m tools.gen link --decomp ${KHR_DECOMP}
+          --objects ${KHR_LINK}/game_objects.txt --out ${KHR_LINK}
+          --host-lib ${KHR_LIBC} --host-lib ${KHR_LIBM} --host-lib ${KHR_SDL2_REAL}
+          --objcopy ${CMAKE_OBJCOPY}
+  DEPENDS game $<TARGET_OBJECTS:game> ${KHR_LINK}/game_objects.txt
+          ${KHR_ROOT}/tools/gen/link.py ${KHR_ROOT}/tools/gen/elf32.py
+  WORKING_DIRECTORY ${KHR_ROOT}
+  COMMENT "Resolving game symbols"
+  VERBATIM)
+
+add_executable(khrevita
+  port/host/sdl2/main.c
+  port/runtime/stub_support.c
+  ${KHR_LINK}/stubs.c)
+target_compile_options(khrevita PRIVATE ${KHR_ARCH_FLAGS} -fno-pie -O1 -g -Wall)
+target_include_directories(khrevita PRIVATE port/runtime)
+target_link_options(khrevita PRIVATE ${KHR_ARCH_FLAGS} -no-pie -rdynamic
+  "@${KHR_LINK}/objects.rsp" "${KHR_LINK}/aliases.ld")
+target_link_libraries(khrevita PRIVATE PkgConfig::SDL2 m)
+set_property(TARGET khrevita APPEND PROPERTY LINK_DEPENDS
+  ${KHR_LINK}/objects.rsp ${KHR_LINK}/aliases.ld)
