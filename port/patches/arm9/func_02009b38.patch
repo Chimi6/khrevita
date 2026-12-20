@@ -1,0 +1,23 @@
+# card-registers: reading the card's chip id starts a transfer through ROMCTRL and waits for its data word; there is no card hardware natively, so the runtime gives the id.
+--- a/src/arm9/library_nitro_ctrdg/func_02009b38.c
++++ b/src/arm9/library_nitro_ctrdg/func_02009b38.c
+@@ -2,15 +2,14 @@
+ 
+ extern void func_02009a98(int cmd, int a, int b, int c);
+ extern u32 data_02fffae0;
++extern u32 khr_card_chip_id(void); /* port: the card answers from the runtime */
+ 
+ u32 func_02009b38(int param1, int param2, int param3, int param4) {
+     u32 mask = 0xf8ffffff;
+     u32 value;
+ 
+     func_02009a98(0xb8, 0, param3, param4);
+-    value = (data_02fffae0 & mask) | 0xa7000000;
+-    *(vu32 *)0x040001a4 = (mask << 13) & value;
+-    while ((*(vu32 *)0x040001a4 & 0x800000) == 0) {
+-    }
+-    return *(vu32 *)0x04100010;
++    (void)value;
++    (void)mask;
++    return khr_card_chip_id();
+ }

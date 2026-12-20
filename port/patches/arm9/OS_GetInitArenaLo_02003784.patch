@@ -1,0 +1,18 @@
+# arena-bounds: the main arena lies between the end of the static image and 0x023e0000 on the DS, and the ITCM arena ends at 0x02000000; natively they are host memory the runtime provides.
+--- a/src/arm9/library_nitro_os/OS_GetInitArenaLo_02003784.c
++++ b/src/arm9/library_nitro_os/OS_GetInitArenaLo_02003784.c
+@@ -7,12 +7,13 @@
+ 
+ extern OSiArenaInfo data_02056dc4;
+ extern u32 func_02002ed8(void);
++extern void *khr_arena_bound(int arenaId, int hi); /* port: host memory for the arenas */
+ 
+ void *OS_GetInitArenaLo_02003784(int arenaId)
+ {
+     switch (arenaId) {
+     case 0:
+-        return (void *)0x020d9c20;
++        return khr_arena_bound(0, 0);
+     case 2:
+         if (data_02056dc4.hasMainExArena == 0) {
+             return NULL;

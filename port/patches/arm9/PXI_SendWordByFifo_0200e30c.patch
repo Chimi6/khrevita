@@ -1,0 +1,35 @@
+# arm7-services: messages to the ARM7 go through the IPC FIFO registers on the DS; natively the runtime's ARM7 services take them, with the data word whole.
+--- a/src/arm9/library_nitro_pxi/PXI_SendWordByFifo_0200e30c.c
++++ b/src/arm9/library_nitro_pxi/PXI_SendWordByFifo_0200e30c.c
+@@ -17,26 +17,11 @@
+ extern void OS_RestoreInterrupts(int state);
+ #endif
+ 
++s32 khr_pxi_send(u32 nTag, u32 nData, u32 bErr); /* port: the runtime's ARM7 services */
++
+ s32 PXI_SendWordByFifo_0200e30c(u32 nTag, u32 nData, u32 bErr)
+ {
+-    IpcFifoRegs *pFifo = (IpcFifoRegs *)0x04000184;
+-    PxiPacket packet;
+-    int state;
+-
+-    packet.nTag = nTag;
+-    packet.bErr = bErr;
+-    packet.nData = nData;
+-
+-    if (pFifo->wCnt & 0x4000) {
+-        pFifo->wCnt |= 0xc000;
+-        return -1;
+-    }
+-    state = OS_DisableInterrupts();
+-    if (pFifo->wCnt & 2) {
+-        OS_RestoreInterrupts(state);
+-        return -2;
+-    }
+-    pFifo->dwSend = *(u32 *)&packet;
+-    OS_RestoreInterrupts(state);
+-    return 0;
++    /* port: the message goes to the runtime whole (a 32-bit host pointer does
++     * not fit the packet's 26 data bits) */
++    return khr_pxi_send(nTag, nData, bErr);
+ }

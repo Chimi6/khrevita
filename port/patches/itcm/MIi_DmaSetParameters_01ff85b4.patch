@@ -1,0 +1,28 @@
+# dma-start: writing a DMA channel's control word starts the transfer on the DS; with no write hooks the runtime is told after the store.
+--- a/src/itcm/library_nitro_mi/MIi_DmaSetParameters_01ff85b4.c
++++ b/src/itcm/library_nitro_mi/MIi_DmaSetParameters_01ff85b4.c
+@@ -5,6 +5,8 @@
+ extern int OS_RestoreInterrupts_0200494c(int enabled);
+ #endif
+ 
++void khr_dma_start(u32 dmaNo); /* port: the runtime's DMA engine */
++
+ void MIi_DmaSetParameters_01ff85b4(u32 dmaNo, u32 src, u32 dest, u32 ctrl, u32 mode) {
+     int enabled;
+     vu32 *regs;
+@@ -26,6 +28,7 @@
+     regs[0] = src;
+     regs[1] = dest;
+     regs[2] = ctrl;
++    khr_dma_start(dmaNo);
+     if (mode & 2) {
+         dummy = *(vu32 *)0x040000b0;
+         dummy = *(vu32 *)0x040000b0;
+@@ -33,6 +36,7 @@
+             regs[0] = 0;
+             regs[1] = 0;
+             regs[2] = 0x81400001;
++            khr_dma_start(dmaNo);
+         }
+     }
+     if (!(mode & 1)) {

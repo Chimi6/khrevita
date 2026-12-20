@@ -1,0 +1,12 @@
+# address-mirror: the exception vector is also stored through its main-RAM mirror by clearing address bit 23; the host shared area has one copy, so the mirror store goes.
+--- a/src/arm9/library_nitro_os/OS_InitException_02003ca8.c
++++ b/src/arm9/library_nitro_os/OS_InitException_02003ca8.c
+@@ -27,7 +27,7 @@
+ 
+     if (vector == 0) {
+         *vectorSlot = (u32)func_02003d20;
+-        *(u32 *)((u32)vectorSlot & ~0x00800000) = (u32)func_02003d20;
++        /* port: the 0x027ffd9c mirror is the same host word as 0x02fffd9c */
+     }
+     data_02056df0.userHandler = NULL;
+ }

@@ -1,0 +1,49 @@
+# arm7-services: the ARM7's replies arrive through the IPC receive FIFO on the DS; natively they come from the runtime's queue, with the data word whole.
+--- a/src/arm9/library_nitro_pxi/PXIi_HandlerRecvFifoNotEmpty_0200e374.c
++++ b/src/arm9/library_nitro_pxi/PXIi_HandlerRecvFifoNotEmpty_0200e374.c
+@@ -75,35 +75,22 @@
+     return PXI_FIFO_SUCCESS;
+ }
+ 
++int khr_pxi_recv(u32 *tag, u32 *data, u32 *err); /* port: the runtime's ARM7 replies */
++int khr_pxi_send_back(u32 tag, u32 data);
++
+ void PXIi_HandlerRecvFifoNotEmpty_0200e374(void)
+ {
+-    PXIFifoMessage fifomsg;
+-    PXIFifoStatus ret_code;
+-    PXIFifoTag tag;
+-
+-    while (1) {
+-        ret_code = PXIi_GetFromFifo(&fifomsg.raw);
+-
+-        if (ret_code == PXI_FIFO_FAIL_RECV_EMPTY)
+-            break;
+-
+-        if (ret_code == PXI_FIFO_FAIL_RECV_ERR)
+-            continue;
+-
+-        tag = (PXIFifoTag)fifomsg.e.tag;
++    u32 tag, data, err;
+ 
++    /* port: replies come from the runtime's queue, with the data word whole */
++    (void)PXIi_GetFromFifo;
++    while (khr_pxi_recv(&tag, &data, &err) == 0) {
+         if (tag) {
+             if (FifoRecvCallbackTable[tag]) {
+-                (FifoRecvCallbackTable[tag])(tag, fifomsg.e.data, (BOOL)fifomsg.e.err);
+-            } else {
+-                if (fifomsg.e.err) {
+-                } else {
+-                    fifomsg.e.err = TRUE;
+-                    (void)PXIi_SetToFifo(fifomsg.raw);
+-                }
++                (FifoRecvCallbackTable[tag])((PXIFifoTag)tag, data, (BOOL)err);
++            } else if (!err) {
++                (void)khr_pxi_send_back(tag, data);
+             }
+-        } else {
+-
+         }
+     }
+ }
