@@ -16,5 +16,8 @@ its top.
 | `port/hal/os_cpu.c` | `port/hal/sdk_os.c` (interrupt bits, lock ids) | 2037f79a171524eafcf40a1d641b16da14667a64 |
 | `port/hal/os_irq.c` | `port/hal/sdk_irq.c` (IRQ dispatch and thread-switch return path) | 2037f79a171524eafcf40a1d641b16da14667a64 |
 | `port/hal/os_context.c` | `port/hal/sdk_thread.c` (OS_InitContext register image) | 2037f79a171524eafcf40a1d641b16da14667a64 |
+| `port/runtime/khr_backup.c` | `port/runtime/core/arm7.c` (backup memory service: request protocol, identify) | 2037f79a171524eafcf40a1d641b16da14667a64 |
+| `port/gpu/gpu2d.c`, `port/gpu/gpu2d.h` | `port/gpu/gpu2d.c`, `port/gpu/gpu2d.h` (the 2D engines; names changed only) | 2037f79a171524eafcf40a1d641b16da14667a64 |
+| `port/gpu/vram_map.c`, `port/gpu/vram_map.h` | `port/gpu/vram_map.c`, `port/gpu/vram_map.h` (VRAM bank placement; names changed only) | 2037f79a171524eafcf40a1d641b16da14667a64 |
 
 SDL2 (https://github.com/libsdl-org/SDL) is used under the zlib licence.
