@@ -2,9 +2,30 @@
 
 Shortcuts taken and things left open, newest first.
 
+- 3D (branch render-3d, `docs/port/render.md`):
+  - GL ES 2 renderer approximations (the table in `docs/port/render.md`): W-buffer depth linear in
+    screen space, depth "equal" as less-or-equal, alpha of blended pixels a + d(1 - a) instead of the
+    larger, fog per fragment, shadow volumes by a stencil bit. Not drawn: edge marking,
+    anti-aliasing, the rear-plane bitmap, lines and dots (zero-area polygons).
+  - The 3D is read back at 256x192 each frame for the 2D engine to compose (`glReadPixels`): exact
+    DS priority and blending, but no higher internal resolution yet and a GPU stall per frame (to
+    replace with GPU composition from `khr_gpu2d_frame_ex` records before the Vita).
+  - The GX register hook (`render/khr_gx.c`) cannot see several stores to one port word through a
+    pointer formed once between two GX register uses (a loop over a fixed pointer); `khr_gx_check`
+    reports such misses at VBlank. `NNSi_G3dFuncSbcNODEMIX` is patched for its struct of registers.
+    The ordering of stores through early-formed pointers is by when the address was taken.
+  - Commands run at once: no FIFO timing, GXSTAT never busy, the FIFO IRQ never raised as such.
+  - Textures are decoded on the CPU and hashed each frame they are used; the 4x4-compressed format
+    hashes its palette up to the highest block's colours.
+  - Highlight shading follows the reference rasteriser (toon colour in place of the vertex colour,
+    then added); unverified against hardware.
+  - The window's GL ES 2 path is checked to start and present; the frames themselves were checked
+    headless (offscreen EGL) only.
+  - 60 fps interpolation not done: the last two lists are kept (`khr_g3d_previous`).
+
 - Title screen (branch title-screen):
-  - 3D is not drawn: BG0 is transparent where engine A shows 3D. Display capture
-    and the main-memory display mode are not modelled.
+  - Display capture and the main-memory display mode are not modelled. (3D: see
+    the render-3d section.)
   - VRAM has no bank mapping: engine BG/OBJ ranges and LCDC are separate
     storage; data does not follow a bank remapped to another use.
   - The screens are rendered once per VBlank from the registers as they are then
@@ -21,8 +42,8 @@ Shortcuts taken and things left open, newest first.
     arguments). More of these (ARM register pass-through) will turn up.
   - Input: fixed keyboard and controller mapping, no touch screen yet, no
     remapping.
-  - The window uses SDL's 2D renderer (software or GL as SDL picks) at 2x;
-    the GL ES 2 renderer and layouts come later.
+  - The window presents at 2x through GL ES 2 (render-3d), or SDL's software
+    renderer without it; layouts come later.
 
 - Boot bring-up (branch boot-osinit), the runtime is minimal:
   - I/O registers are plain memory; side effects exist only where a patch or hook
@@ -32,8 +53,7 @@ Shortcuts taken and things left open, newest first.
     pointer formed once and read in a loop sees no update). No write hooks.
   - DMA: immediate transfers at once; VBlank-timed at VBlank; HBlank, display,
     card and GX-FIFO timings run once at start.
-  - The geometry FIFO (`GX_SendFifo48B`, `GXi_NopClearFifo128_`, MI sends) drops its
-    words; no 2D/3D engines, VRAM bank mapping or display yet.
+  - (Fixed in render-3d: the geometry FIFO's words reach the geometry engine.)
   - ARM7 services: sound only marks command lists finished (no audio); SPI devices
     (NVRAM, touch panel, power, mic) answer "done" to everything; RTC
     (`RtcWaitBusy` returns at once), WM, FS-on-ARM7, CTRDG get no reply (logged).

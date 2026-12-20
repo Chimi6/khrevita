@@ -19,7 +19,10 @@ edited).
 initialisers) and passes other values through, so host addresses survive a second
 mapping (host storage is never inside 0x01ff8000-0x07ffffff; `khr_io_init` checks).
 `KHR_HW_U(a)` is the same as a number. `KHR_HW_HOOK(a)` calls the register model
-for reads with side effects (divider, square root, VCOUNT).
+for reads with side effects (divider, square root, VCOUNT). The geometry engine's registers
+(0x04000400-0x040006a3) never fold: `KHR_HW` calls `khr_gx_reg`, the GX register
+hook that sends command port and GXFIFO stores to the geometry engine and brings
+the status registers up to date (`docs/port/render.md`).
 
 ## What the generator rewrites (`tools/gen/redirect.py`, `python3 -m tools.gen redirect`)
 
@@ -75,7 +78,7 @@ ask the runtime. DTCM and shared-area arena bounds are redirected addresses.
 `khr_hw_vram` keeps the engines' BG and OBJ ranges and the LCDC range as separate
 storage (no bank mapping). The 2D renderer (`port/gpu/gpu2d.c`, from khdays-port)
 reads BG and OBJ data from the engine ranges wherever VRAMCNT maps a bank there,
-and extended palettes (and later textures) from the banks' LCDC storage, which is
+and extended palettes and 3D textures and texture palettes from the banks' LCDC storage, which is
 where the game's `GX_BeginLoad*` routines write them (their LCDC block addresses
 are patched to host addresses). A bank's contents do not follow it from one use
 to another.

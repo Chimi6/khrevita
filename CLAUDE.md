@@ -39,12 +39,21 @@ then ask the user what to start.
   keyboard and controllers drive the DS buttons (`port/host/sdl2/video.c`);
   save file backup memory, DS Protect stubbed genuine, sound alarms and OS tick
   on the host clock. A on the title starts a new game and stops at the opening
-  movie's decoder (ov022 stubs). 3D is not drawn yet.
+  movie's decoder (ov022 stubs).
   Headless check: `KHR_HEADLESS=1 KHR_DUMP_FRAME=1450 build/linux/khrevita <rom>`
   writes `build/frame_01450.ppm`; `KHR_INPUT="1700-1705:A"` scripts buttons.
+- 3D (branch `render-3d`, `docs/port/render.md`): the game's GX commands reach a
+  software geometry engine (`port/gfx/`, from khdays-port) through a GX register hook in
+  `KHR_HW` (`port/render/khr_gx.c`), block sends and DMA; each SwapBuffers makes a
+  polygon list, drawn by a GL ES 2 renderer (`port/render/khr_gl3d.c`) into engine A's BG0
+  and composed by the 2D engine. The title's "Re:coded" logo (3D) shows. Window: GL ES 2
+  context and presentation; headless: offscreen EGL (surfaceless), else the software
+  reference rasteriser (`port/gpu/gpu3d.c`). `KHR_RENDER3D=soft|check`. Tests:
+  `build/linux/g3d_test`. The last two lists are kept for 60 fps interpolation.
 - Next: the movie (compile the ov022 `.cpp` units with g++, then the decoder or a
-  skip), then New Game into the first field: the 3D engine (milestone 3),
-  real sound, touch, OS alarms, overlay `.sinit`.
+  skip), then New Game into the first field (where the 3D gets its real test),
+  GPU composition of 2D over a scaled 3D, 60 fps interpolation, real sound, touch,
+  OS alarms, overlay `.sinit`.
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from
