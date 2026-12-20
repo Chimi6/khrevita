@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
 from collections import Counter
 
-from . import cmake, decomp, gaps, hwaddr, inventory, link, patches, survey, units
+from . import cmake, decomp, gapfill, gaps, hwaddr, inventory, link, patches, redirect, survey, units
 
 DEFAULT_BUILD = decomp.REPO_ROOT / "build" / "gen"
 
@@ -106,14 +107,33 @@ PATCH_DIR = decomp.REPO_ROOT / "port" / "patches"
 def cmd_cmake(args) -> None:
     inv = inventory.load(args.decomp)
     unit_list = units.build_list(inv)
+    fills = gapfill.load(root=inv.root)
+    for fill in fills:   # compiled like game units (docs/port/boot_log.md, gapfill.py)
+        unit_list.sources.setdefault(fill.module, []).append(fill.source)
     survey_map = cmake.read_survey(args.survey or args.build / "compile_survey.json")
-    p = cmake.plan(unit_list, survey_map, patches.load_dir(PATCH_DIR), cxx=args.cxx)
+    literal = redirect.header_literals(inv.root / "include")
+    redirect_dir = args.build / "redirect"
+    redirect_dir.mkdir(parents=True, exist_ok=True)
+    redirect._write(redirect_dir / "macros.json", json.dumps(literal, indent=0, sort_keys=True))
+    headers = redirect.overlay_headers(inv.root / "include", redirect_dir / "include", literal)
+    moved = {s for s in unit_list.all_sources()
+             if redirect.needs_rewrite((inv.root / s).read_text(encoding="utf-8",
+                                                                  errors="replace"), literal)}
+    p = cmake.plan(unit_list, survey_map, patches.load_dir(PATCH_DIR), cxx=args.cxx,
+                   redirected=moved)
     if p.missing_patches:
         raise decomp.ToolError("codewarrior-syntax units with no patch in port/patches: "
                                + ", ".join(p.missing_patches))
     path = cmake.write(cmake.render(p, decomp.REPO_ROOT), args.build)
     print(f"{len(p.sources):,} units ({len(p.permissive)} permissive, {len(p.patched)} patched), "
-          f"{len(p.skipped)} skipped; wrote {path}")
+          f"{len(p.skipped)} skipped; {len(p.redirected)} units and {len(headers)} headers "
+          f"redirected; wrote {path}")
+
+
+def cmd_redirect(args) -> None:
+    n = redirect.rewrite_file(args.input, args.out, args.macros, args.original, args.data_unit)
+    if n == 0:
+        print(f"note: no fixed DS addresses in {args.input}")
 
 
 def cmd_patch(args) -> None:
@@ -124,7 +144,12 @@ def cmd_patch(args) -> None:
 def cmd_link(args) -> None:
     root = decomp.find(args.decomp)
     objects = [line.strip() for line in args.objects.read_text().splitlines() if line.strip()]
-    rep = link.run(root, objects, args.out, args.host_lib or [], args.objcopy)
+    port = []
+    if args.port_objects:
+        port = [line.strip() for line in args.port_objects.read_text().splitlines()
+                if line.strip()]
+    rep = link.run(root, objects, args.out, args.host_lib or [], args.objcopy, port,
+                   gapfill.load(root=root))
     print(f"linked units {rep['units_linked']:,}; stubs {rep['stubs']['functions']:,} functions, "
           f"{rep['stubs']['data']:,} data; duplicates {len(rep['duplicates'])}; "
           f"aliases {rep['aliases']:,}; renamed objects {rep['renamed_objects']:,}; "
@@ -140,6 +165,7 @@ COMMANDS = {
     "hwaddr": (cmd_hwaddr, "write build/gen/hwaddr.json: fixed DS addresses used as pointers"),
     "cmake": (cmd_cmake, "write build/gen/game_units.cmake: the native build's file list"),
     "patch": (cmd_patch, "apply one port/patches file to a copy of its decomp source"),
+    "redirect": (cmd_redirect, "rewrite one source's fixed DS addresses to KHR_HW()"),
     "link": (cmd_link, "resolve symbols of compiled objects: stubs, aliases, renames"),
 }
 
@@ -163,11 +189,19 @@ def main(argv: list[str] | None = None) -> int:
         elif name == "patch":
             p.add_argument("patch", type=Path)
             p.add_argument("out", type=Path)
+        elif name == "redirect":
+            p.add_argument("--macros", type=Path, required=True)
+            p.add_argument("--original", default=None)
+            p.add_argument("--data-unit", action="store_true")
+            p.add_argument("input", type=Path)
+            p.add_argument("out", type=Path)
         elif name == "link":
             p.add_argument("--objects", type=Path, required=True, help="file listing objects")
             p.add_argument("--out", type=Path, required=True)
             p.add_argument("--host-lib", type=Path, action="append")
             p.add_argument("--objcopy", default="objcopy")
+            p.add_argument("--port-objects", type=Path, default=None,
+                           help="file listing the port's objects (HAL, runtime)")
     args = parser.parse_args(argv)
     args.decomp = getattr(args, "decomp", None)
     args.build = getattr(args, "build", DEFAULT_BUILD)

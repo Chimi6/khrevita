@@ -34,6 +34,7 @@ class Plan:
     patched: dict[str, Patch]               # source -> patch
     skipped: dict[str, str] = field(default_factory=dict)  # source -> reason
     missing_patches: list[str] = field(default_factory=list)
+    redirected: set[str] = field(default_factory=set)   # sources with fixed DS addresses
 
 
 def read_survey(path: Path) -> dict[str, str]:
@@ -45,9 +46,9 @@ def read_survey(path: Path) -> dict[str, str]:
 
 
 def plan(units: UnitList, survey: dict[str, str], patches: dict[str, Patch],
-         cxx: bool = False) -> Plan:
+         cxx: bool = False, redirected: set[str] | None = None) -> Plan:
     every = units.all_sources()
-    result = Plan([], [], {})
+    result = Plan([], [], {}, redirected=set(redirected or ()))
     for source in every:
         if source.endswith(".cpp") and not cxx:
             result.skipped[source] = "C++ unit; the container has no C++ compiler"
@@ -75,9 +76,12 @@ def render(p: Plan, repo_root: Path) -> str:
            "# Paths: ${KHR_DECOMP} is the decomp checkout, ${KHR_PATCHED} the patched copies.",
            ""]
     path_of = {}
+    input_of = {}
     for source in p.sources:
-        path_of[source] = (f"${{KHR_PATCHED}}/{source}" if source in p.patched
-                           else f"${{KHR_DECOMP}}/{source}")
+        input_of[source] = (f"${{KHR_PATCHED}}/{source}" if source in p.patched
+                            else f"${{KHR_DECOMP}}/{source}")
+        path_of[source] = (f"${{KHR_REDIRECT}}/{source}" if source in p.redirected
+                           else input_of[source])
     out.append("set(KHR_GAME_SOURCES")
     out += [f"  {_q(path_of[s])}" for s in p.sources]
     out.append(")")
@@ -101,9 +105,9 @@ def render(p: Plan, repo_root: Path) -> str:
         original_dir = str(Path(source).parent)
         out += [
             f"# patch {rel.as_posix()}: {patch.why}",
-            f"add_custom_command(OUTPUT {_q(path_of[source])}",
+            f"add_custom_command(OUTPUT {_q(input_of[source])}",
             f"  COMMAND ${{Python3_EXECUTABLE}} -m tools.gen patch --decomp ${{KHR_DECOMP}}"
-            f" {_q('${KHR_ROOT}/' + rel.as_posix())} {_q(path_of[source])}",
+            f" {_q('${KHR_ROOT}/' + rel.as_posix())} {_q(input_of[source])}",
             f"  WORKING_DIRECTORY ${{KHR_ROOT}}",
             f"  DEPENDS {_q('${KHR_ROOT}/' + rel.as_posix())} {_q('${KHR_DECOMP}/' + source)}",
             f"  COMMENT {_q('Patching ' + source)} VERBATIM)",
@@ -111,6 +115,24 @@ def render(p: Plan, repo_root: Path) -> str:
             f" {_q('${KHR_DECOMP}/' + original_dir)})",
             "",
         ]
+    for source in sorted(p.redirected):
+        if source not in path_of:
+            continue
+        data = " --data-unit" if "/data/" in source else ""
+        out += [
+            f"add_custom_command(OUTPUT {_q(path_of[source])}",
+            f"  COMMAND ${{Python3_EXECUTABLE}} -m tools.gen redirect --macros"
+            f" ${{KHR_REDIRECT}}/macros.json --original {_q('${KHR_DECOMP}/' + source)}{data}"
+            f" {_q(input_of[source])} {_q(path_of[source])}",
+            f"  WORKING_DIRECTORY ${{KHR_ROOT}}",
+            f"  DEPENDS {_q(input_of[source])} ${{KHR_ROOT}}/tools/gen/redirect.py"
+            f" ${{KHR_REDIRECT}}/macros.json",
+            f"  COMMENT {_q('Redirecting fixed addresses in ' + source)} VERBATIM)",
+        ]
+        if source not in p.patched:
+            out.append(f"set_property(SOURCE {_q(path_of[source])} APPEND PROPERTY"
+                       f" INCLUDE_DIRECTORIES {_q('${KHR_DECOMP}/' + str(Path(source).parent))})")
+        out.append("")
     return "\n".join(out) + "\n"
 
 

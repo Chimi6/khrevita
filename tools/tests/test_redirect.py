@@ -1,0 +1,86 @@
+import json
+
+from tools.gen import gapfill, redirect
+from tools.gen.decomp import ToolError
+
+import pytest
+
+
+def test_cast_literal_goes_through_khr_hw():
+    text, n = redirect.rewrite("*(vu16 *)0x04000304 = x;\n")
+    assert text == "*(vu16 *)KHR_HW(0x04000304) = x;\n" and n == 1
+
+
+def test_hooked_register_in_code_but_not_in_data_units():
+    assert "KHR_HW_HOOK(0x040002a0)" in redirect.rewrite("y = *(vs64 *)0x040002a0;")[0]
+    assert "KHR_HW(0x040002a0)" in redirect.rewrite("y = *(vs64 *)0x040002a0;", hooks=False)[0]
+
+
+def test_literal_macro_after_cast_and_offset_inside_cast():
+    text, _ = redirect.rewrite("#define BASE 0x05000000\np = (u16 *)BASE;\n"
+                               "q = (u32 *)(i * 4 + 0x02fffdc4);\n")
+    assert "(u16 *)KHR_HW(BASE)" in text
+    assert "(i * 4 + ((char *)KHR_HW(0x02fffdc4)))" in text
+
+
+def test_header_macro_values_and_expressions():
+    text, _ = redirect.rewrite("p = (u8 *)HW_X;\n", {"HW_X": 0x06000000})
+    assert "KHR_HW(HW_X)" in text
+    assert redirect.expression_defines("#define B (HW_MAIN_MEM + 0x007ffc30)\n",
+                                       {"HW_MAIN_MEM": 0x02000000}) == {"B": 0x027ffc30}
+
+
+def test_bare_shared_and_dtcm_addresses_become_host_numbers():
+    text, n = redirect.rewrite("u32 f(void) { return 0x2fffc40U; }\n#define LO 0x027e0280\n"
+                               "#if X == 0x027ffc40\n#endif\n")
+    assert "return KHR_HW_U(0x2fffc40);" in text
+    assert "#define LO KHR_HW_U(0x027e0280)" in text
+    assert "#if X == 0x027ffc40" in text and n == 2
+
+
+def test_main_ram_comments_and_plain_numbers_untouched():
+    src = "/* (u16 *)0x04000000 */ x = 0x04000000; p = (u8 *)0x02100000;\n"
+    assert redirect.rewrite(src) == (src, 0)
+
+
+def test_conditional_bases_inside_cast():
+    text, _ = redirect.rewrite("p = (void *)((m ? (0x06000000 + o) : 0x06200000) + b);")
+    assert "((char *)KHR_HW(0x06000000))" in text and "((char *)KHR_HW(0x06200000))" in text
+
+
+def test_rewrite_file_adds_header_and_line(tmp_path):
+    src = tmp_path / "a.c"
+    src.write_text("\ufeffint x = *(int *)0x04000000;\n", encoding="utf-8")
+    macros = tmp_path / "m.json"
+    macros.write_text(json.dumps({}))
+    out = tmp_path / "out" / "a.c"
+    assert redirect.rewrite_file(src, out, macros, "orig/a.c") == 1
+    lines = out.read_text().splitlines()
+    assert lines[:2] == ['#include "khr_hw.h"', '#line 1 "orig/a.c"']
+    assert lines[2] == "int x = *(int *)KHR_HW(0x04000000);"   # BOM dropped
+
+
+def test_overlay_headers_only_where_needed(tmp_path):
+    inc = tmp_path / "include" / "nitro"
+    inc.mkdir(parents=True)
+    (inc / "hw.h").write_text("#define REG_IME (*(vu16 *)0x04000208)\n")
+    (inc / "types.h").write_text("typedef int s32;\n")
+    out = tmp_path / "overlay"
+    assert redirect.overlay_headers(tmp_path / "include", out, {}) == ["nitro/hw.h"]
+    assert "KHR_HW(0x04000208)" in (out / "nitro/hw.h").read_text()
+    assert not (out / "nitro/types.h").exists()
+
+
+def test_gapfill_entries(tmp_path):
+    (tmp_path / "eu").mkdir()
+    (tmp_path / "eu" / "f.c").write_text("void F(void) {}\n")
+    manifest = tmp_path / "gapfill.json"
+    manifest.write_text(json.dumps([{"module": "arm9", "symbol": "func_02000000",
+                                     "source": "eu/f.c", "source_symbol": "F",
+                                     "bindings": {"G": "0x02000040"}}]))
+    fills = gapfill.load(manifest, tmp_path)
+    assert fills[0].bindings == {"G": 0x02000040} and fills[0].source == "eu/f.c"
+    manifest.write_text(json.dumps([{"module": "arm9", "symbol": "x", "source": "../f.c",
+                                     "source_symbol": "F"}]))
+    with pytest.raises(ToolError):
+        gapfill.load(manifest, tmp_path)

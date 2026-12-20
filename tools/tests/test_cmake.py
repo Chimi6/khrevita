@@ -52,3 +52,17 @@ def test_write_keeps_unchanged_file(tmp_path):
     mtime = path.stat().st_mtime_ns
     cmake.write("x\n", tmp_path)
     assert path.stat().st_mtime_ns == mtime
+
+
+def test_redirected_units_chain_after_patches(tmp_path):
+    p = patches.parse(PATCH, str(tmp_path / "port/patches/arm9/b.patch"))
+    plan = cmake.plan(unit_list(), {}, {"src/arm9/b.c": p},
+                      redirected={"src/arm9/b.c", "src/arm9/c.c"})
+    text = cmake.render(plan, tmp_path)
+    sources = text.split("set(KHR_GAME_SOURCES")[1].split(")")[0]
+    assert '"${KHR_REDIRECT}/src/arm9/b.c"' in sources
+    assert '"${KHR_REDIRECT}/src/arm9/c.c"' in sources
+    # the patch writes the patched copy; the redirect reads it
+    assert 'add_custom_command(OUTPUT "${KHR_PATCHED}/src/arm9/b.c"' in text
+    assert '"${KHR_PATCHED}/src/arm9/b.c" "${KHR_REDIRECT}/src/arm9/b.c"' in text
+    assert '"${KHR_DECOMP}/src/arm9/c.c" "${KHR_REDIRECT}/src/arm9/c.c"' in text
