@@ -120,6 +120,13 @@ def render(p: Plan, repo_root: Path) -> str:
             f" {_q('${KHR_DECOMP}/' + original_dir)})",
             "",
         ]
+    # EU sources (gap fills) include each other by paths from the eu/ root
+    eu = [s for s in p.sources if s.startswith("eu/")]
+    if eu:
+        out.append("set_property(SOURCE")
+        out += [f"  {_q(path_of[s])}" for s in eu]
+        out.append("  APPEND PROPERTY INCLUDE_DIRECTORIES \"${KHR_DECOMP}/eu\")")
+        out.append("")
     for source in sorted(p.redirected):
         if source not in path_of:
             continue
