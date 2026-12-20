@@ -27,6 +27,10 @@ static void open_pad(int index)
     int i;
     if (!SDL_IsGameController(index))
         return;
+    for (i = 0; i < 4; i++) /* already open (the start-up scan, then its added event) */
+        if (pads[i] && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pads[i])) ==
+                           SDL_JoystickGetDeviceInstanceID(index))
+            return;
     for (i = 0; i < 4; i++) {
         if (!pads[i]) {
             pads[i] = SDL_GameControllerOpen(index);
