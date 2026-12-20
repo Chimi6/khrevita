@@ -1,0 +1,12 @@
+# evaluation-order: `g_stageManager->task = func_0202a448(...)` reads g_stageManager and calls in an unsequenced order; mwcc reads it after the call (the task's constructor, CreateStageManager, sets it), GCC before (NULL). Sequenced with a local. Fix candidate for the fork.
+--- a/src/ov001/shared_engine/CreateStageManagerTask_02099ad0.c
++++ b/src/ov001/shared_engine/CreateStageManagerTask_02099ad0.c
+@@ -11,6 +11,7 @@
+ 
+ BOOL CreateStageManagerTask_02099ad0(void *userData)
+ {
+-    g_stageManager_020a0508->task = func_0202a448(data_ov001_020a0340, userData);
++    void *task = func_0202a448(data_ov001_020a0340, userData);
++    g_stageManager_020a0508->task = task;
+     return TRUE;
+ }
