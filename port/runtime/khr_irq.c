@@ -67,7 +67,10 @@ void khr_irq_poll(void)
         vblank(due - ticks_done);
         ticks_done = due;
     }
-    khr_irq_take();
+    /* every pending source, as the DS re-enters the handler at once while IE &
+     * IF is non-zero (one per poll let VBlank starve the higher bits) */
+    for (int i = 0; i < 32 && khr_irq_take(); i++)
+        ;
 }
 
 void khr_irq_wait(void)
