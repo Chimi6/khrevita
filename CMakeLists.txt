@@ -55,6 +55,7 @@ set(KHR_PORT_SOURCES
   port/hal/os_cpu.c
   port/hal/os_irq.c
   port/runtime/khr_arena.c
+  port/runtime/khr_backup.c
   port/runtime/khr_card.c
   port/runtime/khr_dma.c
   port/runtime/khr_dsprot.c

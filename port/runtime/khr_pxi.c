@@ -14,17 +14,21 @@
  *   bits 8-14 of the first word) is answered on its last word with "done,
  *   success": end bit, bit 15, the command, result 0. The touch panel's state
  *   reads as "not touched" from the shared area; nothing else is modelled.
+ * - FS (tag 11): the backup memory (khr_backup.c).
  * Other tags are logged once and get no reply. */
 #include "khr_runtime.h"
+#include "khr_hw.h"
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #define TAG_NVRAM 4
 #define TAG_TOUCHPANEL 6
 #define TAG_SOUND 7
 #define TAG_PM 8
 #define TAG_MIC 9
+#define TAG_FS 11
 #define SPI_START 0x02000000u
 #define SPI_END 0x01000000u
 #define IRQ_IPC_RECV (1u << 18)
@@ -43,7 +47,7 @@ static volatile uint32_t *snd_shared_work; /* SNDSharedWork: finishCommandTag fi
 static struct { uint32_t tag, data, err; } queue[QUEUE];
 static unsigned int head, tail;
 
-static void reply(uint32_t tag, uint32_t data, uint32_t err)
+void khr_pxi_reply(uint32_t tag, uint32_t data, uint32_t err)
 {
     unsigned int next = (tail + 1) % QUEUE;
     if (next == head) {
@@ -55,6 +59,10 @@ static void reply(uint32_t tag, uint32_t data, uint32_t err)
     queue[tail].err = err;
     tail = next;
     khr_irq_raise(IRQ_IPC_RECV);
+    if (getenv("KHR_TRACE_PXI"))
+        fprintf(stderr, "khrevita: PXI reply tag %u data 0x%08x err %u (IME %u IE 0x%08x IF 0x%08x)\n", tag, data,
+                err, *(volatile uint32_t *)(khr_hw_io + 0x208), *(volatile uint32_t *)(khr_hw_io + 0x210),
+                *(volatile uint32_t *)(khr_hw_io + 0x214));
 }
 
 int khr_pxi_recv(uint32_t *tag, uint32_t *data, uint32_t *err)
@@ -85,13 +93,17 @@ static void spi(uint32_t tag, uint32_t data)
     if (data & SPI_START)
         command[tag] = (data >> 8) & 0x7f;
     if (data & SPI_END)
-        reply(tag, SPI_END | 0x8000u | (command[tag] << 8), 0);
+        khr_pxi_reply(tag, SPI_END | 0x8000u | (command[tag] << 8), 0);
 }
 
 int khr_pxi_send(uint32_t tag, uint32_t data, uint32_t err)
 {
     static uint32_t logged;
-    (void)err;
+    static int trace = -1;
+    if (trace < 0)
+        trace = getenv("KHR_TRACE_PXI") != NULL;
+    if (trace && tag != TAG_SOUND)
+        fprintf(stderr, "khrevita: PXI tag %u data 0x%08x err %u\n", tag, data, err);
     switch (tag) {
     case TAG_SOUND:
         sound(data);
@@ -101,6 +113,9 @@ int khr_pxi_send(uint32_t tag, uint32_t data, uint32_t err)
     case TAG_PM:
     case TAG_MIC:
         spi(tag, data);
+        return 0;
+    case TAG_FS:
+        khr_backup_request(data, err);
         return 0;
     default:
         if (tag < 32 && !(logged & (1u << tag))) {

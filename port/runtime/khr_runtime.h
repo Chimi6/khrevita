@@ -46,6 +46,10 @@ void khr_io_init(void);
 int khr_pxi_send(unsigned int tag, unsigned int data, unsigned int err);
 /* The next reply for the ARM9; -4 (PXI_FIFO_FAIL_RECV_EMPTY) when none. */
 int khr_pxi_recv(unsigned int *tag, unsigned int *data, unsigned int *err);
+/* Queues a reply to the ARM9 and raises the IPC-receive interrupt. */
+void khr_pxi_reply(unsigned int tag, unsigned int data, unsigned int err);
+/* Backup memory requests (tag 11, khr_backup.c). */
+void khr_backup_request(unsigned int data, unsigned int err);
 
 /* --- DMA (khr_dma.c) --------------------------------------------------------- */
 /* A channel's control word was written (MIi_DmaSetParameters, patched). */
