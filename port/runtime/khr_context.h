@@ -19,4 +19,8 @@ void khr_host_context_switch(khr_host_context *from, khr_host_context *to);
 /* Frees a context that is not running. */
 void khr_host_context_destroy(khr_host_context *context);
 
+/* Diagnostics: the saved stack pointer of a context that is not running, and
+ * the end of its stack (0 for the host's own thread). */
+void khr_host_context_stack(khr_host_context *context, unsigned long *sp, unsigned long *top);
+
 #endif

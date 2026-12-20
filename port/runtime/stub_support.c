@@ -101,6 +101,10 @@ static void on_crash(int sig, siginfo_t *si, void *ctx)
         }
     }
 #endif
+    {
+        void khr_threads_report(void (*describe)(const char *, void *));
+        khr_threads_report(describe);
+    }
     n = backtrace(frames, 48);
     write(2, "khrevita: backtrace:\n", 21);
     backtrace_symbols_fd(frames, n, 2);

@@ -134,3 +134,29 @@ void khr_thread_switch(void *os_context)
     khr_host_context_switch(owned && self != zombie ? self : 0, to);
     bury();
 }
+
+/* For the watchdog and crashes: each waiting game thread's stack words that
+ * point into the program (newest first, at most 12), to see where it waits. */
+void khr_threads_report(void (*describe)(const char *what, void *address))
+{
+    extern char __executable_start[], etext[];
+    khr_host_context *running = khr_host_context_current();
+    int i;
+    for (i = 0; i < MAX_THREADS; i++) {
+        unsigned long sp, top, *p;
+        int shown = 0;
+        char what[48];
+        if (!table[i].os_context || !table[i].host || table[i].host == running)
+            continue;
+        khr_host_context_stack(table[i].host, &sp, &top);
+        if (!sp || !top)
+            continue;
+        snprintf(what, sizeof what, "thread %p ->", table[i].os_context);
+        for (p = (unsigned long *)sp; (unsigned long)p < top && shown < 12; p++) {
+            if (*p >= (unsigned long)__executable_start && *p < (unsigned long)etext) {
+                describe(what, (void *)*p);
+                shown++;
+            }
+        }
+    }
+}

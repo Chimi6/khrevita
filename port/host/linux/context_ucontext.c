@@ -88,3 +88,13 @@ void khr_host_context_destroy(khr_host_context *c)
     munmap(c->stack, c->stack_size);
     free(c);
 }
+
+void khr_host_context_stack(khr_host_context *c, unsigned long *sp, unsigned long *top)
+{
+#if defined(__i386__)
+    *sp = (unsigned long)c->uc.uc_mcontext.gregs[REG_ESP];
+#else
+    *sp = 0;
+#endif
+    *top = c->stack ? (unsigned long)c->stack + c->stack_size : 0;
+}
