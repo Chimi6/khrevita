@@ -614,6 +614,14 @@ def stubs_c(res: Resolution) -> str:
             out.append(f'void {name}(void) {{ khr_stub_hit("{shown}", "{s.module}", {where}); }}')
         else:
             out.append(f"unsigned char {name}[{s.size}] __attribute__((aligned(32)));")
+    # data stubs at a DS address: the runtime fills them from the ROM's module
+    # image when the module loads (khr_romfill.c)
+    filled = [(n, s) for n, s in sorted(res.stubs.items())
+              if s.kind != "func" and s.address is not None and s.size]
+    out += ["", "/* Data stubs at DS addresses, filled from the ROM's module image. */",
+            "const struct khr_data_stub khr_data_stubs[] = {"]
+    out += [f'    {{"{s.module}", 0x{s.address:08x}u, {s.size}u, {n}}},' for n, s in filled]
+    out += ["    {0, 0u, 0u, 0}", "};"]
     return "\n".join(out) + "\n" + placed_c(res)
 
 

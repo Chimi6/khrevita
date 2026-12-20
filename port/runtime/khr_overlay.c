@@ -22,6 +22,7 @@ int khr_overlay_load(unsigned int id)
         fprintf(stderr, "khrevita: load overlay %s\n", name);
     if (khr_module_init(name) != 0 && getenv("KHR_TRACE_OVERLAYS"))
         fprintf(stderr, "khrevita: overlay %s has no data image\n", name);
+    khr_romfill_overlay(id);
     return 1;
 }
 

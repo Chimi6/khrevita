@@ -12,4 +12,14 @@ void khr_stub_hit(const char *name, const char *module, unsigned ds_address);
  * report: KHR_WATCHDOG=<seconds> makes main arm it, to show where a hang is. */
 void khr_install_crash_handler(void);
 
+/* A data stub at a DS address (generated with the link stubs, ended by a NULL
+ * module): placeholder storage for game data no data unit defines. */
+struct khr_data_stub {
+    const char *module;
+    unsigned ds_address;
+    unsigned size;
+    unsigned char *storage;
+};
+extern const struct khr_data_stub khr_data_stubs[];
+
 #endif

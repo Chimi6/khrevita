@@ -64,6 +64,8 @@ void khr_dma_vblank(void);
 /* --- the game card (khr_card.c) --------------------------------------------- */
 /* Opens the user's ROM for card reads. Returns 0 on success. */
 int khr_card_open(const char *path);
+/* Fills overlay `id`'s data stubs from its ROM image (khr_romfill.c). */
+void khr_romfill_overlay(unsigned int id);
 /* Reads `length` bytes at ROM `offset`; past the end reads 0xff. */
 unsigned int khr_card_read(void *dst, unsigned int offset, unsigned int length);
 /* The card's chip id (the value the boot ROM also leaves in the shared area). */
