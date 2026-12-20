@@ -5,7 +5,11 @@ All of the game's C compiles natively as 32-bit x86 and links into one executabl
 host `main` that calls the game's `main`. What happens when it runs is in
 `docs/port/boot_log.md`.
 
-Decomp commit: `573efa6fd1f6ee10a2cf47d63593f8c7b9c24f06`.
+Decomp commit: `573efa6fd1f6ee10a2cf47d63593f8c7b9c24f06` for the tables below.
+Since 2026-12-20 the submodule is at `2600b3c70` (fork branch `us-ov041`, overlay
+41's functions in C): 12,025 units link, 49 function and 14 data stubs, 7,884
+aliases, 2,354 renamed objects, 14 shared-overlay-address problems (the new ov041
+units add 8); boot reaches the same point.
 
 ## Commands
 
