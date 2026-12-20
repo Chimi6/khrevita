@@ -418,13 +418,20 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
                     found += [f"ov{int(n):03d}" for n in nums if text.startswith("overlay")]
         return [m for m in dict.fromkeys(found) if m in modules]
 
-    def owner_of(u: Unit, address: int) -> str | None:
+    def owner_of(u: Unit, address: int, called: bool | None = None) -> str | None:
         candidates = (address, address & ~1) if address & 1 else (address,)
         hints = reloc_hints(u, candidates)
         known = lambda m: any((m, c) in canon or c in modules[m].symbols for c in candidates)
+
+        def kind_fits(m: str) -> bool:
+            # a call names a function, a load data: among overlays sharing the
+            # address, the one whose symbol there is of that kind
+            sym = next((modules[m].symbols[c] for c in candidates if c in modules[m].symbols), None)
+            return called is None or sym is None or (sym.kind == "function") == called
         if hints:
             good = [m for m in hints if known(m)]
-            return (good or hints)[0]
+            fitting = [m for m in good if kind_fits(m)]
+            return (fitting or good or hints)[0]
         prefer = [u.module, "arm9", "itcm", "dtcm"]
         for m in prefer:
             if m in modules and known(m):
@@ -450,7 +457,7 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
             target = None
             if u.kind == "c" and name in u.bindings:
                 address = u.bindings[name]
-                owner = owner_of(u, address)
+                owner = owner_of(u, address, called)
                 if owner is None:
                     target = f"abs_{address:08x}"
                     res.absolutes[target] = address
