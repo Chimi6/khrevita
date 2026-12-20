@@ -103,3 +103,8 @@ def test_thumb_function_address_becomes_the_function():
     text, _ = redirect.rewrite("void f(void) { g(0x20094e5); }", symbols={0x020094e5: "func_020094e4"})
     assert "g(((unsigned int)khr_sym_func_020094e4));" in text
 
+
+def test_region_base_in_an_integer_addition():
+    text, n = redirect.rewrite("void f(u32 o) { g(o + 0x5000000, 2); h(0x06200000 + o); }")
+    assert "g(o + KHR_HW_U(0x5000000), 2);" in text and "h(KHR_HW_U(0x06200000) + o);" in text and n == 2
+    assert redirect.rewrite("x = y & 0x06000000;") == ("x = y & 0x06000000;", 0)

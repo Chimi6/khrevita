@@ -91,6 +91,11 @@ BARE_RE = re.compile(r"(?<![\w.])(0[xX]0?2(?:[7f]ff|7e[0-3])[0-9a-fA-F]{3})([uUl
 BARE_REGIONS = {"shared", "dtcm"}
 # generated leaf units hold an address in a local first: `u32 value0 = 0x4001000U;`
 LEAF_RE = re.compile(r"\bu32\s+value\d+\s*=\s*(0[xX]0?[4-7][0-9a-fA-F]{6})([uUlL]*)\s*;")
+# the base of a palette, VRAM or OAM block in an integer addition, outside a
+# cast (`MIi_CpuCopy16(src, offset + 0x5000000, size)`)
+BASE_ADD_RE = re.compile(
+    r"(?:(?<=\+)|(?<=\+ ))(0[xX]0?(?:5000[04]00|6[0246]00000|6800000|7000[04]00))([uUlL]*)(?!\w)"
+    r"|(?<![\w.])(0[xX]0?(?:5000[04]00|6[0246]00000|6800000|7000[04]00))([uUlL]*)(?=\s*\+)")
 MAIN_RE = re.compile(r"(?<![\w.])(0[xX]0?(?:2[0-9a-fA-F]{6}|1ff[89a-fA-F][0-9a-fA-F]{3}))([uUlL]*)(?!\w)")
 
 
@@ -179,6 +184,12 @@ def rewrite(text: str, literal_macros: dict[str, int] | None = None,
             hook = hooks and address in HOOKED
             edits.append((m.start(1), m.end(2),
                           f"KHR_U(KHR_HW_HOOK({m.group(1)}))" if hook else f"KHR_HW_U({m.group(1)})"))
+    if hooks:   # function code only (data units keep their constants)
+        for m in BASE_ADD_RE.finditer(clean):
+            g = 1 if m.group(1) else 3
+            if _in_directive(clean, m.start()) or any(a <= m.start(g) < b for a, b, _ in edits):
+                continue
+            edits.append((m.start(g), m.end(g + 1), f"KHR_HW_U({m.group(g)})"))
     if symbols:
         for m in MAIN_RE.finditer(clean):
             address = int(m.group(1), 16)
