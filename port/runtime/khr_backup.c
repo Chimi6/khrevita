@@ -110,6 +110,8 @@ void khr_backup_request(uint32_t data, uint32_t err)
     src = cmd[3];
     dst = cmd[4];
     len = cmd[5];
+    if (getenv("KHR_TRACE_PXI"))
+        fprintf(stderr, "khrevita: backup request %u src 0x%08x dst 0x%08x len 0x%x\n", data, src, dst, len);
     switch (data) {
     case 2:
         identify(cmd[1]);
