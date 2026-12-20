@@ -1,0 +1,27 @@
+/* The 3D drawn with GL ES 2 (render/khr_gl3d.c): a polygon list of the geometry engine
+ * (gfx/g3d.h) into a framebuffer object of its own, as the DS's rendering engine draws it as far
+ * as GL ES 2 goes (docs/port/render.md lists what is approximated). Only GL ES 2.0 core features,
+ * so that vitaGL runs it on the Vita. A GL ES 2 context must be current. */
+#ifndef KHR_GL3D_H
+#define KHR_GL3D_H
+
+#include <stdint.h>
+
+#include "../gfx/g3d.h"
+#include "../gpu/vram_map.h"
+
+/* Draws `list` with the rendering registers in `io` (0x04000000: DISP3DCNT, the rear plane, the
+ * fog, the toon table, the alpha test) and textures and palettes from `vram`'s texture slots, at
+ * `scale` times 256x192. When `out` is not NULL the picture is read back into it at 256x192 (every
+ * scale-th pixel), as gpu/gpu3d.h's output: RGB 6 bits each in bits 0-5/8-13/16-21, alpha 0-31 in
+ * bits 24-28, 0 transparent. Returns 0 when GL could not be set up (nothing drawn). */
+int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages *vram, int scale, uint32_t *out);
+
+/* The last picture as a GL texture (RGBA, premultiplied alpha, rows bottom up), 0 before the first;
+ * for a compositor that draws the 2D layers over it on the GPU. */
+unsigned int khr_gl3d_texture(int *width, int *height);
+
+/* Textures decoded and uploaded so far (for the tests and traces). */
+unsigned long khr_gl3d_uploads(void);
+
+#endif

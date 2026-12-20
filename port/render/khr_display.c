@@ -12,12 +12,15 @@
  * from one use to another does not carry its contents across (docs/tech_debt.md).
  *
  * 3D: at each VBlank the geometry engine (gfx/g3d.h, fed by render/khr_gx.c) shows the oldest
- * polygon list a SwapBuffers closed; not drawn yet: engine A's BG0 shows nothing where the 3D would be.
+ * polygon list a SwapBuffers closed; when engine A shows BG0 as 3D, the list is drawn into a
+ * 256x192 layer (render/khr_render3d.c: GL ES 2, or the software reference rasteriser) that the 2D
+ * engine composes as BG0, by the DS's priority and blending rules.
  *
  * Switches: KHR_HEADLESS=1 (no window), KHR_DUMP_FRAME=N[,N...] (write frame N
  * as build/frame_<N>.ppm, or under KHR_DUMP_DIR; headless runs exit after the
  * last one), KHR_INPUT="start-end:KEYS;..." (scripted buttons by frame, KEYS
- * joined by '+': A B X Y L R START SELECT UP DOWN LEFT RIGHT). */
+ * joined by '+': A B X Y L R START SELECT UP DOWN LEFT RIGHT), KHR_RENDER3D=soft|check (the 3D
+ * by the software rasteriser, or by both with the differences reported). */
 #include "khr_runtime.h"
 
 #include <errno.h>
@@ -27,13 +30,16 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "../gfx/g3d.h"
 #include "../gpu/gpu2d.h"
+#include "khr_render3d.h"
 #include "khr_hw.h"
 
 #define W KHR_SCREEN_W
 #define H KHR_SCREEN_H
 
 static uint32_t pixels[W * H * 2];
+static uint32_t layer3d[W * H];
 static KhrGpu2dState state[2];
 static KhrVramPages pages;
 static unsigned long frame_no;
@@ -202,6 +208,10 @@ void khr_display_vblank(void)
     in.vram = &pages;
     for (i = 0; i < 4; i++)
         in.bank[i] = khr_hw_vram + 0x100000 + khr_vram_bank_offset[i];
+    if (*(volatile uint32_t *)khr_hw_io & 8) { /* DISPCNT: BG0 is the 3D */
+        khr_render3d(khr_g3d_shown(), khr_hw_io, &pages, layer3d);
+        in.layer3d = layer3d;
+    }
     top_is_a = (*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) != 0;
     khr_gpu2d_frame(&in, &state[0], 0, pixels + (top_is_a ? 0 : W * H), NULL);
     khr_gpu2d_frame(&in, &state[1], 1, pixels + (top_is_a ? W * H : 0), NULL);

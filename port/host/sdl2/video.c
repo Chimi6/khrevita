@@ -1,7 +1,10 @@
 /* The window and input on SDL2: both DS screens stacked (top above bottom) in
- * a 256x384 streaming texture, scaled 2x to start with (the window can be
- * resized; the picture keeps its aspect), presented with vsync, so at the
- * host's refresh. Keyboard and game controllers map to DS buttons:
+ * a 256x384 picture, scaled 2x to start with (the window can be resized; the
+ * picture keeps its aspect), presented with vsync, so at the host's refresh.
+ * The window has a GL ES 2 context when SDL gives one: the 3D renderer draws
+ * with it and the picture is presented with it (render/khr_gl_present.c).
+ * Otherwise SDL's software renderer presents and the 3D gets an offscreen
+ * context (host/linux/gl_offscreen.c), or is drawn in software. Keyboard and game controllers map to DS buttons:
  *
  *   keyboard: arrows = D-pad, X = A, Z = B, S = X, A = Y, Q = L, W = R,
  *             Enter = Start, Right Shift or Backspace = Select, Escape quits
@@ -16,8 +19,10 @@
 #include <stdlib.h>
 
 #include "khr_runtime.h"
+#include "../../render/khr_render3d.h"
 
 static SDL_Window *window;
+static SDL_GLContext gl;
 static SDL_Renderer *renderer;
 static SDL_Texture *texture;
 static SDL_GameController *pads[4];
@@ -48,6 +53,26 @@ int khr_host_video_init(void)
         fprintf(stderr, "khrevita: SDL video: %s\n", SDL_GetError());
         return -1;
     }
+    for (i = 0; i < SDL_NumJoysticks(); i++)
+        open_pad(i);
+    if (!getenv("KHR_NO_GL")) {
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+        window = SDL_CreateWindow("khReVita", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 512, 768,
+                                  SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
+        if (window && (gl = SDL_GL_CreateContext(window)) != NULL) {
+            SDL_GL_MakeCurrent(window, gl);
+            SDL_GL_SetSwapInterval(1);
+            fprintf(stderr, "khrevita: window with GL ES context\n");
+            return 0;
+        }
+        fprintf(stderr, "khrevita: no GL ES window (%s): SDL's software renderer presents\n", SDL_GetError());
+        if (window)
+            SDL_DestroyWindow(window);
+    }
+    /* SDL's own renderer, in software, so that it shares no GL state with the 3D's context */
+    SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
     window = SDL_CreateWindow("khReVita", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 512, 768,
                               SDL_WINDOW_RESIZABLE);
     if (!window) {
@@ -67,8 +92,6 @@ int khr_host_video_init(void)
         fprintf(stderr, "khrevita: texture: %s\n", SDL_GetError());
         return -1;
     }
-    for (i = 0; i < SDL_NumJoysticks(); i++)
-        open_pad(i);
     return 0;
 }
 
@@ -159,8 +182,23 @@ unsigned int khr_host_poll(void)
     return keys;
 }
 
+int khr_host_gl_current(void)
+{
+    if (gl)
+        return SDL_GL_MakeCurrent(window, gl) == 0;
+    return khr_gl_offscreen_current();
+}
+
 void khr_host_present(const unsigned int *pixels, int w, int h)
 {
+    if (gl) {
+        int dw, dh;
+        SDL_GL_MakeCurrent(window, gl);
+        SDL_GL_GetDrawableSize(window, &dw, &dh);
+        if (khr_gl_present(pixels, w, h, dw, dh))
+            SDL_GL_SwapWindow(window);
+        return;
+    }
     SDL_UpdateTexture(texture, NULL, pixels, w * 4);
     (void)h;
     SDL_RenderClear(renderer);

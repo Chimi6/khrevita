@@ -8,6 +8,11 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 find_package(PkgConfig REQUIRED)
 set(ENV{PKG_CONFIG_PATH} "/usr/lib/pkgconfig:$ENV{PKG_CONFIG_PATH}")
 pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+# GL ES 2 for the 3D and the window (the Vita's vitaGL offers the same API); EGL for an offscreen context
+# (the 32-bit libraries in /usr/lib: CMake would otherwise look in lib64 first)
+set_property(GLOBAL PROPERTY FIND_LIBRARY_USE_LIB64_PATHS FALSE)
+find_library(KHR_GLES2_LIB NAMES GLESv2 PATHS /usr/lib NO_DEFAULT_PATH REQUIRED)
+find_library(KHR_EGL_LIB NAMES EGL PATHS /usr/lib NO_DEFAULT_PATH REQUIRED)
 
 set(KHR_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 set(KHR_DECOMP ${KHR_ROOT}/external/kh-recoded-decomp CACHE PATH "decomp checkout")
@@ -61,7 +66,10 @@ set(KHR_PORT_SOURCES
   port/hal/os_cpu.c
   port/hal/os_irq.c
   port/render/khr_display.c
+  port/render/khr_gl3d.c
+  port/render/khr_gl_present.c
   port/render/khr_gx.c
+  port/render/khr_render3d.c
   port/runtime/khr_arena.c
   port/runtime/khr_backup.c
   port/runtime/khr_card.c
@@ -75,14 +83,15 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_shared.c
   port/runtime/khr_threads.c
   port/runtime/khr_tick.c
-  port/host/linux/context_ucontext.c)
+  port/host/linux/context_ucontext.c
+  port/host/linux/gl_offscreen.c)
 add_library(port OBJECT ${KHR_PORT_SOURCES})
 target_compile_options(port PRIVATE ${KHR_ARCH_FLAGS} -fno-pie -fno-strict-aliasing -O1 -g -Wall)
 # the 2D engines and the 3D run every frame
 set_source_files_properties(port/gpu/gpu2d.c port/gpu/vram_map.c port/gfx/g3d_geometry.c port/gpu/gpu3d.c
-  port/gpu/texdecode.c port/render/khr_gx.c PROPERTIES COMPILE_OPTIONS -O2)
+  port/gpu/texdecode.c port/render/khr_gl3d.c port/render/khr_gx.c PROPERTIES COMPILE_OPTIONS -O2)
 target_include_directories(port PRIVATE port/include port/runtime port/hal)
-target_link_libraries(port PRIVATE PkgConfig::SDL2)
+target_link_libraries(port PRIVATE PkgConfig::SDL2 ${KHR_GLES2_LIB} ${KHR_EGL_LIB})
 file(GENERATE OUTPUT ${KHR_LINK}/port_objects.txt CONTENT "$<JOIN:$<TARGET_OBJECTS:port>,\n>\n")
 
 # Symbol resolution over the compiled objects: stubs, aliases, renamed copies.
@@ -117,6 +126,6 @@ target_compile_options(khrevita PRIVATE ${KHR_ARCH_FLAGS} -fno-pie -O1 -g -Wall)
 target_include_directories(khrevita PRIVATE port/runtime port/include)
 target_link_options(khrevita PRIVATE ${KHR_ARCH_FLAGS} -no-pie -rdynamic
   "@${KHR_LINK}/objects.rsp" "${KHR_LINK}/aliases.ld")
-target_link_libraries(khrevita PRIVATE PkgConfig::SDL2 m)
+target_link_libraries(khrevita PRIVATE PkgConfig::SDL2 ${KHR_GLES2_LIB} ${KHR_EGL_LIB} m)
 set_property(TARGET khrevita APPEND PROPERTY LINK_DEPENDS
   ${KHR_LINK}/objects.rsp ${KHR_LINK}/aliases.ld ${KHR_LINK}/link.stamp)
