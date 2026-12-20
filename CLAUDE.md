@@ -9,9 +9,18 @@ New session with no other instructions: read the Hard rules, then Status below,
 then ask the user what to start.
 
 ## Status and next steps (as of 2026-12-20)
-- Done: design approved; repository skeleton.
-- Next: implementation plan (`docs/superpowers/plans/`), then milestone 0 (fill
-  the US decomp's gaps in the fork `external/kh-recoded-decomp`).
+- Done: design approved; repository skeleton; plan 1 (foundation): build container
+  (`tools/container.sh`), report tools (`python3 -m tools.gen ...`, tests in
+  `tools/tests/`).
+- US gaps (`docs/port/gaps.md`): 1,619,974 of 1,768,220 code bytes are C; gaps
+  148,246 = 120,684 unidentified (mostly ov041 and ov022) + 22,966 asm (171
+  functions) + 4,596 unmatched (15 functions).
+- Compile survey (`docs/port/compile_survey.md`): 11,739 of 11,837 units compile
+  natively as they are; 78 type-conflict (all fixed by `-fpermissive`), 15
+  CodeWarrior-only syntax, 5 `.cpp` units not compiled (no C++ compiler in the
+  container yet). Fixed DS addresses: 2,169 uses, 1,802 of them I/O
+  (`docs/port/hwaddr.md`).
+- Next: plan 2: fill the US gaps in the fork, in the order boot needs them.
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from

@@ -16,4 +16,7 @@ What comes from outside the repository
 - Your US ROM of the game (kept outside the repository).
 - The decompilation, as a submodule: `git submodule update --init`.
 - Linux build tools: a 32-bit GCC toolchain, SDL2 and GL development files
-  (set-up notes will be in `docs/port/build.md`).
+  (set-up notes are in `docs/port/build.md`).
+
+Reports on the decomp (no ROM needed): `python3 -m tools.gen inventory|gaps|summary|units|survey|hwaddr`,
+summarised in `docs/port/`.
