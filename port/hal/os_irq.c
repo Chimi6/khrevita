@@ -9,6 +9,11 @@
 #include "hal.h"
 #include "khr_runtime.h"
 
+#include <stdio.h>
+#include <stdlib.h>
+
+static int khr_trace_irq = -1;
+
 typedef void (*irq_fn)(void);
 extern irq_fn data_027e0000[]; /* OS_IRQTable */
 extern void *data_027e00a0[2]; /* OSi_IrqThreadQueue: head, tail */
@@ -50,6 +55,8 @@ void OS_IrqHandler_01ff8158(void)
     while ((pending & (1u << index)) == 0)
         index++;
     khr_irq_ack(1u << index);
+    if (khr_trace_irq)
+        fprintf(stderr, "khrevita: IRQ %u -> %p\n", index, (void *)data_027e0000[index]);
     data_027e0000[index]();
     OS_IrqHandler_ThreadSwitch_01ff81b0();
 }
@@ -101,6 +108,8 @@ int khr_irq_take(void)
         return 0;
     if ((KHR_IO32(0x04000210u) & KHR_IO32(0x04000214u)) == 0)
         return 0;
+    if (khr_trace_irq < 0)
+        khr_trace_irq = getenv("KHR_TRACE_IRQ") != 0;
     saved = khr_cpsr;
     interrupted_cpsr = saved;
     khr_cpsr = (saved & ~0x1fu) | KHR_PSR_IRQ | KHR_MODE_IRQ;

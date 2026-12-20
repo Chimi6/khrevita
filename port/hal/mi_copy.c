@@ -106,3 +106,110 @@ void func_0200093c_0200093c(u32 value, void *dst, u32 size) { clear_words(value,
 void func_01ff88c4(void *dst, int value, u32 size) { memset(dst, value, size); }
 void func_01ff8ad8(const void *src, void *dst, u32 size) { memcpy(dst, src, size); }
 void func_01ff8dc8(const void *src, void *dst, u32 size) { memmove(dst, src, size); }
+
+/* MI_ReadUncompLZ8: the streaming LZ77 decompressor (8-bit writes), resumable
+ * at any input byte. A line-by-line translation of the assembly's register
+ * state machine (r3 dest, r4 destCount, r5 flags, r6 flagIndex, r7 length,
+ * r8 lengthFlg, r11 exFormat). Returns the bytes still to write. */
+typedef struct {
+    u8 *destp;
+    s32 destCount;
+    u32 length;
+    u16 destTmp;
+    u8 destTmpCnt;
+    u8 flags;
+    u8 flagIndex;
+    u8 lengthFlg;
+    u8 exFormat;
+    u8 padding;
+} MIUncompContextLZ;
+
+s32 MI_ReadUncompLZ8_02005794(MIUncompContextLZ *ctx, const u8 *data, u32 len)
+{
+    u8 *dst = ctx->destp;
+    s32 count = ctx->destCount;
+    u32 flags = ctx->flags, index = ctx->flagIndex, length = ctx->length;
+    u32 lflg = ctx->lengthFlg, ex = ctx->exFormat, disp, n;
+
+    for (;;) {
+        if (count <= 0)
+            goto done;
+        if (index == 0)
+            goto next_flags;
+    block:
+        if (len == 0)
+            goto done;
+        if (!(flags & 0x80)) {
+            *dst++ = *data++;
+            count--;
+            len--;
+            goto after;
+        }
+    ref:
+        if (lflg != 0) {
+            if (ex == 1) {
+                lflg--;
+                if (lflg == 0) {
+                    length += *data++;
+                    goto got_header;
+                }
+                if (lflg == 1) {
+                    length += (u32)*data++ << 8;
+                    goto more_header;
+                }
+                length = *data++;
+                if (length & 0xe0) {
+                    length += 0x10;
+                    lflg = 0;
+                    goto got_header;
+                }
+                if (length & 0x10)
+                    length = 0x1110 + ((length & 0xf) << 16);
+                else {
+                    length = 0x110 + ((length & 0xf) << 8);
+                    lflg = 1;
+                }
+            more_header:
+                if (--len == 0)
+                    goto done;
+                goto ref;
+            }
+            length = *data++ + 0x30u;
+            lflg = 0;
+        got_header:
+            if (--len == 0)
+                goto done;
+        }
+        disp = (((length & 0xf) << 8) | *data++) + 1;
+        lflg = 3;
+        len--;
+        n = length >> 4;
+        while (n > 0) {
+            *dst = dst[-(s32)disp];
+            dst++;
+            count--;
+            n--;
+        }
+    after:
+        if (count == 0)
+            goto done;
+        flags <<= 1;
+        if (--index != 0)
+            goto block;
+    next_flags:
+        if (len == 0)
+            goto done;
+        flags = *data++;
+        index = 8;
+        len--;
+    }
+done:
+    ctx->destp = dst;
+    ctx->destCount = count;
+    ctx->flags = (u8)flags;
+    ctx->flagIndex = (u8)index;
+    ctx->length = length;
+    ctx->lengthFlg = (u8)lflg;
+    ctx->exFormat = (u8)ex;
+    return count;
+}
