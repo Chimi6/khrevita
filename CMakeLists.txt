@@ -49,12 +49,18 @@ target_include_directories(game PRIVATE ${KHR_REDIRECT}/include ${KHR_DECOMP}/in
 # SDK routines, named for the routines they replace) and the runtime.
 set(KHR_PORT_SOURCES
   port/hal/bios.c
+  port/hal/gx_mtx.c
   port/hal/mi_copy.c
   port/hal/os_context.c
   port/hal/os_cpu.c
   port/hal/os_irq.c
+  port/runtime/khr_arena.c
+  port/runtime/khr_card.c
+  port/runtime/khr_dma.c
   port/runtime/khr_hw.c
   port/runtime/khr_irq.c
+  port/runtime/khr_overlay.c
+  port/runtime/khr_pxi.c
   port/runtime/khr_shared.c
   port/runtime/khr_threads.c
   port/host/linux/context_ucontext.c)

@@ -41,4 +41,24 @@ int khr_shared_init(const char *rom_path);
 /* Resets the I/O register model to its power-on values (khr_hw.c). */
 void khr_io_init(void);
 
+/* --- PXI, the ARM7's services (khr_pxi.c) ------------------------------------ */
+/* A message from the ARM9 (PXI_SendWordByFifo, patched). Returns 0 (sent). */
+int khr_pxi_send(unsigned int tag, unsigned int data, unsigned int err);
+/* The next reply for the ARM9; -4 (PXI_FIFO_FAIL_RECV_EMPTY) when none. */
+int khr_pxi_recv(unsigned int *tag, unsigned int *data, unsigned int *err);
+
+/* --- DMA (khr_dma.c) --------------------------------------------------------- */
+/* A channel's control word was written (MIi_DmaSetParameters, patched). */
+void khr_dma_start(unsigned int channel);
+/* VBlank-timed transfers, run from the VBlank tick. */
+void khr_dma_vblank(void);
+
+/* --- the game card (khr_card.c) --------------------------------------------- */
+/* Opens the user's ROM for card reads. Returns 0 on success. */
+int khr_card_open(const char *path);
+/* Reads `length` bytes at ROM `offset`; past the end reads 0xff. */
+unsigned int khr_card_read(void *dst, unsigned int offset, unsigned int length);
+/* The card's chip id (the value the boot ROM also leaves in the shared area). */
+unsigned int khr_card_chip_id(void);
+
 #endif

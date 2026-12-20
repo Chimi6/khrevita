@@ -55,6 +55,7 @@ static void vblank(unsigned long long count)
     *counter += (unsigned int)count;
     IO16(0x004) |= 1;   /* DISPSTAT: in VBlank */
     IO16(0x006) = 192;  /* VCOUNT: first VBlank line */
+    khr_dma_vblank();
     if (IO16(0x004) & 0x0008)
         khr_irq_raise(1);
 }

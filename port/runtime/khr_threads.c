@@ -7,6 +7,7 @@
 #include "khr_runtime.h"
 
 #include <stdio.h>
+#include <execinfo.h>
 #include <stdlib.h>
 
 #include "khr_context.h"
@@ -119,6 +120,14 @@ void khr_thread_switch(void *os_context)
     to = table[i].host;
     if (to == self)
         return;
+    if (getenv("KHR_TRACE_THREADS")) {
+        /* who is switching away, and from where (KHR_TRACE_THREADS=2: the stack) */
+        void *frames[10];
+        int n = backtrace(frames, 10);
+        fprintf(stderr, "khrevita: switch to thread context %p\n", os_context);
+        if (getenv("KHR_TRACE_THREADS")[0] == '2')
+            backtrace_symbols_fd(frames + 1, n - 1, 2);
+    }
     for (k = 0; k < MAX_THREADS; k++)
         if (table[k].host == self)
             owned = 1;

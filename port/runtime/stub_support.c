@@ -86,6 +86,21 @@ static void on_crash(int sig, siginfo_t *si, void *ctx)
         write(2, "\n", 1);
     }
     describe("pc", pc);
+#if defined(__i386__)
+    {
+        /* a jump to a bad address leaves no frame chain: show the words on the
+         * stack that point into the program, newest first */
+        extern char __executable_start[], etext[];
+        unsigned int *sp = (unsigned int *)uc->uc_mcontext.gregs[REG_ESP];
+        int i, shown = 0;
+        for (i = 0; i < 256 && shown < 10; i++) {
+            if (sp[i] >= (unsigned int)__executable_start && sp[i] < (unsigned int)etext) {
+                describe("stack ->", (void *)sp[i]);
+                shown++;
+            }
+        }
+    }
+#endif
     n = backtrace(frames, 48);
     write(2, "khrevita: backtrace:\n", 21);
     backtrace_symbols_fd(frames, n, 2);

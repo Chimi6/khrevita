@@ -38,6 +38,7 @@ int main(int argc, char **argv)
     khr_io_init();
     khr_placed_init();
     khr_shared_init(rom);
+    khr_card_open(rom);
     khr_time_start();
     fprintf(stderr, "khrevita: calling the game's main\n");
     khr_game_main();

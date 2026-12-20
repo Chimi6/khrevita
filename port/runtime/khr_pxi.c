@@ -1,0 +1,122 @@
+/* The ARM7 side of PXI: the runtime stands in for the ARM7's services. The
+ * ARM9's PXI_SendWordByFifo hands each message here (patched), and replies go
+ * to a queue that the IPC-receive interrupt (IF bit 18) drains through the
+ * patched PXIi_HandlerRecvFifoNotEmpty. Data words are whole 32-bit values
+ * (host pointers do not fit the DS packet's 26 bits).
+ *
+ * Services so far:
+ * - SOUND (tag 7): a command list arrives; the list is walked (SHARED_WORK
+ *   records the shared work area) and its tag is marked finished in the shared
+ *   work's finishCommandTag, as the ARM7 driver does after running it. No
+ *   sound is made yet.
+ * - The SPI devices (NVRAM 4, touch panel 6, power manager 8, microphone 9):
+ *   a request of one or more words (start bit 25, end bit 24, the command in
+ *   bits 8-14 of the first word) is answered on its last word with "done,
+ *   success": end bit, bit 15, the command, result 0. The touch panel's state
+ *   reads as "not touched" from the shared area; nothing else is modelled.
+ * Other tags are logged once and get no reply. */
+#include "khr_runtime.h"
+
+#include <stdint.h>
+#include <stdio.h>
+
+#define TAG_NVRAM 4
+#define TAG_TOUCHPANEL 6
+#define TAG_SOUND 7
+#define TAG_PM 8
+#define TAG_MIC 9
+#define SPI_START 0x02000000u
+#define SPI_END 0x01000000u
+#define IRQ_IPC_RECV (1u << 18)
+
+typedef struct SndCommand {
+    struct SndCommand *next;
+    uint32_t id;
+    uint32_t arg[4];
+} SndCommand;
+
+#define SND_COMMAND_SHARED_WORK 0x1d
+
+static volatile uint32_t *snd_shared_work; /* SNDSharedWork: finishCommandTag first */
+
+#define QUEUE 64
+static struct { uint32_t tag, data, err; } queue[QUEUE];
+static unsigned int head, tail;
+
+static void reply(uint32_t tag, uint32_t data, uint32_t err)
+{
+    unsigned int next = (tail + 1) % QUEUE;
+    if (next == head) {
+        fprintf(stderr, "khrevita: PXI reply queue full (tag %u)\n", tag);
+        return;
+    }
+    queue[tail].tag = tag;
+    queue[tail].data = data;
+    queue[tail].err = err;
+    tail = next;
+    khr_irq_raise(IRQ_IPC_RECV);
+}
+
+int khr_pxi_recv(uint32_t *tag, uint32_t *data, uint32_t *err)
+{
+    if (head == tail)
+        return -4; /* PXI_FIFO_FAIL_RECV_EMPTY */
+    *tag = queue[head].tag;
+    *data = queue[head].data;
+    *err = queue[head].err;
+    head = (head + 1) % QUEUE;
+    return 0;
+}
+
+static void sound(uint32_t data)
+{
+    const SndCommand *c;
+    for (c = (const SndCommand *)(uintptr_t)data; c; c = c->next) {
+        if (c->id == SND_COMMAND_SHARED_WORK)
+            snd_shared_work = (volatile uint32_t *)(uintptr_t)c->arg[0];
+    }
+    if (snd_shared_work)
+        snd_shared_work[0]++; /* finishCommandTag */
+}
+
+static void spi(uint32_t tag, uint32_t data)
+{
+    static uint32_t command[32];
+    if (data & SPI_START)
+        command[tag] = (data >> 8) & 0x7f;
+    if (data & SPI_END)
+        reply(tag, SPI_END | 0x8000u | (command[tag] << 8), 0);
+}
+
+int khr_pxi_send(uint32_t tag, uint32_t data, uint32_t err)
+{
+    static uint32_t logged;
+    (void)err;
+    switch (tag) {
+    case TAG_SOUND:
+        sound(data);
+        return 0;
+    case TAG_NVRAM:
+    case TAG_TOUCHPANEL:
+    case TAG_PM:
+    case TAG_MIC:
+        spi(tag, data);
+        return 0;
+    default:
+        if (tag < 32 && !(logged & (1u << tag))) {
+            logged |= 1u << tag;
+            fprintf(stderr, "khrevita: PXI message to an ARM7 service not modelled yet: "
+                            "tag %u data 0x%08x\n", tag, data);
+        }
+        return 0;
+    }
+}
+
+/* A message to the ARM9 with no callback for its tag goes back with the error
+ * bit, as PXIi_HandlerRecvFifoNotEmpty does; nothing on our side waits for it. */
+int khr_pxi_send_back(uint32_t tag, uint32_t data)
+{
+    (void)tag;
+    (void)data;
+    return 0;
+}
