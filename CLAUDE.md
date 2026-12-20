@@ -20,7 +20,13 @@ then ask the user what to start.
   CodeWarrior-only syntax, 5 `.cpp` units not compiled (no C++ compiler in the
   container yet). Fixed DS addresses: 2,169 uses, 1,802 of them I/O
   (`docs/port/hwaddr.md`).
-- Next: plan 2: fill the US gaps in the fork, in the order boot needs them.
+- Milestone 1, first slice (`docs/port/link.md`): 11,832 units compile and link
+  into `build/linux/khrevita` (CMake + `tools.gen cmake`/`link`), 15 units through
+  named patches in `port/patches/`, 144 function and 22 data stubs. Boot stops at
+  the first stub, `OS_DisableInterrupts` in `OS_Init` (`docs/port/boot_log.md`).
+- Next: HAL C for the asm routines boot reaches, then the shared work area and I/O
+  register model (fixed-address redirection); fill US gaps in the fork as boot
+  needs them.
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from

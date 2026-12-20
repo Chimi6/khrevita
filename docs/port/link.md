@@ -1,0 +1,125 @@
+# Native build and link (milestone 1, first slice)
+
+All of the game's C compiles natively as 32-bit x86 and links into one executable,
+`build/linux/khrevita`, with generated stubs for every symbol nothing defines and a
+host `main` that calls the game's `main`. What happens when it runs is in
+`docs/port/boot_log.md`.
+
+Decomp commit: `573efa6fd1f6ee10a2cf47d63593f8c7b9c24f06`.
+
+## Commands
+
+    tools/container.sh run python3 -m tools.gen survey          # once: build/gen/compile_survey.json
+    tools/container.sh run cmake -S . -B build/linux -G Ninja
+    tools/container.sh run ninja -C build/linux                  # about 30 s on 24 cores
+    tools/container.sh run build/linux/khrevita
+
+The build tree is about 120 MB (objects with `-g`). Everything stays under `build/`.
+
+## Pieces
+
+| Piece | What it does |
+|---|---|
+| `CMakeLists.txt` | Runs `tools.gen cmake` at configure time, compiles the units as the `game` object library, runs `tools.gen link` over the objects, links `khrevita`. |
+| `tools/gen/cmake.py` (`python3 -m tools.gen cmake`) | Writes `game_units.cmake`: the source list, per-file flags, one custom command per patch, the skipped units. |
+| `tools/gen/patches.py` (`... patch`) | Applies a named patch from `port/patches/` to a copy of the decomp source in `build/linux/patched/`. Hunks must match exactly (no fuzz, no offset search). |
+| `tools/gen/link.py`, `elf32.py` (`... link`) | Reads every object's symbol table and relocations, resolves names, writes `build/linux/link/{stubs.c,aliases.ld,objects.rsp,link_report.json}` and renamed copies of the objects that need them. |
+| `port/runtime/stub_support.c` | `khr_stub_hit` (stub log and abort) and the crash handler. |
+| `port/host/sdl2/main.c` | Host entry: crash handler, `SDL_Init(SDL_INIT_TIMER)`, then the game's `main`. |
+
+Tests: `tools/tests/test_patches.py`, `test_cmake.py`, `test_link.py` (58 tests in
+all with the older ones; run `python3 -m pytest tools/tests`).
+
+## Flags
+
+Game units: `-m32 -malign-double -fsigned-char -fno-strict-aliasing -fwrapv -fcommon
+-fno-pie -std=gnu99 -O2 -g -w`. Additions to the design's list:
+- `-fcommon`: mwcc merges tentative definitions; GCC 10+ does not by default.
+- `-fno-pie` / `-no-pie`: fixed load address; absolute symbols stay absolute.
+- `-w`: 11,832 units of warnings would bury real errors; the survey tracks them.
+
+The 78 `type-conflict` units get `-Wno-error=int-conversion
+-Wno-error=incompatible-pointer-types -Wno-error=return-mismatch
+-Wno-error=implicit-int -Wno-error=implicit-function-declaration` as per-file
+options (the C equivalent of `-fpermissive`); the list comes from
+`build/gen/compile_survey.json`, so the survey must exist before configuring.
+
+The host side builds with `-m32 -malign-double -O1 -g -Wall` and links with
+`-rdynamic` so the crash handler can name the function at the PC.
+
+## Patches for the 15 CodeWarrior-syntax units
+
+`port/patches/<module>/<unit>.patch`, unified diffs whose first line says why:
+
+| Kind | Units | Change |
+|---|---|---|
+| `cast-lvalue` | `strcmp`, `strcpy`, `MakeStreamWaveData` | `++((int *)p)` becomes `(p = (void *)((int *)p + 1), (int *)p)`; `*((T *)src)++` becomes a copy then `src += sizeof(T)`. |
+| `static-after-extern` | `NNS_G2dInitImageProxy`, `func_020152b8`, `func_020152e4`, `func_02019d00`, `func_02019e38` | Drop the `extern` declarations a later `static inline` definition shadows. |
+| `rvalue-address` | `SweepCylinderAgainstCylinder`, `SweepSphereAgainstPolygon`, `TestBoxAgainstCylinder`, `TestCylinderAgainstPolygon`, `TestSegmentAgainstCylinder`, `SweepSphereAgainstCylinder`, ov081 `InitEntryTables` | `&F(...)` becomes `((T[1]){F(...)})`: a one-element compound literal holding the returned struct, alive to the end of the enclosing block. |
+
+These are candidates for fixes in the fork (they do not change the matched bytes
+only if mwcc emits the same code; untested).
+
+## Skipped units
+
+The five ov022 movie-decoder `.cpp` units: the container has no C++ compiler
+(`sudo` is not available to install `gcc-c++`). Their functions become stubs.
+
+## Symbol resolution
+
+Game units name each other by DS-address-suffixed names that need not agree (one
+unit calls `OS_DisableIrqMask`, the unit at that address defines
+`OS_DisableIrqMask_02001f8c`). `matches.json` gives each C unit's `bindings`:
+the DS address behind every external name. The rules (in `tools/gen/link.py`):
+
+1. **Canonical names.** At each (module, address) the name an object defines wins:
+   a C unit's `source_symbol`, or a data unit global whose name ends in that
+   address. Elsewhere the dsd name in `symbols.txt` is used and becomes a stub.
+2. **Owner of a bound address.** The module the DS relocations inside the
+   referencing function name for that target (`relocs.txt`); else the referencing
+   module, arm9, itcm, dtcm if one has a symbol there; else the module whose range
+   holds it; else the address is absolute (overlay IDs, stack sizes, I/O) and gets
+   an `abs_<address>` symbol with that value.
+3. **Unbound references** (data units, compiler helpers): kept if an object or a
+   host library defines the name; else looked up by name among dsd names and
+   matched C names (own module, then arm9, itcm, dtcm); else stubbed.
+4. **Applying it.** A reference named differently from its target becomes a linker
+   alias (`name = target;` in `aliases.ld`) when no object or host library defines
+   the name and every reference agrees; otherwise the referring object is copied
+   and renamed with `objcopy --redefine-syms`.
+5. **Duplicate definitions.** Same name, same module: one DS object repeated in
+   several library sources (the NNS stream sources each define `sDecodeBuffer`,
+   `sPrepareThread`, `data_0204ad8c`): the first keeps it and the other copies are
+   made weak. Same name, different modules (overlays sharing an address): the
+   earliest module (arm9, itcm, dtcm, ov000, ...) keeps it, the others become
+   `<name>__<module>`, and references follow their bound owner.
+6. **Host names.** A game definition that a host library also defines (libc, libm,
+   SDL2, plus `main`) is renamed `khr_game_<name>` so the game never interposes on
+   the host; arm9 `main` becomes `khr_game_main`. Aliases never define a host name.
+7. **Stubs.** Functions call `khr_stub_hit(name, module, DS address)`, which logs
+   once and aborts (`KHR_STUB_CONTINUE=1` returns 0 instead, to explore further).
+   Data gets zeroed storage sized to the gap before the next DS symbol (4 bytes to
+   1 MiB; 4 KiB when nothing is known).
+
+## Result
+
+| | Count |
+|---|---:|
+| Units compiled and linked | 11,832 (10,168 C function units, 1,664 data units) |
+| of which with per-file permissive flags | 78 |
+| of which patched copies | 15 |
+| Units skipped (C++) | 5 |
+| Function stubs | 144: 114 original assembly (need HAL C), 22 with no C unit (11 of the 15 unmatched functions, the 5 `.cpp` functions, 6 ov104 functions with no registered unit), 8 at addresses with no DS symbol |
+| Data stubs | 22: 7 dsd symbols with no data unit, 15 at addresses with no DS symbol |
+| Duplicate definitions | 7: 3 same-module (14 copies each weakened), 4 across overlays renamed |
+| Linker aliases | 5,385, of them 37 absolute values |
+| Objects copied and renamed | 594 |
+| Left to the host | `memcpy`, `memset`, `memmove`, `strlen`, `__divdi3`, `__udivdi3`, `__umoddi3` (GCC-emitted, unbound) |
+
+Six references point at an address several overlays share with no symbol in any
+of them (`link_report.json`, `problems`): ov001 HUD code to 0x020cf00c-0x020cf0b4
+(ov041/052/059/075) and ov035 to 0x020bd15d/0x020bd285 (ov032-ov043). They became
+stubs in the first overlay; each needs a look.
+
+The full stub list, renames and duplicates are in
+`build/linux/link/link_report.json` after a build.

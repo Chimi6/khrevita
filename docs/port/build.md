@@ -37,3 +37,13 @@ the khrevita container is one image plus its package layer.
     -m32 -malign-double -fsigned-char -fno-strict-aliasing -fwrapv -std=gnu99 -O2 -g
 
 These match the DS's 32-bit ARM layout and char/overflow behaviour that the decomp assumes.
+
+## Native build of the game
+
+    tools/container.sh run python3 -m tools.gen survey   # once, the flags list needs it
+    tools/container.sh run cmake -S . -B build/linux -G Ninja
+    tools/container.sh run ninja -C build/linux
+    tools/container.sh run build/linux/khrevita
+
+Details, flags and symbol resolution: `docs/port/link.md`. The `-fcommon`,
+`-fno-pie` and `-w` additions to the flags above are explained there.
