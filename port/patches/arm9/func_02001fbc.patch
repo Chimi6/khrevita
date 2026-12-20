@@ -1,0 +1,17 @@
+# write-one-to-clear: writing IF acknowledges the bits written on the DS; a plain store would set them, so the acknowledgement goes to the runtime.
+--- a/src/arm9/nitro_os/func_02001fbc.c
++++ b/src/arm9/nitro_os/func_02001fbc.c
+@@ -11,10 +11,12 @@
+     *ime = (unsigned short)state;
+ }
+ 
++void khr_irq_ack(unsigned int bits); /* port: IF is write-one-to-clear in the runtime */
++
+ unsigned OS_ResetRequestIrqMask(unsigned mask) {
+     unsigned enabled = OS_DisableInterrupts();
+     unsigned last = *(volatile unsigned *)0x04000214;
+-    *(volatile unsigned *)0x04000214 = mask;
++    khr_irq_ack(mask);
+     OS_RestoreInterrupts(enabled);
+     return last;
+ }
