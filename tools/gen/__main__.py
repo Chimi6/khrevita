@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import decomp, inventory
+from . import decomp, gaps, inventory
 
 DEFAULT_BUILD = decomp.REPO_ROOT / "build" / "gen"
 
@@ -24,8 +24,37 @@ def cmd_inventory(args) -> None:
           f"{total_bytes:,} code bytes")
 
 
+def cmd_gaps(args) -> None:
+    report = gaps.compute(inventory.load(args.decomp))
+    path = gaps.write(report, args.build)
+    per_kind, _ = gaps.totals(report)
+    print(f"c_bytes {report.c_bytes:,}  asm_bytes {report.asm_bytes:,}  "
+          f"code_bytes {report.code_bytes:,}")
+    print("gaps: " + ", ".join(f"{k} {v:,}" for k, v in per_kind.items()))
+    for unit in report.unknown_units:
+        print(f"registered unit names no inventory function: {unit}")
+    print(f"wrote {path}")
+
+
+def cmd_summary(args) -> None:
+    root = decomp.find(args.decomp)
+    report = gaps.read(args.build, decomp.commit(root))
+    per_kind, per_module = gaps.totals(report)
+    total = sum(per_kind.values())
+    print(f"decomp {report.commit}")
+    print(f"C {report.c_bytes:,} / {report.code_bytes:,} code bytes; gaps {total:,}")
+    for kind, size in sorted(per_kind.items(), key=lambda kv: -kv[1]):
+        print(f"  {kind:12} {size:9,}")
+    print(f"{'module':6} {'gap bytes':>10} " + " ".join(f"{k:>12}" for k in gaps.KINDS))
+    for name, kinds in sorted(per_module.items(), key=lambda kv: (-sum(kv[1].values()), kv[0])):
+        print(f"{name:6} {sum(kinds.values()):10,} "
+              + " ".join(f"{kinds[k]:12,}" for k in gaps.KINDS))
+
+
 COMMANDS = {
     "inventory": (cmd_inventory, "per-module function counts and code bytes"),
+    "gaps": (cmd_gaps, "write build/gen/gaps.json: what lacks C, by code bytes"),
+    "summary": (cmd_summary, "per-module and per-kind gap totals from gaps.json"),
 }
 
 
