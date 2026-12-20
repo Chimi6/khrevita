@@ -13,6 +13,8 @@ its top.
 
 | File here | Source in khdays-port | Commit |
 |---|---|---|
-| (none yet) | | |
+| `port/hal/os_cpu.c` | `port/hal/sdk_os.c` (interrupt bits, lock ids) | 2037f79a171524eafcf40a1d641b16da14667a64 |
+| `port/hal/os_irq.c` | `port/hal/sdk_irq.c` (IRQ dispatch and thread-switch return path) | 2037f79a171524eafcf40a1d641b16da14667a64 |
+| `port/hal/os_context.c` | `port/hal/sdk_thread.c` (OS_InitContext register image) | 2037f79a171524eafcf40a1d641b16da14667a64 |
 
 SDL2 (https://github.com/libsdl-org/SDL) is used under the zlib licence.
