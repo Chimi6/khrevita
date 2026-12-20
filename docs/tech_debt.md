@@ -2,11 +2,33 @@
 
 Shortcuts taken and things left open, newest first.
 
+- Title screen (branch title-screen):
+  - 3D is not drawn: BG0 is transparent where engine A shows 3D. Display capture
+    and the main-memory display mode are not modelled.
+  - VRAM has no bank mapping: engine BG/OBJ ranges and LCDC are separate
+    storage; data does not follow a bank remapped to another use.
+  - The screens are rendered once per VBlank from the registers as they are then
+    (no mid-frame register changes, no HBlank effects).
+  - Sound: no audio. Only the driver's alarms run (on the host clock) and command
+    lists are marked done; channel and player status in the shared work stay
+    as the ARM9 leaves them.
+  - OS tick from the host clock (`khr_tick.c`); OS alarms (timer 1) do not fire.
+  - Backup memory: EEPROM/flash in memory, the whole file rewritten after each
+    write request; erase requests are refused (the game makes none so far).
+  - Packed file ids only for containers in the main arena (`khr_fileid.c`).
+  - Decomp signature problems patched port-side and worth fixing in the fork:
+    `func_02008d24` (`GX_ResetBankForTex`, void), `func_0202f4b8` (drops its
+    arguments). More of these (ARM register pass-through) will turn up.
+  - Input: fixed keyboard and controller mapping, no touch screen yet, no
+    remapping.
+  - The window uses SDL's 2D renderer (software or GL as SDL picks) at 2x;
+    the GL ES 2 renderer and layouts come later.
+
 - Boot bring-up (branch boot-osinit), the runtime is minimal:
   - I/O registers are plain memory; side effects exist only where a patch or hook
     calls the runtime: DMA start (`MIi_DmaSetParameters` patch), IF acknowledge
-    (`OS_ResetRequestIrqMask` patch; `OS_GetTick`, `OS_SetTick`, `PM_GoSleepMode`
-    still store to IF directly), divider/sqrt/VCOUNT reads (`KHR_HW_HOOK`; a
+    (`OS_ResetRequestIrqMask` patch; `PM_GoSleepMode` still stores to IF
+    directly; `OS_GetTick`/`OS_SetTick` are replaced), divider/sqrt/VCOUNT reads (`KHR_HW_HOOK`; a
     pointer formed once and read in a loop sees no update). No write hooks.
   - DMA: immediate transfers at once; VBlank-timed at VBlank; HBlank, display,
     card and GX-FIFO timings run once at start.

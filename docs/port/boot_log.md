@@ -3,6 +3,62 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-20: to the title screen and past it (branch title-screen, decomp 2600b3c70)
+
+Run: `build/linux/khrevita <rom.nds>` opens a 512x768 window with both screens
+(top above bottom). Headless: `KHR_HEADLESS=1 KHR_DUMP_FRAME=1300,1450
+build/linux/khrevita <rom>` writes `build/frame_01300.ppm` and so on (256x384,
+top screen first; `KHR_DUMP_DIR` to change the folder) and exits after the last.
+`KHR_INPUT="1700-1705:A;..."` holds buttons over frame ranges (keys joined by
+`+`: A B X Y L R START SELECT UP DOWN LEFT RIGHT). The save is `KHR_SAVE`, else
+`$XDG_DATA_HOME/khrevita/recoded.sav`. New switch: `KHR_TRACE_PXI=1` (every
+PXI message, reply and backup request). The watchdog and crash reports now list
+where each waiting game thread is.
+
+**The title screen shows.** From a blank save: the save is formatted behind the
+"Initializing..." notice (frame ~100-300), the licence and logo screens
+(Nintendo, Disney Interactive Studios / Square Enix, h.a.n.d. / MobiClip, the
+copyright page) run, and from about frame 1300 the title is up: the Kingdom
+Hearts logo over the heart and emblem pattern on the top screen, Sora, Donald,
+Goofy, Mickey and friends with the "NEW GAME" item and the copyright line on the
+bottom. 3D is not drawn: anything the title draws in 3D (the "Re:coded" part of
+the logo, likely) is missing. A on the title fades it out, stops the title
+stream, loads ov003 and ov022 and starts the opening movie.
+
+**Furthest point / current stop: the opening movie's decoder (ov022).**
+
+    khrevita: STUB reached: func_ov022_020a91a0 (module ov022, DS address 0x020a91a0)
+    func_ov022_020a91a0 <- OpenMoviePlayback_020a8338 <- MovieScene_StartStream_02063e94
+      <- func_ov003_02064764 <- ScriptVm_RunFrame_02025b18 <- MovieScene_Run_020643f0
+
+The MobiClip player's routines with no C (the five `.cpp` units, not compiled
+yet, and the original-assembly decode routines). Next: compile the `.cpp` units
+(the container has g++ now), then either the decoder or a "movie skipped" path.
+
+Stops on the way, in order (continuing the table below):
+
+| # | Stop | Where | Fix |
+|---|---|---|---|
+| 24 | NULL archive (the packed file id's container pointer lost its top bits) | `LoadPanelBgGraphics` | packed ids unpacked against the host main arena (`khr_fileid.c`, overrides) |
+| 25 | stub `func_ov104_020d1f18` (DS Protect `DetectEmulator`) | `InitSaveSystem` | DS Protect answered as a genuine card (`khr_dsprot.c`) |
+| 26 | jump to 0x020099a5 (a Thumb card task's address as a number) | `func_02009a54` | function addresses (Thumb with bit 0) rewritten to the native functions |
+| 27 | hang: PXI tag 11 (backup memory) unanswered | `CARDi_Request` | backup memory served from a save file (`khr_backup.c`) |
+| 28 | hang: the IPC-receive IRQ never taken | card thread | every pending IRQ taken at a delivery point (VBlank starved bit 18) |
+| 29 | stub `_u32_div_f` | `GrantStartingRecords` | CodeWarrior runtime helpers in C (`port/hal/msl_rt.c`) |
+| 30 | fault 0x05000000 (`offset + 0x5000000`) | `GX_LoadBGPltt` via `ShowTitleNotice` | region bases in integer additions redirected |
+| 31 | stub `func_arm9_02023ba4` (`_ll_div`, a second entry) | `MTX_OrthoW` | port code may define entries by their stub names |
+| 32 | fault 0x00033c00 (texture LCDC block 0) | `GX_LoadTex` | alias chains written out (aliases of image data kept stale addresses), `GX_ResetBankForTex` returns its value, LCDC block addresses mapped (patches) |
+| 33 | NULL fault, arguments dropped | `func_0202f4b8` -> `func_01ffb2d4` | patch: pass (animation, track) on |
+| - | **title screen up** (frame ~1300) | | 2D engines and window (milestone 2) |
+| 34 | fault: packed id 0xfff499d0 (a name on the host stack has bit 31 set) | `PackNamedRecordEntry` (after A) | game stacks below 0x80000000, game main on such a stack |
+| 35 | wait: title state 7 waits for stream 1 to end | `TryEnterPanelState` | sound alarms fire on the host clock |
+| 36 | fault in `Obj_Construct` (descriptor bound to ov002's function at that address) | `UpdateTitleOverlayLoad` | shared-address references bound by symbol kind |
+| 37 | stub `func_ov022_020a91a0` | `OpenMoviePlayback` | open |
+
+With a blank save two waits also needed fixes: each backup request waited a
+VBlank (a halted CPU now wakes at once for a pending IRQ), and the format notice
+waits on `OS_GetTick`, which now comes from the host clock (`khr_tick.c`).
+
 ## 2026-12-20: OS_Init to the title screen (branch boot-osinit)
 
 Run: `build/linux/khrevita <rom.nds>` (or `KHR_ROM`). Debug switches:
@@ -55,7 +111,7 @@ Stops on the way, in order (what, where, fix):
 | 21 | hang: card DMA read never completes | `ReadFileSync` | reads always take the CPU path (`CARDi_IsDmaReadable` = 0) |
 | 22 | stub `MI_ReadUncompLZ8` | `StartStreamUncompress` | HAL C translation of the streaming LZ77 decoder |
 | 23 | fault 0x04001000 (`u32 value0 = 0x4001000U;`) | `func_0200672c` | leaf-unit register locals redirected |
-| 24 | NULL archive | `LoadPanelBgGraphics` | open |
+| 24 | NULL archive | `LoadPanelBgGraphics` | see the newer section |
 
 ## 2026-12-20: first link (decomp 573efa6fd)
 

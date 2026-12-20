@@ -32,8 +32,19 @@ then ask the user what to start.
   engine init and the main loop into `InitTitleScreen` (overlay 0) and stops on a
   NULL archive in `LoadPanelBgGraphics` (a file open or allocation failed).
   Run: `build/linux/khrevita <rom.nds>`; `KHR_WATCHDOG=<s>` reports hangs.
-- Next: why the title's panel BG archive load fails; then the 2D engines and a
-  window (milestone 2), real ARM7 services (sound, RTC, touch), overlay `.sinit`.
+- Title screen (branch `title-screen`, decomp at the fork's `us-ov041`,
+  2600b3c70; `docs/port/boot_log.md`): the title screen shows in an SDL2 window
+  (both screens stacked, 2x), from khdays-port's software 2D engines
+  (`port/gpu/`) over the register/VRAM model (`port/render/khr_display.c`);
+  keyboard and controllers drive the DS buttons (`port/host/sdl2/video.c`);
+  save file backup memory, DS Protect stubbed genuine, sound alarms and OS tick
+  on the host clock. A on the title starts a new game and stops at the opening
+  movie's decoder (ov022 stubs). 3D is not drawn yet.
+  Headless check: `KHR_HEADLESS=1 KHR_DUMP_FRAME=1450 build/linux/khrevita <rom>`
+  writes `build/frame_01450.ppm`; `KHR_INPUT="1700-1705:A"` scripts buttons.
+- Next: the movie (compile the ov022 `.cpp` units with g++, then the decoder or a
+  skip), then New Game into the first field: the 3D engine (milestone 3),
+  real sound, touch, OS alarms, overlay `.sinit`.
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from

@@ -112,6 +112,9 @@ the DS address behind every external name. The rules (in `tools/gen/link.py`):
   routine's address: it replaces the stub, or overrides the C unit (the game's
   copy is weakened; `overridden_by_port` in the report). The port's references to
   game names resolve like unbound game references.
+- A port definition named `func_<module>_<address>` stands at that address even
+  where no DS symbol exists (a routine's second entry point, e.g. `_ll_div` at
+  `func_arm9_02023ba4`).
 - `port/gapfill.json` lists sources inside the decomp checkout (EU files, drafts)
   compiled like game units and linked as the C unit at a US address, with explicit
   bindings (`tools/gen/gapfill.py`). Used for `OS_InitLock` so far.
@@ -119,6 +122,12 @@ the DS address behind every external name. The rules (in `tools/gen/link.py`):
   (`host_storage` in `link.py`).
 - Data units are laid out in module images (`docs/port/memory.md`); `stubs.c` also
   defines the images and `khr_module_init`/`khr_placed_init`.
+- Alias chains are written out to their final target: ld evaluates
+  `aliases.ld` in order, and an alias naming a later image alias took the
+  object's own (weakened) address instead.
+- A reference to an address several overlays share, with relocation hints naming
+  more than one of them, goes to the one whose symbol there has the referenced
+  kind (a call: a function; a load: data).
 - `link.stamp` is written on every run so the executable relinks whenever an
   object changed.
 

@@ -30,9 +30,11 @@ searched first.
 - a base added inside the cast's parentheses, or an arm of `?:` choosing bases;
 - bare shared-area and DTCM literals (also in `#define` bodies);
 - generated leaf units' `u32 valueN = 0x04001000U;`;
-- main-RAM and ITCM literals equal to a dsd symbol (data, bss; ITCM functions)
-  become that symbol's native address (an `__asm__` label alias, so the file's own
-  declaration does not clash).
+- main-RAM and ITCM literals equal to a dsd symbol (data, bss, and functions, a
+  Thumb function's address with bit 0 set) become that symbol's native address (an
+  `__asm__` label alias, so the file's own declaration does not clash);
+- a palette, VRAM or OAM block base in an integer addition outside a cast
+  (`offset + 0x5000000`) becomes `KHR_HW_U(base)`.
 
 Plain integers elsewhere stay (masks such as 0x04000000 must). Main-RAM literals
 that match no symbol (e.g. byte patterns like 0x02020202 in data) are left alone.
@@ -54,3 +56,26 @@ Globals in data units without an address suffix (the NNS stream library's
 The main arena (DS 0x020d9c20-0x023e0000, the same size) is a host array; the
 ITCM arena ends at the end of `khr_hw_itcm`. `OS_GetInitArenaLo/Hi` are patched to
 ask the runtime. DTCM and shared-area arena bounds are redirected addresses.
+
+## Host addresses the game can see
+
+- Game pointers must stay below 0x80000000: `FileLoader_LoadAlloc` takes a file
+  name or a packed file id in one word and tells them apart by bit 31. Game
+  stacks (every thread's, and the one the game's main runs on) are mapped from
+  0x40000000 up (`host/linux/context_ucontext.c`); static data and the arenas are
+  in the executable's `.bss`.
+- Packed file ids hold a container's address as `(address - 0x01ff8000) & 0xfffffc`
+  shifted left 7: 24 bits. The two routines that unpack them are replaced
+  (`runtime/khr_fileid.c`) and rebuild the host address relative to the main
+  arena, which is smaller than 16 MiB. A container outside the main arena stops
+  with a message.
+
+## VRAM and the display (`render/khr_display.c`)
+
+`khr_hw_vram` keeps the engines' BG and OBJ ranges and the LCDC range as separate
+storage (no bank mapping). The 2D renderer (`port/gpu/gpu2d.c`, from khdays-port)
+reads BG and OBJ data from the engine ranges wherever VRAMCNT maps a bank there,
+and extended palettes (and later textures) from the banks' LCDC storage, which is
+where the game's `GX_BeginLoad*` routines write them (their LCDC block addresses
+are patched to host addresses). A bank's contents do not follow it from one use
+to another.
