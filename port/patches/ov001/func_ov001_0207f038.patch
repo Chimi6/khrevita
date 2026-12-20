@@ -1,0 +1,19 @@
+# register-args: the routine leaves its first argument (the group index) in r0 for func_ov001_0207f028, which the decomp declares and calls with no arguments; natively it must be passed. Fix candidate for the fork.
+--- a/src/ov001/unclassified_helpers/func_ov001_0207f038.c
++++ b/src/ov001/unclassified_helpers/func_ov001_0207f038.c
+@@ -1,13 +1,13 @@
+ #include "nitro/types.h"
+ 
+-extern void *func_ov001_0207f028(void);
++extern void *func_ov001_0207f028(u32 index);
+ extern u32 func_ov001_0207f4b4(void *node, u32 param2);
+ 
+ u32 func_ov001_0207f038(u32 param1, u32 param2)
+ {
+     void *node;
+ 
+-    node = func_ov001_0207f028();
++    node = func_ov001_0207f028(param1);
+     if (node != 0) {
+         return func_ov001_0207f4b4(node, param2);
+     }
