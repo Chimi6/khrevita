@@ -200,3 +200,16 @@ def test_elf_reader_on_a_real_object(tmp_path):
     assert syms.defined["f"] == "func" and syms.defined["defined_var"] == "object"
     assert syms.defined["common_var"] == "common"
     assert syms.undefined == {"callee": True, "gData": False}
+
+
+def test_taken_address_binds_to_the_overlay_its_name_gives():
+    # ov022 code stores ov001's callback (a Thumb address, not called) where
+    # ov000 also has something at that address
+    units = {"ov1.c": c_unit("ov1.c", "ov001", "func_ov001_02100000", "Cb_02100000", 0x02100000),
+             "ov0.c": c_unit("ov0.c", "ov000", "func_ov000_02100000", "Other_02100000", 0x02100000),
+             "m.c": c_unit("m.c", "arm9", "func_02000040", "Second_02000040", 0x02000040,
+                           {"func_ov001_02100000": 0x02100001})}
+    objs = {"ov1.c": obj(["Cb_02100000"]), "ov0.c": obj(["Other_02100000"]),
+            "m.c": obj(["Second_02000040"], ["func_ov001_02100000"])}
+    res = link.resolve(modules(), units, objs, set())
+    assert res.aliases["func_ov001_02100000"] == "Cb_02100000"

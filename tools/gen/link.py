@@ -45,6 +45,7 @@ from .decomp import ToolError
 CONFIG = Path("config/bk9e/arm9")
 SYMBOL_RE = re.compile(r"^(\S+) kind:(\w+)(?:\(([^)]*(?:\([^)]*\))?[^)]*)\))? addr:0x([0-9a-f]+)")
 SPAN_RE = re.compile(r"^\s*(\S+)\s+start:0x([0-9a-f]+) end:0x([0-9a-f]+) kind:(\w+)", re.M)
+NAMED_MODULE_RE = re.compile(r"^(?:func|data)_(ov\d{3}|itcm|dtcm|arm9)_[0-9a-f]{8}$")
 RELOC_RE = re.compile(r"^from:0x([0-9a-f]+) kind:\S+ to:0x([0-9a-f]+)(?: add:\S+)? module:(\S+)")
 SUFFIX_RE = re.compile(r"_([0-9a-f]{8})$")
 RESERVED_HOST = {"main", "_start", "_init", "_fini", "environ", "errno"}
@@ -457,12 +458,21 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
             target = None
             if u.kind == "c" and name in u.bindings:
                 address = u.bindings[name]
-                owner = owner_of(u, address, called)
+                # an address with the Thumb bit is code even when only taken
+                # (a callback stored, not called): bind it as a function
+                kind = True if address & 1 else called
+                named = NAMED_MODULE_RE.match(name)
+                owner = None
+                if named and named.group(1) in modules and \
+                        any(c in modules[named.group(1)].symbols for c in (address, address & ~1)):
+                    owner = named.group(1)   # func_ov001_02064574 names its overlay
+                if owner is None:
+                    owner = owner_of(u, address, kind)
                 if owner is None:
                     target = f"abs_{address:08x}"
                     res.absolutes[target] = address
                 else:
-                    target = target_name(owner, address, called, name)
+                    target = target_name(owner, address, kind, name)
             elif name in definers:
                 # unbound but defined: prefer a definer in this module, then the kept one
                 choices = definers[name]
