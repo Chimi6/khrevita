@@ -389,6 +389,17 @@ void khr_display_vblank(void)
     khr_host_context_check();
     if (khr_prof_on() && (frame_no == 1 || frame_no % 600 == 0))
         fprintf(stderr, "khrevita: frame %lu\n", frame_no);
+    {
+        /* KHR_EXIT_FRAME=N: end the run cleanly at frame N (timed device runs) */
+        static long exit_frame = -1;
+        if (exit_frame < 0)
+            exit_frame = getenv("KHR_EXIT_FRAME") ? atol(getenv("KHR_EXIT_FRAME")) : 0;
+        if (exit_frame > 0 && frame_no >= (unsigned long)exit_frame) {
+            fprintf(stderr, "khrevita: exit (frame %lu)\n", frame_no);
+            fflush(stderr);
+            exit(0);
+        }
+    }
     khr_prof_begin(KHR_PROF_SYNC);
     khr_vram_sync();
     khr_gx_vblank();
@@ -463,6 +474,7 @@ void khr_display_vblank(void)
             khr_prof_end(KHR_PROF_3D);
         }
         khr_prof_begin(KHR_PROF_2D);
+        khr_gl2d_sync(&in, render2d == R2D_CHECK);
         for (e = 0; e < 2; e++) {
             uint32_t *dst = pixels + ((e == 0) == (top_is_a != 0) ? 0 : W * H);
             const KhrGpu2dState before = state[e];

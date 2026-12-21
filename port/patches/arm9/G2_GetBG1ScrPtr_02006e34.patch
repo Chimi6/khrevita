@@ -1,0 +1,20 @@
+# vram-write: the game writes screens through the pointer this returns; the renderers' copy of VRAM learns the area may change (khr_vram_written).
+--- a/src/arm9/library_nitro_gx/func_02006e34.c
++++ b/src/arm9/library_nitro_gx/func_02006e34.c
+@@ -1,5 +1,15 @@
+-void *G2_GetBG1ScrPtr_02006e34(void) {
++static void *khr_pointer(void) /* port: the SDK routine, wrapped below */ {
+     int slot = (*(volatile unsigned short *)0x0400000a & 0x1f00) >> 8;
+     unsigned dispBase = (*(volatile unsigned *)0x04000000 & 0x38000000) >> 27;
+     return (void *)(0x06000000 + (dispBase << 16) + (slot << 11));
+ }
++
++/* port: the game stores through this pointer (screen or characters) with stores of its own; the
++ * renderers' copy of VRAM is told the area may change (khr_vram_written), as the copy routines do. */
++void khr_vram_written(const volatile void *dst, unsigned long size);
++void *G2_GetBG1ScrPtr_02006e34(void)
++{
++    void *p = khr_pointer();
++    khr_vram_written(p, 0x4000u);
++    return p;
++}

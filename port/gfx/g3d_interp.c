@@ -9,6 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../runtime/khr_prof.h"
+
 static uint32_t key_hash(const KhrG3dPreInfo *info)
 {
     uint32_t h = info->occurrence * 0x85ebca6bu;
@@ -87,6 +89,11 @@ static int moved_far(const KhrG3dPreVertex *a, const KhrG3dPreVertex *b)
 
 static int32_t between_fixed(int32_t a, int32_t b, double t)
 {
+    if (t == 0.5) {
+        /* halfway (every 60 fps frame) in integers: llround(a + (b - a) / 2), halves away from zero */
+        const int64_t sum = (int64_t)a + (int64_t)b;
+        return (int32_t)(sum >= 0 ? (sum + 1) / 2 : (sum - 1) / 2);
+    }
     return (int32_t)llround((double)a + ((double)b - (double)a) * t); /* t = 1: b exactly */
 }
 
@@ -136,7 +143,13 @@ int khr_g3d_interpolate(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3
                     b->word[w] = between_fixed(a->word[w], b->word[w], t);
         }
     }
-    return khr_g3d_finish(newer, work->verts, out);
+    {
+        int ok;
+        khr_prof_begin(KHR_PROF_FINISH);
+        ok = khr_g3d_finish(newer, work->verts, out);
+        khr_prof_end(KHR_PROF_FINISH);
+        return ok;
+    }
 }
 
 void khr_g3d_interp_free(KhrG3dInterp *work)

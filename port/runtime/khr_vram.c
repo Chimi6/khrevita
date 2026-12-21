@@ -28,6 +28,21 @@
 static const uint32_t range_offset[4] = {0x00000, 0xa0000, 0x80000, 0xe0000}; /* ABG, AOBJ, BBG, BOBJ */
 #define BANKS_AT 0x100000u
 
+unsigned int khr_vram_grain_write[KHR_VRAM_GRAINS];
+unsigned int khr_vram_writes;
+
+void khr_vram_written(const volatile void *dst, unsigned long size)
+{
+    const uintptr_t at = (uintptr_t)dst - (uintptr_t)khr_hw_vram;
+    uintptr_t end, g;
+    if (at >= KHR_VRAM_SIZE || size == 0)
+        return;
+    end = at + size > KHR_VRAM_SIZE ? KHR_VRAM_SIZE : at + size;
+    khr_vram_writes++;
+    for (g = at >> KHR_VRAM_GRAIN_SHIFT; g <= (end - 1) >> KHR_VRAM_GRAIN_SHIFT; g++)
+        khr_vram_grain_write[g] = khr_vram_writes;
+}
+
 static uint8_t synced[KHR_VRAM_BANKS]; /* each bank's VRAMCNT as last taken up (power-on: 0) */
 
 /* The bank's place in a BG/OBJ range (its storage there), or NULL. */
@@ -55,13 +70,17 @@ void khr_vram_sync(void)
     /* every bank leaving a range first, so banks trading places keep their own contents */
     for (b = 0; b < KHR_VRAM_BANKS; b++) {
         uint8_t *from;
-        if (now[b] != synced[b] && (from = range_place(b, synced[b])))
+        if (now[b] != synced[b] && (from = range_place(b, synced[b]))) {
             memcpy(khr_hw_vram + BANKS_AT + khr_vram_bank_offset[b], from, khr_vram_bank_size[b]);
+            khr_vram_written(khr_hw_vram + BANKS_AT + khr_vram_bank_offset[b], khr_vram_bank_size[b]);
+        }
     }
     for (b = 0; b < KHR_VRAM_BANKS; b++) {
         uint8_t *to;
-        if (now[b] != synced[b] && (to = range_place(b, now[b])))
+        if (now[b] != synced[b] && (to = range_place(b, now[b]))) {
             memcpy(to, khr_hw_vram + BANKS_AT + khr_vram_bank_offset[b], khr_vram_bank_size[b]);
+            khr_vram_written(to, khr_vram_bank_size[b]);
+        }
         synced[b] = now[b];
     }
 }

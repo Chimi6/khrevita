@@ -49,6 +49,18 @@ void khr_host_sleep_ms(unsigned int ms);
  * and clears, DMA, VBlank). */
 void khr_vram_sync(void);
 
+/* Where VRAM was written, for the renderers (they send to the GPU only what changed). The storage
+ * (khr_hw_vram) in granules of 1 KiB, each with the write number (khr_vram_writes) of the last write
+ * known to touch it; 0 for never. The write paths mark: the HAL's copies, clears and decompressors,
+ * DMA and the banks' moves (khr_vram_sync). Stores the game's C makes through VRAM pointers of its own
+ * are not seen: the renderers also look over everything now and then (render/khr_gl2d.c). */
+#define KHR_VRAM_GRAIN_SHIFT 10
+#define KHR_VRAM_GRAINS ((0x80000 + 0x20000 + 0x40000 + 0x20000 + 0xa4000) >> KHR_VRAM_GRAIN_SHIFT)
+extern unsigned int khr_vram_grain_write[KHR_VRAM_GRAINS];
+extern unsigned int khr_vram_writes;
+/* `size` bytes from `dst` were written (nothing when dst is not VRAM storage). */
+void khr_vram_written(const volatile void *dst, unsigned long size);
+
 /* --- threads (khr_threads.c) ------------------------------------------------ */
 /* OS_InitContext: give the OSContext a fresh host context that will call
  * its pc with r0 and then its lr when first switched to. */

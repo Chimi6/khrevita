@@ -10,6 +10,7 @@ void CpuSet_020002fe(const void *src, void *dst, u32 ctrl)
 {
     u32 n = ctrl & 0x1fffffu, i;
     int fill = (ctrl >> 24) & 1;
+    khr_vram_written(dst, n * ((ctrl & (1u << 26)) ? 4u : 2u));
     if (ctrl & (1u << 26)) {
         const u32 *s = src;
         u32 *d = dst;
@@ -29,6 +30,7 @@ void CpuFastSet_020001ba(const void *src, void *dst, u32 ctrl)
     u32 n = ((ctrl & 0x1fffffu) + 7u) & ~7u, i;
     const u32 *s = src;
     u32 *d = dst;
+    khr_vram_written(dst, n * 4u);
     for (i = 0; i < n; i++)
         d[i] = (ctrl & (1u << 24)) ? s[0] : s[i];
 }
@@ -98,6 +100,7 @@ void LZ77UnCompReadNormalWrite8bit_0200036c(const void *src, void *dst)
     u8 *d = dst;
     u32 size = (s[1] | (s[2] << 8) | (s[3] << 16)), out = 0;
     s += 4;
+    khr_vram_written(dst, size);
     while (out < size) {
         u8 flags = *s++;
         int b;
@@ -123,6 +126,7 @@ void RLUnCompReadNormalWrite8bit_0200013c(const void *src, void *dst)
     u8 *d = dst;
     u32 size = (s[1] | (s[2] << 8) | (s[3] << 16)), out = 0;
     s += 4;
+    khr_vram_written(dst, size);
     while (out < size) {
         u8 f = *s++;
         if (f & 0x80) {

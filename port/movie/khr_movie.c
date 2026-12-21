@@ -22,6 +22,8 @@ typedef unsigned char u8;
 typedef unsigned short u16;
 typedef unsigned int u32;
 
+void khr_vram_written(const volatile void *dst, unsigned long size); /* runtime/khr_runtime.h */
+
 static int movie_decode(MobiClipDecoderState *state)
 {
     return MobiClip_DecodeFrameCore(state);
@@ -52,6 +54,8 @@ void func_ov022_020aa2e0(const u32 *view)
     const int luma_gap = 0x200 - width;
     const int chroma_gap = 0x100 - (width >> 1);
     const int dest_gap = (int)(stride - (u32)width); /* in pixels, as the >> 1 of the bytes */
+
+    khr_vram_written(dest, (unsigned long)stride * (u32)(rows > 0 ? rows : 0)); /* (the renderers' copy of VRAM) */
 
     do {
         int x = width;
