@@ -127,6 +127,8 @@ class Resolution:
     placed: list[tuple[str, str, str, int, int, bool]] = field(default_factory=list)
     # (module, name, init name, offset, size, has initial data)
     images: dict[str, tuple[str, int, int]] = field(default_factory=dict)  # module -> array, base, size
+    stub_relocs: list[tuple[str, int, str]] = field(default_factory=list)
+    # (data stub, offset, target expression): pointers in ROM-filled stubs (khr_romfill.c)
 
 
 def host_storage(address: int) -> str | None:
@@ -586,6 +588,56 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
     for name, address in res.absolutes.items():
         res.aliases[name] = host_storage(address) or f"{address:#010x}"
 
+    # pointers inside data stubs (the ROM fill copies DS addresses): each word the
+    # module's relocations name becomes the target's host address, written after
+    # the fill; a word that runs past its stub's end (a DS symbol splitting a
+    # table) widens the stub's storage to hold it
+    def reloc_module(text: str) -> str | None:
+        if text == "main":
+            return "arm9"
+        if text in ("itcm", "dtcm"):
+            return text
+        nums = re.findall(r"\d+", text)
+        return f"ov{int(nums[0]):03d}" if text.startswith("overlay") and len(nums) == 1 else None
+
+    # a stub whose last pointer runs into the next stub (a DS symbol inside a
+    # table: ov001's controller states at 0x020a02f8, "split" at 0x020a0303)
+    # takes that stub in: one storage, the second name an alias into it
+    by_address = {(st.module, st.address): n for n, st in res.stubs.items()
+                  if st.kind == "data" and st.address is not None and st.size}
+    for name in sorted(res.stubs, key=lambda n: (res.stubs[n].module, res.stubs[n].address or 0)):
+        stub = res.stubs.get(name)
+        if stub is None or stub.kind != "data" or stub.address is None or not stub.size:
+            continue
+        relocs = modules[stub.module].relocs
+        while True:
+            end = stub.address + stub.size
+            nxt = by_address.get((stub.module, end))
+            if nxt is None or nxt not in res.stubs or not any(
+                    end - 4 < site < end for site in relocs):
+                break
+            other = res.stubs.pop(nxt)
+            res.aliases[nxt] = f"{name} + {other.address - stub.address:#x}"
+            stub.size = other.address + other.size - stub.address
+
+    for name, stub in sorted(res.stubs.items()):
+        if stub.kind != "data" or stub.address is None or not stub.size:
+            continue
+        mod = modules[stub.module]
+        for site in sorted(mod.relocs):
+            if not (stub.address <= site < stub.address + stub.size):
+                continue
+            to, text = mod.relocs[site]
+            tm = reloc_module(text)
+            target = None
+            if tm in modules:
+                target = canon.get((tm, to)) or canon.get((tm, to & ~1)) or interior(tm, to)
+            if target is None:
+                res.problems.append(f"data stub {name}: no target for the pointer at "
+                                    f"{site:#010x} ({to:#010x} {text})")
+                continue
+            res.stub_relocs.append((name, site - stub.address, target))
+
     # module images: each data unit global becomes an alias into its module's
     # image; an initialised one keeps its object's definition, renamed
     # khr_init_<name>, as the image's initial bytes (copied at start-up and when
@@ -656,7 +708,8 @@ def stubs_c(res: Resolution) -> str:
             shown = f"{name} ({s.label})" if s.label else name
             out.append(f'void {name}(void) {{ khr_stub_hit("{shown}", "{s.module}", {where}); }}')
         else:
-            out.append(f"unsigned char {name}[{s.size}] __attribute__((aligned(32)));")
+            room = max([s.size] + [off + 4 for n, off, _ in res.stub_relocs if n == name])
+            out.append(f"unsigned char {name}[{room}] __attribute__((aligned(32)));")
     # data stubs at a DS address: the runtime fills them from the ROM's module
     # image when the module loads (khr_romfill.c)
     filled = [(n, s) for n, s in sorted(res.stubs.items())
@@ -665,6 +718,16 @@ def stubs_c(res: Resolution) -> str:
             "const struct khr_data_stub khr_data_stubs[] = {"]
     out += [f'    {{"{s.module}", 0x{s.address:08x}u, {s.size}u, {n}}},' for n, s in filled]
     out += ["    {0, 0u, 0u, 0}", "};"]
+    # pointers in those stubs, written as host addresses after the fill
+    out += ["", "/* Pointers in data stubs: host addresses written after the ROM fill. */"]
+    for target in sorted({t.split(" + ")[0] for _, _, t in res.stub_relocs} - set(res.stubs)):
+        out.append(f"extern char {target}[];")
+    out.append("const struct khr_data_reloc khr_data_relocs[] = {")
+    for name, off, target in res.stub_relocs:
+        base, _, add = target.partition(" + ")
+        expr = f"(const char *)(const void *){base}" + (f" + {add}" if add else "")
+        out.append(f'    {{"{res.stubs[name].module}", {name}, {off}u, {expr}}},')
+    out += ["    {0, 0, 0u, 0}", "};"]
     return "\n".join(out) + "\n" + placed_c(res)
 
 

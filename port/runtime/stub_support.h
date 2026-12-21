@@ -22,4 +22,14 @@ struct khr_data_stub {
 };
 extern const struct khr_data_stub khr_data_stubs[];
 
+/* A pointer inside a data stub (the ROM holds a DS address there): the fill
+ * writes `target`, the host address, at `storage + offset`. */
+struct khr_data_reloc {
+    const char *module;
+    unsigned char *storage;
+    unsigned offset;
+    const char *target;
+};
+extern const struct khr_data_reloc khr_data_relocs[];
+
 #endif

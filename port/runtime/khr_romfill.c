@@ -7,7 +7,10 @@
  * The overlay image is read through the ARM9 overlay table and the FAT, and
  * decompressed when its table entry says so (the backward LZ the SDK's
  * MI_UncompressBackward undoes). Nothing from the ROM is kept beyond the stubs'
- * own storage. The ARM9 static module is not done (its stubs stay zero). */
+ * own storage. The ARM9 static module is not done (its stubs stay zero).
+ * Pointers in a stub (words the module's relocations name: a state-function
+ * table, for example) are then given their host addresses (khr_data_relocs,
+ * from the link). */
 #include "khr_runtime.h"
 #include "stub_support.h"
 
@@ -121,6 +124,12 @@ void khr_romfill_overlay(unsigned int id)
         n = s->size < size - off ? s->size : size - off;
         memcpy(s->storage, image + off, n);
         filled++;
+    }
+    if (image) {
+        const struct khr_data_reloc *r;
+        for (r = khr_data_relocs; r->module; r++)
+            if (strcmp(r->module, name) == 0)
+                memcpy(r->storage + r->offset, &r->target, sizeof r->target);
     }
     if (image && getenv("KHR_TRACE_OVERLAYS"))
         fprintf(stderr, "khrevita: overlay %s: %u data stubs filled from the ROM\n", name, filled);
