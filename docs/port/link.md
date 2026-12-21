@@ -36,8 +36,12 @@ all with the older ones; run `python3 -m pytest tools/tests`).
 
 ## Flags
 
-Game units: `-m32 -fsigned-char -fno-strict-aliasing -fwrapv -fcommon
--fno-pie -std=gnu99 -O2 -g -w`. Additions to the design's list:
+Game units: `-m32 -fsigned-char -fno-strict-aliasing -fwrapv
+-fno-aggressive-loop-optimizations -fcommon -fno-pie -std=gnu99 -O2 -g -w`. Additions to the
+design's list:
+- `-fno-aggressive-loop-optimizations`: the decomp declares variable-length tables as
+  one-element arrays inside structures (`records[1]`); GCC takes an index past 0 as undefined
+  and cut such loops to one pass (boot log stop 75).
 - `-fcommon`: mwcc merges tentative definitions; GCC 10+ does not by default.
 - `-fno-pie` / `-no-pie`: fixed load address; absolute symbols stay absolute.
 - `-w`: 11,832 units of warnings would bury real errors; the survey tracks them.
@@ -69,7 +73,10 @@ only if mwcc emits the same code; untested).
 None since 2026-12-20 (branch movie-newgame): the five ov022 movie `.cpp` units
 compile with g++ (`--cxx`; flags in `CMakeLists.txt`). Data stubs at DS addresses are
 listed in `stubs.c` (`khr_data_stubs`) and filled from the ROM's overlay image when the
-overlay loads (`port/runtime/khr_romfill.c`). A binding named for a module
+overlay loads (`port/runtime/khr_romfill.c`); words in them that the module's
+relocations name (pointers: a state-function table) then get the target's host address
+(`khr_data_relocs`), and a stub that a DS symbol splits mid-word takes the next stub in
+(the second name becomes an alias). A binding named for a module
 (`func_ov001_02064574`) or a Thumb address goes to that module's function even when the
 unit only takes its address.
 

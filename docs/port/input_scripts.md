@@ -46,7 +46,7 @@ Only frame ranges and keys: no game data.
 | Script | What it does |
 |---|---|
 | `newgame_to_field.txt` | blank save, NEW GAME, the opening and Disney Castle movies skipped with START, the opening scene's dialogue advanced with A; the first field runs from about frame 8,500 |
-| `first_battle.txt` | a new game through the Station of Awakening's events: the centre, the sword taken (Yes), the shield given up (Yes), the form confirmed (Yes), Disney Castle, the rainbow stair and the Shadows' cutscene, to the battle field at ~21,080 (stops there: boot log stop 75) |
+| `first_battle.txt` | a new game through the Station of Awakening's events: the centre, the sword taken (Yes), the shield given up (Yes), the form confirmed (Yes), Disney Castle, the rainbow stair and the Shadows' cutscene, to the battle field at ~21,080; then the first battle: tutorials, 400 frames standing still (two hits taken), attacks through the Shadow waves, a level up and the main menu tutorial (~26,600; the Level Up chip install from the main menu is not scripted) |
 | `field_walk.txt` | the same to the field, then Sora walks DOWN, LEFT, RIGHT and UP round the Station of Awakening's platform (frames 9,000-9,600), avoiding the centre, whose event starts the story (`first_battle.txt`) |
 
 Regression check (the field's HUD on the bottom screen at frame 14,900):

@@ -2,9 +2,43 @@
 
 Shortcuts taken and things left open, newest first.
 
+- The first battle (branch abi-battle, decomp us-abi 8e842b87d, `docs/port/boot_log.md` stops 75-80):
+  - The fork's `us-abi` branch fixes the register pass-through sites listed in the sections below; their
+    46 port patches are gone. Left on the fork's own "left" list (`docs/ABI_SCAN_US.md` there):
+    indirect calls (function-pointer tables, script command handlers) are not scanned.
+  - Decomp fixes to send to the fork and upstream (port patches or rules until then):
+    - `src/arm9/math/func_02022674.c`: the portable block made by `abi_scan.py fix-struct` declares
+      `func_02021b08` (FloorDiv_02021b08, defined `div_t f(int, int)`) as `int f(int, int)`; it
+      should declare the 8-byte struct (`arm9/func_02022674.patch`). Worth a check of the tool's
+      type choice for other value-form blocks (this was the only non-struct one).
+    - `src/ov001/data/Data_ov001_0209ef24.c`: entry 2 names `data_ov022_020b7728` (movie rodata);
+      the DS relocation is ambiguous (overlays 22, 25) and mode 2 loads ov025, whose descriptor
+      `data_ov025_020b7728` is the right one (`ov001/Data_ov001_0209ef24.patch`).
+    - ov001's actor controller state table at 0x020a02f8 has no data unit, and dsd has a symbol at
+      0x020a0303 inside it (in the middle of the third pointer). A data unit with the five entries
+      (0, `func_ov001_02097d5c`, `ControllerStateActive_02098028`, `ControllerRunnerDone_020980b4`,
+      `func_ov001_02097d54`) and no 0x020a0303 symbol would fix it at the source. The port now
+      gives pointers in any ROM-filled data stub their host addresses (13 in four stubs), and
+      merges a stub split mid-word into the one before it.
+    - One-element arrays in the middle of structures used as variable-length tables
+      (`StageObjectRecord records[1]` in `FindStageObjectByOwner_020995c4` and others): undefined
+      behaviour past index 0, which GCC used to cut the loop to one pass. The build now passes
+      `-fno-aggressive-loop-optimizations`; upstream could declare the real counts or index
+      through a pointer.
+    - Bit-field layout: mwcc starts an ordinary member after a bit-field run at the next container
+      (`u32 a : 7; u32 b : 1; u8 pad[...]` puts `pad` at +4), GCC packs it into the container's
+      unused bytes. The redirect pass inserts a zero-width bit-field after such runs (556 units and
+      headers); the assumption rests on the ROM's offsets in `UpdateFieldBgm` (0x27f8) and the
+      decomp's own pad names (`pad_218` after flags at 0x214). Bit-fields that follow a smaller
+      member in the same container (`u8 q; u32 a : 7;`) are not handled.
+  - `func_0200d58c` (CLZ) is original assembly: HAL C added.
+  - No test yet for the link's data-stub relocations and merge (`tools/gen/link.py`); checked by the
+    run (stop 78) and the generated `stubs.c`.
+
 - Station of Awakening's events to the first battle (branch event-combat, `docs/port/boot_log.md`
   stops 69-75):
-  - Decomp fixes to send to the fork and upstream (port patches until then), register
+  - Decomp fixes to send to the fork and upstream (port patches until then; all fixed on the fork's
+    `us-abi` branch and the patches removed on branch abi-battle), register
     pass-through (an argument, or a value just loaded for a test, left in r0/r1 for a callee the
     decomp declares and calls with no arguments), all under `port/patches/`:
     - field objects and records: `ov001/func_ov001_0207f0b8.patch` and
@@ -37,8 +71,7 @@ Shortcuts taken and things left open, newest first.
   - `PXI_Init_0202a638` (`void *PXI_Init_0202a638() { return PXI_InitFifo(); }`) forwards its
     argument natively only because gcc turns the call into a sibling call that reuses the incoming
     stack slot; at -O0 it would drop it. Its decomp declaration should take the handle.
-  - Stop 75 is open: the battle field's first event shows actor slots 5 and 6, which nothing
-    registers in the port (see the boot log). Not worked round.
+  - Stop 75 (the battle field's actor slots 5 and 6): fixed on branch abi-battle (above).
   - `KHR_TRACE_SCRIPT` hooks `ScriptVm_RunFrame` through a port patch (a getenv test cached once;
     a call per script command).
 

@@ -84,12 +84,18 @@ then ask the user what to start.
   heap), a redirect rule for register addresses named by a define. `tools/input/first_battle.txt`
   plays the centre event, the sword/shield/form choices, Disney Castle, the rainbow stair and the
   Shadows' Keyblade cutscene to the battle field (~21,080). New switch: `KHR_TRACE_SCRIPT`.
-- Next: stop 75: the battle field's first event shows actor slots 5 and 6, which nothing
-  registers natively (find what spawns them on the DS: likely the Shadows); then combat (with
-  the two slots skipped by hand the battle HUD shows and Sora attacks, but no enemies). Also:
-  read the remaining no-argument-call candidates (`docs/tech_debt.md`), GPU composition of 2D
-  over a scaled 3D, 60 fps interpolation, real sound, touch, overlay `.sinit`, the Vita's struct
-  alignment.
+- First battle (branch `abi-battle`, decomp at the fork's `us-abi`, 8e842b87d; `docs/port/boot_log.md`
+  stops 75-80): the fork fixes the register pass-through sites in the C, so the 46 port patches for
+  them are gone. `tools/input/first_battle.txt` now plays the first battle: the Shadows spawn, Sora
+  takes hits, combos defeat them (HP orbs, prizes), more waves with the command deck, stat matrix
+  and clock level tutorials, a level up and the main menu tutorial (~26,600). Fixes: GCC built with
+  `-fno-aggressive-loop-optimizations` (one-element arrays used as tables: the Shadows' stage object
+  lookup), a zero-width bit-field after bit-field runs (mwcc's struct layout), host addresses for
+  pointers in ROM-filled data stubs, CLZ HAL C, two decomp data/declaration patches.
+- Next: script the main menu (START) to install the Level Up chip in the Stat Matrix and go on
+  through the Station of Awakening; send the decomp fixes in `docs/tech_debt.md` to the fork. Also:
+  GPU composition of 2D over a scaled 3D, 60 fps interpolation, real sound, touch, overlay `.sinit`,
+  the Vita's struct alignment.
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from

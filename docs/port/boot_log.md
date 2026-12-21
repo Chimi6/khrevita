@@ -3,6 +3,39 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-20: the first battle (branch abi-battle, decomp us-abi 8e842b87d)
+
+Run: `KHR_HEADLESS=1 KHR_SAVE=build/run/t.sav KHR_INPUT=@tools/input/first_battle.txt KHR_DUMP_FRAME=N build/linux/khrevita <rom>`.
+The decomp moved to the fork's `us-abi` branch, which fixes the US register pass-through sites in the
+C; the 46 port patches for such sites are gone (each checked against the new C first). The field
+walk, the events and the battle field at 21,080 give the same frames as before (frames 9,300-9,800
+of `field_walk.txt`, 9,600-21,080 of `first_battle.txt`: identical dumps).
+
+**The first battle is played and won.** Dumps from `first_battle.txt` (top screen; bottom: HUD):
+- 21,120-21,480: Sora and three Shadows on the stained-glass floor; the voice ("You've gained the
+  power to fight." ... "Keep your light burning strong."), the "Attack" command and "HP gauge"
+  tutorial windows; the battle HUD (COMMANDS: Attack, Sora's portrait and HP gauge, "Shadow" as the
+  target's name);
+- 21,500-21,900: Sora stands still; the Shadows sink into the floor, close in and hit him twice (the
+  HP gauge loses about 7% at ~21,600 and again at ~21,880);
+- 21,900-22,300: Keyblade combos, hit sparks, Shadows defeated with green HP orbs that restore the
+  gauge (full again by 22,300); "All right! You've got it." at 22,000;
+- 22,400: the "Prizes" tutorial; then more waves of Shadows, the "Command deck" tutorial (Quick Blitz,
+  Sliding Dash above Attack), the stat matrix panel on the bottom screen (Medic, Magic Upgrade,
+  Attack Upgrade, Blade Rush MAX), the clock level and its Finish command (Blade Rush at ~25,600);
+- ~25,800: the last Shadow; a level up, then (~26,400) "Try it now. Open the main menu and install
+  the Level Up chip you received in the Stat Matrix", and the bottom screen asks for it (26,600).
+  The script stops there (the main menu is next).
+
+| # | Stop | Where | Fix |
+|---|---|---|---|
+| 76 | fault at 0 in `FloorDiv_02021b08` (boot, mktime) | the fork's portable block in `func_02022674` declares `FloorDiv_02021b08` as returning `int`; it returns `div_t` (8 bytes), so the callee stored through the first argument | patch `arm9/func_02022674.patch` (struct-return, with the caller-pop attribute) |
+| 75 | fault at 0xb in `func_02036828` (21,097): actor slots 5 and 6 empty | `FindStageObjectByOwner_020995c4` loops over `records[1]`, a one-element array in the middle of the stage manager structure; GCC takes index > 0 as undefined and compiled the loop for record 0 only, so the Shadows' stage group found no stage object (record 17 here) and spawned nothing | `-fno-aggressive-loop-optimizations` for the game units |
+| 77 | stub `func_0200d58c` (CLZ, original assembly) | the effect slot allocator, when a Shadow drops orbs | HAL C (`port/hal/os_cpu.c`) |
+| 78 | call to 0x00098029 in `UpdateActorController_020980fc` | the stage actor controller's state table (`data_ov001_020a02f8`) has no data unit: a ROM-filled stub holding DS addresses, split by a bogus DS symbol at 0x020a0303 | the link writes host addresses for relocations inside data stubs and merges a stub split mid-word (`khr_data_relocs`) |
+| 79 | fault reading "pqrs" in `Obj_Construct` (~23,700) | the panel mode table `data_ov001_0209ef24[2]` names ov022's movie data at 0x020b7728; mode 2 loads ov025, whose object descriptor is there | patch (wrong-overlay data unit) |
+| 80 | fault in `ShowSessionNameEntry_020639ac` (~23,860) | `UpdateFieldBgm` wrote the music state over the name table pointer: GCC packed `u8 pad[]` after `u32 a : 7; u32 b : 1;` into the bit-fields' word (bgm at 0x27f6, the DS has 0x27f8) | redirect rule: a zero-width bit-field after each run an ordinary member follows (556 units) |
+
 ## 2026-12-20: the Station of Awakening's events to the first battle (branch event-combat, decomp 2600b3c70)
 
 Run: `KHR_HEADLESS=1 KHR_SAVE=build/run/t.sav KHR_INPUT=@tools/input/first_battle.txt KHR_DUMP_FRAME=N build/linux/khrevita <rom>`
@@ -44,9 +77,9 @@ Dumps from `first_battle.txt` (top screen; bottom: the field HUD and radar):
 | 72 | the object heap ran out when the field restarted after Disney Castle (`Obj_Construct` on NULL) | `func_ov001_02063c54` destroys the handle it tests through func_0202a638 with no argument: a stale stack word destroyed again, a double free that broke the heap's lists (found with a free check: a block freed with signature `FR`) | patch (and `func_ov001_0206fbec`'s two) |
 | 73 | (no fault yet) the stage show command's key | `func_ov001_020688d4` calls LookupPairValue with no argument | patch |
 | 74 | fault reading +0x30 of a small number | `func_ov001_0207b3e4`/`0207b408` call the panel readiness check with no argument | patch |
-| 75 | fault at 0x0000000b in `func_02036828` (frame ~21,097) | the battle field's first event (EV_W01 entry 7, opened by the field script at once) shows actor slots 6 and 5 (`func_ov001_02065388`: decrement a hidden count in the slot's actor); nothing registered slots 5 and 6 on this field | **open** |
+| 75 | fault at 0x0000000b in `func_02036828` (frame ~21,097) | the battle field's first event (EV_W01 entry 7, opened by the field script at once) shows actor slots 6 and 5 (`func_ov001_02065388`: decrement a hidden count in the slot's actor); nothing registered slots 5 and 6 on this field | fixed on branch abi-battle (see the newer section) |
 
-**Current stop (75).** At 21,080 the field script switches to the battle field: it loads object set
+**Stop 75 (fixed later: the stage object lookup's loop, see the newer section).** At 21,080 the field script switches to the battle field: it loads object set
 0, places the spawn, queues event pairs 0-10 -> events 5-15, activates objects 9 and 16 (actor slots
 3 and 4), defines field tasks 0xb-0x11, 0x3c, 0x3d (disabled), and at 21,093 opens event index 2
 (event 7). Event 7 begins with `func_ov001_02065388(6, 0, 1)` and `(5, 0, 1)`; the actor table has
