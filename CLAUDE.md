@@ -59,10 +59,21 @@ then ask the user what to start.
   (START skips it), New Game loads the field session (ov001) and its Disney Castle
   movies play; the field mode switch builds the field HUD and stops in its menu. Decomp ABI fixes
   as named patches are listed for upstream in `docs/tech_debt.md`.
-  Headless: `KHR_INPUT="1700-1705:A;2200-2205:START"` skips the opening movie.
-- Next: stop 48, the field menu built from empty entry lists (`InitFieldMenu`); then the first field proper, GPU composition of 2D over a
-  scaled 3D, 60 fps interpolation, real sound (movie sound is decoded, not played),
-  touch, overlay `.sinit`.
+  Headless (now on the fast clock): see `tools/input/newgame_to_field.txt`.
+- First field (branch `field`, `docs/port/boot_log.md` stops 48-69): headless runs use a
+  fast deterministic clock (`KHR_FAST`, default headless; ~3,800 frames/s) and scripted
+  input from files (`KHR_INPUT=@tools/input/newgame_to_field.txt`, format in
+  `docs/port/input_scripts.md`); `KHR_WATCH` sets hardware write watchpoints. Fixes: DS
+  division by zero (quotient = dividend, remainder 0), no `-malign-double` (mwcc aligns
+  u64 to 4), struct returns made caller-pop for every aggregate-returning function, hand
+  overlay loads, new redirect and link rules, an ITCM code table; register pass-through
+  and wrong-overlay decomp bugs as named patches (listed for upstream in
+  `docs/tech_debt.md`). New Game reaches the first field (~frame 8,500): field HUD and
+  radar on the bottom screen, 3D on the top, though the 3D view is wrong (a striped
+  surface fills it).
+- Next: stop 69, walking hangs in `NNS_G3dDraw`; why the field's 3D view is wrong; then
+  combat, GPU composition of 2D over a scaled 3D, 60 fps interpolation, real sound,
+  touch, overlay `.sinit`, the Vita's struct alignment.
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from

@@ -39,6 +39,17 @@ searched first.
 - a palette, VRAM or OAM block base in an integer addition outside a cast
   (`offset + 0x5000000`) becomes `KHR_HW_U(base)`.
 
+- a decimal address after a pointer cast (`(*(Actor **)34417696)`);
+- an I/O register address given to a call as an integer or listed in an initialiser
+  (`G2x_SetBlendAlpha_(0x04001050, ...)`, a `const u32` table of BGnCNT addresses);
+- a main-RAM address that another overlay alone defines data at (the `_definite`
+  table in `symbols.json`), for leaf units holding it as a number.
+
+ABI, in the same pass: every function declared or defined to return a struct or union
+by value gets `__attribute__((callee_pop_aggregate_return(0)))`, so `T f(...)` and the
+decomp's other spelling of the same routine, `void f(T *out, ...)`, agree on i386 as they
+do under mwcc.
+
 Plain integers elsewhere stay (masks such as 0x04000000 must). Main-RAM literals
 that match no symbol (e.g. byte patterns like 0x02020202 in data) are left alone.
 
@@ -53,6 +64,13 @@ an image and copies them in. `khr_placed_init` does arm9, ITCM and DTCM at
 start-up; loading an overlay does its own (`port/runtime/khr_overlay.c`).
 Globals in data units without an address suffix (the NNS stream library's
 `sDecodeBuffer` and friends) are not in the images.
+
+## Struct layout
+
+Game and port code build with `-m32` and no `-malign-double`: mwcc lays structs out by
+ATPCS, with 64-bit members (`u64`, `OSTick`, `double`) 4-aligned, which is the i386 rule
+too (the decomp's offsets assume it: the party actor has a `u64` at 0x9ac). The ARM EABI
+(the Vita) aligns them to 8 and will need attention.
 
 ## Arenas (`port/runtime/khr_arena.c`)
 

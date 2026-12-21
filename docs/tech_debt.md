@@ -2,6 +2,57 @@
 
 Shortcuts taken and things left open, newest first.
 
+- Into the first field (branch field, `docs/port/boot_log.md` stops 48-69):
+  - Decomp fixes to send to the fork and upstream (port patches until then):
+    - register pass-through (an argument left in r0 for a callee the decomp declares and
+      calls with no arguments; hits every native target):
+      `port/patches/ov001/func_ov001_0206c9c0.patch` (InitMessageLoaders' set),
+      `ov001/func_ov001_0206dc4c.patch` (GetBoundedEntryField's index),
+      `ov001/func_ov001_0207f1e8.patch` (the pointer freed),
+      `ov028/func_ov028_020ba758.patch` (an index for three calls),
+      `ov001/func_ov001_0207abdc.patch` (StepSubScreenFade's state),
+      `ov001/func_ov001_0207a944.patch` (the object destroyed);
+    - wrong overlay in a callee's name (the routines of the overlay loaded with the caller):
+      `ov053/func_ov053_020d2b20.patch`, `ov054/func_ov054_020d362c.patch`,
+      `ov055/func_ov055_020d3db4.patch`, `ov057/func_ov057_020d428c.patch` (`func_ov059_...`
+      for their own overlay and ov052); `func_ov000_02062c64` in ov001's
+      `SelectNextSessionState` (ov001's routine; handled by the link's ARM/Thumb rule, the
+      name is still wrong upstream); `func_ov053_020d21e0` names ov053's factory
+      `CreateOverlay060Object_020d2b20`.
+    - struct-return form mismatches (`T f(...)` here, `void f(T *out, ...)` there: equal for
+      mwcc, 4 bytes apart on i386): handled globally by the redirect pass (below), not
+      patched; 38 such declarations (`func_0204aa68`, `PickPerpendicularAxis_0204acb0`,
+      `func_02021b08` and others, found by matching the routines that return with `ret $4` natively against `void` declarations of the same names). Worth one
+      form per routine upstream. The earlier `func_02022674` patch was dropped for the rule.
+  - Struct layout: game and port code no longer build with `-malign-double` (the design
+    said ARM EABI; mwcc lays out by ATPCS, 64-bit members 4-aligned, as i386 does). The
+    Vita's ARM EABI aligns them to 8: the Vita build will need `-malign-...`-like control
+    (e.g. `#pragma pack`/`aligned(4)` on u64 typedefs) or the layouts break there.
+  - Struct returns: every function declared or defined to return a struct or union by
+    value gets `__attribute__((callee_pop_aggregate_return(0)))` (i386 only, a GCC
+    attribute; the Vita's ARM passes the hidden pointer in r0 and does not need it).
+    Struct types are found by regex (typedefs in the unit and the decomp's headers): a
+    struct typedef'd through another typedef is missed.
+  - Hand loads of overlays (`InitOverlayFromPair`, `LoadAndVerifyOverlay`, `StartOverlay`)
+    are port overrides that re-initialise the data image; `.sinit` still not run.
+  - `data_01ffae38` (ITCM, NNS G3D texture matrix builders) is filled by hand at start-up
+    (`khr_codetables.c`); other ARM9/ITCM data stubs holding code addresses would need the
+    same, or a general DS-to-native translation of code addresses in ROM-filled stubs.
+  - Link heuristics added: definite over ambiguous dsd symbols, ARM/Thumb mode of the
+    bound address, a bound name that a unit defines at that address. A wrong pick still
+    shows up only at run time.
+  - Redirect rules added: decimal addresses after casts, I/O register addresses as call
+    arguments and in initialiser lists (single-bit values excluded), another overlay's
+    data by address where only it defines one for sure. Plain integers elsewhere are still
+    not checked.
+  - The fast clock moves only at waits and tick reads: code spinning on memory with no
+    SDK call never advances time (it would hang on the host clock too). The frame on which
+    an event happens differs from real time (loads take no frames).
+  - `KHR_WATCH` uses `perf_event_open` breakpoints (Linux only; needs
+    `perf_event_paranoid` <= 2).
+  - The first field's 3D does not look right (a striped surface fills the view, the HUD
+    row's tiles garble); walking hangs in `NNS_G3dDraw` (stop 69).
+
 - Movie and New Game (branch movie-newgame, `docs/port/boot_log.md`):
   - Decomp fixes to send to the fork (port patches until then):
     `port/patches/ov001/CreateStageManagerTask_02099ad0.patch` (evaluation order: the
@@ -31,8 +82,7 @@ Shortcuts taken and things left open, newest first.
   - Link: a binding named `func_ovNNN_...`/`data_ovNNN_...` now goes to that overlay
     when it has a symbol there, and a Thumb address binds as code; other references to
     addresses several overlays share still go by relocation hints and symbol kind.
-  - Movie playback runs at the host's real time headless too, so a scripted run through
-    the opening needs START presses to skip each movie.
+  - (Fixed in branch field: headless runs use the fast clock.)
 
 - 3D (branch render-3d, `docs/port/render.md`):
   - GL ES 2 renderer approximations (the table in `docs/port/render.md`): W-buffer depth linear in

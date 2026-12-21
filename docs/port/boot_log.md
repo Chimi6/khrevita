@@ -3,6 +3,54 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-20: into the first field (branch field, decomp 2600b3c70)
+
+Run (headless, fast clock, about 4 s to the field):
+`KHR_HEADLESS=1 KHR_SAVE=build/run/t.sav KHR_INPUT=@tools/input/newgame_to_field.txt KHR_DUMP_FRAME=14900 build/linux/khrevita <rom>`
+(`docs/port/input_scripts.md`: the fast clock, the script format, `KHR_WATCH`).
+
+**Furthest point: the first field.** After the Disney Castle movies (frames ~2,800-7,300,
+skipped with START) the opening scene runs in the field engine (3D, from ~7,500, with a
+dialogue window ~8,000, advanced with A) and the field proper follows (~8,500 on): the
+bottom screen shows the field HUD (location bar, the radar with the player's marker and
+heading, the information panel), the top screen the 3D view with the party HUD row over
+it. The 3D is drawn but does not look right yet: the view is filled by a large striped
+surface with other geometry at the right edge and the HUD row's tiles are garbled (the GL
+and software renderers agree within 443 pixels, so it is the geometry, camera or
+textures, not the renderer). `KHR_RENDER3D=check` passes.
+
+**Current stop (69): walking.** Holding UP in the field runs a few frames (collision and
+the camera follow work after stops 67-68) and then hangs in `NNS_G3dDraw`
+(`updateHintVec` <- the scene draw, `SceneNode_Draw` <- `func_02019188`); the watchdog
+shows the loop. Not looked into yet: likely another layout or data stub in the model's
+render commands. Combat was not reached.
+
+| # | Stop | Where | Fix |
+|---|---|---|---|
+| 48 | fault reading `entries[-1]`: the command list is empty (no starter deck yet: right at this point), and `(0 + 0 - 1) % 0` gave -1 | `DrawFieldEntryRow` <- `InitFieldMenu` | the DS runtime divides by zero as quotient = dividend, remainder 0 (`_s32_div_f`/`_u32_div_f` return at once; the port had it backwards): `msl_rt.c`, `div_fixup.c` |
+| 49 | stack off by 4 | `LoadOverlayInfo` (`MakeTypeTagPair` defined `void f(T *out, ...)`, called as returning a struct) | every function declared or defined to return a struct gets `callee_pop_aggregate_return(0)` (redirect pass), so both forms are mwcc's convention |
+| 50 | write to a DS address | `InitOverlayFromPair` (a panel loads ov026 by hand) | port overrides for `InitOverlayFromPair`, `LoadAndVerifyOverlay`, `StartOverlay` (`khr_overlay.c`) |
+| 51 | fault 0x020d2c20 (`(*(Actor **)34417696)`, a decimal address) | `func_ov053_020d2b20` | the redirect pass takes decimal literals after a pointer cast |
+| 52 | NULL in `Actor_TakeHit` | ov053-057 actor factories call `func_ov059_...` | patches: the routines of the overlays loaded with them (own overlay, ov052) |
+| 53 | `CpuClear16` to 0x1c4d (field manager's tile table overwritten) | `InitMessageLoaders` given no set | patch `func_ov001_0206c9c0` (register pass-through) |
+| 54 | NULL `modeCallback` (+0x10ec read at +0x10f0) | the party actor (`u64 stateFlags` at 0x9ac) | no `-malign-double`: mwcc (ATPCS) aligns 64-bit members to 4, as i386 does |
+| 55 | stub `MIi_UncompressBackward` | `StartOverlay` | port override (see 50) |
+| 56 | NULL camera manager | ov047 bound `g_cameraManager_020c34e0` to ov036's ambiguous data | link: among overlays sharing an address, a definite symbol beats one dsd marks ambiguous |
+| 57 | garbage index | `func_ov001_0206dc4c` | patch (register pass-through) |
+| 58 | return into the heap (stack off by 4) | `RotateVecTowardVec` calling struct-returning helpers as `void f(T *out, ...)` | the aggregate-return rule (49) |
+| 59 | field manager freed while in use | `func_ov001_0207f1e8` frees with no argument | patch (register pass-through) |
+| 60 | garbage pointer | `func_ov028_020ba758` (an index passed through r0 to three calls) | patch (register pass-through) |
+| 61 | call through NULL | NNS G3D texture matrix builders (`data_01ffae38`, an ITCM table stub) | filled with the native functions at start-up (`khr_codetables.c`) |
+| 62 | NULL+0x48 | `func_ov001_0207abdc` -> `StepSubScreenFade` | patch (register pass-through) |
+| 63 | NULL object destroyed | `func_ov001_0207a944` | patch (register pass-through) |
+| 64 | ov000 (not loaded) called from ov001 | `func_ov000_02062c64` bound by its name; the binding is Thumb, ov000's routine ARM | link: the instruction set of the bound address decides between overlays |
+| 65 | fault 0x04001050 | `set_engine_alpha_blend` passes a register address as an integer | redirect: register addresses as call arguments |
+| 66 | fault 0x0400000e | NNS G2D's BGnCNT address table (`data_020530d4`, plain `u32`s) | redirect: register addresses in initialiser lists |
+| - | **first field** (~frame 8,500) | | |
+| 67 | call into ov095's data (walking) | collision filter `Camera_CanTrackTarget_020c1ba8` (ARM, taken not called) bound as data | link: a bound name that a unit defines at that address goes to that unit |
+| 68 | fault 0x020c34e0 | ov047 leaf unit holds ov046's camera manager address as a `u32` | redirect: another overlay's data at an address only it defines for sure |
+| 69 | hang in `NNS_G3dDraw` (walking) | `updateHintVec` | open |
+
 ## 2026-12-20: the opening movies and New Game into the field (branch movie-newgame, decomp 2600b3c70)
 
 Run as before. Headless, a new game from the title with the opening movie skipped:
