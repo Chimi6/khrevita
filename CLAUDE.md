@@ -16,7 +16,7 @@ next. Design: `docs/superpowers/specs/2026-12-20-linux-port-design.md`.
 New session with no other instructions: read the Hard rules, then Status below,
 then ask the user what to start.
 
-## Status and next steps (as of 2026-12-20)
+## Status and next steps (as of 2026-12-21)
 - Done: design approved; repository skeleton; plan 1 (foundation): build container
   (`tools/container.sh`), report tools (`python3 -m tools.gen ...`, tests in
   `tools/tests/`).
@@ -141,10 +141,18 @@ then ask the user what to start.
   Dewey and Louie!"). Two layouts give the same frames and saves.
 - Play tests and gallery (branch `gallery`, `docs/port/playtest.md`): `python3 tools/playtest.py --rom <rom>` runs the
   input script chain, dumps the `# shot` checkpoints (85) and writes `docs/generated/playtest/latest/index.html`, a
-  click-through screenshot gallery (OK/Problem marks, diff vs the previous run, optional build A and 3D check).
-- Next: find Dewey and Louie in the Alleyway (trigger `ev_vo3` at (-5, 5, -10), on a raised platform east
-  of the walkway); send the decomp fixes in `docs/tech_debt.md` to the fork (the EU InitResultsScene as a
-  US unit, the MTX_Transpose43To33 name among them).
+  click-through screenshot gallery (OK/Problem marks, diff vs the previous run, optional build A and 3D check), and
+  `gallery.html`, the same page with the pictures embedded (for Flatpak Firefox, which gets only the opened file).
+- The Alleyway to Dewey (branch `traverse2`, `docs/port/boot_log.md`): no new stops. `traverse.txt` now ends with a
+  save at the Alleyway's save point (~13,540); `tools/input/traverse2.txt` (from it): north up the walkway, a bug
+  blox and the ledge of trigger `ev_vo3` ("Hey, over here!"), the raised walkway (y 5), Dewey's event and "Go after
+  Dewey!" (~4,550), back down (~4,950). Room levels from `KHR_PROBE_FLOOR` (floor heights over a grid); `PLR` in
+  `KHR_TRACE_ACTORS` gives the player's address for `KHR_WATCH`. 98 play-test shots, the same in two layouts.
+- Next: "Go after Dewey!": Dewey runs to a large dark double door (cyan windows, a green statue); no new trigger is
+  armed in the Alleyway, and its "Second District" door and the north gate do not change room: find that door; then
+  Louie and the rest of Traverse Town. Send the decomp fixes in `docs/tech_debt.md` to the fork (the EU
+  InitResultsScene as a US unit, the MTX_Transpose43To33 name among them). The Avatar Sector (100 floors) has not
+  come up yet in play; nothing learned about its unlock.
   Also: touch input (not needed yet), GPU composition of 2D over a scaled 3D, 60 fps interpolation,
   real sound, overlay `.sinit`, the Vita's struct alignment.
 
