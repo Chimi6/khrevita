@@ -1,0 +1,20 @@
+# file-id-test: the game tells a packed file id from a file name pointer by bit 31; the Vita's user memory has bit 31 set, so the runtime decides (runtime/khr_fileid.c).
+--- a/src/arm9/filesystem/RequestFileLoad_0202c000.c
++++ b/src/arm9/filesystem/RequestFileLoad_0202c000.c
+@@ -25,6 +25,7 @@
+ extern void func_0200b5b0(void *file);
+ extern void OS_SendMessage(void *queue, void *msg, int flags);
+ extern u8 message_queue_02060584;
++extern int khr_is_file_id(u32 data); /* port: bit 31 tells ids from names only on the DS */
+ 
+ typedef struct LoadHandle {
+     u8 pad_00[4];
+@@ -52,7 +53,7 @@
+     func_0200b394(file);
+     FSi_WaitForCardThread_01ff8140();
+ 
+-    if (data & 0x80000000) {
++    if (khr_is_file_id(data)) {
+         openFileFromNitroRomArchive_0202ce60(file, data);
+         compressed = func_0202ce18(data);
+     } else {
