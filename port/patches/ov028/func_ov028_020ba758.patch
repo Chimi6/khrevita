@@ -1,0 +1,32 @@
+# register-args: func_ov001_02067ed4 returns an index in r0 that the next call consumes (GetSlotEntryValue, GetMenuItemValue, func_ov001_020681d4 take it as their argument); the decomp declares and calls them with no arguments, so natively they indexed with stack garbage. Fix candidate for the fork.
+--- a/src/ov028/unclassified_helpers/func_ov028_020ba758.c
++++ b/src/ov028/unclassified_helpers/func_ov028_020ba758.c
+@@ -7,6 +7,9 @@
+ extern void func_ov001_0206781c(void);
+ extern void func_ov001_02067870(void);
+ extern u32 func_ov001_02067ed4(void);
++extern u32 func_ov001_02068000_i(u32 index) __asm__("func_ov001_02068000");
++extern u32 func_ov001_0206802c_i(u32 index) __asm__("func_ov001_0206802c");
++extern u32 func_ov001_020681d4_i(u32 index) __asm__("func_ov001_020681d4");
+ extern u32 func_ov001_02068000(void);
+ extern u32 func_ov001_0206802c(void);
+ extern u32 func_ov001_020681c4(void);
+@@ -25,15 +28,12 @@
+         func_ov001_020687b8(value);
+         func_ov001_0206781c();
+         func_ov001_020677fc();
+-        func_ov001_02067ed4();
+-        arg1 = func_ov001_02068000();
+-        func_ov001_02067ed4();
+-        arg2 = func_ov001_0206802c();
++        arg1 = func_ov001_02068000_i(func_ov001_02067ed4());
++        arg2 = func_ov001_0206802c_i(func_ov001_02067ed4());
+         SetCachedSoundParams_0204dcec(arg1, arg2, 0x7f);
+         InvokeListNodeCallbacks_0207eff0();
+         func_ov001_02067870();
+-        func_ov001_02067ed4();
+-        arg1 = func_ov001_020681d4();
++        arg1 = func_ov001_020681d4_i(func_ov001_02067ed4());
+         arg2 = func_ov001_020681c4();
+         func_ov001_0207b0c0(arg2, arg1);
+         *(u16 *)(g_fieldContext_020bb380 + 6) = *(u16 *)(g_fieldContext_020bb380 + 6) | 0x8000;

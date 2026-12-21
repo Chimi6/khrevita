@@ -1,0 +1,19 @@
+# register-args: the routine leaves its argument (the player index, which callers pass) in r0 for func_ov001_0206db5c (GetBoundedEntryField), which the decomp declares and calls with no arguments; natively it must be passed. Fix candidate for the fork.
+--- a/src/ov001/shared_engine/func_ov001_0206dc4c.c
++++ b/src/ov001/shared_engine/func_ov001_0206dc4c.c
+@@ -1,12 +1,12 @@
+ #include "nitro/types.h"
+ 
+-extern int func_ov001_0206db5c();
++extern int func_ov001_0206db5c(int index);
+ 
+-int func_ov001_0206dc4c(void)
++int func_ov001_0206dc4c(int index)
+ {
+     int slot;
+ 
+-    slot = func_ov001_0206db5c();
++    slot = func_ov001_0206db5c(index);
+     if (slot != 0) {
+         return slot + 0xbc;
+     }
