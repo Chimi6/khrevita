@@ -36,9 +36,9 @@
 27920-27923     A           # the bonus boosters tutorial
 28000-28003     B           # back to the main menu
 28100-28103     B           # and to the field: a save point appears (~28,250)
-28450-28550     RIGHT       # walk to the save point
-28600-28660     DOWN
-28900-28903     A           # the save points tutorial
+28450-28475     LEFT        # walk to the save point (left of and above where the battle left Sora)
+28500-28520     UP
+28900-28903     A           # the save points tutorial (~28,700)
 29000-29003     A           # the door appears (~29,100): "What's that strange door?"
 29420-29423     A
 29520-29523     A           # the save menu (on the save point)
