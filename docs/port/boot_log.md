@@ -3,6 +3,48 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-21: the second backdoor's sector, Cid and the Second District's glitch (branch traverse7, decomp us-abi 8e842b87d)
+
+Run: the chain to `traverse6.txt`, then with a copy of its save `KHR_INPUT=@tools/input/traverse7.txt` (now saves in the First
+District, ~17,870), then with a copy of that save `KHR_INPUT=@tools/input/traverse8.txt`. Main's Vita performance merge (13d973e)
+is in: the saves of `awakening.txt` to `traverse6.txt` are byte-identical to the build before it.
+
+**No new stops.** Everything below is game behaviour found with the traces; no port fault showed up.
+
+**Stage 6's board** has four rooms (room 1 at the board's corner, room 2 above it, room 3 and room 4 to the right). The doors
+are mesh entries `gate01`-`gate04`; a room's door record names the next room. "ENEMIES 0/3" counts *bug* baddies (enemies with
+the black-and-yellow bug skin), not spawn groups: room 1's group 1 (a Large Body on the y 3 level, (6, 3, 3)) is one, room 3's
+group 10 (two, on the y 5 level, (-3, 5, 3), reached by a ladder: a mesh entry of kind 7, face (0.1, 1.7, -1.4)) are the others.
+A cleared bug room turns from red to blue. Room 2's groups 2-8 and room 4's groups 11-16 (all cleared once while exploring)
+hold none; room 3's north door stays walled until its group 9 falls. With 3/3, "Terminal open!" marks the terminal in room 1
+(1.5, 3, 1.5); the rewards offered 393 SP (Energy Bomb, Magic +1, Strength +1, Fire Edge, Round Blitz; redeemed for 40 EXP).
+
+**Fights.** Sora (LV 2, 64 HP) loses most fights against the bug Large Body: a spawn group despawns when Sora goes past its
+reset radius (15 units) and spawns again at full strength, and a game over restarts the *whole floor* (room 1, 0/3, SP 0),
+not the room. The winning patterns were found by a random search harness (circle period and order, jump-attacks, lock-on with
+R, dodge rolls with Y, start offset; a few hundred 2-second runs from one point, scored by the group's state 7 and the HUD's HP
+bar read from the dumped frame): about 1 in 100 beats the Large Body with HP to spare; room 3's bug baddies fall to many
+patterns. HP orbs from room 2's and room 3's fights refill some HP between rooms.
+
+**After the sector**: "Go see Cid!" (save), Cid ("He wasn't in the Third District.", "Find Louie!"), the First District's terrace
+gate01 to the Second District (triggers `pop_dbg1`, `pop_blo2`: glitch blocks over the walkway) and `pop_dbg2` (a box at (-9.0, 0,
+-14.5)): "Find the backdoor!" again. The new strange portal is scene object type 3 at (-20.0, 4.0, -13.5), on a stair lane west of
+the plaza's west wall (x -21..-18, y 2 at z 0 rising to y 5 at z -26, `KHR_PROBE_FLOOR`); the way onto that lane is not found yet.
+The First District has no field triggers in this state (none print).
+
+**The Avatar Sector** (stage table group 0x1a in `data_ov034_020bf970`, read from the ROM's ov034): 26 entries. Entries 0-19 come
+in pairs: an even entry is a fixed board (values 1, map 150, the story sectors' kinds) and the odd one after it a boss floor
+whose values (the floor's level) are 10, 20, ..., 90 and 99; entries 20-25 are the six variants that
+`SetupStageParams_020bdf10` copies for the other floors (`0x14 + variant`), with a random layout from `data_ov034_020be9d8`. So
+the session's level runs to 100 with a stage-table floor every tenth (the entry index is the caller's `level` argument, so the
+caller must pass the pair index, not the floor). Group 0x15 has 13 floors with levels 77-99: clearing it at rank 13
+(`CommitResultsRewards_020bd0a0`) sets session bit 0x380c, which session mode 10 then tests (no spawn delay, no stage-link reset in
+`UpdateStageEventSpawns_02099c28`/`ResetStageLinksForSession_0209c430`): likely the unlock. Who writes the session's level,
+floorCount, layoutIndex and variant for stage 0x1a is not in the identified C (`data_0206085c` is a scene-argument block that each
+scene reads with its own struct).
+
+Two layouts (`build/linux`, `build/linux-a`) give the same pictures at all 250 play-test shots and the same saves.
+
 ## 2026-12-21: one codebase, main and the Vita spike merged (branch unify, decomp us-abi 8e842b87d)
 
 `vita-spike` (the Vita and armhf builds, GPU 2D composition, one-screen layouts, widescreen, 60 fps interpolation, and x86
