@@ -92,10 +92,20 @@ then ask the user what to start.
   `-fno-aggressive-loop-optimizations` (one-element arrays used as tables: the Shadows' stage object
   lookup), a zero-width bit-field after bit-field runs (mwcc's struct layout), host addresses for
   pointers in ROM-filled data stubs, CLZ HAL C, two decomp data/declaration patches.
-- Next: script the main menu (START) to install the Level Up chip in the Stat Matrix and go on
-  through the Station of Awakening; send the decomp fixes in `docs/tech_debt.md` to the fork. Also:
-  GPU composition of 2D over a scaled 3D, 60 fps interpolation, real sound, touch, overlay `.sinit`,
-  the Vita's struct alignment.
+- A full mission (branch `awakening`, `docs/port/boot_log.md` stops 81-88): `tools/input/awakening.txt`
+  plays on from the first battle: the main menu, the Stat Matrix (Level Up chip installed, LV 2), the
+  save point (a save in slot 1), the door opened with the Keyblade, and Destiny Islands to its field
+  (~34,800). `tools/input/continue_awakening.txt` loads that save from the title (CONTINUE) and reaches
+  the same field (~6,500). Fixes: the link follows the DS relocation and overlay overlap over a wrong
+  overlay in a name, and binds calls that two loadable overlays share to run-time thunks
+  (`khr_dispatch_*`, picks the overlay loaded last); the random seed's uninitialised words (runs
+  differed with ASLR; now deterministic); the fast clock's VBlank-counter spin needs 256 reads (the
+  Stat Matrix ran at a sixth of its speed); qsort (EU gap fill) and SHA-1 (HAL C) for the save; two
+  wrong-overlay table patches in ov039.
+- Next: go on in Destiny Islands (talk to everybody, its first bug blocks and battles); send the
+  decomp fixes in `docs/tech_debt.md` to the fork. Also: touch input (not needed yet), GPU composition
+  of 2D over a scaled 3D, 60 fps interpolation, real sound, overlay `.sinit`, the Vita's struct
+  alignment.
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from

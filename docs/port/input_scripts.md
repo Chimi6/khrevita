@@ -10,8 +10,9 @@ play keeps real time) replaces the host clock by a count of ARM9 bus cycles
 (33.513982 MHz) that moves only when the game waits (`port/runtime/khr_irq.c`):
 - a halt or BIOS wait (`OS_Halt`, `IntrWait`, `VBlankIntrWait`) jumps to the next
   event: the next VBlank, the armed OS alarm (timer 1) or the next sound alarm;
-- a spin on the VBlank counter (`func_01ff80d4` read twice with nothing changed, the
-  movie loop) does the same;
+- a spin on the VBlank counter (`func_01ff80d4` read 256 times with nothing changed, the
+  movie loop) does the same (a frame that only looks at the counter a few times, as the Stat
+  Matrix does, is not a spin);
 - each `OS_GetTick` read moves it one tick (64 cycles), so loops timed by the tick end.
 
 VBlank, OS alarms, sound alarms and `OS_GetTick` all read this clock. Nothing depends on
@@ -47,6 +48,8 @@ Only frame ranges and keys: no game data.
 |---|---|
 | `newgame_to_field.txt` | blank save, NEW GAME, the opening and Disney Castle movies skipped with START, the opening scene's dialogue advanced with A; the first field runs from about frame 8,500 |
 | `first_battle.txt` | a new game through the Station of Awakening's events: the centre, the sword taken (Yes), the shield given up (Yes), the form confirmed (Yes), Disney Castle, the rainbow stair and the Shadows' cutscene, to the battle field at ~21,080; then the first battle: tutorials, 400 frames standing still (two hits taken), attacks through the Shadow waves, a level up and the main menu tutorial (~26,600; the Level Up chip install from the main menu is not scripted) |
+| `awakening.txt` | `first_battle.txt`, then the main menu (START), the Stat Matrix and its tutorials, the Level Up chip installed (LV 2), back to the field, the save point, a save in slot 1 (~30,260: the save file is written), the door opened with the Keyblade, the Destiny Islands title card (~31,800), Sora's lines and the Destiny Islands field (~34,800) |
+| `continue_awakening.txt` | with a copy of the save `awakening.txt` writes as `KHR_SAVE`: CONTINUE, slot 1, Yes, the save point (~2,350), the door, Destiny Islands (~3,600) and its field (~6,500): the same place |
 | `field_walk.txt` | the same to the field, then Sora walks DOWN, LEFT, RIGHT and UP round the Station of Awakening's platform (frames 9,000-9,600), avoiding the centre, whose event starts the story (`first_battle.txt`) |
 
 Regression check (the field's HUD on the bottom screen at frame 14,900):
@@ -56,8 +59,26 @@ Regression check (the field's HUD on the bottom screen at frame 14,900):
         KHR_DUMP_FRAME=14900 build/linux/khrevita <rom>
 
 Use a fresh `KHR_SAVE` (or the same file each time: the game reads it but this script
-never saves). Frame numbers shift when a fix changes how the game waits (a load that
+never saves). `awakening.txt` writes its save file and expects a blank one (with a save the
+title preselects CONTINUE); give `continue_awakening.txt` a copy of that file:
+
+    tools/container.sh run env KHR_HEADLESS=1 KHR_SAVE=build/run/a.sav \
+        KHR_INPUT=@tools/input/awakening.txt KHR_DUMP_DIR=build/run KHR_DUMP_FRAME=34800 build/linux/khrevita <rom>
+    cp build/run/a.sav build/run/c.sav
+    tools/container.sh run env KHR_HEADLESS=1 KHR_SAVE=build/run/c.sav \
+        KHR_INPUT=@tools/input/continue_awakening.txt KHR_DUMP_DIR=build/run KHR_DUMP_FRAME=6600 build/linux/khrevita <rom>
+
+Two runs of a script give the same frames and the same save file. They did not before the
+random seed's patch (boot log stop 86): if they ever differ again, compare a run under
+`setarch -R` (no ASLR) to find a value that depends on host addresses. Frame numbers shift when a fix changes how the game waits (a load that
 used to stall, for example); re-check the script after such changes.
+
+## Traces through the container (debugging)
+
+`tools/container.sh run` (distrobox) drops output when a trace prints quickly: write stderr to a
+file inside the container instead, `tools/container.sh run bash -c "env ... build/linux/khrevita
+<rom> 2> build/run/log.txt"`. `KHR_TRACE_OVERLAYS=1` prints overlay loads and unloads and the
+overlay each dispatch thunk picks (`docs/port/link.md`).
 
 ## `KHR_WATCH` (debugging)
 

@@ -31,7 +31,7 @@ The build tree is about 120 MB (objects with `-g`). Everything stays under `buil
 | `port/runtime/stub_support.c` | `khr_stub_hit` (stub log and abort) and the crash handler. |
 | `port/host/sdl2/main.c` | Host entry: crash handler, `SDL_Init(SDL_INIT_TIMER)`, then the game's `main`. |
 
-Tests: `tools/tests/test_patches.py`, `test_cmake.py`, `test_link.py` (58 tests in
+Tests: `tools/tests/test_patches.py`, `test_cmake.py`, `test_link.py` (88 tests in
 all with the older ones; run `python3 -m pytest tools/tests`).
 
 ## Flags
@@ -139,6 +139,19 @@ the DS address behind every external name. The rules (in `tools/gen/link.py`):
 - A reference to an address several overlays share, with relocation hints naming
   more than one of them, goes to the one whose symbol there has the referenced
   kind (a call: a function; a load: data).
+- Overlays whose address ranges overlap are never loaded together, so a reference from
+  one never binds to the other, whatever its name says (ov073 names ov034's
+  `func_ov034_020bde84`; ov034 lies over ov073, ov039 holds the routine meant).
+- A bound name that another overlay's unit defines at that address yields to the call
+  site's DS relocation when that names a different overlay (ov073 calls ov039's routine at
+  0x020bc55c by ov040's `StartCurrentAreaEvents_020bc55c`).
+- A call whose relocation names several overlays that each hold a function there and can
+  each be loaded beside the caller (overlays(34,39): two menu hosts) binds to a thunk in
+  `stubs.c`, `khr_dispatch_<address>_<overlays>`, which calls the one loaded most recently
+  (`khr_overlay_pick`, `port/runtime/khr_overlay.c`; each FS_LoadOverlay stamps its overlay,
+  FS_UnloadOverlay clears it). The thunk passes 12 argument words through and returns the
+  64-bit result pair (cdecl and AAPCS: the caller pops). `KHR_TRACE_OVERLAYS=1` shows each
+  choice.
 - `link.stamp` is written on every run so the executable relinks whenever an
   object changed.
 

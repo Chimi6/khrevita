@@ -2,6 +2,46 @@
 
 Shortcuts taken and things left open, newest first.
 
+- The Station of Awakening to Destiny Islands (branch awakening, decomp us-abi 8e842b87d,
+  `docs/port/boot_log.md` stops 81-88):
+  - Decomp fixes to send to the fork and upstream (port patches or link rules until then):
+    - `src/ov039/data/Data_ov039_020be930.c` and `Data_ov039_020be8d0.c`: the main menu's sub-screen
+      tables pair an overlay id (in `data_ov039_020be92c`/`020be8cc`, the word before) with that
+      overlay's descriptor, but name the descriptors in ov034, ov036, ov085, ov086 or ov095 at the same
+      address; each should be `data_ov<id>_<address>` (ov073-ov103, all defined). Patches
+      `ov039/Data_ov039_020be930.patch`, `Data_ov039_020be8d0.patch`.
+    - `src/arm9/random_number_generation/InitRandomFromEntropy_02029ad8.c`: `seed32` and `seed64` are
+      read before any store (the original folds whatever the registers held). Undefined in C;
+      natively the seed changed with ASLR. Initialise both (to 0: `arm9/InitRandomFromEntropy_02029ad8.patch`).
+    - Calls named for an overlay that is not the one the call reaches (the link now follows the DS
+      relocation and overlay overlap, `docs/port/link.md`): ov073, ov075, ov082 and ov085 call
+      `func_ov034_020bde84` (ov034's name) for ov039's `InitScrollListWidgets_020bde84`, ov085
+      `SetupStageParams_020bdf10` for ov039's `SetupScrollList_020bdf10`; ov073 calls
+      `StartCurrentAreaEvents_020bc55c` (ov040) for ov039's `LoadSlotSubBgImage_020bc55c`; ov076 and
+      ov082 name ov036's `ScriptCmd_ResetScreenLayer_020be0c4` for ov039's
+      `UpdateScrollListInput_020be0c4`; ov085 names `func_ov036_020bc414` for ov039's
+      `LoadSlotBgCharacters_020bc414`; ov099 names `func_ov091_020c1760` for its own `SetViewerMode`;
+      ov091 names `data_ov036_020c373c` for its own data; ov075's units name ov076's data and
+      functions throughout (`func_ov075_020cfbfc`, `func_ov075_020d0014`: `data_ov076_020d1708`,
+      `func_ov076_020cee84`, ...), where ov075 has the same objects at the same addresses. Each
+      should name the overlay the relocation gives.
+    - US `qsort` (0x02021c94) has no C unit; the EU unit (`eu/libs/msl/c/calls/qsort.c`, EU 0x02021ca8)
+      is the same routine (gap fill here).
+    - `func_0200ded0` (MATHi_SHA1ProcessBlock, original assembly): C in `port/hal/math_sha1.c`; the
+      EU tree has its round constants as data (`MATHi_SHA1RoundConstants.c`).
+  - Port debt:
+    - Calls to an address that several loadable overlays hold go through a run-time thunk
+      (`khr_dispatch_*`, 41 of them) that picks the overlay loaded most recently. A function pointer
+      taken through such a thunk compares unequal to the routine's own address; none seen to matter.
+      Data references with the same ambiguity still bind statically (first hint).
+    - The fast clock's spin detection (`func_01ff80d4`) needs 256 unchanged reads; a frame that
+      really reads the VBlank counter that often without waiting would still be cut short.
+    - Touch input is not modelled (the touch panel reads as untouched; the menus so far all take
+      buttons). Needed later for touch-only screens: the ARM7's TP sample in the shared area
+      (0x027fffaa, raw ADC values by the NVRAM calibration) from the mouse and a script syntax.
+    - The Stat Matrix's CPU sprite blinks to a black square on some frames (OBJ blending or an
+      affine/alpha OBJ mode in the 2D engine); cosmetic, not looked into.
+
 - The first battle (branch abi-battle, decomp us-abi 8e842b87d, `docs/port/boot_log.md` stops 75-80):
   - The fork's `us-abi` branch fixes the register pass-through sites listed in the sections below; their
     46 port patches are gone. Left on the fork's own "left" list (`docs/ABI_SCAN_US.md` there):

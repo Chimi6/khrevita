@@ -3,6 +3,53 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-20: the Station of Awakening to Destiny Islands, a save and a reload (branch awakening, decomp us-abi 8e842b87d)
+
+Run: `KHR_HEADLESS=1 KHR_SAVE=build/run/t.sav KHR_INPUT=@tools/input/awakening.txt KHR_DUMP_FRAME=N build/linux/khrevita <rom>`
+(a blank save; the script saves in slot 1), then with a copy of that save
+`KHR_SAVE=build/run/c/t.sav KHR_INPUT=@tools/input/continue_awakening.txt` (`docs/port/input_scripts.md`).
+Two runs of one script now give the same frames (stop 86) and the same save file.
+
+**The first mission is played to Destiny Islands, saved and reloaded.** Dumps from `awakening.txt`
+(top screen; bottom as said):
+- 26,700: the main menu (Stat Matrix, Command Matrix, Gear Matrix, Config, Debug Reports, Tutorials;
+  Sora's model; the stats panel below);
+- 26,950-27,500: the Stat Matrix board on the bottom screen (CPU, slots, the Proud/Standard/Critical
+  dial) with its tutorials ("The Stat Matrix", "CPUs", "Installing chips"), the stats on top;
+- 27,550-27,700: the chip list ("Level Up x1"), the preview (LV 1 -> 2, HP 60 -> 62, Strength,
+  Magic and Defence 30 -> 31), installed; "Learned Dodge Roll." and the bonus boosters tutorial;
+- 28,250: back in the field, a save point appears on the platform; 28,900 the save points tutorial;
+  29,100 a door rises at the platform's edge ("What's that strange door?");
+- 29,600-30,300: the save menu (Save, Main Menu, Title Screen), slot 1 "Create new save data?",
+  Yes, "Save complete." (slot 1: Station of Awakening, LV 2, play time);
+- 31,000-31,300: at the door, Examine: "Now, open the door. Hold out the Keyblade." The Keyblade's
+  light opens it;
+- 31,800: the Destiny Islands title card; 32,400-34,600 the beach by the treehouse: Sora's lines with
+  the voice ("Huh? How'd I get back home?" ... "These blocks!"), red-black bug blocks;
+- 34,800: the Destiny Islands field: "The map" tutorial, then the field HUD with the island's map
+  on the bottom screen and "Go talk to everybody!"; Selphie's event follows.
+
+`continue_awakening.txt` with that save: the title (CONTINUE preselected), the Load screen with slot 1
+(Station of Awakening, LV 2: the digest checks), "Load the data in Slot 1?" Yes, the save point with
+the door ahead (~2,350), the door, the Destiny Islands card (~3,600), the same lines and the field
+(~6,500), then Selphie's event: the same place as the first run. No boss in the Station of Awakening
+in this game (the Shadows' battle was its fight); touch was not needed (the menus all take buttons).
+
+| # | Stop | Where | Fix |
+|---|---|---|---|
+| 81 | call to NULL in `UpdateSubOverlayHandlers_020bb148` (START, the main menu) | ov039's sub-screen tables (overlay id, descriptor) name each descriptor in the first overlay dsd found at its address (ov036, ov034, ov085, ov086, ov095); the entry loads ov074-ov103, whose descriptor is there | patches `ov039/Data_ov039_020be930.patch`, `Data_ov039_020be8d0.patch` (wrong-overlay data) |
+| 82 | stub `func_02021c94` (qsort, no US C unit) | the status menu's records | gap fill from the EU MSL source (`port/gapfill.json`) |
+| 83 | fault at 0x62 in `StartCurrentAreaEvents_020bc55c` | ov073 calls 0x020bc55c by ov040's name; the relocation names ov039 (`LoadSlotSubBgImage_020bc55c`) | link: a bound name another overlay defines yields to the call site's relocation (13 references) |
+| 84 | fault at 0x14 in `SetEntrySlotsVisible` | ov073 names `func_ov034_020bde84` (ov034: an FS routine); ov039's `InitScrollListWidgets_020bde84` is meant, and ov034 lies over ov073's own range, so it is never loaded with it | link: never bind to an overlay whose range overlaps the caller's (about 20 references) |
+| 85 | fault at 0x34 in `ResolveWidgetPositionComponents` (the Stat Matrix's chip list) | ov075 calls 0x020bdf10, which ov034 and ov039 both hold; the relocation names both and both can be loaded beside ov075 | link: such calls go through a thunk that calls the overlay loaded most recently (`khr_overlay_pick`, 41 thunks) |
+| 86 | two runs of one script differed from the first battle on | `InitRandomFromEntropy_02029ad8` folds the entropy words into `seed32`/`seed64`, which are never initialised: natively stack words that hold host addresses, so the seed changed with ASLR (`setarch -R` made runs agree) | patch: both start at 0 (`arm9/InitRandomFromEntropy_02029ad8.patch`) |
+| 87 | the Stat Matrix updated once every six VBlanks (its camera crawled; a pressed A seemed lost) | the fast clock took every second read of the VBlank counter (`func_01ff80d4`) with nothing changed for a spin and jumped to the next VBlank; the matrix reads it about six times a frame | a spin is now 256 reads with nothing changed (`khr_irq.c`) |
+| 88 | stub `func_0200ded0` (save: `BeginSaveSlotWrite`) | the SHA-1 block routine (original assembly) the save slot's digest is made with | HAL C (`port/hal/math_sha1.c`) |
+
+Debugging note: output through `tools/container.sh run` (distrobox) loses lines under a heavy stream
+(a trace printing thousands of lines a second dropped most of a run's log); redirect stderr to a file
+inside the container (`tools/container.sh run bash -c "... 2> build/run/log.txt"`).
+
 ## 2026-12-20: the first battle (branch abi-battle, decomp us-abi 8e842b87d)
 
 Run: `KHR_HEADLESS=1 KHR_SAVE=build/run/t.sav KHR_INPUT=@tools/input/first_battle.txt KHR_DUMP_FRAME=N build/linux/khrevita <rom>`.
