@@ -243,6 +243,16 @@ static void dump(void)
     fprintf(stderr, "khrevita: wrote %s\n", path);
     if (getenv("KHR_DUMP_POLYS"))
         dump_polys();
+    if (getenv("KHR_DUMP_STATE")) { /* registers, palettes, OAM and VRAM as they are (debugging) */
+        snprintf(path, sizeof path, "%s/state_%05lu.bin", dump_dir, frame_no);
+        if ((f = fopen(path, "wb"))) {
+            fwrite(khr_hw_io, 1, KHR_IO_SIZE, f);
+            fwrite(khr_hw_pal, 1, KHR_PAL_SIZE, f);
+            fwrite(khr_hw_oam, 1, KHR_OAM_SIZE, f);
+            fwrite(khr_hw_vram, 1, KHR_VRAM_SIZE, f);
+            fclose(f);
+        }
+    }
 }
 
 void khr_display_vblank(void)
