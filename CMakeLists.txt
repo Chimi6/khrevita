@@ -102,7 +102,8 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_tick.c
   port/host/linux/context_ucontext.c
   port/host/linux/div_fixup.c
-  port/host/linux/gl_offscreen.c)
+  port/host/linux/gl_offscreen.c
+  port/host/linux/watch.c)
 add_library(port OBJECT ${KHR_PORT_SOURCES})
 target_compile_options(port PRIVATE ${KHR_ARCH_FLAGS} -fno-pie -fno-strict-aliasing -O1 -g -Wall
   $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti -fno-threadsafe-statics -isystem ${KHR_CXX_TARGET_INCLUDE}>)

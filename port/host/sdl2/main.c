@@ -19,6 +19,8 @@ void khr_placed_init(void); /* generated with the link stubs */
 
 /* The game's main runs on a context of its own, whose stack is below
  * 0x80000000 like every game thread's (host/linux/context_ucontext.c). */
+void khr_watch_init(void); /* host/linux/watch.c: KHR_WATCH */
+
 static void game_entry(void *arg)
 {
     (void)arg;
@@ -38,6 +40,7 @@ int main(int argc, char **argv)
         setrlimit(RLIMIT_CORE, &none);
     }
     khr_install_crash_handler();
+    khr_watch_init();
     if (getenv("KHR_WATCHDOG"))
         alarm((unsigned)atoi(getenv("KHR_WATCHDOG")));
     if (SDL_Init(SDL_INIT_TIMER) != 0) {
