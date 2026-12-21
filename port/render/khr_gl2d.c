@@ -22,6 +22,8 @@
  * Not modelled, as in the reference: OBJ mosaic, a bitmap OBJ's alpha. The VRAM and main-memory
  * display modes go to the software engine (khr_gl2d_frame returns 0). */
 #include "khr_gl2d.h"
+#include "khr_glcache.h"
+#include "../runtime/khr_prof.h"
 
 #include <GLES2/gl2.h>
 #include <stdio.h>
@@ -44,14 +46,18 @@
 static const uint32_t area_offset[8] = {0x000000, 0x080000, 0x0c0000, 0x0e0000,
                                         0x100000, 0x108000, 0x10c000, 0x114000};
 
-static uint8_t mem[MEM_BYTES]; /* what the texture holds */
-static uint8_t zero_page[KHR_VRAM_PAGE];
+static uint8_t mem[MEM_BYTES] __attribute__((aligned(16))); /* what the texture holds */
+static uint8_t zero_page[KHR_VRAM_PAGE] __attribute__((aligned(16)));
 static uint8_t row_dirty[MEM_ROWS];
 
 static int state; /* 0 not set up, 1 ready, -1 failed */
 static GLuint mem_tex, lines_tex, quad_vbo;
 static GLuint obj_prog;
-static GLuint obj_fbo[2], obj_tex[2];
+/* one target for the OBJ and BG layers of both engines (fewer target switches: each costs the Vita's
+ * GPU a scene): engine e's layer b at (b * 256, e * 192), its OBJ at (4 * 256, e * 192) */
+#define ATLAS_W (5 * W)
+#define ATLAS_H (2 * H)
+static GLuint atlas_fbo, atlas_tex;
 static GLuint scr_fbo[2], scr_tex[2], soft_tex[2];
 static int scr_scale[2], scr_cols[2];
 static int showing_soft[2];
@@ -64,6 +70,19 @@ static void mark(uint32_t offset, uint32_t length)
         row_dirty[r] = 1;
 }
 
+/* Whether n bytes (a multiple of 32, both 4-aligned) differ: words, eight at a time (newlib's memcmp on the
+ * Vita goes byte by byte; this runs over ~1 MiB a frame). */
+static int differs(const uint8_t *a, const uint8_t *b, uint32_t n)
+{
+    const uint32_t *x = (const uint32_t *)(const void *)a, *y = (const uint32_t *)(const void *)b;
+    uint32_t i;
+    for (i = 0; i < n / 4; i += 8)
+        if ((x[i] ^ y[i]) | (x[i + 1] ^ y[i + 1]) | (x[i + 2] ^ y[i + 2]) | (x[i + 3] ^ y[i + 3]) |
+            (x[i + 4] ^ y[i + 4]) | (x[i + 5] ^ y[i + 5]) | (x[i + 6] ^ y[i + 6]) | (x[i + 7] ^ y[i + 7]))
+            return 1;
+    return 0;
+}
+
 static void sync_area(const KhrVramPages *vram, int area)
 {
     const uint32_t size = khr_vram_area_size[area];
@@ -74,7 +93,7 @@ static void sync_area(const KhrVramPages *vram, int area)
         uint8_t *dst = mem + area_offset[area] + off;
         if (!src)
             src = zero_page;
-        if (memcmp(dst, src, n) != 0) {
+        if (differs(dst, src, n)) {
             memcpy(dst, src, n);
             mark(area_offset[area] + off, n);
         }
@@ -183,28 +202,7 @@ static const char *compose_vs = "attribute vec2 a_pos;\n"
 /* The BG kinds a program is made for. */
 enum { K_NONE, K_TEXT4, K_TEXT8, K_AFFINE, K_AFFEXT, K_BMP256, K_DIRECT, K_LARGE, K_3D };
 
-static const char *compose_head =
-    "uniform sampler2D u_obj;\n"
-    "uniform sampler2D u_lines;\n"
-    "uniform sampler2D u_3d;\n"
-    "uniform vec4 u_win0, u_win1;\n" /* x1, x2, wraps, on */
-    "uniform vec4 u_winm;\n"         /* masks: outside, OBJ window, WIN1, WIN0 */
-    "uniform vec4 u_winf;\n"         /* OBJ window on, the lines texture's row */
-    "uniform vec4 u_prio;\n"
-    "uniform vec4 u_mos;\n"   /* mosaic w, h */
-    "uniform vec4 u_mosbg;\n" /* the BGs mosaic is on for */
-    "uniform vec4 u_t1a, u_t1b, u_t2a, u_t2b;\n" /* BLDCNT's targets: BG0-3, then OBJ and backdrop */
-    "uniform vec4 u_eff;\n"   /* EVA, EVB, EVY, effect */
-    "uniform vec4 u_misc;\n"  /* 3D on BG0, BLDCNT bit 0, master factor, master mode */
-    "uniform vec4 u_back;\n"  /* backdrop */
-    "uniform vec4 u_3dp;\n"   /* BG0's horizontal scroll, the columns beyond the DS's on each side, the 3D's columns */
-    "varying vec2 v_ds;\n"
-    "float bit(float v, float d) { return mod(floor(v / d), 2.0); }\n"
-    "float sel(float k, float t) { return 1.0 - step(0.5, abs(k - t)); }\n"
-    "float winx(float x, vec4 w) {\n"
-    "    float a = step(w.x, x), b = 1.0 - step(w.y, x);\n"
-    "    return mix(a * b, max(a, b), w.z);\n"
-    "}\n"
+static const char *bg_functions =
     /* text: a = (screen, chars, hofs, vofs), b = (width, height, screen blocks a row of 256, ext slot address),
      * c = (area, area size, palette, ext on) */
     "vec4 bg_text(vec2 p, vec4 a, vec4 b, vec4 c, float bpp8) {\n"
@@ -257,6 +255,29 @@ static const char *compose_head =
     "    float vis; vec2 q = aff(p, a, b, c.w, vis);\n"
     "    float col = rd16(c.x + mod(d.z + (q.y * b.z + q.x) * 2.0, c.y));\n"
     "    return vec4(c555(col), floor(col / 32768.0) * vis);\n"
+    "}\n";
+
+static const char *compose_head =
+    "uniform sampler2D u_atlas;\n" /* the OBJ and BG layers (atlas_tex) */
+    "uniform sampler2D u_lines;\n"
+    "uniform sampler2D u_3d;\n"
+    "uniform vec4 u_on;\n"   /* which BG layers are drawn */
+    "uniform vec4 u_3d0;\n"  /* BG0 is the 3D (x) */
+    "uniform vec4 u_win0, u_win1;\n" /* x1, x2, wraps, on */
+    "uniform vec4 u_winm;\n"         /* masks: outside, OBJ window, WIN1, WIN0 */
+    "uniform vec4 u_winf;\n"         /* OBJ window on, the lines texture's row */
+    "uniform vec4 u_prio;\n"
+    "uniform vec4 u_t1a, u_t1b, u_t2a, u_t2b;\n" /* BLDCNT's targets: BG0-3, then OBJ and backdrop */
+    "uniform vec4 u_eff;\n"   /* EVA, EVB, EVY, effect */
+    "uniform vec4 u_misc;\n"  /* 3D on BG0, BLDCNT bit 0, master factor, master mode */
+    "uniform vec4 u_back;\n"  /* backdrop */
+    "uniform vec4 u_3dp;\n"   /* BG0's horizontal scroll, the columns beyond the DS's on each side, the 3D's columns */
+    "varying vec2 v_ds;\n"
+    "float bit(float v, float d) { return mod(floor(v / d), 2.0); }\n"
+    "float sel(float k, float t) { return 1.0 - step(0.5, abs(k - t)); }\n"
+    "float winx(float x, vec4 w) {\n"
+    "    float a = step(w.x, x), b = 1.0 - step(w.y, x);\n"
+    "    return mix(a * b, max(a, b), w.z);\n"
     "}\n"
     /* the 3D: its colour texture, premultiplied, rows bottom up; to the layer's 6-bit colour (halved to
      * 5) and 5-bit alpha as khr_gl3d.c's read-back makes them (the 0.001: the GPU's division is not
@@ -310,201 +331,105 @@ static const char *compose_tail =
     "    gl_FragColor = vec4((c6 * 4.0 + floor(c6 / 16.0)) / 255.0, 1.0);\n"
     "}\n";
 
-static char *compose_source(unsigned kinds)
-{
-    static const float mask_bit[4] = {1, 2, 4, 8};
-    size_t cap = 4096, len = 0;
-    char *s = malloc(cap);
-    int b;
-#define ADD(...)                                                                                                     \
-    do {                                                                                                             \
-        int n_ = snprintf(s + len, cap - len, __VA_ARGS__);                                                          \
-        if (n_ >= 0 && (size_t)n_ < cap - len) {                                                                     \
-            len += (size_t)n_;                                                                                       \
-        }                                                                                                            \
-    } while (0)
-    if (!s)
-        return NULL;
-    for (b = 0; b < 4; b++) {
-        if (((kinds >> (4 * b)) & 15) != K_NONE && ((kinds >> (4 * b)) & 15) != K_3D)
-            ADD("uniform vec4 u_bg%da, u_bg%db, u_bg%dc, u_bg%dd;\n", b, b, b, b);
-    }
-    ADD("void main() {\n"
-        "    vec2 f = v_ds; vec2 p = floor(f);\n"
-        "    vec4 wl = texture2D(u_lines, vec2((p.y + 0.5) / 256.0, u_winf.y));\n"
-        "    float in2d = step(0.0, p.x) * (1.0 - step(256.0, p.x));\n" /* widescreen: no 2D, no windows beyond the DS's columns */
-        "    float in0 = u_win0.w * step(0.5, wl.r) * winx(p.x, u_win0) * in2d;\n"
-        "    float in1 = u_win1.w * step(0.5, wl.g) * winx(p.x, u_win1) * in2d;\n"
-        "    vec4 o = floor(texture2D(u_obj, (p + 0.5) / vec2(256.0, 192.0)) * 255.0 + 0.5);\n"
-        "    float oop = step(4.0, mod(o.b, 8.0));\n"
-        "    float m = u_winm.x;\n"
-        "    m = mix(m, u_winm.y, u_winf.x * step(128.0, o.a) * in2d);\n"
-        "    m = mix(m, u_winm.z, in1);\n"
-        "    m = mix(m, u_winm.w, in0);\n"
-        "    vec2 pm = p - mod(p, u_mos.xy);\n"
-        "    oop *= in2d;\n"
-        "    float a3 = 31.0;\n");
-    for (b = 0; b < 4; b++) {
-        const unsigned k = (kinds >> (4 * b)) & 15;
-        static const char *const comp[4] = {"x", "y", "z", "w"};
-        char pos[64];
-        snprintf(pos, sizeof pos, "mix(p, pm, u_mosbg.%s)", comp[b]);
-        switch (k) {
-        case K_TEXT4:
-        case K_TEXT8:
-            ADD("    vec4 c%d = bg_text(%s, u_bg%da, u_bg%db, u_bg%dc, %s);\n", b, pos, b, b, b,
-                k == K_TEXT8 ? "1.0" : "0.0");
-            break;
-        case K_AFFINE:
-            ADD("    vec4 c%d = bg_affine(%s, u_bg%da, u_bg%db, u_bg%dc, u_bg%dd);\n", b, pos, b, b, b, b);
-            break;
-        case K_AFFEXT:
-            ADD("    vec4 c%d = bg_affext(%s, u_bg%da, u_bg%db, u_bg%dc, u_bg%dd);\n", b, pos, b, b, b, b);
-            break;
-        case K_BMP256:
-        case K_LARGE:
-            ADD("    vec4 c%d = bg_bmp256(%s, u_bg%da, u_bg%db, u_bg%dc, u_bg%dd);\n", b, pos, b, b, b, b);
-            break;
-        case K_DIRECT:
-            ADD("    vec4 c%d = bg_direct(%s, u_bg%da, u_bg%db, u_bg%dc, u_bg%dd);\n", b, pos, b, b, b, b);
-            break;
-        case K_3D:
-            ADD("    vec4 c%d = bg_3d(f, a3);\n", b);
-            break;
-        default:
-            ADD("    vec4 c%d = vec4(0.0);\n", b);
-            break;
-        }
-        if (k == K_NONE)
-            ADD("    float k%d = 99.0;\n", b);
-        else
-            ADD("    float k%d = mix(99.0, u_prio.%s * 8.0 + %d.0, c%d.a * bit(m, %.1f)%s);\n", b, comp[b], 1 + b, b,
-                mask_bit[b], k == K_3D ? "" : " * in2d");
-    }
-#undef ADD
-    {
-        const size_t need = len + strlen(compose_tail) + strlen(compose_head) + strlen(common_source) + 1;
-        char *all = malloc(need);
-        if (!all) {
-            free(s);
-            return NULL;
-        }
-        snprintf(all, need, "%s%s%s%s", common_source, compose_head, s, compose_tail);
-        free(s);
-        return all;
-    }
-}
+/* The composition's main: the layers' texels, the 3D, the OBJ and the windows, then compose_tail. */
+static const char *compose_main =
+    "vec4 layer(vec4 t, float on) { return vec4(floor(t.rgb * 255.0 / 8.0 + 0.5), step(0.5, t.a) * on); }\n"
+    "void main() {\n"
+    "    vec2 f = v_ds; vec2 p = floor(f);\n"
+    "    vec4 wl = texture2D(u_lines, vec2((p.y + 0.5) / 256.0, u_winf.y));\n"
+    "    float in2d = step(0.0, p.x) * (1.0 - step(256.0, p.x));\n" /* widescreen: no 2D, no windows beyond the DS's columns */
+    "    float in0 = u_win0.w * step(0.5, wl.r) * winx(p.x, u_win0) * in2d;\n"
+    "    float in1 = u_win1.w * step(0.5, wl.g) * winx(p.x, u_win1) * in2d;\n"
+    "    vec2 lt = clamp(p, vec2(0.0), vec2(255.0, 191.0)) + 0.5;\n"
+    "    float ly = (u_winf.z + lt.y) / 384.0;\n" /* this engine's row of the atlas */
+    "    vec4 o = floor(texture2D(u_atlas, vec2((1024.0 + lt.x) / 1280.0, ly)) * 255.0 + 0.5);\n"
+    "    float oop = step(4.0, mod(o.b, 8.0)) * in2d;\n"
+    "    float m = u_winm.x;\n"
+    "    m = mix(m, u_winm.y, u_winf.x * step(128.0, o.a) * in2d);\n"
+    "    m = mix(m, u_winm.z, in1);\n"
+    "    m = mix(m, u_winm.w, in0);\n"
+    "    vec4 c0 = layer(texture2D(u_atlas, vec2(lt.x / 1280.0, ly)), u_on.x);\n"
+    "    vec4 c1 = layer(texture2D(u_atlas, vec2((256.0 + lt.x) / 1280.0, ly)), u_on.y);\n"
+    "    vec4 c2 = layer(texture2D(u_atlas, vec2((512.0 + lt.x) / 1280.0, ly)), u_on.z);\n"
+    "    vec4 c3 = layer(texture2D(u_atlas, vec2((768.0 + lt.x) / 1280.0, ly)), u_on.w);\n"
+    "    float a3t;\n"
+    "    vec4 d3 = bg_3d(f, a3t);\n"
+    "    c0 = mix(c0, d3, u_3d0.x);\n"
+    "    float a3 = mix(31.0, a3t, u_3d0.x);\n"
+    "    float k0 = mix(99.0, u_prio.x * 8.0 + 1.0, c0.a * bit(m, 1.0) * mix(in2d, 1.0, u_3d0.x));\n"
+    "    float k1 = mix(99.0, u_prio.y * 8.0 + 2.0, c1.a * bit(m, 2.0) * in2d);\n"
+    "    float k2 = mix(99.0, u_prio.z * 8.0 + 3.0, c2.a * bit(m, 4.0) * in2d);\n"
+    "    float k3 = mix(99.0, u_prio.w * 8.0 + 4.0, c3.a * bit(m, 8.0) * in2d);\n";
 
-static GLuint compile(GLenum type, const char *a, const char *b)
-{
-    const char *src[2] = {a, b ? b : ""};
-    GLuint s = glCreateShader(type);
-    GLint ok = 0;
-    if (getenv("KHR_TRACE_GL"))
-        fprintf(stderr, "khrevita: 2D compiles a %s shader\n", type == GL_VERTEX_SHADER ? "vertex" : "fragment");
-    glShaderSource(s, 2, src, NULL);
-    glCompileShader(s);
-    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char log[1024];
-        log[0] = 0;
-        glGetShaderInfoLog(s, sizeof log, NULL, log);
-        fprintf(stderr, "khrevita: 2D shader failed to compile: %s\n", log);
-        glDeleteShader(s);
-        return 0;
-    }
-    return s;
-}
-
-static GLuint link(const char *vs1, const char *vs2, const char *fs1, const char *fs2, const char *const *attribs)
-{
-    GLuint v = compile(GL_VERTEX_SHADER, vs1, vs2), f, p;
-    GLint ok = 0;
-    int i;
-    if (!v)
-        return 0;
-    f = compile(GL_FRAGMENT_SHADER, fs1, fs2);
-    if (!f)
-        return 0;
-    p = glCreateProgram();
-    glAttachShader(p, v);
-    glAttachShader(p, f);
-    for (i = 0; attribs[i]; i++)
-        glBindAttribLocation(p, (GLuint)i, attribs[i]);
-    glLinkProgram(p);
-    glGetProgramiv(p, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        char log[1024];
-        log[0] = 0;
-        glGetProgramInfoLog(p, sizeof log, NULL, log);
-        fprintf(stderr, "khrevita: 2D program failed to link: %s\n", log);
-        return 0;
-    }
-    return p;
-}
-
-/* The composition programs made so far. */
-enum {
-    U_WIN0, U_WIN1, U_WINM, U_WINF, U_PRIO, U_MOS, U_MOSBG, U_T1A, U_T1B, U_T2A, U_T2B, U_EFF, U_MISC, U_BACK, U_3DP,
-    U_SPAN,
-    U_BG0, /* 4 per BG */
-    U_COUNT = U_BG0 + 16
+/* A BG layer's program: its dots (5-bit colour times 8, and whether opaque) into a 256x192 target. */
+static const char *layer_head = "uniform vec4 u_a, u_b, u_c, u_d;\n"
+                                "uniform vec4 u_lmos;\n" /* mosaic w, h, on */
+                                "varying vec2 v_ds;\n";
+static const char *const layer_main[5] = {
+    "void main() { vec2 p = floor(v_ds); p = mix(p, p - mod(p, u_lmos.xy), u_lmos.z);\n"
+    "    vec4 c = bg_text(p, u_a, u_b, u_c, u_d.x); gl_FragColor = vec4(c.rgb * 8.0 / 255.0, c.a); }\n",
+    "void main() { vec2 p = floor(v_ds); p = mix(p, p - mod(p, u_lmos.xy), u_lmos.z);\n"
+    "    vec4 c = bg_affine(p, u_a, u_b, u_c, u_d); gl_FragColor = vec4(c.rgb * 8.0 / 255.0, c.a); }\n",
+    "void main() { vec2 p = floor(v_ds); p = mix(p, p - mod(p, u_lmos.xy), u_lmos.z);\n"
+    "    vec4 c = bg_affext(p, u_a, u_b, u_c, u_d); gl_FragColor = vec4(c.rgb * 8.0 / 255.0, c.a); }\n",
+    "void main() { vec2 p = floor(v_ds); p = mix(p, p - mod(p, u_lmos.xy), u_lmos.z);\n"
+    "    vec4 c = bg_bmp256(p, u_a, u_b, u_c, u_d); gl_FragColor = vec4(c.rgb * 8.0 / 255.0, c.a); }\n",
+    "void main() { vec2 p = floor(v_ds); p = mix(p, p - mod(p, u_lmos.xy), u_lmos.z);\n"
+    "    vec4 c = bg_direct(p, u_a, u_b, u_c, u_d); gl_FragColor = vec4(c.rgb * 8.0 / 255.0, c.a); }\n",
 };
-static const char *const uniform_names[U_BG0] = {"u_win0", "u_win1", "u_winm", "u_winf", "u_prio",
-                                                 "u_mos",  "u_mosbg", "u_t1a", "u_t1b", "u_t2a",
-                                                 "u_t2b",  "u_eff",  "u_misc", "u_back", "u_3dp", "u_span"};
-typedef struct {
-    unsigned kinds;
-    GLuint prog;
-    GLint u[U_COUNT];
-} Program;
-#define MAX_PROGRAMS 48
-static Program programs[MAX_PROGRAMS];
-static int nprograms;
+enum { L_TEXT, L_AFFINE, L_AFFEXT, L_BMP256, L_DIRECT, L_COUNT };
+
+/* The composition's uniforms. */
+enum {
+    U_WIN0, U_WIN1, U_WINM, U_WINF, U_PRIO, U_T1A, U_T1B, U_T2A, U_T2B, U_EFF, U_MISC, U_BACK, U_3DP, U_SPAN, U_ON,
+    U_3D0, U_COUNT
+};
+static const char *const uniform_names[U_COUNT] = {"u_win0", "u_win1", "u_winm", "u_winf", "u_prio", "u_t1a",
+                                                   "u_t1b",  "u_t2a",  "u_t2b",  "u_eff",  "u_misc", "u_back",
+                                                   "u_3dp",  "u_span", "u_on",   "u_3d0"};
+static GLuint compose_prog;
+static GLint cu[U_COUNT];
+static GLuint layer_prog[L_COUNT];
+static GLint lu[L_COUNT][6]; /* u_a, u_b, u_c, u_d, u_lmos, u_span */
 
 static const char *const compose_attribs[] = {"a_pos", NULL};
 
-static Program *program_for(unsigned kinds)
+static int make_programs(void)
 {
-    Program *p;
-    char *fs;
-    int i;
-    for (i = 0; i < nprograms; i++)
-        if (programs[i].kinds == kinds)
-            return programs[i].prog ? &programs[i] : NULL;
-    if (nprograms == MAX_PROGRAMS)
-        return NULL;
-    p = &programs[nprograms++];
-    memset(p, 0, sizeof *p);
-    p->kinds = kinds;
-    fs = compose_source(kinds);
-    if (!fs)
-        return NULL;
-    p->prog = link(compose_vs, NULL, fs, NULL, compose_attribs);
-    free(fs);
-    if (!p->prog)
-        return NULL;
-    for (i = 0; i < U_BG0; i++)
-        p->u[i] = glGetUniformLocation(p->prog, uniform_names[i]);
-    for (i = 0; i < 16; i++) {
-        char name[16];
-        snprintf(name, sizeof name, "u_bg%d%c", i / 4, 'a' + i % 4);
-        p->u[U_BG0 + i] = glGetUniformLocation(p->prog, name);
+    const char *const vs[] = {compose_vs, NULL};
+    const char *const cfs[] = {common_source, compose_head, compose_main, compose_tail, NULL};
+    int i, k;
+    compose_prog = khr_gl_program("2D composition", vs, cfs, compose_attribs);
+    if (!compose_prog)
+        return 0;
+    for (i = 0; i < U_COUNT; i++)
+        cu[i] = glGetUniformLocation(compose_prog, uniform_names[i]);
+    glUseProgram(compose_prog);
+    glUniform1i(glGetUniformLocation(compose_prog, "u_mem"), 0);
+    glUniform1i(glGetUniformLocation(compose_prog, "u_atlas"), 1);
+    glUniform1i(glGetUniformLocation(compose_prog, "u_lines"), 2);
+    glUniform1i(glGetUniformLocation(compose_prog, "u_3d"), 3);
+    for (k = 0; k < L_COUNT; k++) {
+        static const char *const names[6] = {"u_a", "u_b", "u_c", "u_d", "u_lmos", "u_span"};
+        static const char *const what[L_COUNT] = {"2D text BG", "2D affine BG", "2D extended affine BG",
+                                                  "2D 256-colour bitmap BG", "2D direct bitmap BG"};
+        const char *const fs[] = {common_source, bg_functions, layer_head, layer_main[k], NULL};
+        layer_prog[k] = khr_gl_program(what[k], vs, fs, compose_attribs);
+        if (!layer_prog[k])
+            return 0;
+        glUseProgram(layer_prog[k]);
+        glUniform1i(glGetUniformLocation(layer_prog[k], "u_mem"), 0);
+        for (i = 0; i < 6; i++)
+            lu[k][i] = glGetUniformLocation(layer_prog[k], names[i]);
     }
-    glUseProgram(p->prog);
-    glUniform1i(glGetUniformLocation(p->prog, "u_mem"), 0);
-    glUniform1i(glGetUniformLocation(p->prog, "u_obj"), 1);
-    glUniform1i(glGetUniformLocation(p->prog, "u_lines"), 2);
-    glUniform1i(glGetUniformLocation(p->prog, "u_3d"), 3);
-    fprintf(stderr, "khrevita: 2D program %d for BG kinds %04x\n", nprograms, kinds);
-    return p;
+    return 1;
 }
 
 const char *khr_gl2d_sample_fragment(void)
 {
-    static char *sample;
-    if (!sample)
-        sample = compose_source(K_3D | K_TEXT4 << 4 | K_TEXT8 << 8 | K_AFFEXT << 12);
+    static char sample[32768];
+    if (!sample[0])
+        snprintf(sample, sizeof sample, "%s%s%s%s", common_source, compose_head, compose_main, compose_tail);
     return sample;
 }
 
@@ -558,8 +483,12 @@ static int setup(void)
         fprintf(stderr, "khrevita: 2D memory layout: %u bytes are not %u rows\n", MEM_BYTES, MEM_ROWS);
         return 0;
     }
-    obj_prog = link(obj_vs, NULL, common_source, obj_fs, obj_attribs);
-    if (!obj_prog)
+    {
+        const char *const vs[] = {obj_vs, NULL};
+        const char *const fs[] = {common_source, obj_fs, NULL};
+        obj_prog = khr_gl_program("2D OBJ", vs, fs, obj_attribs);
+    }
+    if (!obj_prog || !make_programs())
         return 0;
     glUseProgram(obj_prog);
     glUniform1i(glGetUniformLocation(obj_prog, "u_mem"), 0);
@@ -569,9 +498,9 @@ static int setup(void)
                  mem);
     plain_texture(&lines_tex);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, W, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    if (!(atlas_fbo = target(&atlas_tex, ATLAS_W, ATLAS_H)))
+        return 0;
     for (e = 0; e < 2; e++) {
-        if (!(obj_fbo[e] = target(&obj_tex[e], W, H)))
-            return 0;
         plain_texture(&soft_tex[e]);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, W, H, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     }
@@ -759,11 +688,14 @@ static int build_sprites(const uint8_t *oam, uint32_t dispcnt, int engine, uint3
 static void draw_sprites(int engine, int n, int nwin, uint32_t area, uint32_t area_size, int on)
 {
     int i;
-    glBindFramebuffer(GL_FRAMEBUFFER, obj_fbo[engine]);
-    glViewport(0, 0, W, H);
+    glBindFramebuffer(GL_FRAMEBUFFER, atlas_fbo);
+    glViewport(4 * W, engine * H, W, H);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(4 * W, engine * H, W, H);
     glClearColor(0, 0, 0, 0);
     glClear(GL_COLOR_BUFFER_BIT);
+    glDisable(GL_SCISSOR_TEST);
     if (!on || n == 0)
         return;
     glUseProgram(obj_prog);
@@ -831,7 +763,7 @@ static int32_t reference(const uint8_t *p)
     return (int32_t)(rd32(p) << 4) >> 4;
 }
 
-static void bg_uniforms(const Program *p, const uint8_t *io, int engine, int bg, unsigned kind)
+static void bg_uniforms(const GLint *u, const uint8_t *io, int engine, int bg, unsigned kind)
 {
     const uint32_t dispcnt = rd32(io);
     const uint16_t cnt = rd16(io + 0x08 + 2 * bg);
@@ -844,7 +776,6 @@ static void bg_uniforms(const Program *p, const uint8_t *io, int engine, int bg,
     const uint32_t chars = char_base + ((cnt >> 2) & 15) * 0x4000u;
     const uint32_t screen = screen_base + ((cnt >> 8) & 31) * 0x800u;
     const unsigned size = cnt >> 14;
-    const GLint *u = p->u + U_BG0 + 4 * bg;
     if (kind == K_TEXT4 || kind == K_TEXT8) {
         const int slot = kind == K_TEXT8 ? ext_slot(dispcnt, bg, cnt) : -1;
         glUniform4f(u[0], (float)screen, (float)chars, (float)(rd16(io + 0x10 + 4 * bg) & 0x1ff),
@@ -852,6 +783,7 @@ static void bg_uniforms(const Program *p, const uint8_t *io, int engine, int bg,
         glUniform4f(u[1], (size & 1) ? 512.0f : 256.0f, (size & 2) ? 512.0f : 256.0f, (size & 1) ? 2.0f : 1.0f,
                     slot >= 0 ? (float)(ext + (uint32_t)slot * 0x2000u) : 0.0f);
         glUniform4f(u[2], (float)abase, (float)asize, (float)pal, slot >= 0 ? 1.0f : 0.0f);
+        glUniform4f(u[3], kind == K_TEXT8 ? 1.0f : 0.0f, 0, 0, 0);
     } else {
         static const uint16_t bitmap_w[4] = {128, 256, 512, 512};
         static const uint16_t bitmap_h[4] = {128, 256, 256, 512};
@@ -895,7 +827,6 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
     const uint8_t *io = in->io + (engine ? 0x1000 : 0);
     const uint32_t dispcnt = rd32(io);
     unsigned display = (dispcnt >> 16) & 3, kinds = 0;
-    const Program *p = NULL;
     uint8_t flags[H][2];
     int b, n, nwin, y;
     (void)h3d;
@@ -912,24 +843,24 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
     (void)w3d; /* the 3D is sampled by normalised coordinates: any size works */
     for (b = 0; b < 4; b++)
         kinds |= bg_kind(io, engine, b, tex3d != 0) << (4 * b);
-    if (display == 1 && !(dispcnt & 0x80) && !(p = program_for(kinds)))
-        return 0;
     if (cols < 0)
         cols = 0;
     if (!screen_target(engine, scale, cols))
         return 0;
 
     /* memory: this engine's areas and the palettes */
+    khr_prof_begin(KHR_PROF_UPLOAD);
     sync_area(in->vram, engine ? KHR_AREA_BBG : KHR_AREA_ABG);
     sync_area(in->vram, engine ? KHR_AREA_BOBJ : KHR_AREA_AOBJ);
     sync_area(in->vram, engine ? KHR_AREA_BBGEXT : KHR_AREA_ABGEXT);
     sync_area(in->vram, engine ? KHR_AREA_BOBJEXT : KHR_AREA_AOBJEXT);
-    if (memcmp(mem + PAL_OFFSET, in->palette, 0x800) != 0) {
+    if (differs(mem + PAL_OFFSET, in->palette, 0x800)) {
         memcpy(mem + PAL_OFFSET, in->palette, 0x800);
         mark(PAL_OFFSET, 0x800);
     }
     plain_state();
     upload_rows();
+    khr_prof_end(KHR_PROF_UPLOAD);
 
     khr_gpu2d_window_lines(in, st, engine, flags);
     showing_soft[engine] = 0;
@@ -955,16 +886,47 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
         const uint32_t obj_pal = PAL_OFFSET + (engine ? 0x600u : 0x200u);
         const uint32_t obj_ext = area_offset[engine ? KHR_AREA_BOBJEXT : KHR_AREA_AOBJEXT];
         const int area = engine ? KHR_AREA_BOBJ : KHR_AREA_AOBJ;
+        khr_prof_begin(KHR_PROF_SPRITES);
         n = build_sprites(in->oam + (engine ? 0x400 : 0), dispcnt, engine, obj_pal, obj_ext, &nwin);
         draw_sprites(engine, n, nwin, area_offset[area], khr_vram_area_size[area], (dispcnt & 0x1000) != 0);
+        khr_prof_end(KHR_PROF_SPRITES);
+    }
+
+    /* the BG layers, each by its kind's program into a target of its own */
+    glBindBuffer(GL_ARRAY_BUFFER, quad_vbo);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (void *)0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, mem_tex);
+    {
+        const uint16_t mosaic = rd16(io + 0x4c);
+        for (b = 0; b < 4; b++) {
+            const unsigned k = (kinds >> (4 * b)) & 15;
+            const int l = k == K_TEXT4 || k == K_TEXT8 ? L_TEXT
+                          : k == K_AFFINE              ? L_AFFINE
+                          : k == K_AFFEXT              ? L_AFFEXT
+                          : k == K_BMP256 || k == K_LARGE ? L_BMP256
+                          : k == K_DIRECT              ? L_DIRECT
+                                                       : -1;
+            if (l < 0)
+                continue;
+            glBindFramebuffer(GL_FRAMEBUFFER, atlas_fbo); /* (bound already: the sprites' target) */
+            glViewport(b * W, engine * H, W, H);
+            glUseProgram(layer_prog[l]);
+            bg_uniforms(lu[l], io, engine, b, k);
+            glUniform4f(lu[l][4], (float)((mosaic & 15) + 1), (float)(((mosaic >> 4) & 15) + 1),
+                        (rd16(io + 0x08 + 2 * b) & 0x40) ? 1.0f : 0.0f, 0);
+            glUniform4f(lu[l][5], 0, (float)W, 0, 0);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        }
     }
 
     /* the composition */
     glBindFramebuffer(GL_FRAMEBUFFER, scr_fbo[engine]);
     glViewport(0, 0, (W + 2 * cols) * scale, H * scale);
-    glUseProgram(p->prog);
+    glUseProgram(compose_prog);
     glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, obj_tex[engine]);
+    glBindTexture(GL_TEXTURE_2D, atlas_tex);
     glActiveTexture(GL_TEXTURE3);
     glBindTexture(GL_TEXTURE_2D, tex3d);
     glActiveTexture(GL_TEXTURE0);
@@ -973,52 +935,47 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
         const uint16_t winin = rd16(io + 0x48), winout = rd16(io + 0x4a);
         const int windows = (dispcnt >> 13) & 7;
         const uint16_t bldcnt = rd16(io + 0x50), bldalpha = rd16(io + 0x52);
-        const uint16_t mosaic = rd16(io + 0x4c);
         const uint16_t master = rd16(io + 0x6c);
         const uint16_t backdrop = rd16(in->palette + (engine ? 0x400 : 0)) & 0x7fff;
-        float t[2][6];
+        float t[2][6], on[4];
         int i;
-        window_uniform(p->u[U_WIN0], rd16(io + 0x40), windows & 1);
-        window_uniform(p->u[U_WIN1], rd16(io + 0x42), windows & 2);
+        window_uniform(cu[U_WIN0], rd16(io + 0x40), windows & 1);
+        window_uniform(cu[U_WIN1], rd16(io + 0x42), windows & 2);
         if (windows)
-            glUniform4f(p->u[U_WINM], (float)(winout & 0x3f), (float)((winout >> 8) & 0x3f),
+            glUniform4f(cu[U_WINM], (float)(winout & 0x3f), (float)((winout >> 8) & 0x3f),
                         (float)((winin >> 8) & 0x3f), (float)(winin & 0x3f));
         else
-            glUniform4f(p->u[U_WINM], 63, 63, 63, 63);
-        glUniform4f(p->u[U_WINF], (windows & 4) ? 1.0f : 0.0f, engine ? 0.75f : 0.25f, 0, 0);
-        glUniform4f(p->u[U_PRIO], (float)(rd16(io + 0x08) & 3), (float)(rd16(io + 0x0a) & 3),
+            glUniform4f(cu[U_WINM], 63, 63, 63, 63);
+        glUniform4f(cu[U_WINF], (windows & 4) ? 1.0f : 0.0f, engine ? 0.75f : 0.25f, (float)(engine * H), 0);
+        glUniform4f(cu[U_PRIO], (float)(rd16(io + 0x08) & 3), (float)(rd16(io + 0x0a) & 3),
                     (float)(rd16(io + 0x0c) & 3), (float)(rd16(io + 0x0e) & 3));
-        glUniform4f(p->u[U_MOS], (float)((mosaic & 15) + 1), (float)(((mosaic >> 4) & 15) + 1), 0, 0);
-        glUniform4f(p->u[U_MOSBG], (rd16(io + 0x08) & 0x40) ? 1.0f : 0.0f, (rd16(io + 0x0a) & 0x40) ? 1.0f : 0.0f,
-                    (rd16(io + 0x0c) & 0x40) ? 1.0f : 0.0f, (rd16(io + 0x0e) & 0x40) ? 1.0f : 0.0f);
         for (i = 0; i < 6; i++) {
             t[0][i] = (float)((bldcnt >> i) & 1);
             t[1][i] = (float)((bldcnt >> (8 + i)) & 1);
         }
-        glUniform4f(p->u[U_T1A], t[0][0], t[0][1], t[0][2], t[0][3]);
-        glUniform4f(p->u[U_T1B], t[0][4], t[0][5], 0, 0);
-        glUniform4f(p->u[U_T2A], t[1][0], t[1][1], t[1][2], t[1][3]);
-        glUniform4f(p->u[U_T2B], t[1][4], t[1][5], 0, 0);
-        glUniform4f(p->u[U_EFF], (float)coefficient(bldalpha), (float)coefficient(bldalpha >> 8),
+        glUniform4f(cu[U_T1A], t[0][0], t[0][1], t[0][2], t[0][3]);
+        glUniform4f(cu[U_T1B], t[0][4], t[0][5], 0, 0);
+        glUniform4f(cu[U_T2A], t[1][0], t[1][1], t[1][2], t[1][3]);
+        glUniform4f(cu[U_T2B], t[1][4], t[1][5], 0, 0);
+        glUniform4f(cu[U_EFF], (float)coefficient(bldalpha), (float)coefficient(bldalpha >> 8),
                     (float)coefficient(rd16(io + 0x54)), (float)((bldcnt >> 6) & 3));
-        glUniform4f(p->u[U_MISC], (engine == 0 && (dispcnt & 8)) ? 1.0f : 0.0f, (float)(bldcnt & 1),
+        glUniform4f(cu[U_MISC], (engine == 0 && (dispcnt & 8)) ? 1.0f : 0.0f, (float)(bldcnt & 1),
                     (float)coefficient(master), (float)(master >> 14));
-        glUniform4f(p->u[U_BACK], (float)(backdrop & 31), (float)((backdrop >> 5) & 31),
+        glUniform4f(cu[U_BACK], (float)(backdrop & 31), (float)((backdrop >> 5) & 31),
                     (float)((backdrop >> 10) & 31), 0);
-        glUniform4f(p->u[U_3DP], (float)(rd16(io + 0x10) & 0x1ff), (float)cols, (float)(W + 2 * cols), 0);
-        glUniform4f(p->u[U_SPAN], (float)-cols, (float)(W + 2 * cols), 0, 0);
+        glUniform4f(cu[U_3DP], (float)(rd16(io + 0x10) & 0x1ff), (float)cols, (float)(W + 2 * cols), 0);
+        glUniform4f(cu[U_SPAN], (float)-cols, (float)(W + 2 * cols), 0, 0);
         for (b = 0; b < 4; b++) {
             const unsigned k = (kinds >> (4 * b)) & 15;
-            if (k != K_NONE && k != K_3D)
-                bg_uniforms(p, io, engine, b, k);
+            on[b] = k != K_NONE && k != K_3D ? 1.0f : 0.0f;
         }
+        glUniform4f(cu[U_ON], on[0], on[1], on[2], on[3]);
+        glUniform4f(cu[U_3D0], (kinds & 15) == K_3D ? 1.0f : 0.0f, 0, 0, 0);
     }
-    glBindBuffer(GL_ARRAY_BUFFER, quad_vbo);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (void *)0);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glDisableVertexAttribArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glActiveTexture(GL_TEXTURE0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     return 1;
 }

@@ -25,6 +25,7 @@
 #include <string.h>
 
 #include "khr_gl2d.h"
+#include "khr_glcache.h"
 #include "khr_hw.h"
 #include "khr_runtime.h"
 
@@ -513,37 +514,15 @@ static int gl_state;
 static GLuint gl_prog;
 static GLint u_key[4], u_opacity, u_tex;
 
-static GLuint compile(GLenum type, const char *src)
-{
-    GLuint s = glCreateShader(type);
-    GLint ok = 0;
-    glShaderSource(s, 1, &src, NULL);
-    glCompileShader(s);
-    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        fprintf(stderr, "khrevita: layout shader failed to compile\n");
-        return 0;
-    }
-    return s;
-}
-
 static int gl_setup(void)
 {
-    GLuint vs, fs;
-    GLint ok = 0;
+    const char *const vs[] = {vs_source, NULL};
+    const char *const fs[] = {fs_source, NULL};
+    static const char *const attribs[] = {"a_pos", NULL};
     int i;
     gl_state = -1;
-    vs = compile(GL_VERTEX_SHADER, vs_source);
-    fs = vs ? compile(GL_FRAGMENT_SHADER, fs_source) : 0;
-    if (!fs)
-        return 0;
-    gl_prog = glCreateProgram();
-    glAttachShader(gl_prog, vs);
-    glAttachShader(gl_prog, fs);
-    glBindAttribLocation(gl_prog, 0, "a_pos");
-    glLinkProgram(gl_prog);
-    glGetProgramiv(gl_prog, GL_LINK_STATUS, &ok);
-    if (!ok)
+    gl_prog = khr_gl_program("layout", vs, fs, attribs);
+    if (!gl_prog)
         return 0;
     for (i = 0; i < 4; i++) {
         char name[16];

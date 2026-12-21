@@ -20,6 +20,7 @@
  *   their parameters and a hash of the VRAM bytes they read, so a texture is uploaded again only
  *   when its texels or palette change. */
 #include "khr_gl3d.h"
+#include "khr_glcache.h"
 
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
@@ -137,25 +138,6 @@ static int fb_scale, fb_cols, want_cols; /* columns drawn beyond the DS's 256 on
 static GLint u_st_scale, u_wbuffer, u_textured, u_mode, u_highlight, u_alpharef, u_fog, u_fogcolor;
 static GLint a_pos, a_col, a_st;
 
-static GLuint compile(GLenum type, const char *source)
-{
-    GLuint s = glCreateShader(type);
-    GLint ok = 0;
-    if (getenv("KHR_TRACE_GL"))
-        fprintf(stderr, "khrevita: 3D compiles a %s shader\n", type == GL_VERTEX_SHADER ? "vertex" : "fragment");
-    glShaderSource(s, 1, &source, NULL);
-    glCompileShader(s);
-    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char log[1024];
-        glGetShaderInfoLog(s, sizeof log, NULL, log);
-        fprintf(stderr, "khrevita: 3D shader: %s\n", log);
-        glDeleteShader(s);
-        return 0;
-    }
-    return s;
-}
-
 static GLuint small_texture(void)
 {
     GLuint t;
@@ -205,25 +187,16 @@ static int framebuffer(int scale)
 
 static int setup(int scale)
 {
-    GLuint vs, fs;
-    GLint ok = 0;
     static const uint8_t white[4] = {255, 255, 255, 255};
     state = -1;
-    vs = compile(GL_VERTEX_SHADER, vertex_source);
-    fs = compile(GL_FRAGMENT_SHADER, fragment_source);
-    if (!vs || !fs)
-        return 0;
-    program = glCreateProgram();
-    glAttachShader(program, vs);
-    glAttachShader(program, fs);
-    glLinkProgram(program);
-    glGetProgramiv(program, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        char log[1024];
-        glGetProgramInfoLog(program, sizeof log, NULL, log);
-        fprintf(stderr, "khrevita: 3D program: %s\n", log);
-        return 0;
+    {
+        const char *const vsrc[] = {vertex_source, NULL};
+        const char *const fsrc[] = {fragment_source, NULL};
+        static const char *const attribs[] = {"a_pos", "a_col", "a_st", NULL};
+        program = khr_gl_program("3D", vsrc, fsrc, attribs);
     }
+    if (!program)
+        return 0;
     glUseProgram(program);
     a_pos = glGetAttribLocation(program, "a_pos");
     a_col = glGetAttribLocation(program, "a_col");
@@ -560,9 +533,6 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
     int nb = 0, nv = 0, i, k;
     if (scale < 1)
         scale = 1;
-    if (state == 0 && program && getenv("KHR_TRACE_GL"))
-        fprintf(stderr, "khrevita: 3D state reset at %p: program %u vbo %u fbo %u color %u scale %d\n", (void *)&state,
-                program, vbo, fbo, color_tex, fb_scale);
     if (state == 0)
         setup(scale);
     if (state != 1)

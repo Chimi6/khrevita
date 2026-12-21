@@ -126,6 +126,7 @@ set(KHR_PORT_SOURCES
   port/movie/mobiclip_reference.cpp
   port/render/khr_display.c
   port/render/khr_gl2d.c
+  port/render/khr_glcache.c
   port/render/khr_gl3d.c
   port/render/khr_gl_present.c
   port/render/khr_layout.c
@@ -317,6 +318,7 @@ add_executable(g3d_test
   port/gpu/gpu3d.c
   port/gpu/texdecode.c
   port/render/khr_gl3d.c
+  port/render/khr_glcache.c
   port/render/khr_gx.c
   port/runtime/khr_hw.c
   port/runtime/khr_vram.c

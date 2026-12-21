@@ -20,6 +20,7 @@
 #include "khr_context.h"
 #include "khr_prof.h"
 #include "khr_runtime.h"
+extern volatile int khr_gl_compiling; /* render/khr_glcache.h (its GL ES header clashes with vitaGL.h) */
 #include "stub_support.h"
 
 #define DIR "ux0:data/khrevita"
@@ -196,7 +197,8 @@ static int watchdog_thread(SceSize len, void *argp)
         sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
         if (++tick % 30 == 0)
             crumb("alive: frame %lu", khr_frame_number());
-        if (khr_frame_number() != last) {
+        if (khr_frame_number() != last || khr_gl_compiling) {
+            /* a frame shown, or the shader compiler at work (seconds a program, render/khr_glcache.h) */
             last = khr_frame_number();
             still = 0;
             continue;
@@ -290,6 +292,7 @@ static int runtime_thread(SceSize len, void *argp)
     setenv("KHR_SAVE", DIR "/recoded.sav", 0);
     setenv("KHR_PROF", "1", 0);
     setenv("KHR_WATCHDOG", "30", 0);
+    setenv("KHR_SHADER_CACHE", DIR "/shaders", 0); /* compiled programs (render/khr_glcache.c) */
     load_env();
     /* KHR_VITA_CPU=<MHz> (env.txt; default 444, the most the system offers; 333 or 222 to measure) */
     scePowerSetArmClockFrequency(getenv("KHR_VITA_CPU") ? atoi(getenv("KHR_VITA_CPU")) : 444);
