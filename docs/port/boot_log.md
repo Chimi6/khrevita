@@ -3,6 +3,47 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-20: Destiny Islands to Traverse Town (branch islands2, decomp us-abi 8e842b87d)
+
+Run: `awakening.txt` with a blank save, then with a copy of its save `KHR_INPUT=@tools/input/islands.txt`
+(`docs/port/input_scripts.md`). New: `KHR_TRACE_TRIGGERS` (the field's event triggers), `KHR_TRACE_ACTORS`
+also lists scene objects (`OBJ`), stage actors (`STG`) and enemy spawn groups (`SPW`); `python3 -m
+tools.gen datarelocs` (data-unit pointers against the ROM's relocations).
+
+**How Tidus was found.** Not a port bug: the route was missed. `KHR_TRACE_SCRIPT` (now with all operands)
+showed the field script's trigger setup: command 02:06 makes a range trigger (room, place, shape, extent)
+and 02:0a binds an event script to it; `KHR_TRACE_TRIGGERS` showed which had run. After "Track down Tidus!"
+the only armed one was `e9`, a box at x 6.5-13.5, y 4-8, z -4..-3: the seaside shack's raised deck,
+reached from the ledge north of the beach up a plank ramp. There the stranger walks through an invisible
+door in the shack's wall; Examine opens a portal to a system sector (two floors of Shadows, a rewards
+screen); leaving it ("Redeem for EXP") fixes the glitch and brings back the bridge from the deck to the
+paopu islet south of the beach (the separate area on the full map), where trigger `e5` starts Tidus's
+event. The Secret Place and the far-west dead end had nothing armed.
+
+**Dumps from `islands.txt`** (top screen; bottom as said):
+- ~15,750: the stranger at the shack ("Invisible door? Is that another glitch?"); 17,550 Examine at the
+  wall: a red glitch portal, "Enter this strange portal to investigate?";
+- 18,500-21,200: the system sector, floor 1 (red grid room, "Defeat all the bug baddies in the room!",
+  three Shadows, LV 2, the room turns blue: "Link established!"), the terminal, "Exit this floor?";
+- 21,300-31,800: floor 2 (15 Shadows in four spawn groups on three levels, LV 3), the terminals
+  tutorial; 31,900-32,700 the REWARDS screen (Power Armlet, Strength +1, ..., "Redeem for 63 EXP");
+- 32,800-33,700: back on the island, "Debugging a system sector fixes a glitch...", the bridge;
+  35,370-38,540 Tidus ("Man, did you see that?", "All right, you're on!"), his battle ("Defeat Tidus!",
+  the item commands tutorial); the waterfall; "Track down the stranger!";
+- 41,290: the Secret Place: the stranger, Disney Castle (Mickey, Donald, Goofy, Jiminy), "There is a road
+  you must take", the keyhole sealed with the Keyblade; 48,300 the Storm-tossed Island: "Defeat the
+  Darkside!" (score, three phases), won at ~80,240; Disney Castle;
+- 87,000: the Traverse Town title card; 89,500 the First District with Cid: "Search the Second District
+  for the triplets!".
+
+Two layouts (`build/linux`, `build/linux-a` with `-falign-functions=32`) give the same frames at every
+dump checked from 15,750 to 89,500 and the same save; `awakening.txt`'s save is unchanged.
+
+| # | Stop | Where | Fix |
+|---|---|---|---|
+| 92 | stub `func_ov034_020ba3e0` (entering the portal) | `SetSessionState_02063200` -> the state machine's init -> `func_ov034_020bddf0` (named `MobiClip_SrcOpen`) -> `Obj_Construct` -> the results scene class's init: the largest unmatched US function (1,972 bytes) | gap fill from EU `InitResultsScene.c` (same size; its 40 relocations pair with the US ones, which gave the 33 bindings), its two BSS pointer slots made declarations by a patch on the EU source (`port/gapfill.json`, `port/patches/ov034/InitResultsScene.patch`; `tools/gen/patches.py` now takes `eu/` targets) |
+| 93 | (found by the new check, not seen yet) four copies of NNS G2D's BG size table held a host address | the redirect's register-in-initialiser rule turned the word 0x04000002 (halfwords 2 and 0x400) of `data_02053034`, `data_0205301c`, `data_0205557c`, `data_02055594` into `KHR_HW_U` | a data unit's register-looking word stays a number unless its whole brace list is register addresses (`data_020530d4`, the BG control registers, stays); `tools.gen datarelocs` finds no other data-unit pointer without a DS relocation (2,092 checked) |
+
 ## 2026-12-20: layout-independent runs and Destiny Islands to "Track down Tidus!" (branch islands, decomp us-abi 8e842b87d)
 
 Run: `awakening.txt` with a blank save as before, then with a copy of its save

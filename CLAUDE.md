@@ -112,8 +112,19 @@ then ask the user what to start.
   down Tidus!" and the Secret Place (~16,100). "The map" tutorial's black bottom screen is the event
   script's brightness hold (not a bug). Walking scripts: `KHR_TRACE_PLAYER`, `KHR_TRACE_ACTORS`;
   layout checks: `KHR_DUMP_ARENA` (`docs/port/input_scripts.md`).
-- Next: find Tidus (likely the south area: no way there found from the beach yet) and go on with the
-  island's story (Riku, Kairi, battles); send the decomp fixes in `docs/tech_debt.md` to the fork.
+- Destiny Islands to Traverse Town (branch `islands2`, `docs/port/boot_log.md` stops 92-93): `islands.txt`
+  now plays the whole world from the awakening save: Tidus was a missed route, found with the trigger
+  trace (`KHR_TRACE_TRIGGERS`; the field script's range triggers and the events bound to them): the
+  shack's deck (the stranger, an invisible door), a portal into a system sector (two floors of Shadows,
+  the rewards screen), the bridge it restores to the paopu islet, Tidus and his battle, the stranger and
+  the keyhole in the Secret Place, the Darkside on the Storm-tossed Island and Traverse Town's First
+  District (~89,500). Fixes: the unmatched ov034 results scene init (`func_ov034_020ba3e0`) is a gap fill
+  from its EU C (patches can now target `eu/` sources); data-unit register-looking words stay numbers
+  unless their table is all registers (NNS G2D's BG size tables). `python3 -m tools.gen datarelocs` checks
+  every data-unit pointer against the ROM's relocations (none bogus left). `KHR_TRACE_ACTORS` adds scene
+  objects, enemies and spawn groups. Two layouts give the same frames to 89,500.
+- Next: Traverse Town ("Search the Second District for the triplets!"); send the decomp fixes in
+  `docs/tech_debt.md` to the fork (the EU InitResultsScene as a US unit among them).
   Also: touch input (not needed yet), GPU composition of 2D over a scaled 3D, 60 fps interpolation,
   real sound, overlay `.sinit`, the Vita's struct alignment.
 

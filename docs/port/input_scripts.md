@@ -50,7 +50,7 @@ Only frame ranges and keys: no game data.
 | `first_battle.txt` | a new game through the Station of Awakening's events: the centre, the sword taken (Yes), the shield given up (Yes), the form confirmed (Yes), Disney Castle, the rainbow stair and the Shadows' cutscene, to the battle field at ~21,080; then the first battle: tutorials, 400 frames standing still (two hits taken), attacks through the Shadow waves, a level up and the main menu tutorial (~26,600; the Level Up chip install from the main menu is not scripted) |
 | `awakening.txt` | `first_battle.txt`, then the main menu (START), the Stat Matrix and its tutorials, the Level Up chip installed (LV 2), back to the field, the save point, a save in slot 1 (~30,260: the save file is written), the door opened with the Keyblade, the Destiny Islands title card (~31,800), Sora's lines and the Destiny Islands field (~34,800) |
 | `continue_awakening.txt` | with a copy of the save `awakening.txt` writes as `KHR_SAVE`: CONTINUE, slot 1, Yes, the save point (~2,350), the door, Destiny Islands (~3,600) and its field (~6,500): the same place |
-| `islands.txt` | with a copy of the same save: `continue_awakening.txt`, then Destiny Islands: Selphie's five bug blox smashed, Wakka's event, the pier and stone blocks to the special block ("Obtained HP +2", ~10,800), the HP +2 chip installed in the Stat Matrix (~13,400, "Learned Scan."), Wakka again ("Track down Tidus!", ~14,950) and the cliff path to the Secret Place (~16,020) |
+| `islands.txt` | with a copy of the same save: `continue_awakening.txt`, then Destiny Islands: Selphie's five bug blox smashed, Wakka's event, the pier and stone blocks to the special block ("Obtained HP +2", ~10,800), the HP +2 chip installed in the Stat Matrix (~13,400, "Learned Scan."), Wakka again ("Track down Tidus!", ~14,950); the shack's deck (the stranger, ~15,750), the portal in its wall (~18,300), the system sector's two floors and rewards (~18,500-32,700), the bridge to the paopu islet, Tidus and his battle (~35,400-38,540), the Secret Place (~41,290: the stranger, the keyhole), the Darkside (~48,300-80,240) and Traverse Town's First District (~89,500). The older walk to the Secret Place (before the stranger is due there) went from Wakka at (-0.8, 1.0) west along z 2.7 to x -20, north up the cliff path over the pier to (-20, -12.5), east along the ridge to (-7, -13) and north-east to (1.7, -25) |
 | `field_walk.txt` | the same to the field, then Sora walks DOWN, LEFT, RIGHT and UP round the Station of Awakening's platform (frames 9,000-9,600), avoiding the centre, whose event starts the story (`first_battle.txt`) |
 
 Regression check (the field's HUD on the bottom screen at frame 14,900):
@@ -99,7 +99,31 @@ Sora's world position and the ground direction UP walks (the camera's view; RIGH
 `(-dz, dx)`). The camera can turn as Sora moves, so a long walk is best written in short legs, each
 checked with a run: that is how `awakening.txt`'s walk to the save point and `islands.txt` were made.
 `KHR_TRACE_ACTORS=1` adds `ACT <index> <x> <y> <z> <address>` for the actor registry's slots (people,
-blox, objects; a slot keeps its last position when its object goes; the address is for `KHR_WATCH`).
+blox, objects; a slot keeps its last position when its object goes; the address is for `KHR_WATCH`),
+`OBJ <index> type <t> <x> <y> <z>` for the field's scene objects (type 2 is a portal; the system
+sector's terminals are type 1), `STG <id> <x> <y> <z> <link word>` for the stage actors (enemies; a
+nonzero link word marks the live ones) and `SPW <index> state <s> ... at <x> <y> <z> r <spawn>/<reset>`
+for the stage's enemy spawn groups: a group spawns when Sora comes within its radius of its point
+(state 7: done). That is how the system sector's last Shadows were found (a group up on the third level).
+
+## Event triggers: `KHR_TRACE_TRIGGERS` (debugging)
+
+`KHR_TRACE_TRIGGERS=1` prints the field session's event triggers whenever one changes:
+`TRG <frame> <id> cfg <c> fired <0|1> on <done bit> set <1> <event name>`. The field script makes them
+(command 02:06 a range trigger: room, place, shape (2 radius, 3 box, 4 box on the ground), extent; 02:08
+a flag watch; 02:47 a slot) and binds an event script to each with 02:0a; `on 1` means the event has
+run (session bit id * 2 + 0x331f), so a story trigger still `on 0` is where the story goes next. With
+`KHR_TRACE_SCRIPT` the 02:06 operands give its place and size: that is how the shack's deck (event `e9`)
+and Tidus's islet (`e5`) were found.
+
+## Data-unit pointers: `python3 -m tools.gen datarelocs`
+
+After a build, `tools/container.sh run python3 -m tools.gen datarelocs --objects
+build/linux/link/game_objects.txt` checks every pointer in a data unit's object (an ELF relocation)
+against the DS relocation table: one with no DS relocation is a number made an address (a word the decomp
+names as a symbol, or one the redirect turned into a host address), which makes runs depend on the
+link's layout (boot log stops 89, 93). Today only the BG control register table `data_020530d4` shows
+(fixed I/O addresses, which the DS never relocates).
 
 ## Comparing builds: `KHR_DUMP_ARENA` (debugging)
 

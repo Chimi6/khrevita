@@ -2,6 +2,38 @@
 
 Shortcuts taken and things left open, newest first.
 
+- Destiny Islands to Traverse Town (branch islands2, decomp us-abi 8e842b87d, `docs/port/boot_log.md`
+  stops 92-93):
+  - Decomp fixes to send to the fork and upstream:
+    - `func_ov034_020ba3e0` (1,972 bytes, the largest unmatched US function) is the System Sector
+      results scene's init; EU has it in C as `eu/src/overlays/ov034/calls/InitResultsScene.c` (same size,
+      its 40 relocations pair one to one with the US ones, EU ov034 addresses 0x20 higher). A US unit
+      from it (with the two BSS pointer slots as the US `data_ov034_020c0f80[0..1]`) would close the gap.
+    - Misleading names around it: `MobiClip_SrcOpen_020bddf0` (ov034) is the results scene's class
+      instantiation (`InstantiateClass(&data_020be934)`), not MobiClip; `ScriptOp_StartFieldMotion_02064f08`
+      creates a range trigger (`CreateFieldTaskNode_02069274` type 0: id, room, place, shape, extent, value)
+      and `ScriptOp_StartFieldTimer_02065178` binds an event script to it
+      (`SetupEventTriggerNode_02069370`, which callers declare as `func_ov001_02069370(id, repeat, unused,
+      paused, silent, target)`: the arguments are (id, isSecondary, type, kind, initialDoneBit, params));
+      `func_ov001_020645dc` is defined as `(void *dest)` around `MI_CpuFill8_0206459c(dest, 1, 1)` but is
+      the session bit setter `WriteSessionPackedBits_0206459c(bit, 1, 1)` every caller uses.
+    - No new table words named as symbols: `python3 -m tools.gen datarelocs` checks every data unit's
+      pointer (all types, 2,092) against the DS relocation table; none is left besides the register table
+      `data_020530d4` (fixed I/O addresses are never relocated).
+  - Port debt:
+    - The redirect keeps a register-looking word in a data unit's brace initialiser as a number unless the
+      whole list is register addresses (or 0): four copies of NNS G2D's BG size table (`data_02053034`,
+      `data_0205301c`, `data_0205557c`, `data_02055594`, word 0x04000002 = halfwords 2 and 0x400) had become
+      host addresses. A mixed table of real registers and numbers would need a named exception.
+    - The gap fill needs patches on an EU source (`port/patches/ov034/InitResultsScene.patch`: the two
+      BSS slots as declarations); `tools/gen/patches.py` now takes `eu/` targets.
+    - The ov034 gap fill is redirected as module arm9 (`cmake._module_of` maps `eu/` sources to arm9); it
+      has no fixed addresses, but a gap fill that did would get arm9's symbols.
+    - `islands.txt` wins the floor-2 sector fight and the Darkside by mashing A at fixed frames (the last
+      Darkside phase restarts twice before it is won): it is deterministic, not robust to timing changes.
+    - Unverified look: the Storm-tossed Island's opening shot (~48,500) shows green block "glitch" shapes
+      over the red sky; likely the game's data-glitch effect, not compared with hardware.
+
 - Layout independence and Destiny Islands (branch islands, decomp us-abi 8e842b87d, `docs/port/boot_log.md`
   stops 89-91):
   - Decomp fixes to send to the fork and upstream (port patches until then):
@@ -25,7 +57,8 @@ Shortcuts taken and things left open, newest first.
       number. No data unit holds a real hardware address in that form today; one that did would need a
       named exception. Function code keeps the rule.
     - Other words the decomp may have turned into symbols in tables not yet reached: found by a scan of
-      `(void *)` tables (8 files, 5 bogus); `u32` tables with `(u32)symbol` words were not scanned.
+      `(void *)` tables (8 files, 5 bogus); `u32` tables with `(u32)symbol` words were not scanned
+      (done on branch islands2: `tools.gen datarelocs`, none left).
     - `KHR_TRACE_PLAYER`'s camera direction and `KHR_TRACE_ACTORS` read structures through offsets from
       the decomp (g_manager_020a049c + 0x7c/+8, slot + 0xbc; g_cameraManager_020c34e0 + 0x14/+0x20; the
       actor registry + 0x20, node + 0xa8): debug only, outside a field they print nothing.
