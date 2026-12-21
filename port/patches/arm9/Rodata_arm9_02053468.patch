@@ -1,0 +1,12 @@
+# bogus relocation: these sine-table entries (s16 pairs 0x0202 0x0208) look like an ov015 address, so the data unit names data_ov015_02080202; natively that becomes a host address that moves with the link's layout, and every cos/sin read of the entry (camera curves, NNS normalisation) gave layout-dependent values. The literal word, as in the ROM. Fix candidate for the fork.
+--- a/src/arm9/data/Rodata_arm9_02053468.c
++++ b/src/arm9/data/Rodata_arm9_02053468.c
+@@ -44,7 +44,7 @@
+     (void *)0x01E301DC,
+     (void *)0x01EF01E9,
+     (void *)0x01FC01F5,
+-    (void *)data_ov015_02080202,
++    (void *)0x02080202,
+     (void *)0x0215020E,
+     (void *)0x0221021B,
+     (void *)0x022D0227,

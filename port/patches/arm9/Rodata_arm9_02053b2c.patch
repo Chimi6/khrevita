@@ -1,0 +1,12 @@
+# bogus relocation: the sine table entry pair 0x020e 0x0208 looks like an ov015 address (data_ov015_0208020e); natively a host address that moves with the layout. The literal word, as in the ROM. Fix candidate for the fork.
+--- a/src/arm9/data/Rodata_arm9_02053b2c.c
++++ b/src/arm9/data/Rodata_arm9_02053b2c.c
+@@ -473,7 +473,7 @@
+     (void *)0x022D0234,
+     (void *)0x02210227,
+     (void *)0x0215021B,
+-    (void *)data_ov015_0208020e,
++    (void *)0x0208020E,
+     (void *)0x01FC0202,
+     (void *)0x01EF01F5,
+     (void *)0x01E301E9,
