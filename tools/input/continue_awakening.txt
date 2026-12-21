@@ -8,3 +8,13 @@
 2500-2700       UP          # walk to the door
 2720-2723       A           # Examine: the Keyblade opens it
 2800-6800/40    A           # Destiny Islands (title card ~3,600): Sora's lines, then the field (~6,500)
+#
+# Screenshot checkpoints for tools/playtest.py (docs/port/playtest.md); the game ignores them.
+# shot 1500 Title: CONTINUE
+# shot 1900 Load: slot 1 (Station of Awakening, LV 2)
+# shot 2050 Load: confirm Yes/No
+# shot 2400 At the save point after loading
+# shot 3000 The door opens
+# shot 3600 Destiny Islands title card
+# shot 4500 Destiny Islands: Sora's lines
+# shot 6600 Destiny Islands field: Go talk to everybody

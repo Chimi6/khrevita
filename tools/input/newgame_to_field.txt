@@ -5,3 +5,16 @@
 2600-7300/60    START       # skip the opening movie and the Disney Castle movies
 7400-14000/30   A           # advance the opening scene's dialogue
 # from about frame 8500 the first field runs (field HUD on the bottom screen)
+#
+# Screenshot checkpoints for tools/playtest.py (docs/port/playtest.md); the game ignores them.
+# shot 600 h.a.n.d. and MobiClip logos
+# shot 1450 Title screen: NEW GAME
+# shot 2200 Opening movie: Sora, subtitled
+# shot 3000 Disney Castle movie: the castle
+# shot 4000 Disney Castle movie: Jiminy Cricket
+# shot 5000 Disney Castle movie: the journal
+# shot 6000 Disney Castle movie: the data (red glyphs)
+# shot 7000 Disney Castle movie: Sora
+# shot 8000 First field: camera tutorial
+# shot 8600 First field: Station of Awakening, field HUD
+# shot 14900 First field: still standing, regression frame

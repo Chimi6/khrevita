@@ -29,3 +29,18 @@
 15060-15200     UP          # north to its end (-8.9, 1.0, -34.4)
 15210-15500     RIGHT       # east along the top corridor to its far end (12.4, 1.0, -35.2)
 15510-16200/12*4 A          # the Shadows that follow, beaten by ~16,200 at (11.7, 1.0, -36.1)
+#
+# Screenshot checkpoints for tools/playtest.py (docs/port/playtest.md); the game ignores them.
+# shot 1500 Title: CONTINUE
+# shot 2900 Second District, walking north
+# shot 3800 Huh? (trigger)
+# shot 5000 Huey: That's me!
+# shot 5960 A Large Body appears
+# shot 7000 Fighting the Large Body
+# shot 10280 The last wave beaten
+# shot 11000 Huey's event
+# shot 11400 Head to the alleyway
+# shot 12800 The Alleyway
+# shot 13530 I'm right here!
+# shot 15500 The Alleyway: Shadows
+# shot 16200 Find Dewey and Louie

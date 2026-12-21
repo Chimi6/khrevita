@@ -28,3 +28,20 @@
 #                           #   level tutorials, Blade Rush (~25,600), the last Shadow (~25,800), a level up and the
 #                           #   main menu tutorial (~26,400); the game then asks for the Level Up chip to be
 #                           #   installed from the main menu (START): see awakening.txt
+#
+# Screenshot checkpoints for tools/playtest.py (docs/port/playtest.md); the game ignores them.
+# shot 8600 Station of Awakening field
+# shot 9500 Centre event: Power sleeps within you
+# shot 10000 Sora close-up in the sword event
+# shot 12300 The shield event: The power of the guardian
+# shot 13500 Form confirmed: Sora close-up
+# shot 15000 Disney Castle scene: Mickey, Donald, Goofy and Jiminy
+# shot 18600 Rainbow stair on the platform
+# shot 19500 Sora searching: No sign of him
+# shot 20500 A Shadow appears: How did...?
+# shot 21200 First battle: Attack gauge, command deck
+# shot 22200 Tutorial text over the battle field
+# shot 24000 Combat: clock level tutorial
+# shot 25000 Combat: Blade Rush
+# shot 25800 Combat: the last Shadows
+# shot 26500 Main menu tutorial: install the Level Up chip

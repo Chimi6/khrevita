@@ -124,3 +124,23 @@
 92560-92563     B           # back to the slots,
 92640-92643     B           #   the save menu
 92720-92723     B           #   and the field (~92,800)
+#
+# Screenshot checkpoints for tools/playtest.py (docs/port/playtest.md); the game ignores them.
+# shot 6600 Destiny Islands field
+# shot 10800 Obtained HP +2: investigate the special block
+# shot 13400 Stat Matrix: HP +2 chip
+# shot 15750 The shack's deck
+# shot 18300 Enter this strange portal?
+# shot 19500 System sector, floor 1
+# shot 21000 System sector: link established
+# shot 24000 System sector, floor 2: prizes
+# shot 28000 System sector, floor 2: Shadows
+# shot 32600 The paopu islet
+# shot 35890 Tidus's battle
+# shot 42000 The Secret Place: the stranger
+# shot 55000 The Darkside: Storm-tossed Island
+# shot 80000 The Darkside: the finishing blows
+# shot 86000 Traverse Town: Cid
+# shot 89300 Traverse Town: First District
+# shot 92400 Save in the Second District
+# shot 92800 Traverse Town: Second District field
