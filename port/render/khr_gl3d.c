@@ -59,6 +59,9 @@ static const char *vertex_source =
     "    gl_Position = vec4(x * w, y * w, clamp(z, -1.0, 1.0) * w, w);\n"
     "}\n";
 
+/* Without branches on the uniforms: every case is computed and the one wanted picked by sel1/sel3
+ * (exact for 0/1 weights). SceShaccCg, the Vita's compiler behind vitaGL, stops with a "fatal
+ * internal error" on this shader written with if/else on the texture's values (docs/port/vita.md). */
 static const char *fragment_source =
     "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
     "precision highp float;\n"
@@ -72,57 +75,60 @@ static const char *fragment_source =
     "uniform float u_mode;\n" /* 0 modulate, 1 decal, 2 toon/highlight, 3 shadow */
     "uniform float u_highlight;\n"
     "uniform float u_alpharef;\n" /* a pixel of alpha <= this is not drawn */
-    "uniform vec4 u_fog;\n"       /* offset, step, on, alpha only */
-    "uniform vec4 u_fogcolor;\n"  /* 0-63 RGB, 0-31 alpha */
+    "uniform vec4 u_fog;\n" /* offset, step, on, alpha only */
+    "uniform vec4 u_fogcolor;\n" /* 0-63 RGB, 0-31 alpha */
     "varying vec4 v_col;\n"
     "varying vec2 v_st;\n"
     "varying float v_depth;\n"
-    "float six(float a5) { return a5 > 0.0 ? a5 * 2.0 + 1.0 : 0.0; }\n"
+    "float sel1(float a, float b, float k) { return a * (1.0 - k) + b * k; }\n"
+    "vec3 sel3(vec3 a, vec3 b, float k) { return a * (1.0 - k) + b * k; }\n"
+    "float six(float a5) { return (a5 * 2.0 + 1.0) * step(0.5, a5); }\n"
     "float density_at(float n) { return floor(texture2D(u_fogtab, vec2((n + 0.5) / 32.0, 0.5)).r * 255.0 + 0.5); }\n"
     "void main() {\n"
     "    vec3 v = clamp(floor(v_col.rgb + 0.5), 0.0, 63.0);\n"
     "    float av6 = six(floor(v_col.a + 0.5));\n"
-    "    vec3 t = vec3(63.0);\n"
-    "    float at5 = 31.0;\n"
-    "    if (u_textured > 0.5) {\n"
-    "        vec4 tx = texture2D(u_tex, v_st);\n"
-    "        t = floor(tx.rgb * 63.0 + 0.5);\n"
-    "        at5 = floor(tx.a * 31.0 + 0.5);\n"
-    "    }\n"
+    "    vec4 tx = texture2D(u_tex, v_st);\n"
+    "    float k_tex = step(0.5, u_textured);\n"
+    "    vec3 texel = sel3(vec3(63.0), floor(tx.rgb * 63.0 + 0.5), k_tex);\n"
+    "    float at5 = sel1(31.0, floor(tx.a * 31.0 + 0.5), k_tex);\n"
     "    float at6 = six(at5);\n"
-    "    vec3 c;\n"
-    "    float a6;\n"
-    "    if (u_mode > 0.5 && u_mode < 1.5 && u_textured > 0.5) {\n"
-    "        c = at5 < 0.5 ? v : at5 > 30.5 ? t : floor((t * at5 + v * (63.0 - at5)) / 64.0);\n"
-    "        a6 = av6;\n"
-    "    } else if (u_mode > 1.5 && u_mode < 2.5) {\n"
+    "    float k_decal = step(0.5, u_mode) * step(u_mode, 1.5) * k_tex;\n"
+    "    float k_toon = step(1.5, u_mode) * step(u_mode, 2.5);\n"
+    "    vec3 c_decal = floor((texel * at5 + v * (63.0 - at5)) / 64.0);\n"
+    "    c_decal = sel3(c_decal, v, 1.0 - step(0.5, at5));\n"
+    "    c_decal = sel3(c_decal, texel, step(30.5, at5));\n"
     /* toon: the texel times the table colour; highlight: the texel times the vertex colour, plus
      * the table colour (as DeSmuME; the Stat Matrix's CPU went black under a dark table colour) */
-    "        vec3 s = floor(texture2D(u_toon, vec2((floor(v.r / 2.0) + 0.5) / 32.0, 0.5)).rgb * 63.0 + 0.5);\n"
-    "        if (u_highlight > 0.5) c = min(floor(((t + 1.0) * (v + 1.0) - 1.0) / 64.0) + s, vec3(63.0));\n"
-    "        else c = floor(((t + 1.0) * (s + 1.0) - 1.0) / 64.0);\n"
-    "        a6 = floor(((at6 + 1.0) * (av6 + 1.0) - 1.0) / 64.0);\n"
-    "    } else {\n"
-    "        c = floor(((t + 1.0) * (v + 1.0) - 1.0) / 64.0);\n"
-    "        a6 = floor(((at6 + 1.0) * (av6 + 1.0) - 1.0) / 64.0);\n"
-    "    }\n"
+    "    vec3 tone = floor(texture2D(u_toon, vec2((floor(v.r / 2.0) + 0.5) / 32.0, 0.5)).rgb * 63.0 + 0.5);\n"
+    "    vec3 c_mod = floor(((texel + 1.0) * (v + 1.0) - 1.0) / 64.0);\n"
+    "    vec3 c_high = min(c_mod + tone, vec3(63.0));\n"
+    "    vec3 c_toon = floor(((texel + 1.0) * (tone + 1.0) - 1.0) / 64.0);\n"
+    "    vec3 c = sel3(c_mod, sel3(c_toon, c_high, step(0.5, u_highlight)), k_toon);\n"
+    "    c = sel3(c, c_decal, k_decal);\n"
+    "    float a6 = sel1(floor(((at6 + 1.0) * (av6 + 1.0) - 1.0) / 64.0), av6, k_decal);\n"
     "    float a = floor(a6 / 2.0);\n"
     "    if (a <= u_alpharef) discard;\n"
-    "    if (u_fog.z > 0.5) {\n"
-    "        float d = v_depth, density;\n"
-    "        if (u_fog.y <= 0.0 || d <= u_fog.x + u_fog.y) density = density_at(0.0);\n"
-    "        else if (d >= u_fog.x + u_fog.y * 32.0) density = density_at(31.0);\n"
-    "        else {\n"
-    "            float n = floor((d - u_fog.x) / u_fog.y) - 1.0;\n"
-    "            float d0 = density_at(n), d1 = density_at(n + 1.0);\n"
-    "            density = d0 + (d1 - d0) * (d - (u_fog.x + u_fog.y * (n + 1.0))) / u_fog.y;\n"
-    "        }\n"
-    "        if (density >= 127.0) density = 128.0;\n"
-    "        if (u_fog.w < 0.5) c = floor((u_fogcolor.rgb * density + c * (128.0 - density)) / 128.0);\n"
-    "        a = floor((u_fogcolor.a * density + a * (128.0 - density)) / 128.0);\n"
-    "    }\n"
+    "    float d = v_depth;\n"
+    "    float fy = max(u_fog.y, 1.0);\n"
+    "    float n = clamp(floor((d - u_fog.x) / fy) - 1.0, 0.0, 30.0);\n"
+    "    float d0 = density_at(n);\n"
+    "    float d1 = density_at(n + 1.0);\n"
+    "    float density = d0 + (d1 - d0) * (d - (u_fog.x + fy * (n + 1.0))) / fy;\n"
+    "    float k_low = max(step(u_fog.y, 0.0), step(d, u_fog.x + u_fog.y));\n"
+    "    float k_high = (1.0 - k_low) * step(u_fog.x + u_fog.y * 32.0, d);\n"
+    "    density = sel1(sel1(density, density_at(31.0), k_high), density_at(0.0), k_low);\n"
+    "    density = sel1(density, 128.0, step(127.0, density));\n"
+    "    float k_fog = step(0.5, u_fog.z);\n"
+    "    c = sel3(c, floor((u_fogcolor.rgb * density + c * (128.0 - density)) / 128.0), k_fog * (1.0 - step(0.5, u_fog.w)));\n"
+    "    a = sel1(a, floor((u_fogcolor.a * density + a * (128.0 - density)) / 128.0), k_fog);\n"
     "    gl_FragColor = vec4(c / 63.0 * (a / 31.0), a / 31.0);\n"
     "}\n";
+
+void khr_gl3d_sources(const char **vertex, const char **fragment)
+{
+    *vertex = vertex_source;
+    *fragment = fragment_source;
+}
 
 static int state; /* 0 not set up, 1 ready, -1 failed */
 static GLuint program, vbo, fbo, color_tex, depth_rb, toon_tex, fog_tex, white_tex;

@@ -21,6 +21,9 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
  * for a compositor that draws the 2D layers over it on the GPU. */
 unsigned int khr_gl3d_texture(int *width, int *height);
 
+/* The 3D program's GLSL sources (for a host's shader compiler checks). */
+void khr_gl3d_sources(const char **vertex, const char **fragment);
+
 /* Textures decoded and uploaded so far (for the tests and traces). */
 unsigned long khr_gl3d_uploads(void);
 
