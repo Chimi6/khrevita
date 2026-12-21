@@ -1,0 +1,47 @@
+# Destiny Islands from the save that awakening.txt writes (slot 1, at the Station of Awakening's
+# save point): continue_awakening.txt, then Selphie's blocks, Wakka's special block, the HP +2 chip,
+# "Track down Tidus!" and the walk to the Secret Place. Run with KHR_SAVE naming a copy of that save.
+# World positions in the comments are KHR_TRACE_PLAYER's (x, z). Format: docs/port/input_scripts.md.
+1700-1705       A           # title screen: CONTINUE (preselected when a save exists)
+2000-2003       A           # slot 1 ("Station of Awakening", LV 2): "Load the data in Slot 1?"
+2100-2103       LEFT        #   Yes
+2140-2143       A           # the save point, the door ahead (~2,350)
+2500-2700       UP          # walk to the door
+2720-2723       A           # Examine: the Keyblade opens it
+2800-6800/40    A           # Destiny Islands (title card ~3,600): Sora's lines, then the field (~6,500)
+6840-8240/40    A           # "The map" tutorial, Selphie: "could you do something about these blocks?",
+#                           #   the blox tutorial (~8,050), "Okay, deal!"; control at ~8,260 by (28, 8)
+8270-8300       RIGHT       # round Selphie (29, 8)
+8320-8380       UP          # to the five bug blox at (32-33, 6-9)
+8390-8600/12*4  A           # smash them (gone from the map by ~8,600)
+8640-8910       DOWN        # west along the beach: Wakka's event starts at (10, 6.6) (~8,920)
+8930-10130/40   A           # Wakka: the special block up there; the auto-jump tutorial; control ~10,160
+#                           #   at (-0.8, 1.0): "Investigate the special block!"
+10160-10180     RIGHT       # to z -0.7
+10190-10430     UP          # west to the pier: a ledge grab at (-15.3, -0.6), up on the pier (y 3)
+10450-10500     RIGHT       # onto the first stone block (y 4.5)
+10520-10680     DOWN        # block to block east to (-8.8, -4.1), beside the special block
+10700-10840/15*4 A          # three hits: "Obtained HP +2"; the blox types tutorial (~11,000)
+11040-11120/40  A           # the rare prize blox tutorial; "Report back to Wakka!"
+11160-11200     DOWN        # down from the blocks
+11220-11250     LEFT
+11280-11305     DOWN+LEFT   # to Wakka (-2, 1)
+11320-12360/40  A           # Wakka: "Install your new chip in the Stat Matrix!" (~12,400)
+12440-12443     START       # the main menu
+12640-12643     A           # the Stat Matrix (the CPU pulses, no longer black)
+13040-13163/60  RIGHT       # three slots right of the CPU: an empty one
+13220-13223     A           # the chip list (Level Up x0, HP +2 x1)
+13340-13343     DOWN        # HP +2
+13400-13403     A           # installed: HP 62 -> 64, "Learned Scan." (~13,500)
+13660-13663     A
+13740-13743     B           # the abilities list,
+13840-13843     B           #   the main menu
+13940-13943     B           #   and the field: "Report back to Wakka!"
+14040-14840/40  A           # Wakka: "Track down Tidus!" (~14,950)
+15100-15123     LEFT        # from (-0.8, 1.0) to (-0.8, 2.6)
+15124-15318     UP          # west to (-20, 2.7)
+15319-15558     RIGHT       # north up the cliff path, over the pier, to (-20, -12.5)
+15559-15653     UP
+15654-15773     RIGHT       # east along the ridge to (-7, -13)
+15774-15931     UP+RIGHT    # north-east to the path's end (1.7, -25)
+15932-16033     UP          # into the Secret Place (~16,020): Sora walks in
