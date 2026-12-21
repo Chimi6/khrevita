@@ -95,6 +95,10 @@ int khr_g3d_param_count(unsigned command);
 /* One command with its parameters, run at once. */
 void khr_g3d_command(unsigned command, const uint32_t *params);
 
+/* When set, called with every command before it runs (debugging: KHR_TRACE_GX). `swaps` is the
+ * number of SwapBuffers before it. */
+extern void (*khr_g3d_trace)(unsigned command, const uint32_t *params, int count, uint32_t swaps);
+
 /* Words as GXFIFO takes them: a word of up to four packed command numbers, then their parameters in
  * order. A packed command's parameters may come in later calls (the decoding carries over). */
 void khr_g3d_words(const uint32_t *words, uint32_t count);

@@ -25,6 +25,8 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <execinfo.h>
 #include <string.h>
 
 #include "../gfx/g3d.h"
@@ -40,10 +42,31 @@ static int narmed, fresh; /* armed[fresh..] were handed out since the last deliv
 static uint32_t gxstat_stored;
 static unsigned long missed;
 
+/* KHR_TRACE_GX=N: every command of list N (the N-th SwapBuffers' list) on stderr. */
+static uint32_t trace_list;
+
+static void trace(unsigned command, const uint32_t *params, int count, uint32_t swaps)
+{
+    int i;
+    if (swaps + 1 != trace_list)
+        return;
+    fprintf(stderr, "gx %02x", command);
+    for (i = 0; i < count; i++)
+        fprintf(stderr, " %08x", params[i]);
+    fputc('\n', stderr);
+    if (getenv("KHR_TRACE_GX_BT") && command == strtoul(getenv("KHR_TRACE_GX_BT"), NULL, 16)) {
+        void *bt[12];
+        backtrace_symbols_fd(bt, backtrace(bt, 12), 2);
+    }
+}
+
 static void init(void)
 {
     uint32_t off;
+    const char *env = getenv("KHR_TRACE_GX");
     ready = 1;
+    if (env && (trace_list = (uint32_t)strtoul(env, NULL, 0)))
+        khr_g3d_trace = trace;
     for (off = 0x400; off < 0x600; off += 4)
         IO32(off) = MARK;
     khr_g3d_reset();

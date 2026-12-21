@@ -198,6 +198,30 @@ static void build_pages(void)
                 pages.page[area][p] = khr_hw_vram + direct[area] + p * KHR_VRAM_PAGE;
 }
 
+/* KHR_DUMP_POLYS=1: beside each dumped frame, the 3D list shown as text (polygons, vertices). */
+static void dump_polys(void)
+{
+    char path[320];
+    FILE *f;
+    const KhrG3dList *l = khr_g3d_shown();
+    int i, j;
+    snprintf(path, sizeof path, "%s/polys_%05lu.txt", dump_dir, frame_no);
+    if (!l || !(f = fopen(path, "w")))
+        return;
+    fprintf(f, "list %u: %d polys %d verts swap %x\n", l->serial, l->npolys, l->nverts, l->swap_params);
+    for (i = 0; i < l->npolys; i++) {
+        const KhrG3dPolygon *p = &l->polys[i];
+        fprintf(f, "poly %d attr %08x tex %08x pltt %04x n %d%s\n", i, p->attr, p->tex, p->pltt,
+                p->count, p->flags & KHR_G3D_BEYOND_DS ? " beyond" : "");
+        for (j = 0; j < p->count; j++) {
+            const KhrG3dVertex *v = &l->verts[p->first + j];
+            fprintf(f, "  %7.2f %7.2f z %6.3f w %8.1f rgb %2.0f %2.0f %2.0f st %7.1f %7.1f\n", v->x,
+                    v->y, v->z, v->w, v->r, v->g, v->b, v->s, v->t);
+        }
+    }
+    fclose(f);
+}
+
 static void dump(void)
 {
     char path[320];
@@ -217,6 +241,8 @@ static void dump(void)
     }
     fclose(f);
     fprintf(stderr, "khrevita: wrote %s\n", path);
+    if (getenv("KHR_DUMP_POLYS"))
+        dump_polys();
 }
 
 void khr_display_vblank(void)

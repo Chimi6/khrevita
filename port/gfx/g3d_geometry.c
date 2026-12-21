@@ -958,10 +958,14 @@ void khr_g3d_set_widen(float k)
 
 /* --- Commands ----------------------------------------------------------------- */
 
+void (*khr_g3d_trace)(unsigned command, const uint32_t *params, int count, uint32_t swaps);
+
 void khr_g3d_command(unsigned cmd, const uint32_t *p)
 {
     Mtx m;
     int i, r, c;
+    if (khr_g3d_trace)
+        khr_g3d_trace(cmd, p, valid_command(cmd) ? param_count[cmd] : 0, swaps);
     switch (cmd) {
     case 0x10: g.mode = p[0] & 3; break;
     case 0x11: stack_push(); break;
