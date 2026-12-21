@@ -139,33 +139,6 @@ then ask the user what to start.
   `tools/input/traverse.txt` (from that save): Huey, the Shadow and Large Body waves (circling while
   attacking), "Head to the alleyway!", the Alleyway to the far end of its top corridor (~16,200, "Find
   Dewey and Louie!"). Two layouts give the same frames and saves.
-- Vita spike (branch `vita-spike`, `docs/port/vita.md`): `tools/vita.sh build` makes
-  `build/vita/khrevita.vpk` with VitaSDK in podman (vitaGL, ARMv7 context switch, DS division by
-  zero); `tools/vita_deploy.py` installs, launches and fetches the log over vitacompanion. ARM:
-  64-bit members 4-aligned by the redirect pass, `-fno-short-enums`, `-fpcc-struct-return`; the
-  struct layout matches Linux (DWARF, 13,386 types); bit 31 file-id tests patched
-  (`khr_is_file_id`); link aliases kept section-relative. On the device it reaches the game's
-  `OS_Init`/`CARD_Init`; no frame shown or measured yet (`KHR_PROF`). armhf Linux under qemu-user
-  (`tools/arm.sh`, `docs/port/arm.md`): the Vita's flags, context switch and addresses on the PC;
-  `awakening.txt` gives the x86 build's frames after fixes (the port's OSAlarm layout, the Newton
-  solver's float calls, five more bit-31 tests, 64-bit division by zero, an x86-only unsequenced
-  argument, x86 now on SSE); `islands.txt` parts in Tidus's battle (frame 34,166, open). Context stacks are checked (red zones, guard,
-  `khr_host_fatal`) and the Vita's pool comes from the runtime thread's real bounds. On the device (2026-12-21): the Vita no longer
-  goes down (vitaGL now gets an explicit memory budget instead of nearly all memory); staged runs
-  (`stage.txt`, sceIo crumbs, `tools/vita_probe/`) pass and the game reaches the title screen
-  (fast clock: frames match Linux) at 6.5 fps, 2D software composition ~115 ms of ~154 ms per frame;
-  the 3D fragment shader is branch-free for the Vita's shader compiler; GPU 2D composition is next.
-- GPU 2D, one screen, 60 fps (branch `vita-spike`, `docs/port/render.md` "2D on the GPU", `docs/port/layouts.md`):
-  the 2D engines are composed with GL ES 2 (`render/khr_gl2d.c`: VRAM/palettes as a texture sent by changed
-  pages, BG layers by one program per kind into an atlas, OBJ quads, one composition program with windows,
-  blending and brightness; the 3D's own texture as BG0, no read-back); `KHR_RENDER2D=check` against the
-  software reference: 0 pixels differ in 25,150 engine frames of the scripts and in all 197 play-test shots.
-  One-screen 960x544 presentation from `layouts/` (field: upper screen widescreen through the game's camera
-  aspect, map overlay; menus side by side; stacked by hand), scene rules from KH Melon Mix's state bytes,
-  touch mapped through the layout (not yet given to the game). 3D at 60 fps by interpolating the last two
-  lists (`gfx/g3d_interp.c`, khdays-port). Dumps and play tests save the one-screen view (`_one`);
-  `tools/vita_gallery.py` builds a self-contained gallery of the Vita's dumps. Compiled programs are cached on
-  the Vita's card (`render/khr_glcache.c`). Vita: see `docs/port/vita.md` Measurements.
 - Play tests and gallery (branch `gallery`, `docs/port/playtest.md`): `python3 tools/playtest.py --rom <rom>` runs the
   input script chain, dumps the `# shot` checkpoints (85) and writes `docs/generated/playtest/latest/index.html`, a
   click-through screenshot gallery (OK/Problem marks, diff vs the previous run, optional build A and 3D check), and
@@ -205,13 +178,32 @@ then ask the user what to start.
   (bonus bytes named as ov001/ov015 addresses: tile counts from pointer bytes, layout-dependent), and the link sizes a ROM-filled
   data stub past a bogus DS symbol inside a pointer word (ov001's controller state table). A shift-trapping build
   (`-fsanitize=shift-exponent -fsanitize-trap=shift-exponent`) runs the chain clean. 217 play-test shots, the same in two layouts.
+- The Vita build, armhf and one screen (branch `vita-spike`, merged into main on branch `unify`; `docs/port/vita.md`,
+  `docs/port/arm.md`, `docs/port/layouts.md`, `docs/port/render.md` "2D on the GPU"): `tools/vita.sh build` makes
+  `build/vita/khrevita.vpk` with VitaSDK in podman (vitaGL with an explicit memory budget, ARMv7 context switch, DS division,
+  context stacks carved from the runtime thread's stack and checked for overruns); `tools/vita_deploy.py` installs, launches
+  and fetches logs over vitacompanion. ARM layout: 64-bit members 4-aligned by the redirect pass, `-fno-short-enums`,
+  `-fpcc-struct-return`, bit-31 file-id tests through `khr_is_file_id`, section-relative link aliases. `tools/arm.sh` builds
+  and tests an armhf Linux build under qemu-user with the Vita's flags (`awakening.txt` matches x86; `islands.txt` parts in
+  Tidus's battle, open). x86 now builds with SSE arithmetic and has fixes found on ARM (the OSAlarm layout, the Newton solver's
+  float calls, an unsequenced argument in `DrawRotatedImageQuad`). The 2D engines are composed with GL ES 2
+  (`render/khr_gl2d.c`, `KHR_RENDER2D=gpu|soft|check`; 0 pixels differ from the software reference in every play-test shot);
+  one-screen 960x544 presentation from `layouts/` chosen per scene (field: the upper screen widescreen through the game's
+  camera aspect, never in headless runs; menus side by side), touch mapped through the layout (not yet given to the game);
+  3D at 60 fps by interpolating the last two lists (`KHR_INTERP`, `gfx/g3d_interp.c`); compiled programs cached on the card.
+  On the device: logos and title at 27-40 fps, fields ~18 fps (Measurements in `docs/port/vita.md`).
+- One codebase (branch `unify`): main and `vita-spike` merged; the SSE x86 build changed the fights, and every script still
+  reaches its end and saves except where re-walked: `traverse3.txt`'s blox tower now falls at ~23,500 (was ~14,800), so the
+  script attacks to 27,000, walks from the room's east corner and saves at ~33,040; `islands.txt`'s Darkside fight plays
+  differently but ends as before (other prizes: 730 munny at its save, was 824). Linux, armhf (qemu) and Vita builds, tool
+  tests and g3d_test pass; 219 play-test shots, each with its one-screen view, the same in two layouts with the same saves; `KHR_RENDER2D=check` 0 of 438 engine frames differ.
 - Next: the backdoor sector of `traverse7.txt` (group 1 on the first room's y 3 level, the bug baddies, the other rooms of the
   board; save after it), then Louie and the rest of Traverse Town. Send the decomp fixes in `docs/tech_debt.md` to the fork
   (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name
   among them). The Avatar Sector (100 floors): `SetupStageParams_020bdf10` handles stage 0x1a by level (every tenth from the
   stage table, the rest random layouts from session data), likely it; its boards use the ov024 fill fixed here; not reached
-  yet. Also: touch input (not needed yet), GPU composition of 2D over a scaled 3D, 60 fps interpolation, real sound, overlay
-  `.sinit`, the Vita's struct alignment.
+  yet. Also: touch input given to the game, real sound, overlay `.sinit`. Vita: the GPU cost of the 2D,
+  VRAM page tracking, the interpolation's CPU cost, the real-clock boot (`docs/port/vita.md` Status).
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from
@@ -234,7 +226,7 @@ then ask the user what to start.
 ## Layout
 - `external/kh-recoded-decomp/`: decomp submodule (the user's fork).
 - `tools/`: build generation and helper scripts. `port/`: the runtime (hal,
-  runtime, gpu, render, sound, host/sdl2, later host/vita). `layouts/`:
+  runtime, gpu, render, sound, host/sdl2, host/linux, host/arm, host/vita). `layouts/`:
   one-screen layout files.
 - `docs/`: `port/` (build, memory model, boot log, hooks), `tech_debt.md`,
   `future_features.md`, `references.md`, `superpowers/` (design and plans).

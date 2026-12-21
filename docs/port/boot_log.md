@@ -3,6 +3,28 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-21: one codebase, main and the Vita spike merged (branch unify, decomp us-abi 8e842b87d)
+
+`vita-spike` (the Vita and armhf builds, GPU 2D composition, one-screen layouts, widescreen, 60 fps interpolation, and x86
+changes: SSE arithmetic, the Newton solver's float calls, the `DrawRotatedImageQuad` argument order) merged into main. The
+only conflict was in `docs/tech_debt.md` (both entries kept); the code merged cleanly, main's banded GL quads, link stub
+sizing, stage-table and shift patches included. Linux (`build/linux`, `build/linux-a`), armhf under qemu (`tools/arm.sh build`
+and `test`) and the Vita (`tools/vita.sh build`) build; tool tests and `g3d_test` (57 of 57, also under qemu) pass.
+
+The SSE build plays fights differently. Every script still reaches its end and saves but one:
+- `islands.txt`: the Darkside fight (~54,000-87,000) goes otherwise and is still won; the save in the Second District has
+  other prizes (730 munny, was 824). `traverse.txt` and `traverse2.txt` are unchanged in play.
+- `traverse3.txt`: the blox tower now falls at ~23,500 (was ~14,800), so the old script left the sector mid-fight and saved
+  nothing (and the scripts after it ran from the wrong save). Re-walked: circling and attacking to 27,000 (margin), then UP+LEFT
+  into the room's east corner (23.2, 0, 5.4), wherever the fight left Sora, and from there west and north to the terminal's
+  platform; Dewey's event ends at ~31,120 (the A presses stop at 31,080 so that none fall in the field) and the walk to the
+  save point starts at 31,500 (save ~33,040).
+- `traverse4.txt` to `traverse7.txt` run unchanged from the new save and give the same pictures at their ends as before.
+
+219 play-test shots, all with their one-screen views; `build/linux-a` gives the same pictures at all of them and the same
+save after every script. `KHR_RENDER2D=check`: 0 of 438 engine frames differ; `KHR_RENDER3D=check` as before the merge (e.g.
+`traverse5` worst 3,373 pixels by more than 4 steps).
+
 ## 2026-12-21: the Third District's second wave, the stranger and the new backdoor's board (branch traverse6, decomp us-abi 8e842b87d)
 
 Run: the chain to `traverse5.txt`, then with a copy of its save `KHR_INPUT=@tools/input/traverse6.txt` (now saves in the

@@ -64,7 +64,8 @@ Shortcuts taken and things left open, newest first.
     to `awakening.txt`'s end and `islands.txt`'s 51,000 but for those pixels; from 54,000 (the Darkside)
     to 87,000 the fight plays differently (SSE floats and the Newton solver's now-real roots in the
     collision code), and the script still reaches Traverse Town (89,500: 158 pixels apart). Scripts
-    walked on main may need a re-check once this branch is merged.
+    walked on main may need a re-check once this branch is merged. (Merged on branch `unify`: only
+    `traverse3.txt`'s blox tower fight needed a re-walk, `docs/port/boot_log.md`.)
 
 - Traverse Town (branch traverse, decomp us-abi 8e842b87d, `docs/port/boot_log.md` stop 94):
   - Decomp fixes to send to the fork and upstream:

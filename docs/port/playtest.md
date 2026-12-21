@@ -7,7 +7,7 @@ so broken graphics are easy to spot. Screenshots are game data: the output is un
 
 ## Run
 
-    python3 tools/playtest.py --rom "<rom.nds>"        # all scripts, about 120 s, 217 shots
+    python3 tools/playtest.py --rom "<rom.nds>"        # all scripts, about 120 s, 219 shots
 
 The script calls the game through `tools/container.sh run` (the binary is `build/linux/khrevita`;
 build it first, `docs/port/build.md`). The ROM defaults to `$KHR_ROM` or the `.nds` beside the repository.
