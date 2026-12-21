@@ -242,8 +242,7 @@ def map_objects(objects: list[str], sources: set[str]) -> dict[str, str]:
 def host_symbols(libraries: list[Path]) -> set[str]:
     names = set(RESERVED_HOST)
     for lib in libraries:
-        syms = elf32.read(Path(lib).read_bytes(), elf32.SHT_DYNSYM)
-        names.update(syms.defined)
+        names.update(elf32.library_symbols(Path(lib).read_bytes()))
     return names
 
 

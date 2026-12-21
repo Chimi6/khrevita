@@ -315,3 +315,11 @@ def test_relocation_overrules_a_bound_name_another_overlay_defines():
     objs["c.c"] = obj(["Caller_02200000"], ["Rov002_02100000"], ["Rov002_02100000"])
     res = link.resolve(mods, units, objs, set())
     assert res.renames["c.c"] == {"Rov002_02100000": "Rov003_02100000"}
+
+def test_library_symbols_reads_static_archives():
+    from tools.gen import elf32
+    # an archive with a symbol table member and no ELF members: no names, no error
+    body = b"\0\0\0\0"
+    header = b"/".ljust(16) + b"0".ljust(12) + b"0".ljust(6) + b"0".ljust(6) + b"644".ljust(8) \
+        + str(len(body)).encode().ljust(10) + b"`\n"
+    assert elf32.library_symbols(b"!<arch>\n" + header + body) == set()
