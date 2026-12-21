@@ -1,0 +1,10 @@
+# Continue from the save that awakening.txt writes (slot 1, at the Station of Awakening's save
+# point) to Destiny Islands. Run with KHR_SAVE naming a copy of that save file.
+# Format: docs/port/input_scripts.md.
+1700-1705       A           # title screen: CONTINUE (preselected when a save exists)
+2000-2003       A           # slot 1 ("Station of Awakening", LV 2): "Load the data in Slot 1?"
+2100-2103       LEFT        #   Yes
+2140-2143       A           # the save point, the door ahead (~2,350)
+2500-2700       UP          # walk to the door
+2720-2723       A           # Examine: the Keyblade opens it
+2800-6800/40    A           # Destiny Islands (title card ~3,600): Sora's lines, then the field (~6,500)

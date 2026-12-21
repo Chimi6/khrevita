@@ -27,4 +27,4 @@
 22720-26600/40  A           # the prizes tutorial, more waves of Shadows, the command deck, stat matrix and clock
 #                           #   level tutorials, Blade Rush (~25,600), the last Shadow (~25,800), a level up and the
 #                           #   main menu tutorial (~26,400); the game then asks for the Level Up chip to be
-#                           #   installed from the main menu (START): not scripted yet
+#                           #   installed from the main menu (START): see awakening.txt
