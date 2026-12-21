@@ -3,7 +3,8 @@
 # "Track down Tidus!", the stranger at the seaside shack's invisible door, the system sector behind
 # it (two floors, the rewards screen), the bridge it brings back, Tidus on the paopu islet and his
 # battle, the stranger in the Secret Place, the keyhole, the Darkside on the Storm-tossed Island and
-# Traverse Town's First District (~89,500). Run with KHR_SAVE naming a copy of that save.
+# Traverse Town's First District (~89,500), the walk to the Second District and a save there in slot 1
+# (~92,500; traverse.txt continues from it). Run with KHR_SAVE naming a copy of that save.
 # World positions in the comments are KHR_TRACE_PLAYER's (x, y, z). Format: docs/port/input_scripts.md.
 1700-1705       A           # title screen: CONTINUE (preselected when a save exists)
 2000-2003       A           # slot 1 ("Station of Awakening", LV 2): "Load the data in Slot 1?"
@@ -107,3 +108,21 @@
 #                           #   twice, ~74,700 and ~77,300, and is won at ~80,240), Disney Castle, the
 #                           #   Traverse Town title card and its First District with Cid: "Search the
 #                           #   Second District for the triplets!" (~89,500)
+89650-89690     RIGHT       # Traverse Town, First District, from Cid's shop door (2.5, 2.4, -4.8): east
+89700-89760     UP          #   north to (5.9, 2.4, -7.7), against the wall
+89770-89773     RIGHT       #   face the bug blox east (7.2, 2.4, -7.5)
+89780-90180/20  A           #   and smash it (the combo carries Sora east to 14.7)
+90200-90400     UP          # north up the stairs to the upper level (14.7, 4.8, -24.8)
+90410-90440     DOWN        #   a step back south (a lamp stands at x 7 by the north wall)
+90450-90620     LEFT        #   west to (-1.6, 6.4, -23.1)
+90630-90800     UP          #   north through the door to the Second District (~90,800)
+91000-91036     RIGHT       # the Second District (-9.1, 3.0, 31.0): east onto the save point (-5.5, 30.5)
+91160-91163     A           # Save Menu; "The Avatar Menu" tutorial
+91400-91403     A
+91850-91853     A           # Save
+92200-92203     A           #   slot 1: "Overwrite data in Slot 1?"
+92450-92453     LEFT        #   Yes
+92500-92503     A           #   "Save complete." (slot 1: Traverse Town: Second District; traverse.txt starts here)
+92800-92803     B           # back to the slots,
+92880-92883     B           #   the save menu
+92960-92963     B           #   and the field (~93,100)
