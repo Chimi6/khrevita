@@ -1,0 +1,107 @@
+# The backdoor from the save that traverse4.txt writes (slot 1, the First District's save point (-8.0, 0.1, 0.5),
+# "Find the backdoor!"): up to the terrace's door (a strange portal, scene object type 3 at (0.0, 7.4, -18.7)),
+# its system sector: floor 1 (bounce blox, a bug baddie on top), floor 2 (ghost blox staircases, a bug baddie on
+# top), and floor 3 ("0/9", rings at y 6, a platform at y 9 and a level at y 12 with the terminal) as far as its
+# third spawn group (~11,900, "3/9"). Not finished: no save at its end yet. Run with KHR_SAVE naming a copy of the
+# save. Positions are KHR_TRACE_PLAYER's (x, y, z). Format: docs/port/input_scripts.md.
+1700-1705       A           # title screen: CONTINUE
+2000-2003       A           # slot 1 ("Traverse Town: First District")
+2100-2103       LEFT        #   Yes
+2140-2143       A           # the save point (-7.6, 0.0, 1.3); UP walks -z
+2400-2482       RIGHT       # east to the steps (-0.1, 0.9, 1.3)
+2492-2552       UP          # north up the steps to the plaza
+2562-2662       RIGHT       # east to x 9.3
+2672-2860       UP          # north up the stairs to the y 5 level (9.3, 4.8, -21.6)
+2870-2970       LEFT        # west onto the terrace
+2980-3025       DOWN        # south to its door (0.2, 6.4, -19.3): Examine
+3070-3193/30    A           # "Jackpot!"
+3390-3393       UP          # "Enter this strange portal to investigate?" Yes
+3410-3413       A
+3830-4130/30    A           # system sector, floor 1 of 3 (~3,650, (1.5, 0, -1.5)): the Bounce Blox tutorial
+4150-5000/12*4  A           # Shadows (spawn group at (-2.9, 1, 3.3)): attacking in place wins (~4,900)
+5010-5038       LEFT        # (UP walks +z) east (+x) to (3.6, 0, 5.3)
+5048-5092       UP          # north to z 8.0
+5100-5150       DOWN        # south onto the bounce blox (top ~1.7 at z 5)
+5122-5135       B
+5150-5170       B           # jump as it bounces: up to the y 7 platform's edge (ledge grab at (2.0, 5.7, 4.4); UP walks -x)
+5160-5200       RIGHT
+5220-5260       UP          # climb up (0.2, 7.0, 4.4)
+5310-5322       UP          # west
+5335-5440       RIGHT       # (-z) onto the next bounce blox (top 8.5 at z 0..1)
+5345-5357       B
+5365-5385       B           # bounce to the top's edge (ledge grab at (-0.5, 13.2, -1.0); UP walks -z)
+5460-5490       UP          # climb up (-0.5, 14.5, -2.2)
+5500-5860/12*4  A           # the bug baddie (a Shadow): "Link established!" (~5,850)
+5880-5935       RIGHT       # east
+5945-6150       DOWN        # (+z) off the top, down to the terminal's platform (0.3, 1.0, 8.3)
+6165-6177       RIGHT
+6190-6192       UP          # face the terminal (1.5, 1.0, 7.5)
+6215-6218       A           # Examine: "Exit this floor?"
+6320-6323       UP          #   Yes
+6340-6343       A
+6620-6650/30    A           # floor 2 (~6,600, (-1.5, 2.0, 1.5)): the Ghost Blox tutorial
+6680-6700       UP          # north (-z)
+6700-7380/12*4  A           # Shadows and a Soldier (spawn group at (-0.8, 1, -3.8)), attacking in place (~7,360)
+7390-7398       UP          # to (-0.3, 1.0, -0.9)
+7405-7470       RIGHT       # east (+x) and jump at the y 3 ledge: grab (2.5, 1.7, -0.9); UP walks +x
+7432-7444       B
+7495-7512       UP          # climb up (3.9, 3.0, -0.9)
+7545-7558       UP          # ghost blox staircase (each shows 180 of 360 frames, a quarter cycle apart): onto the
+7545-7555       B           #   first (top 4.5, x 5.2) when it is solid
+7655-7658       DOWN        # the second (top 6, x 3.8): a 20-frame B, a short push
+7655-7675       B
+7745-7748       DOWN        # the third (top 7.5, x 2.2)
+7745-7765       B
+7835-7843       DOWN        # the fourth (top 9, x 0.8)
+7835-7855       B
+7925-7932       DOWN        # the walkway (top 10.5, (-0.1, 10.5, -0.9))
+7925-7945       B
+8150-8170       DOWN        # west (-x) along it to x -1.6
+8240-8252       RIGHT       # (+z) up three more ghost blox (tops 12, 13.5, 15) while they show
+8240-8260       B
+8300-8312       RIGHT
+8300-8320       B
+8360-8372       RIGHT
+8360-8380       B
+8400-8470       UP          # (+x) across the y 15 bridge of ghost blox to the top (4.2, 15.0, 3.5)
+8480-8870/12*4  A           # the bug baddie (~8,860)
+8900-8912       LEFT        # (-z)
+8920-8960       DOWN        # west (-x) off the top, down to the terminal (1.5, 3.0, 0.6)
+9160-9163       A           # Examine: "Exit this floor?"
+9265-9268       UP          #   Yes
+9285-9288       A
+9700-10380/12*4 A           # floor 3 (~9,700, (0.2, 0, 5.5)), "0/9": Shadows (spawn group at the centre), attacking in place (~10,350)
+10420-10595     LEFT        # west (-x) to the row of blox at x -8.2 (bounce blox)
+10520-10532     B
+10548-10568     B           # bounce up onto the west ring (y 6) (-10.2, 6.0, 3.3)
+10630-10640     UP
+10660-10760     DOWN        # south (+z) along the ring
+10770-11310/12*4 A          # Shadows (spawn group at (-9, 6, 13.5)), attacking in place (~11,300)
+11330-11535     RIGHT       # east along the south ring
+11545-11590     UP
+11600-11630     RIGHT
+11640-11910/12*4 A          # Shadows (spawn group at (13.5, 6, 9)) (~11,900): "3/9"
+#
+# Screenshot checkpoints for tools/playtest.py (docs/port/playtest.md); the game ignores them.
+# shot 2400 The First District's save point (continued)
+# shot 3060 The backdoor: Examine
+# shot 3390 Enter this strange portal?
+# shot 3800 System sector, floor 1
+# shot 4300 Floor 1: Shadows
+# shot 5250 Floor 1: the y 7 platform
+# shot 5500 Floor 1: the top
+# shot 5900 Floor 1: Link established!
+# shot 6300 Floor 1: Exit this floor?
+# shot 6640 Floor 2: Ghost Blox
+# shot 7100 Floor 2: Shadows and a Soldier
+# shot 7560 Floor 2: the first ghost blox
+# shot 7800 Floor 2: the ghost staircase
+# shot 8400 Floor 2: the bridge
+# shot 8700 Floor 2: the top
+# shot 9150 Floor 2: the terminal
+# shot 9750 Floor 3
+# shot 10000 Floor 3: Shadows
+# shot 10580 Floor 3: bounce to the ring
+# shot 11000 Floor 3: the west ring
+# shot 11750 Floor 3: the south ring
+# shot 11950 Floor 3: 3/9
