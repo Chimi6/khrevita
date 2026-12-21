@@ -1,7 +1,7 @@
 # rvalue-address: mwcc lets code take the address of a returned struct (`&F(...)`); GCC does not. Use a one-element compound literal holding the result, which lives to the end of the enclosing block.
 --- a/src/arm9/spatial_queries/TestBoxAgainstCylinder_0203b704.c
 +++ b/src/arm9/spatial_queries/TestBoxAgainstCylinder_0203b704.c
-@@ -304,8 +304,8 @@
+@@ -328,8 +328,8 @@
                  VecFx32 edgeDirection = GetEdgeDirection(box, axisA, axisB, edge);
                  VecFx32 edgeOffset = GetEdgeOffset(box, axisA, axisB, edge);
                  VecFx32 edgePoint = AddVec(&box->center, &edgeOffset);
