@@ -94,7 +94,9 @@ void khr_trace_player(void)
          * for working out a room's levels when writing a walk. KHR_PROBE_BOX=x0,x1,z0,z1 sets the
          * grid in world units instead; KHR_PROBE_Y=<y> starts every ray at that height (y + 13 by
          * default), to see a level more than 14 units below the player; KHR_PROBE_REPEAT=1 probes at every
-         * traced frame from that one on (blox that come and go: ghost blox). */
+         * traced frame from that one on (blox that come and go: ghost blox). KHR_PROBE_Y may list start heights
+         * (a,b,...: one grid each) and KHR_PROBE_STEP sets the grid step in units (0.5: half units); the lines then
+         * read FLR <x> <z> <floor y> <frame> <start y> (tools/levelmap.py draws them). */
         static long probe = -2;
         if (probe == -2) {
             const char *env = getenv("KHR_PROBE_FLOOR");
@@ -102,21 +104,44 @@ void khr_trace_player(void)
         }
         if (probe >= 0 && khr_frame_number() >= (unsigned long)probe) {
             extern int QueryStageFloor_020983a0(int *position, int *floorPoint);
-            int px = pos[0] >> 12, pz = pos[2] >> 12, x, z;
+            int px = pos[0] >> 12, pz = pos[2] >> 12, x, z, n;
             int x0 = px - 16, x1 = px + 20, z0 = pz - 70, z1 = pz + 10;
             const char *box = getenv("KHR_PROBE_BOX");
             const char *top = getenv("KHR_PROBE_Y");
-            int y0 = top ? (int)(atof(top) * 4096) : pos[1] + (13 << 12);
+            const char *st = getenv("KHR_PROBE_STEP");
+            int step = st ? (int)(atof(st) * 4096) : 4096;
+            if (step < 256)
+                step = 4096;
             if (!getenv("KHR_PROBE_REPEAT"))
                 probe = -1;
             if (box)
                 sscanf(box, "%d,%d,%d,%d", &x0, &x1, &z0, &z1);
-            for (z = z0; z <= z1; z++)
-                for (x = x0; x <= x1; x++) {
-                    int p[3] = {x << 12, y0, z << 12}, f[3] = {0, 0, 0};
-                    int ok = QueryStageFloor_020983a0(p, f);
-                    fprintf(stderr, "FLR %d %d %.1f %lu\n", x, z, ok ? f[1] / 4096.0 : -1.0, khr_frame_number());
+            /* KHR_PROBE_Y may list several start heights (a,b,c): one grid each; the line then ends with the start */
+            for (n = 0; n < 16; n++) {
+                int y0 = pos[1] + (13 << 12);
+                if (top) {
+                    const char *t = top;
+                    int k;
+                    for (k = 0; k < n && t; k++)
+                        t = (t = __builtin_strchr(t, ',')) ? t + 1 : NULL;
+                    if (!t)
+                        break;
+                    y0 = (int)(atof(t) * 4096);
+                } else if (n) {
+                    break;
                 }
+                for (z = z0 << 12; z <= z1 << 12; z += step)
+                    for (x = x0 << 12; x <= x1 << 12; x += step) {
+                        int p[3] = {x, y0, z}, f[3] = {0, 0, 0};
+                        int ok = QueryStageFloor_020983a0(p, f);
+                        if (step == 4096 && !top)
+                            fprintf(stderr, "FLR %d %d %.1f %lu\n", x >> 12, z >> 12, ok ? f[1] / 4096.0 : -1.0,
+                                    khr_frame_number());
+                        else
+                            fprintf(stderr, "FLR %g %g %.2f %lu %g\n", x / 4096.0, z / 4096.0,
+                                    ok ? f[1] / 4096.0 : -1.0, khr_frame_number(), y0 / 4096.0);
+                    }
+            }
         }
     }
     extern unsigned char *g_stageManager_020a0508;
