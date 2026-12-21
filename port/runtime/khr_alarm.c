@@ -17,8 +17,10 @@ struct OSAlarm {
     void (*handler)(void *);
     void *arg;
     unsigned int tag;
-    OSTick fire; /* +0x0c: 4-aligned, as mwcc (ATPCS) and i386 lay it out */
+    khr_u64_a4 fire; /* +0x0c: 4-aligned, as mwcc (ATPCS) and i386 lay it out; the ARM EABI would put a
+                      * plain u64 at +0x10 (the Vita and armhf read the wrong words: docs/port/arm.md) */
 };
+_Static_assert(__builtin_offsetof(struct OSAlarm, fire) == 0x0c, "OSAlarm.fire must be at +0x0c");
 
 extern OSTick OS_GetTick_02003fd4(void);
 extern OSTick OS_GetTick_raw(void); /* khr_tick.c: without moving the fast clock */
