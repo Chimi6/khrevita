@@ -3,6 +3,41 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-21: the First District, Cid and the backdoor's system sector (branch traverse4, decomp us-abi 8e842b87d)
+
+Run: the chain to `traverse3.txt`, then with a copy of its save `KHR_INPUT=@tools/input/traverse4.txt` (saves at the
+First District's save point, ~10,780), then with a copy of that save `KHR_INPUT=@tools/input/traverse5.txt`.
+
+**No new stops.** Everything below is game behaviour found with the traces; no port fault showed up.
+
+Furthest point (`traverse4.txt`, then `traverse5.txt`):
+- `gate02` (a face at (-10.1, 4.8, 34.5) by the Second District's save point) leads to the First District's upper
+  terrace (y 6.4). Its doors: `gate01` (back) and `gate08` (17.8, 5.3, 8.4), the Third District's door, closed; trigger
+  `3rd_str` in front of it: "Huh? The door won't open."; a townsman: "You'll have to go through the Second District to
+  get to the Third. Take the north door." (the Second District's `gate03` stays closed and says "I need to head back
+  to Cid's." for now).
+- Cid's place is his counter on the plaza (y 2.4), not a door: Talk from (2.0, 2.4, -5.0) facing -z starts the event
+  (Cid, Dewey, Huey, a glitch block, "Search the Third District for Louie!", ~8,000). Then trigger `blockage` (a box at
+  z -28.5 on the terrace) turns `gate01` into a wall ("Must be a glitch...", "Find the backdoor!", ~9,300); the
+  terrace's door at z -19 is now a strange portal (scene object type 3 at (0.0, 7.4, -18.7)). `traverse4.txt` saves
+  at the First District's save point (-8.0, 0.1, 0.5) before entering it.
+- The portal's system sector has three floors. Floor 1: a bounce blox (top 1.5) by the start; bouncing on it reaches
+  a y 7 platform's edge (ledge grab), a second bounce blox the top (y 14.5), where the one counted bug baddie spawns.
+  Floor 2: two staircases of ghost blox (each solid for half of a 360-frame cycle, the steps a quarter cycle apart;
+  read with the new `KHR_PROBE_REPEAT`) from a y 3 ledge to a y 10.5 walkway and on to the top (y 15). Floor 3
+  ("0/9"): ground, a ring at y 6 (reached from a row of bounce blox at x -8.2), a y 9 platform and a y 12 level with
+  the terminal (10.5, 12.0, -19.5); five spawn groups. `traverse5.txt` stops at "3/9" (~11,950) after three groups.
+- Shadow groups in system sectors fall faster to attacking in place (A every 12 frames, no movement) than to the
+  circling pattern: floors 1-3 here in 500-800 frames each. The same in `traverse3.txt`'s blox tower ends the fight at
+  ~12,800 instead of ~14,900 (checked, not adopted: the walk after it would need re-doing).
+
+Floor-probe additions: `KHR_PROBE_Y` (rays from a fixed height) and `KHR_PROBE_REPEAT` (probe every traced frame).
+
+Two layouts (`build/linux`, `build/linux-a`) give the same pictures at all 175 play-test shots and the same saves; the
+135 older shots are unchanged. `KHR_RENDER3D=check`: in `traverse5.txt` all 22 3D frames differ, the worst by
+33,768 px (10,300 by more than 4 steps), more than elsewhere (the worst before: 8,456 in `traverse3.txt`'s sector);
+the system sectors' large grid surfaces, not looked into. The Avatar Sector (100 floors) has not come up.
+
 ## 2026-12-21: the Alleyway's door to "Take Dewey back to Cid's place!" (branch traverse3, decomp us-abi 8e842b87d)
 
 Run: the chain to `traverse2.txt`, which now goes on through the Second District and saves at its save point
