@@ -75,7 +75,9 @@ elseif(KHR_ARM_LINUX)
       -mthumb -mtune=cortex-a9)
   set(KHR_NOPIE -fno-pie)
 else()
-  set(KHR_ARCH_FLAGS -m32)
+  # SSE arithmetic: IEEE single and double as the DS's soft-float and the ARM builds' VFP compute them
+  # (x87's extended precision drew some 3D pixels differently from the armhf build: docs/port/arm.md)
+  set(KHR_ARCH_FLAGS -m32 -msse2 -mfpmath=sse)
   set(KHR_NOPIE -fno-pie)
 endif()
 set(KHR_GAME_FLAGS ${KHR_ARCH_FLAGS} -fsigned-char -fno-strict-aliasing -fwrapv -fno-aggressive-loop-optimizations -fcommon
