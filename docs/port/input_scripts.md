@@ -46,6 +46,7 @@ Only frame ranges and keys: no game data.
 | Script | What it does |
 |---|---|
 | `newgame_to_field.txt` | blank save, NEW GAME, the opening and Disney Castle movies skipped with START, the opening scene's dialogue advanced with A; the first field runs from about frame 8,500 |
+| `field_walk.txt` | the same to the field, then Sora walks DOWN, LEFT, RIGHT and UP round the Station of Awakening's platform (frames 9,000-9,600), avoiding the centre, whose event hangs (boot log stop 69) |
 
 Regression check (the field's HUD on the bottom screen at frame 14,900):
 
@@ -64,3 +65,13 @@ write watchpoints (`perf_event_open`, `port/host/linux/watch.c`): every write pr
 new value and the writer's backtrace. On the fast clock with the static arenas a heap
 address is the same in every run of a build, so an address printed by one run can be
 watched in the next.
+
+## 3D and display dumps (debugging)
+
+- `KHR_TRACE_GX=N`: every geometry command of list N (the N-th SwapBuffers) on stderr, as
+  `gx <command> <parameters>`; `KHR_TRACE_GX_BT=cc` adds a backtrace after each command `cc` (hex).
+  The list number of a frame is the first line of its `KHR_DUMP_POLYS` file.
+- `KHR_DUMP_POLYS=1`: beside each dumped frame, `polys_<N>.txt`, the 3D list shown (attributes,
+  texture and palette words, screen vertices with z, w, colour and texel coordinates).
+- `KHR_DUMP_STATE=1`: beside each dumped frame, `state_<N>.bin`: the I/O registers (0x4000 bytes),
+  palettes (0x800), OAM (0x800) and `khr_hw_vram`, in that order (game data: keep under `build/`).

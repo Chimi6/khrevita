@@ -1,0 +1,10 @@
+# The first field, then a walk around the Station of Awakening's platform.
+# Starts like newgame_to_field.txt (format: docs/port/input_scripts.md); the field
+# runs from about frame 8500. The A presses stop before the walk.
+1700-1705       A           # title screen: NEW GAME
+2600-7300/60    START       # skip the opening movie and the Disney Castle movies
+7400-8990/30    A           # advance the opening scene's dialogue
+9000-9149       DOWN        # walk towards the camera, to the platform's edge
+9150-9299       LEFT        # along the edge
+9300-9449       RIGHT       # back the other way
+9450-9599       UP          # up the right-hand side (the centre starts an event: see boot_log stop 70)
