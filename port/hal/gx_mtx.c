@@ -54,9 +54,17 @@ void MTX_Copy33To43_01ff9110(const s32 *src, s32 *dst)
     dst[9] = dst[10] = dst[11] = 0;
 }
 
+/* Named a copy in the decomp, but the assembly transposes: dst row i is src column i (the 3x3 part),
+ * NitroSDK's MTX_Transpose43To33. The camera's view axes and the view-frustum tests take the camera's
+ * axes from the view matrix this way (boot log stop 94). */
 void MTX_Copy43To33_01ff913c(const s32 *src, s32 *dst)
 {
-    memmove(dst, src, 9 * 4);
+    s32 t[9];
+    int r, c;
+    for (r = 0; r < 3; r++)
+        for (c = 0; c < 3; c++)
+            t[r * 3 + c] = src[c * 3 + r];
+    memcpy(dst, t, sizeof t);
 }
 
 void MTX_Copy43To44__01ff94a8(const s32 *src, s32 *dst)
