@@ -527,9 +527,9 @@ static Texture *texture_for(const KhrVramPages *vram, uint32_t param, uint32_t p
             unchanged = t->map == map_serial && w <= t->writes && frame - t->hashed < REHASH;
             if (unchanged && !hash_always)
                 return t;
+            t->writes = khr_vram_writes; /* before the hash: a write while or after it hashes is seen next time */
             h = texture_hash(vram, key, pltt);
             t->hashed = frame;
-            t->writes = khr_vram_writes;
             t->map = map_serial;
             if (h == t->hash)
                 return t;
@@ -546,9 +546,9 @@ static Texture *texture_for(const KhrVramPages *vram, uint32_t param, uint32_t p
         glGenTextures(1, &t->name);
     t->param = key;
     t->pltt = pltt;
+    t->writes = khr_vram_writes;
     t->hash = texture_hash(vram, key, pltt);
     t->checked = t->used = t->hashed = frame;
-    t->writes = khr_vram_writes;
     t->map = map_serial;
 upload:
     khr_tex_size(key, &t->width, &t->height);
@@ -569,6 +569,74 @@ upload:
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, t->width, t->height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
     uploads++;
     return t;
+}
+
+/* The textures khr_gl3d_prepare found for the next draw, by TEXIMAGE_PARAM and PLTT_BASE as the polygons
+ * have them (open addressing; `prepared` 0: none, the draw looks them up itself). */
+#define PREPARED 1024
+static struct {
+    uint32_t tex, pltt;
+    Texture *t;
+} prepared_tex[PREPARED];
+static int prepared;
+
+static unsigned prepared_slot(uint32_t tex, uint32_t pltt)
+{
+    return ((tex * 2654435761u) ^ (pltt * 0x85ebca6bu)) >> 22; /* 10 bits */
+}
+
+static Texture *prepared_find(uint32_t tex, uint32_t pltt)
+{
+    unsigned at = prepared_slot(tex, pltt), n;
+    for (n = 0; n < PREPARED && prepared_tex[at].t; n++, at = (at + 1) % PREPARED)
+        if (prepared_tex[at].tex == tex && prepared_tex[at].pltt == pltt)
+            return prepared_tex[at].t;
+    return NULL;
+}
+
+static void prepared_put(uint32_t tex, uint32_t pltt, Texture *t)
+{
+    unsigned at = prepared_slot(tex, pltt), n;
+    for (n = 0; n < PREPARED && prepared_tex[at].t; n++, at = (at + 1) % PREPARED)
+        ;
+    if (n < PREPARED) {
+        prepared_tex[at].tex = tex;
+        prepared_tex[at].pltt = pltt;
+        prepared_tex[at].t = t;
+    }
+}
+
+static void check_map(const KhrVramPages *vram);
+
+void khr_gl3d_prepare(const KhrG3dList *list, const uint8_t *io, const KhrVramPages *vram)
+{
+    const int textures_on = (io[0x60] | io[0x61] << 8) & 1;
+    uint32_t last_tex = 0, last_pltt = 0;
+    int i, have_last = 0;
+    if (state != 1)
+        return; /* not set up yet: the draw does it */
+    memset(prepared_tex, 0, sizeof prepared_tex);
+    prepared = 1;
+    frame++;
+    if (hash_always < 0) {
+        const char *env = getenv("KHR_RENDER3D");
+        hash_always = env && strcmp(env, "check") == 0;
+    }
+    check_map(vram);
+    khr_prof_begin(KHR_PROF_TEXTURES);
+    for (i = 0; list && i < list->npolys; i++) {
+        const KhrG3dPolygon *p = &list->polys[i];
+        if ((p->flags & KHR_G3D_BEYOND_DS) || !textures_on || ((p->tex >> 26) & 7) == 0)
+            continue;
+        if (have_last && p->tex == last_tex && p->pltt == last_pltt)
+            continue;
+        have_last = 1;
+        last_tex = p->tex;
+        last_pltt = p->pltt;
+        if (!prepared_find(p->tex, p->pltt))
+            prepared_put(p->tex, p->pltt, texture_for(vram, p->tex, p->pltt));
+    }
+    khr_prof_end(KHR_PROF_TEXTURES);
 }
 
 unsigned long khr_gl3d_uploads(void)
@@ -847,26 +915,32 @@ static int affine_ow(const Ow *v, int n)
 {
     const float x1 = v[1].x - v[0].x, y1 = v[1].y - v[0].y, x2 = v[2].x - v[0].x, y2 = v[2].y - v[0].y;
     const float det = x1 * y2 - x2 * y1;
-    float inv;
+    /* a 16th of a texel (s, t) or of a colour step, at the vertex's w */
+    static const float tolerance[7] = {1e-4f, 1.0f, 1.0f, 1.0f / 16.0f, 1.0f / 16.0f, 1.0f / 16.0f, 1.0f / 512.0f};
+    float q[16][7], inv;
     int k, j;
     if (det == 0.0f)
         return 0;
     inv = 1.0f / det;
+    for (k = 0; k < n; k++) {
+        q[k][0] = v[k].iw;
+        q[k][1] = v[k].s;
+        q[k][2] = v[k].t;
+        q[k][3] = v[k].r;
+        q[k][4] = v[k].g;
+        q[k][5] = v[k].b;
+        q[k][6] = v[k].a * v[k].iw;
+    }
     for (j = 0; j < 7; j++) {
-#define OWQ(p) (j == 0 ? (p).iw : j == 1 ? (p).s : j == 2 ? (p).t : j == 3 ? (p).r : j == 4 ? (p).g : j == 5 ? (p).b \
-                                                                                                    : (p).a * (p).iw)
-        const float q0 = OWQ(v[0]), q1 = OWQ(v[1]), q2 = OWQ(v[2]);
-        const float a = ((q1 - q0) * y2 - (q2 - q0) * y1) * inv;
-        const float b = ((q2 - q0) * x1 - (q1 - q0) * x2) * inv;
+        const float d1 = q[1][j] - q[0][j], d2 = q[2][j] - q[0][j];
+        const float a = (d1 * y2 - d2 * y1) * inv;
+        const float b = (d2 * x1 - d1 * x2) * inv;
         for (k = 3; k < n; k++) {
-            const float plane = q0 + a * (v[k].x - v[0].x) + b * (v[k].y - v[0].y);
-            const float q = OWQ(v[k]);
-            /* a 16th of a texel (s, t) or of a colour step, at this vertex's w */
-            const float tol = (j == 0 ? 1e-4f : j <= 2 ? 1.0f : j <= 5 ? 1.0f / 16.0f : 1.0f / 512.0f) * v[k].iw;
-            if (q - plane > tol || plane - q > tol)
+            const float off = q[k][j] - (q[0][j] + a * (v[k].x - v[0].x) + b * (v[k].y - v[0].y));
+            const float tol = tolerance[j] * v[k].iw;
+            if (off > tol || -off > tol)
                 return 0;
         }
-#undef OWQ
     }
     return 1;
 }
@@ -975,7 +1049,9 @@ static void draw_batch(const Batch *b, const KhrVramPages *vram, uint32_t disp3d
     if (b->textured) {
         Texture *t;
         khr_prof_begin(KHR_PROF_TEXTURES);
-        t = texture_for(vram, b->tex, b->pltt);
+        t = prepared ? prepared_find(b->tex, b->pltt) : NULL;
+        if (!t)
+            t = texture_for(vram, b->tex, b->pltt);
         khr_prof_end(KHR_PROF_TEXTURES);
         glBindTexture(GL_TEXTURE_2D, t->name);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap_mode((b->tex >> 16) & 1, (b->tex >> 18) & 1));
@@ -1080,7 +1156,7 @@ static int expand5(int c)
 #define MAX_BATCHES 8192
 static Batch batches[MAX_BATCHES];
 
-int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages *vram, int scale, uint32_t *out)
+static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPages *vram, int scale, uint32_t *out)
 {
     const uint32_t disp3dcnt = io16(io, 0x60);
     const uint32_t clear = (uint32_t)io16(io, 0x350) | (uint32_t)io16(io, 0x352) << 16;
@@ -1096,14 +1172,16 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
         return 0;
     if ((scale != fb_scale || want_cols != fb_cols) && !framebuffer(scale))
         return 0;
-    frame++;
+    if (!prepared) {
+        frame++;
+        if (hash_always < 0) {
+            const char *env = getenv("KHR_RENDER3D");
+            hash_always = env && strcmp(env, "check") == 0;
+        }
+        check_map(vram);
+    }
     cur_io = io;
     band_mode();
-    if (hash_always < 0) {
-        const char *env = getenv("KHR_RENDER3D");
-        hash_always = env && strcmp(env, "check") == 0;
-    }
-    check_map(vram);
     khr_prof_begin(KHR_PROF_VERTICES);
 
     /* the vertices, a run of polygons drawn alike in one batch */
@@ -1325,6 +1403,13 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
     }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     return 1;
+}
+
+int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages *vram, int scale, uint32_t *out)
+{
+    const int ok = draw_list(list, io, vram, scale, out);
+    prepared = 0; /* what khr_gl3d_prepare found was for this draw */
+    return ok;
 }
 
 void khr_gl3d_set_columns(int columns)

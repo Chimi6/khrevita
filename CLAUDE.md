@@ -205,12 +205,21 @@ then ask the user what to start.
   save). A game over in a system sector restarts the whole floor; the fights' patterns were found by a random search harness. The
   Avatar Sector's stage table group (0x1a) holds ten boss floors (levels 10-90, 99) and six random-floor variants; world 0x15's
   13-floor sector sets session bit 0x380c when cleared (likely the unlock). 250 play-test shots, the same in two layouts.
+- Playable on the Vita (branch `vita-play`; `docs/port/vita.md` "How to play" and "Render thread", `docs/port/layouts.md`
+  "Display modes", "Settings"): the drawing on a render thread on the second core (the game, which needs ~10 ms of
+  each VBlank on the Vita, used to get ~1 ms and ran at ~2 frames a second in fields while the screen showed 56 fps;
+  now ~47 game frames a second, fields and battles drawn at 37-40 fps with interpolation engaging, the title at 57);
+  touch given to the game (the ARM7's auto sampling, PXI tag 6); the settings menu on Start+Select (display mode
+  Widescreen / Original 4:3 / Stretch, the bottom screen box on/off, layout auto/locked, quit) kept in
+  `settings.txt`; the box fades with a blanked lower screen; the play tests' one-screen views are 4:3, and
+  `tools/playtest.py --wide` adds widescreen ones. Polygons inside the view skip clipping (play tests ~35 % faster).
 - Next: the new backdoor portal at (-20.0, 4.0, -13.5) in the Second District (on the stair lane west of the plaza's west wall:
   find the way onto it), its sector, then Louie and the rest of Traverse Town. Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name
   among them). The Avatar Sector: find the code that fills the session's level/floorCount/layoutIndex/variant for stage 0x1a.
-  Also: touch input given to the game, real sound, overlay `.sinit`. Vita: the GPU cost of the 2D, VRAM page tracking, the
-  interpolation's CPU cost, the real-clock boot (`docs/port/vita.md` Status).
+  Also: real sound, overlay `.sinit`. Vita: 60 fps in fields (the 2D composition's GPU cost first, then the 3D's vertex CPU and
+  fragment cost; `docs/port/vita.md` Status); the designed settings menu (owner wants Auto layout switching to dual screens by
+  default; menu on Start+Select; movable/toggleable overlays).
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from

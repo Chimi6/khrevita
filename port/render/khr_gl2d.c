@@ -131,6 +131,15 @@ static struct {
     Rec rec;
     uint8_t lines[W][2];
 } compose_cache[2];
+static void view_scissor(int screen);
+
+static void invalidate(int engine)
+{
+    int b;
+    for (b = 0; b < 5; b++)
+        layer_cache[engine][b].valid = 0;
+    compose_cache[engine].valid = 0;
+}
 static int caching = -1; /* KHR_2D_CACHE=0: every pass every frame (to measure) */
 static uint32_t pal_changed[4]; /* the sync that last changed each 512-byte quarter of the palettes */
 
@@ -914,6 +923,7 @@ static void draw_sprites(int engine, int n, int nwin, uint32_t area, uint32_t ar
     int i;
     glBindFramebuffer(GL_FRAMEBUFFER, layer_fbo[engine][4]);
     glViewport(0, 0, W, H);
+    view_scissor(0);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glClearColor(0, 0, 0, 0);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -1096,8 +1106,61 @@ static int layer_memory_changed(const Rec *r, int l, uint32_t since)
     return region_changed(area, size, (uint32_t)d[2], w * h * 2, since); /* direct */
 }
 
+static int drew[2]; /* whether the last khr_gl2d_frame of each engine drew anything */
+static int view[2][4] = {{0, 0, 256, 192}, {0, 0, 256, 192}}; /* the part of each screen that is shown */
+static int view_engine, view_scale, view_cols;
+
+
+void khr_gl2d_set_view(int engine, int x, int y, int w, int h)
+{
+    int *v = view[engine & 1];
+    if (v[0] == x && v[1] == y && v[2] == w && v[3] == h)
+        return;
+    v[0] = x;
+    v[1] = y;
+    v[2] = w;
+    v[3] = h;
+    invalidate(engine & 1); /* what was drawn of it before may be partial */
+}
+
+/* the passes of a screen only partly shown are cut to that part (the target bound: a layer's or the screen's) */
+static void view_scissor(int screen)
+{
+    const int *v = view[view_engine];
+    if (v[0] == 0 && v[1] == 0 && v[2] == 256 && v[3] == 192) {
+        glDisable(GL_SCISSOR_TEST);
+        return;
+    }
+    glEnable(GL_SCISSOR_TEST);
+    if (screen)
+        glScissor((v[0] + view_cols) * view_scale, v[1] * view_scale, v[2] * view_scale, v[3] * view_scale);
+    else
+        glScissor(v[0], v[1], v[2], v[3]);
+}
+
+int khr_gl2d_drew(int engine)
+{
+    return drew[engine & 1];
+}
+
+static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigned int tex3d, int w3d, int h3d,
+                    int scale, int cols);
+
 int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigned int tex3d, int w3d, int h3d,
                    int scale, int cols)
+{
+    int ok;
+    drew[engine & 1] = 1;
+    view_engine = engine & 1;
+    view_scale = scale < 1 ? 1 : scale;
+    view_cols = cols < 0 ? 0 : cols;
+    ok = frame_gl(in, st, engine, tex3d, w3d, h3d, scale, cols);
+    glDisable(GL_SCISSOR_TEST);
+    return ok;
+}
+
+static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigned int tex3d, int w3d, int h3d,
+                    int scale, int cols)
 {
     const uint8_t *io = in->io + (engine ? 0x1000 : 0);
     const uint32_t dispcnt = rd32(io);
@@ -1133,8 +1196,10 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
     khr_gpu2d_window_lines(in, st, engine, flags);
     if (display == 0 || (dispcnt & 0x80)) { /* display off, or forced blank: white */
         if (caching && compose_cache[engine].valid && compose_cache[engine].blank && !showing_soft[engine] &&
-            compose_cache[engine].scale == scale && compose_cache[engine].cols == cols)
+            compose_cache[engine].scale == scale && compose_cache[engine].cols == cols) {
+            drew[engine] = 0;
             return 1;
+        }
         showing_soft[engine] = 0;
         compose_cache[engine].valid = 1;
         compose_cache[engine].blank = 1;
@@ -1142,6 +1207,7 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
         compose_cache[engine].cols = cols;
         glBindFramebuffer(GL_FRAMEBUFFER, scr_fbo[engine]);
         glViewport(0, 0, (W + 2 * cols) * scale, H * scale);
+        view_scissor(1);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glClearColor(1, 1, 1, 1);
         glClear(GL_COLOR_BUFFER_BIT);
@@ -1202,6 +1268,7 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
                 continue; /* its picture is the one drawn before */
             glBindFramebuffer(GL_FRAMEBUFFER, layer_fbo[engine][b]);
             glViewport(0, 0, W, H);
+            view_scissor(0);
             glUseProgram(layer_prog[l]);
             rec_apply();
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -1272,6 +1339,7 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
             glDisableVertexAttribArray(0);
             glBindBuffer(GL_ARRAY_BUFFER, 0);
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            drew[engine] = 0;
             return 1; /* the picture composed before */
         }
         compose_cache[engine].valid = 1;
@@ -1291,6 +1359,7 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, 2, GL_RGBA, GL_UNSIGNED_BYTE, lines);
     glBindFramebuffer(GL_FRAMEBUFFER, scr_fbo[engine]);
     glViewport(0, 0, (W + 2 * cols) * scale, H * scale);
+    view_scissor(1);
     glUseProgram(compose_prog);
     rec_apply();
     for (b = 0; b < 5; b++) {

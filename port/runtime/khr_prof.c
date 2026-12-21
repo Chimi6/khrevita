@@ -7,14 +7,20 @@
 
 #include "khr_runtime.h"
 
-static const char *const names[KHR_PROF_N] = {"wait", "3d", "2d", "present", "interp", "sync", "(2d upload", "2d sprites", "compare", "3d textures", "3d vertices", "interp finish)"};
-static const char *const count_names[KHR_COUNT_N] = {"upload_kib", "verts", "banded", "texhash_kib", "compared_kib", "unmarked", "passes", "composed"};
+static const char *const names[KHR_PROF_N] = {"wait", "3d", "2d", "present", "interp", "sync", "idle", "inputs", "handoff", "(2d upload", "2d sprites", "compare", "3d textures", "3d vertices", "interp finish)"};
+static const char *const count_names[KHR_COUNT_N] = {"upload_kib", "verts", "banded", "texhash_kib", "compared_kib", "unmarked", "passes", "composed", "polls", "skipped", "between", "lists"};
 static unsigned long long counts[KHR_COUNT_N];
 static int enabled = -1;
 static unsigned long long started[KHR_PROF_N], spent[KHR_PROF_N];
 static unsigned long long window_start;
 static unsigned long displayed, ticks;
 static void (*extra)(void);
+static int threaded;
+
+void khr_prof_threaded(int on)
+{
+    threaded = on;
+}
 
 int khr_prof_on(void)
 {
@@ -80,12 +86,16 @@ void khr_prof_frame(void)
             ticks, (double)wall / hz, (double)displayed * hz / (double)wall, (double)wall * ms);
     for (i = 0; i < KHR_PROF_N; i++) {
         fprintf(stderr, " %s %.2f", names[i], (double)spent[i] * ms);
-        if (i < KHR_PROF_NESTED)
+        if (i < KHR_PROF_NESTED && !(threaded && (i == KHR_PROF_WAIT || i == KHR_PROF_SYNC || i == KHR_PROF_HANDOFF)))
             other += spent[i];
     }
-    fprintf(stderr, " logic %.2f |", (double)(wall - other) * ms);
+    fprintf(stderr, " logic %.2f", ((double)wall - (double)other) * ms);
+    if (threaded && ticks) /* the game thread per VBlank: neither waiting for VBlank nor for the render thread */
+        fprintf(stderr, " game/vblank %.2f",
+                ((double)wall - (double)spent[KHR_PROF_WAIT] - (double)spent[KHR_PROF_HANDOFF]) * 1000.0 / hz / (double)ticks);
+    fputs(" |", stderr);
     for (i = 0; i < KHR_COUNT_N; i++) {
-        fprintf(stderr, " %s %lu", count_names[i], (unsigned long)(i == KHR_COUNT_UNMARKED ? counts[i] : i >= KHR_COUNT_PASSES ? counts[i] * 100 / displayed : counts[i] / displayed / (strstr(count_names[i], "kib") ? 1024 : 1)));
+        fprintf(stderr, " %s %lu", count_names[i], (unsigned long)(i == KHR_COUNT_UNMARKED || i >= KHR_COUNT_SKIPPED ? counts[i] : i >= KHR_COUNT_PASSES && i < KHR_COUNT_POLLS ? counts[i] * 100 / displayed : counts[i] / displayed / (strstr(count_names[i], "kib") ? 1024 : 1)));
         counts[i] = 0;
     }
     fputc('\n', stderr);

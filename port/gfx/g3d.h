@@ -133,6 +133,11 @@ const KhrG3dList *khr_g3d_shown(void);
  * frames' lists, for 60 fps interpolation. */
 const KhrG3dList *khr_g3d_previous(void);
 
+/* The list shown handed over into `mine` (no copy): `mine`'s memory goes to the geometry engine, which from
+ * then on holds no list worth showing until the next one comes (khr_g3d_shown is then stale: the renderer
+ * that takes lists this way draws its own). */
+void khr_g3d_take_shown(KhrG3dList *mine);
+
 /* A wider picture (widescreen): from the next list on, polygons are clipped at x = +-k*w instead of
  * +-w. 1 is the DS's. */
 void khr_g3d_set_widen(float k);

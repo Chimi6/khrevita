@@ -17,6 +17,11 @@
  * bits 24-28, 0 transparent. Returns 0 when GL could not be set up (nothing drawn). */
 int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages *vram, int scale, uint32_t *out);
 
+/* The textures `list` uses (as khr_gl3d_draw would draw it with `io`), checked against `vram` and decoded and
+ * uploaded where they changed, so that the next khr_gl3d_draw reads no VRAM: with a render thread this runs
+ * while the game waits (render/khr_display.c), the drawing while it runs on. Optional. */
+void khr_gl3d_prepare(const KhrG3dList *list, const uint8_t *io, const KhrVramPages *vram);
+
 /* Widescreen: the pictures drawn from now on cover `columns` more DS columns on each side (the game's
  * projection widened to match, render/khr_layout.c), stretched over a framebuffer that much wider; no
  * read-back then. 0: the DS's 256. */

@@ -4,6 +4,7 @@
  * Then the same start-up as host/sdl2/main.c. Our own code. */
 #include <malloc.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +12,7 @@
 
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
+#include <psp2/kernel/cpu.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
@@ -22,6 +24,7 @@
 #include "khr_runtime.h"
 extern volatile int khr_gl_compiling; /* render/khr_glcache.h (its GL ES header clashes with vitaGL.h) */
 #include "stub_support.h"
+#include "../../render/khr_menu.h"
 
 #define DIR "ux0:data/khrevita"
 
@@ -73,6 +76,51 @@ int khr_host_owns(const void *p)
 }
 
 static int gl_up;
+
+/* The render thread (render/khr_display.c) on the second core; the runtime thread (the game) on the first. */
+static void (*render_fn)(void);
+
+static int render_entry(SceSize len, void *argp)
+{
+    (void)len;
+    (void)argp;
+    fprintf(stderr, "khrevita: render thread affinity 0x%08x\n", (unsigned int)sceKernelGetThreadCpuAffinityMask(0));
+    render_fn();
+    return 0;
+}
+
+int khr_host_render_thread(void (*fn)(void))
+{
+    SceUID t;
+    render_fn = fn;
+    /* KHR_RENDER_CORE=0-2 (default 1), or -1 for any core */
+    const int core = getenv("KHR_RENDER_CORE") ? atoi(getenv("KHR_RENDER_CORE")) : 1;
+    t = sceKernelCreateThread("khr render", render_entry, 0x10000100, 1024 * 1024, 0,
+                              core < 0 ? 0 : SCE_KERNEL_CPU_MASK_USER_0 << core, NULL);
+    if (t < 0 || sceKernelStartThread(t, 0, NULL) < 0) {
+        fprintf(stderr, "khrevita: no render thread (0x%08x): drawing on the game's thread\n", (unsigned int)t);
+        return 0;
+    }
+    fprintf(stderr, "khrevita: render thread on the second core\n");
+    return 1;
+}
+
+void *khr_host_sem(int initial)
+{
+    SceUID s = sceKernelCreateSema("khr frame", 0, initial, 1, NULL);
+    return s < 0 ? NULL : (void *)(intptr_t)s;
+}
+
+void khr_host_sem_post(void *sem)
+{
+    sceKernelSignalSema((SceUID)(intptr_t)sem, 1);
+}
+
+int khr_host_sem_wait(void *sem, unsigned int timeout_us)
+{
+    SceUInt t = timeout_us;
+    return sceKernelWaitSema((SceUID)(intptr_t)sem, 1, timeout_us ? &t : NULL) < 0 ? -1 : 0;
+}
 
 /* Staged device runs (docs/port/vita.md): ux0:data/khrevita/stage.txt, one number, stops the start-up
  * after that stage and exits cleanly; no file (or 0) runs everything.
@@ -128,6 +176,13 @@ static void stage_done(int n, const char *what)
         crumb("exit after stage %d", n);
         sceKernelExitProcess(0);
     }
+}
+
+void khr_host_quit(void)
+{
+    crumb("exit (menu)");
+    fflush(stderr);
+    sceKernelExitProcess(0);
 }
 
 /* A fatal runtime error was logged (a context stack check, no room for a stack): end the process
@@ -197,7 +252,7 @@ static int watchdog_thread(SceSize len, void *argp)
         sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
         if (++tick % 30 == 0)
             crumb("alive: frame %lu", khr_frame_number());
-        if (khr_frame_number() != last || khr_gl_compiling) {
+        if (khr_frame_number() != last || khr_gl_compiling || khr_menu_active()) {
             /* a frame shown, or the shader compiler at work (seconds a program, render/khr_glcache.h) */
             last = khr_frame_number();
             still = 0;
@@ -278,6 +333,7 @@ static int runtime_thread(SceSize len, void *argp)
     (void)len;
     (void)argp;
     crumb("runtime thread");
+    fprintf(stderr, "khrevita: runtime thread affinity 0x%08x\n", (unsigned int)sceKernelGetThreadCpuAffinityMask(0));
     {
         SceKernelThreadInfo info;
         unsigned long sp;
@@ -291,9 +347,12 @@ static int runtime_thread(SceSize len, void *argp)
     stage_done(2, "runtime thread");
     setenv("KHR_SAVE", DIR "/recoded.sav", 0);
     setenv("KHR_PROF", "1", 0);
-    setenv("KHR_WATCHDOG", "30", 0);
     setenv("KHR_SHADER_CACHE", DIR "/shaders", 0); /* compiled programs (render/khr_glcache.c) */
     load_env();
+    /* the watchdog guards test runs (a script given); a hand-played game never exits by itself */
+    if (getenv("KHR_INPUT"))
+        setenv("KHR_WATCHDOG", "30", 0);
+    khr_settings_load(DIR "/settings.txt"); /* the settings menu's choices (docs/port/layouts.md) */
     /* KHR_VITA_CPU=<MHz> (env.txt; default 444, the most the system offers; 333 or 222 to measure) */
     scePowerSetArmClockFrequency(getenv("KHR_VITA_CPU") ? atoi(getenv("KHR_VITA_CPU")) : 444);
     scePowerSetBusClockFrequency(222);
@@ -375,7 +434,7 @@ int main(int argc, char **argv)
     fflush(stderr);
     memory_report();
     stage_done(1, "main and the log");
-    t = sceKernelCreateThread("khrevita", runtime_thread, 0x10000100, RUNTIME_STACK, 0, 0, NULL);
+    t = sceKernelCreateThread("khrevita", runtime_thread, 0x10000100, RUNTIME_STACK, 0, SCE_KERNEL_CPU_MASK_USER_0, NULL);
     crumb("runtime thread made (0x%08x)", (unsigned int)t);
     if (t < 0) {
         fprintf(stderr, "khrevita: no runtime thread (0x%08x)\n", (unsigned int)t);

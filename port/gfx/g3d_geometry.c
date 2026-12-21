@@ -629,9 +629,18 @@ static void finish_polygon(List *out, int32_t ds[2], const Clip *v, int n, const
                 return;
     }
     memcpy(a, v, sizeof(Clip) * n);
-    for (axis = 0; axis < 3 && count > 0; ++axis) {
-        count = clip_plane(a, count, b, axis, 1, info->widen);
-        count = clip_plane(b, count, a, axis, -1, info->widen);
+    {
+        /* inside every plane (most polygons): clipping would give the same vertices back */
+        int inside = 1;
+        for (i = 0; i < n && inside; ++i) {
+            const int64_t wx = ((int64_t)v[i].w * info->widen) >> 12;
+            inside = wx - v[i].x >= 0 && wx + v[i].x >= 0 && (int64_t)v[i].w - v[i].y >= 0 &&
+                     (int64_t)v[i].w + v[i].y >= 0 && (int64_t)v[i].w - v[i].z >= 0 && (int64_t)v[i].w + v[i].z >= 0;
+        }
+        for (axis = 0; axis < 3 && count > 0 && !inside; ++axis) {
+            count = clip_plane(a, count, b, axis, 1, info->widen);
+            count = clip_plane(b, count, a, axis, -1, info->widen);
+        }
     }
     if (count == 0 || (count < 3 && n < 3))
         return;
@@ -933,8 +942,13 @@ int khr_g3d_vblank(void)
 {
     if (nclosed == 0)
         return 0;
-    if (shown->serial != 0)
-        khr_g3d_list_copy(&previous, shown);
+    if (shown->serial != 0) {
+        /* the list shown becomes the previous one: its memory is handed over, not copied (the old
+         * shown list is free from here on, and gets the previous one's memory to build in) */
+        List was = previous;
+        previous = *shown;
+        *shown = was;
+    }
     shown = closed[0];
     closed[0] = closed[1];
     --nclosed;
@@ -944,6 +958,13 @@ int khr_g3d_vblank(void)
 const KhrG3dList *khr_g3d_shown(void)
 {
     return shown;
+}
+
+void khr_g3d_take_shown(KhrG3dList *mine)
+{
+    List was = *mine;
+    *mine = *shown;
+    *shown = was; /* what the caller had: from here on stale, and free at the next list's VBlank */
 }
 
 const KhrG3dList *khr_g3d_previous(void)

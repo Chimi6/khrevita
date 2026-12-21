@@ -45,6 +45,36 @@ static void game_entry(void *arg)
     exit(0);
 }
 
+/* No render thread here: SDL's GL context belongs to this thread (render/khr_display.c draws inline). */
+int khr_host_render_thread(void (*fn)(void))
+{
+    (void)fn;
+    return 0;
+}
+
+void *khr_host_sem(int initial)
+{
+    (void)initial;
+    return NULL;
+}
+
+void khr_host_sem_post(void *sem)
+{
+    (void)sem;
+}
+
+int khr_host_sem_wait(void *sem, unsigned int timeout_us)
+{
+    (void)sem;
+    (void)timeout_us;
+    return 0;
+}
+
+void khr_host_quit(void)
+{
+    exit(0);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : getenv("KHR_ROM");

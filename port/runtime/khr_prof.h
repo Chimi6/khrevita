@@ -8,6 +8,9 @@
 enum {
     KHR_PROF_WAIT, KHR_PROF_3D, KHR_PROF_2D, KHR_PROF_PRESENT, KHR_PROF_INTERP,
     KHR_PROF_SYNC, /* the VBlank's VRAM and GX bookkeeping */
+    KHR_PROF_IDLE, /* the render thread waiting for the game's next frame (render/khr_display.c) */
+    KHR_PROF_INPUTS, /* the render thread taking the frame's memory while the game waits (2D upload, 3D textures, list) */
+    KHR_PROF_HANDOFF, /* the game's thread waiting for the render thread (a free slot, then the inputs taken) */
     KHR_PROF_NESTED, /* from here: parts of the ones above, not added to them again */
     KHR_PROF_UPLOAD = KHR_PROF_NESTED, /* of the 2D: VRAM and palettes compared and sent to the GPU */
     KHR_PROF_SPRITES, /* of the 2D: the OBJ list built and drawn */
@@ -28,6 +31,10 @@ enum {
     KHR_COUNT_UNMARKED,   /* 2D memory granules found changed with no write seen */
     KHR_COUNT_PASSES,     /* 2D layer passes drawn (BG and OBJ) */
     KHR_COUNT_COMPOSED,   /* 2D screens composed */
+    KHR_COUNT_POLLS,      /* interrupt delivery points the game reached (khr_irq_poll: spins show here) */
+    KHR_COUNT_SKIPPED,    /* VBlanks not drawn: the render thread was still busy (total in the window) */
+    KHR_COUNT_BETWEEN,    /* frames drawn from an in-between 3D list (total in the window) */
+    KHR_COUNT_LISTS,      /* 3D lists the game finished (its own frames, 30 a second at full speed; total) */
     KHR_COUNT_N
 };
 
@@ -39,6 +46,9 @@ void khr_prof_end(int what);
 void khr_prof_ticks(unsigned long count);
 /* One displayed frame done; reports when the window is full. */
 void khr_prof_frame(void);
+/* With a render thread the parts run on two threads: the report then gives the game thread's own work
+ * per VBlank ("game": what is left of the wall time after waiting for VBlank and for the render thread). */
+void khr_prof_threaded(int on);
 /* Called after each report (the host adds its memory figures). */
 void khr_prof_report_hook(void (*fn)(void));
 

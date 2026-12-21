@@ -194,7 +194,7 @@ def summarize_checks2d(log):
     return {"frames": frames, "with_diff": differ, "worst_differ": worst, "largest": largest} if frames else None
 
 
-def run_script(name, shots, binary, rom, workdir, savein, render3d, timeout, render2d=None):
+def run_script(name, shots, binary, rom, workdir, savein, render3d, timeout, render2d=None, wide=False):
     """Run one input script, dumping its checkpoint frames into workdir. Returns a result dict."""
     workdir.mkdir(parents=True, exist_ok=True)
     sav = workdir / "run.sav"
@@ -214,6 +214,11 @@ def run_script(name, shots, binary, rom, workdir, savein, render3d, timeout, ren
         env["KHR_RENDER3D"] = render3d
     if render2d:
         env["KHR_RENDER2D"] = render2d
+    if wide:
+        # the widened camera (the Vita's Widescreen display mode): drawn on the GPU, its one-screen view read
+        # back; the game's view tests follow the projection, so these runs play differently from the chain
+        env["KHR_RENDER2D"] = "gpu"
+        env["KHR_WIDE"] = "2"
     t0 = time.time()
     proc = subprocess.run(game_command(binary, env, rom), cwd=REPO, capture_output=True, text=True,
                           timeout=timeout, errors="replace")
@@ -224,7 +229,7 @@ def run_script(name, shots, binary, rom, workdir, savein, render3d, timeout, ren
             "checks": checks, "checks2d": summarize_checks2d(log), "dir": workdir}
 
 
-def convert_dumps(workdir, frames, outdir, prefix, suffix=""):
+def convert_dumps(workdir, frames, outdir, prefix, suffix="", out_suffix=None):
     """PPM dumps -> PNG in outdir. Returns {frame: png file name or None}. suffix "_one": the one-screen
     960x544 view the game writes beside each DS frame (layouts/)."""
     outdir.mkdir(parents=True, exist_ok=True)
@@ -235,7 +240,7 @@ def convert_dumps(workdir, frames, outdir, prefix, suffix=""):
             out[f] = None
             continue
         w, h, rgb = read_ppm(ppm.read_bytes())
-        fn = "%s_%05d%s.png" % (prefix, f, suffix)
+        fn = "%s_%05d%s.png" % (prefix, f, suffix if out_suffix is None else out_suffix)
         (outdir / fn).write_bytes(write_png(w, h, rgb))
         out[f] = fn
     return out
@@ -287,7 +292,7 @@ def embed_images(manifest, rundir):
     portal) cannot load the PNGs beside index.html."""
     out = json.loads(json.dumps(manifest))
     for s in out["shots"]:
-        for k in ("png", "png_a", "png_one"):
+        for k in ("png", "png_a", "png_one", "png_wide"):
             if s.get(k):
                 data = (Path(rundir) / s[k]).read_bytes()
                 s[k] = "data:image/png;base64," + base64.b64encode(data).decode("ascii")
@@ -350,7 +355,7 @@ const $=id=>document.getElementById(id);
 $("meta").textContent=M.meta.run+" | "+shots.length+" shots"+(M.meta.previous?" | compared with "+M.meta.previous:"")
  +Object.entries(M.meta.render3d_check||{}).map(([n,c])=>" | 3D check "+n+": "+c.with_diff+"/"+c.frames+" frames differ, worst "+c.worst_differ+" px ("+c.worst_big+" by >4)").join("")
  +Object.entries(M.meta.render2d_check||{}).map(([n,c])=>" | 2D check "+n+": "+c.with_diff+"/"+c.frames+" engine frames differ").join("");
-const VIEWS=["both","DS","one screen"];let view=0;
+const VIEWS=["DS + 4:3 one screen","DS","4:3 one screen","widescreen (own run)"];let view=0;
 function badge(s){
  let h="";
  if(!s.png)h+='<span class="badge b-miss">no image</span>';
@@ -385,8 +390,9 @@ function show(){
  const s=shots[cur],v=V[KEY(s)];
  const src=showA&&s.png_a?s.png_a:s.png;
  const im=$("big");im.src=src||"";im.style.width=(256*zoom)+"px";
- const one=$("one");one.src=s.png_one||"";one.style.width=(320*zoom)+"px";
- im.style.display=view!==2?"":"none";one.style.display=view!==1&&s.png_one?"":"none";
+ const wv=view===3&&s.png_wide;
+ const one=$("one");one.src=(wv?s.png_wide:s.png_one)||"";one.style.width=(320*zoom)+"px";
+ im.style.display=view<2?"":"none";one.style.display=view!==1&&(wv||s.png_one)?"":"none";
  $("vbtn").textContent="view: "+VIEWS[view]+" (v)";
  $("lbcap").textContent=s.label;
  let info=s.script+" @ frame "+s.frame+" ("+(visible.indexOf(cur)+1)+"/"+visible.length+")";
@@ -404,7 +410,7 @@ $("okbtn").onclick=()=>mark("ok");$("badbtn").onclick=()=>mark("bad");
 $("note").oninput=()=>{const k=KEY(shots[cur]);if(V[k]&&V[k].v==="bad"){V[k].note=$("note").value;save();}};
 $("zoom").onclick=()=>{zoom=zoom%4+1;if(zoom<2)zoom=2;show();};
 $("abtn").onclick=()=>{showA=!showA;show();};
-$("vbtn").onclick=()=>{view=(view+1)%3;show();};
+$("vbtn").onclick=()=>{view=(view+1)%(M.meta.wide?4:3);show();};
 $("close").onclick=()=>{$("lb").style.display="none";cur=-1;};
 $("onlychg").onchange=$("onlybad").onchange=render;
 $("exportbtn").onclick=()=>{
@@ -470,6 +476,9 @@ def main(argv=None):
     ap.add_argument("--jobs", type=int, default=4, help="scripts to run at once")
     ap.add_argument("--timeout", type=int, default=1800, help="seconds per script run")
     ap.add_argument("--out", default=str(OUT_ROOT))
+    ap.add_argument("--wide", action="store_true", help="also run every script with the widened camera (the Vita's "
+                    "Widescreen mode) for _wide.png views: not frame-deterministic against the 4:3 chain (each "
+                    "starts from the chain's save, but the widened view tests change how the game plays)")
     args = ap.parse_args(argv)
 
     root = Path(args.out).resolve()
@@ -498,26 +507,31 @@ def main(argv=None):
     rundir = make_run_dir(root, now)
     work = rundir / "work"
     t0 = time.time()
-    results, awork = {}, {}
+    results, awork, wwork = {}, {}, {}
 
     def job(n, which, b):
         src = CHAIN[n]
-        wd = work / (n if which == "main" else n + "_a")
-        savein = (results if which == "main" else awork)[src]["save"] if src else None
+        wd = work / (n if which == "main" else n + "_" + which)
+        # the wide runs start from the 4:3 chain's saves
+        savein = (awork if which == "a" else results)[src]["save"] if src else None
+        if which == "wide":
+            return run_script(n, shotlist[n], b, rom, wd, savein, None, args.timeout, wide=True)
         return run_script(n, shotlist[n], b, rom, wd, savein, args.render3d, args.timeout, args.render2d)
 
-    for runs, which, b in ((results, "main", binary), (awork, "a", abin)):
+    for runs, which, b in ((results, "main", binary), (awork, "a", abin), (wwork, "wide", binary)):
         if which == "a" and not abin:
+            continue
+        if which == "wide" and not args.wide:
             continue
         pending = list(names)
         while pending:
-            ready = [n for n in pending if not CHAIN[n] or CHAIN[n] in runs]
+            ready = [n for n in pending if not CHAIN[n] or CHAIN[n] in (results if which == "wide" else runs)]
             with ThreadPoolExecutor(args.jobs) as ex:
                 futs = {n: ex.submit(job, n, which, b) for n in ready}
                 for n, fu in futs.items():
                     runs[n] = fu.result()
                     r = runs[n]
-                    print("%s%s: %.0fs, exit %d" % (n, "" if which == "main" else " (build A)", r["seconds"],
+                    print("%s%s: %.0fs, exit %d" % (n, {"main": "", "a": " (build A)", "wide": " (wide)"}[which], r["seconds"],
                                                     r["returncode"]), flush=True)
             pending = [n for n in pending if n not in runs]
 
@@ -527,8 +541,11 @@ def main(argv=None):
         pngs = convert_dumps(results[n]["dir"], frames, rundir, n)
         ones = convert_dumps(results[n]["dir"], frames, rundir, n, "_one")
         apngs = convert_dumps(awork[n]["dir"], frames, rundir, n + "_a") if abin else {}
+        wides = convert_dumps(wwork[n]["dir"], frames, rundir, n, "_one", "_wide") if args.wide else {}
         for f, label in shotlist[n]:
             s = {"script": n, "frame": f, "label": label, "png": pngs.get(f), "png_one": ones.get(f)}
+            if args.wide:
+                s["png_wide"] = wides.get(f)
             if abin:
                 s["png_a"] = apngs.get(f)
                 s["vs_a"] = None
@@ -544,7 +561,7 @@ def main(argv=None):
         mark_changes(shots, prev, rundir)
 
     meta = {"title": "khReVita play tests", "run": rundir.name, "previous": prev.name if prev else None,
-            "binary": str(args.binary), "render3d": args.render3d,
+            "binary": str(args.binary), "render3d": args.render3d, "wide": bool(args.wide),
             "seconds": round(time.time() - t0, 1), "scripts": names,
             "render3d_check": {n: results[n]["checks"] for n in names if results[n]["checks"]},
             "render2d": args.render2d,

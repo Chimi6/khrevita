@@ -130,6 +130,7 @@ set(KHR_PORT_SOURCES
   port/render/khr_gl3d.c
   port/render/khr_gl_present.c
   port/render/khr_layout.c
+  port/render/khr_menu.c
   port/render/khr_gx.c
   port/render/khr_render3d.c
   port/runtime/khr_alarm.c
@@ -147,6 +148,7 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_prof.c
   port/runtime/khr_pxi.c
   port/runtime/khr_romfill.c
+  port/runtime/khr_settings.c
   port/runtime/khr_shared.c
   port/runtime/khr_threads.c
   port/runtime/khr_tick.c

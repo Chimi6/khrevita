@@ -1,0 +1,5 @@
+# The field and battles, display mode Original 4:3: the upper screen at the DS's aspect over the picture's
+# height, at the left (725x544), and the whole lower screen in the bar at the right (`overlay`: shown or
+# hidden and placed by the settings), where touches reach it.
+shape upper to 0 0 725 544
+shape lower to 728 0 232 544 fit smooth overlay
