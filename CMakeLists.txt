@@ -42,7 +42,7 @@ include(${KHR_GEN}/game_units.cmake)
 # also the i386 System V rule (the decomp's offsets assume it: e.g. ov052/ov053's
 # actor has a u64 at 0x9ac; docs/port/build.md).
 set(KHR_ARCH_FLAGS -m32)
-set(KHR_GAME_FLAGS ${KHR_ARCH_FLAGS} -fsigned-char -fno-strict-aliasing -fwrapv -fcommon
+set(KHR_GAME_FLAGS ${KHR_ARCH_FLAGS} -fsigned-char -fno-strict-aliasing -fwrapv -fno-aggressive-loop-optimizations -fcommon
     -fno-pie -O2 -g -w)
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_EXTENSIONS ON)
