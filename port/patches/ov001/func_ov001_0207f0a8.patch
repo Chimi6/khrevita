@@ -1,0 +1,18 @@
+# register-args: the routine leaves its first argument (the object's resource index) in r0 for ObjectManager_GetSecondEntryParam (func_ov001_0207ee48), which the decomp declares and calls with no arguments; natively the index was stack garbage (the second file of the object's pair; boot log stop 69). Fix candidate for the fork.
+--- a/src/ov001/unclassified_helpers/func_ov001_0207f0a8.c
++++ b/src/ov001/unclassified_helpers/func_ov001_0207f0a8.c
+@@ -1,12 +1,12 @@
+ #include "nitro/types.h"
+ 
+-extern void *func_ov001_0207ee48();
++extern void *func_ov001_0207ee48(u32 index);
+ extern void func_0202c378(void *ptr, u32 value);
+ 
+ void func_ov001_0207f0a8(u32 param1, u32 value)
+ {
+     void *ptr;
+ 
+-    ptr = func_ov001_0207ee48();
++    ptr = func_ov001_0207ee48(param1);
+     func_0202c378(ptr, value);
+ }
