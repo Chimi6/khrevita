@@ -8,8 +8,13 @@
  * InitOverlayFromPair, LoadAndVerifyOverlay and StartOverlay (loads by hand) are
  * replaced the same way.
  *
+ * Overlays that share an address range: each load is stamped, and a call the
+ * link could not bind to one overlay (several loadable with the caller hold the
+ * address) goes through a thunk that asks khr_overlay_pick for the overlay
+ * loaded most recently (on the DS, the later load overwrote the earlier).
+ *
  * Not done yet: an overlay's static initialisers (its .sinit table) are not
- * run, and nothing tracks which overlays share an address range. */
+ * run. */
 #include "khr_runtime.h"
 
 #include <stdio.h>
@@ -17,9 +22,34 @@
 
 int khr_module_init(const char *module); /* generated with the link stubs */
 
+#define KHR_OVERLAYS 256
+static unsigned int khr_overlay_stamp[KHR_OVERLAYS]; /* 0: not loaded */
+static unsigned int khr_overlay_clock;
+
+/* Called by the link's dispatch thunks (stubs.c): the index in ids[] of the
+ * overlay loaded most recently, the first when none of them is. */
+int khr_overlay_pick(const unsigned char *ids, int n, unsigned int address)
+{
+    int i, best = -1;
+    for (i = 0; i < n; i++)
+        if (khr_overlay_stamp[ids[i]] &&
+            (best < 0 || khr_overlay_stamp[ids[i]] > khr_overlay_stamp[ids[best]]))
+            best = i;
+    if (best < 0) {
+        fprintf(stderr, "khrevita: call to 0x%08x: none of its %d overlays is loaded; "
+                        "taking ov%03u\n", address, n, ids[0]);
+        best = 0;
+    }
+    if (getenv("KHR_TRACE_OVERLAYS"))
+        fprintf(stderr, "khrevita: call to 0x%08x goes to ov%03u\n", address, ids[best]);
+    return best;
+}
+
 int khr_overlay_load(unsigned int id)
 {
     char name[8];
+    if (id < KHR_OVERLAYS)
+        khr_overlay_stamp[id] = ++khr_overlay_clock;
     snprintf(name, sizeof name, "ov%03u", id);
     if (getenv("KHR_TRACE_OVERLAYS"))
         fprintf(stderr, "khrevita: load overlay %s\n", name);
@@ -42,6 +72,8 @@ int func_0200bdb8(unsigned int target, unsigned int id)
     (void)target;
     if (getenv("KHR_TRACE_OVERLAYS"))
         fprintf(stderr, "khrevita: unload overlay ov%03u\n", id);
+    if (id < KHR_OVERLAYS)
+        khr_overlay_stamp[id] = 0;
     return 1;
 }
 

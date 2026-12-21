@@ -129,7 +129,9 @@ class Resolution:
     images: dict[str, tuple[str, int, int]] = field(default_factory=dict)  # module -> array, base, size
     stub_relocs: list[tuple[str, int, str]] = field(default_factory=list)
     # (data stub, offset, target expression): pointers in ROM-filled stubs (khr_romfill.c)
-
+    dispatch: dict[str, tuple[int, list[tuple[str, str]]]] = field(default_factory=dict)
+    # thunk name -> (DS address, [(module, target)]): calls to an address that
+    # several overlays which can be loaded with the caller hold (khr_overlay_pick)
 
 
 def host_storage(address: int) -> str | None:
@@ -481,6 +483,30 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
             return holders[0]
         return None
 
+    def dispatch_target(u: Unit, address: int) -> str | None:
+        # A call whose DS relocation names several overlays that each hold a
+        # function there and can each be loaded beside the caller (ov075 calls
+        # 0x020bde84: ov034's or ov039's, whichever menu host is loaded) is
+        # bound to a thunk that calls the loaded one at run time.
+        if u.module not in modules or not u.module.startswith("ov"):
+            return None
+        cands = (address, address & ~1) if address & 1 else (address,)
+        hints = [m for m in reloc_hints(u, cands) if coresident(u.module, m)]
+        if len(hints) < 2 or u.module in hints:
+            return None
+        funcs = []
+        for m in hints:
+            sym = next((modules[m].symbols[c] for c in cands if c in modules[m].symbols), None)
+            if sym is None or sym.kind != "function":
+                return None
+            funcs.append(m)
+        a = address & ~1
+        name = f"khr_dispatch_{a:08x}_" + "_".join(funcs)
+        if name not in res.dispatch:
+            res.dispatch[name] = (a, [(m, target_name(m, address, True, f"func_{m}_{a:08x}"))
+                                      for m in funcs])
+        return name
+
     # --- references ----------------------------------------------------------------
     wanted: dict[str, dict[str, str]] = defaultdict(dict)   # name -> {source: target}
     for source in order:
@@ -495,6 +521,10 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
                 kind = True if address & 1 else called
                 named = NAMED_MODULE_RE.match(name)
                 owner = None
+                target = dispatch_target(u, address) if kind else None
+                if target:
+                    wanted[name][source] = target
+                    continue
                 if named and named.group(1) in modules and \
                         coresident(u.module, named.group(1)) and \
                         any(c in modules[named.group(1)].symbols for c in (address, address & ~1)) and \
@@ -749,7 +779,33 @@ def stubs_c(res: Resolution) -> str:
         expr = f"(const char *)(const void *){base}" + (f" + {add}" if add else "")
         out.append(f'    {{"{res.stubs[name].module}", {name}, {off}u, {expr}}},')
     out += ["    {0, 0, 0u, 0}", "};"]
+    out += dispatch_c(res)
     return "\n".join(out) + "\n" + placed_c(res)
+
+
+def dispatch_c(res: Resolution) -> list[str]:
+    """Thunks for calls to an address several loadable overlays hold: the one
+    loaded most recently is called (khr_overlay_pick in khr_overlay.c). The
+    words are passed through as they came (cdecl on x86, AAPCS on ARM: the
+    caller pops; up to 12 argument words, the result in the return pair)."""
+    if not res.dispatch:
+        return []
+    args = ", ".join(f"int a{i}" for i in range(12))
+    call = ", ".join(f"a{i}" for i in range(12))
+    out = ["", "/* Calls to an address several overlays loadable with the caller hold. */",
+           "int khr_overlay_pick(const unsigned char *ids, int n, unsigned int address);",
+           f"typedef long long (*khr_dispatch_fn)({args});"]
+    for target in sorted({t for _, c in res.dispatch.values() for _, t in c}):
+        out.append(f"extern void {target}(void);")
+    for name, (address, cands) in sorted(res.dispatch.items()):
+        ids = ", ".join(str(int(m[2:])) for m, _ in cands)
+        fns = ", ".join(f"(khr_dispatch_fn){t}" for _, t in cands)
+        out += [f"long long {name}({args})", "{",
+                f"    static const unsigned char ids[] = {{{ids}}};",
+                f"    static const khr_dispatch_fn fns[] = {{{fns}}};",
+                f"    return fns[khr_overlay_pick(ids, {len(cands)}, 0x{address:08x}u)]({call});",
+                "}"]
+    return out
 
 
 def placed_c(res: Resolution) -> str:

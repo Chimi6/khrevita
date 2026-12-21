@@ -249,6 +249,22 @@ def shared_menu_modules():
     return mods, units, objs
 
 
+def test_call_to_an_address_two_loadable_overlays_hold_goes_through_a_dispatch_thunk():
+    mods, units, objs = shared_menu_modules()
+    mods["ov004"].relocs[0x02200010] = (0x02100000, "overlays(2,3)")
+    units["c.c"] = c_unit("c.c", "ov004", "func_ov004_02200000", "Caller_02200000", 0x02200000,
+                          {"func_ov002_02100000": 0x02100000})
+    objs["c.c"] = obj(["Caller_02200000"], ["func_ov002_02100000"], ["func_ov002_02100000"])
+    res = link.resolve(mods, units, objs, set())
+    thunk = "khr_dispatch_02100000_ov002_ov003"
+    assert res.aliases["func_ov002_02100000"] == thunk
+    assert res.dispatch[thunk] == (0x02100000, [("ov002", "Rov002_02100000"),
+                                                ("ov003", "Rov003_02100000")])
+    text = link.stubs_c(res)
+    assert "static const unsigned char ids[] = {2, 3};" in text
+    assert "fns[khr_overlay_pick(ids, 2, 0x02100000u)]" in text
+
+
 def test_relocation_and_overlap_overrule_the_overlay_a_name_gives():
     # ov004 names ov005's routine, but ov005 lies over ov004 (never loaded with
     # it) and the relocation names ov003
@@ -259,6 +275,7 @@ def test_relocation_and_overlap_overrule_the_overlay_a_name_gives():
     objs["c.c"] = obj(["Caller_02200000"], ["func_ov005_02100000"], ["func_ov005_02100000"])
     res = link.resolve(mods, units, objs, set())
     assert res.aliases["func_ov005_02100000"] == "Rov003_02100000"
+    assert not res.dispatch
 
 
 def test_relocation_overrules_a_bound_name_another_overlay_defines():
