@@ -13,6 +13,9 @@ The script calls the game through `tools/container.sh run` (the binary is `build
 build it first, `docs/port/build.md`). The ROM defaults to `$KHR_ROM` or the `.nds` beside the repository.
 Output: `docs/generated/playtest/<YYYY-MM-DD_HHMM>/index.html` (with the PNGs and `manifest.json`) and
 `docs/generated/playtest/latest` (a link to the newest run). Open `latest/index.html` straight from disk.
+Each run also writes `gallery.html`, the same page with the pictures embedded (base64 data URIs, larger):
+open that one in a browser that is handed only the opened file, such as Flatpak Firefox (through the
+document portal the PNGs beside `index.html` cannot load and show black).
 
 Options:
 - `--scripts islands traverse`: only these (the scripts whose save they need run too: `traverse` needs

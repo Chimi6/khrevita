@@ -12,6 +12,7 @@ are game data and are never committed or uploaded).
 Standard library only.
 """
 import argparse
+import base64
 import datetime
 import html
 import json
@@ -253,6 +254,19 @@ def render_gallery(manifest):
     data = json.dumps(manifest).replace("</", "<\\/")
     return GALLERY_HTML.replace("__TITLE__", html.escape(manifest["meta"].get("title", "play tests"))) \
         .replace("__DATA__", data)
+
+
+def embed_images(manifest, rundir):
+    """A copy of the manifest whose image paths are base64 data URIs of the PNGs in rundir, for
+    gallery.html: browsers that get only the opened file (Flatpak Firefox through the document
+    portal) cannot load the PNGs beside index.html."""
+    out = json.loads(json.dumps(manifest))
+    for s in out["shots"]:
+        for k in ("png", "png_a"):
+            if s.get(k):
+                data = (Path(rundir) / s[k]).read_bytes()
+                s[k] = "data:image/png;base64," + base64.b64encode(data).decode("ascii")
+    return out
 
 
 GALLERY_HTML = r"""<!DOCTYPE html>
@@ -500,6 +514,7 @@ def main(argv=None):
     manifest = build_manifest(shots, meta)
     (rundir / "manifest.json").write_text(json.dumps(manifest, indent=1))
     (rundir / "index.html").write_text(render_gallery(manifest))
+    (rundir / "gallery.html").write_text(render_gallery(embed_images(manifest, rundir)))
     shutil.rmtree(work)  # raw dumps and save files are bulky game data
     link_latest(root, rundir)
 
@@ -511,7 +526,8 @@ def main(argv=None):
     print("%d shots (%d with images), %.0fs%s" % (len(shots), ok, time.time() - t0,
                                                  (", %d changed" % chg) if prev else ""))
     print("gallery: %s" % (rundir / "index.html"))
-    print("latest:  %s" % (root / "latest" / "index.html"))
+    print("latest:  %s (self-contained: %s)" % (root / "latest" / "index.html",
+                                                 root / "latest" / "gallery.html"))
     return 0 if ok == len(shots) else 1
 
 

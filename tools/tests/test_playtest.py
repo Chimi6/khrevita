@@ -85,3 +85,19 @@ def test_summarize_checks():
            "khrevita: 3D check frame 2: 30 of 49152 pixels differ, 7 by more than 4 steps\n")
     assert P.summarize_checks(log) == {"frames": 2, "with_diff": 1, "worst_differ": 30, "worst_big": 7}
     assert P.summarize_checks("nothing") == {}
+
+
+def test_embed_images_makes_a_self_contained_page(tmp_path):
+    png = P.write_png(2, 1, b"\1\1\1\2\2\2")
+    (tmp_path / "s_1.png").write_bytes(png)
+    (tmp_path / "s_1a.png").write_bytes(png)
+    shots = [{"script": "s", "frame": 1, "label": "a", "png": "s_1.png", "png_a": "s_1a.png"},
+             {"script": "s", "frame": 2, "label": "gone", "png": None}]
+    m = P.build_manifest(shots, {"title": "t", "run": "r"})
+    e = P.embed_images(m, tmp_path)
+    assert m["shots"][0]["png"] == "s_1.png"  # the original is left as it was
+    assert e["shots"][0]["png"].startswith("data:image/png;base64,")
+    assert e["shots"][0]["png_a"].startswith("data:image/png;base64,")
+    assert e["shots"][1]["png"] is None
+    page = P.render_gallery(e)
+    assert "s_1.png" not in page and "data:image/png;base64," in page
