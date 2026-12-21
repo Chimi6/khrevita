@@ -120,6 +120,7 @@ void khr_display_vblank(void);
 int khr_headless(void);
 /* VBlanks (frames) so far. */
 unsigned long khr_frame_number(void);
+void khr_trace_player(void); /* KHR_TRACE_PLAYER=N: the field player's position every N frames */
 /* The host: opens the window (0 on success). */
 int khr_host_video_init(void);
 /* The host: handles pending events; returns the DS buttons held (KHR_KEY_*). */

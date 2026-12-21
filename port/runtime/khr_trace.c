@@ -28,3 +28,52 @@ void khr_trace_script(void *vm, const unsigned char *cmd, void *handler, int has
         fprintf(stderr, " %08x", ((const unsigned int *)cmd)[i]);
     fputc('\n', stderr);
 }
+
+/* KHR_TRACE_PLAYER=N: every N frames, in a field, on stderr:
+ *     POS <frame> <x> <y> <z> up <dx> <dz>
+ * the player's position (actor 0 of the field manager g_manager_020a049c, as
+ * func_ov001_0206dc4c reads it: the actor slot + 0xbc) in world units, and the camera's view
+ * direction on the ground (g_cameraManager_020c34e0's vector +0x14 minus +0x20, the two
+ * GetParticleDriftDirection subtracts, normalised): UP walks along (dx, dz), RIGHT along (-dz, dx).
+ * KHR_TRACE_ACTORS=1 adds the actor registry's slots (people, blocks, objects) as
+ *     ACT <index> <x> <y> <z>
+ * (func_02036240's node, position at +0xa8; slots are not cleared when an object goes). Meant
+ * for writing input scripts: where a walk took Sora, where the people stand. */
+void khr_trace_player(void)
+{
+    static int every = -1;
+    extern unsigned char *g_manager_020a049c, *g_cameraManager_020c34e0, *g_actorRegistry_0206083c;
+    const unsigned char *mgr, *slot, *cam, *reg;
+    const int *pos;
+    int i;
+    if (every < 0) {
+        const char *env = getenv("KHR_TRACE_PLAYER");
+        every = env ? atoi(env) : 0;
+    }
+    if (every <= 0 || khr_frame_number() % (unsigned long)every)
+        return;
+    mgr = g_manager_020a049c;
+    if (!mgr || *(const int *)(mgr + 0x7c) < 1 || !(slot = *(unsigned char *const *)(mgr + 8)))
+        return;
+    pos = (const int *)(slot + 0xbc);
+    fprintf(stderr, "POS %lu %.1f %.1f %.1f", khr_frame_number(), pos[0] / 4096.0, pos[1] / 4096.0,
+            pos[2] / 4096.0);
+    if ((cam = g_cameraManager_020c34e0)) {
+        double fx = (*(const int *)(cam + 0x14) - *(const int *)(cam + 0x20)) / 4096.0;
+        double fz = (*(const int *)(cam + 0x1c) - *(const int *)(cam + 0x28)) / 4096.0;
+        double n = __builtin_sqrt(fx * fx + fz * fz);
+        if (n > 0)
+            fprintf(stderr, " up %+.2f %+.2f", fx / n, fz / n);
+    }
+    fputc('\n', stderr);
+    if (!getenv("KHR_TRACE_ACTORS") || !(reg = g_actorRegistry_0206083c))
+        return;
+    for (i = 0; i < 96; i++) {
+        if (!(slot = *(unsigned char *const *)(reg + 0x20 + i * 4)))
+            continue;
+        pos = (const int *)(slot + 0x10 + 0xa8);
+        if (pos[0] | pos[1] | pos[2])
+            fprintf(stderr, "ACT %d %.1f %.1f %.1f\n", i, pos[0] / 4096.0, pos[1] / 4096.0,
+                    pos[2] / 4096.0);
+    }
+}
