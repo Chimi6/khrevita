@@ -1,0 +1,17 @@
+# file-id-test: the game tells a packed file id from a file name pointer by bit 31; the Vita's user memory has bit 31 set, so the runtime decides (runtime/khr_fileid.c). Found under qemu with the armhf build's Vita addresses (docs/port/arm.md).
+--- a/src/arm9/shared_records/AcquireSharedRecord_0202c764.c
++++ b/src/arm9/shared_records/AcquireSharedRecord_0202c764.c
+@@ -1,3 +1,4 @@
++extern int khr_is_file_id(unsigned int data); /* port: bit 31 tells ids from names only on the DS */
+ extern void *func_0202c6cc(int a, int b);
+ extern int func_0202c364(int a, int b);
+ extern void func_02021e60(void *dst, int src);
+@@ -33,7 +34,7 @@
+     }
+     p->w8 = v;
+     p->wc = func_0202c364(a, c);
+-    if (a & 0x80000000) {
++    if (khr_is_file_id(a)) {
+         p->payload14 = a;
+     } else {
+         func_02021e60(&p->payload14, a);

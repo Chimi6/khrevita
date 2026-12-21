@@ -1,0 +1,20 @@
+# file-id-test: the game tells a packed file id from a file name pointer by bit 31; the Vita's user memory has bit 31 set, so the runtime decides (runtime/khr_fileid.c). Found under qemu with the armhf build's Vita addresses (docs/port/arm.md).
+--- a/src/ov027/overlay_handling/QueueFileLoadRequest_020ba114.c
++++ b/src/ov027/overlay_handling/QueueFileLoadRequest_020ba114.c
+@@ -1,5 +1,7 @@
+ #include "nitro/types.h"
+ 
++extern int khr_is_file_id(unsigned int data); /* port: bit 31 tells ids from names only on the DS */
++
+ typedef struct NNSFndLink {
+     void *prevObject;
+     void *nextObject;
+@@ -39,7 +41,7 @@
+ 
+     request = NNSi_FndAllocFromDefaultHeapEx_0202a19c(sizeof(FileLoadRequest), -4);
+     func_01ff8830(request, 0, sizeof(FileLoadRequest));
+-    if ((u32)path & 0x80000000) {
++    if (khr_is_file_id((u32)path)) {
+         request->path = path;
+     } else {
+         pathCopy = NNSi_FndAllocFromDefaultHeapEx_0202a19c(Strlen_02010c74(path) + 1, -4);
