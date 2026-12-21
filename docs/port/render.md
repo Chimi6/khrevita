@@ -6,9 +6,9 @@ The DS's 3D in three parts, each usable on its own:
            render/khr_gx.c                           gfx/g3d_geometry.c                    render/khr_gl3d.c (GL ES 2)
                                                                                            gpu/gpu3d.c (software reference)
 
-The 3D picture is engine A's BG0: the 2D engine (`gpu/gpu2d.c`) composes it with the BG and OBJ
-layers by the DS's priority, window and blending rules (`KhrGpuInput.layer3d`), so the 2D
-composition path is unchanged and the 3D sits under or over each 2D layer as on the DS.
+The 3D picture is engine A's BG0: the 2D engine composes it with the BG and OBJ layers by the DS's
+priority, window and blending rules, on the GPU from the 3D's own texture (below, "2D on the GPU") or in
+software from a read-back (`KhrGpuInput.layer3d`), so the 3D sits under or over each 2D layer as on the DS.
 
 ## Getting the commands: the GX register hook (`render/khr_gx.c`)
 
@@ -130,12 +130,63 @@ Frame 1450: the "Re:coded" part of the logo, under the 2D "KINGDOM HEARTS", is 3
 (yellow lettering on a dark plate, as on the DS). GL and the reference differ in 3 pixels of 49,152 (none by more than 4 steps); during
 the fade-in (frames ~1100-1220) a few hundred pixels differ by rounding of translucent blending.
 
+## 2D on the GPU (`render/khr_gl2d.c`)
+
+The software engines (`gpu/gpu2d.c`) took 98-115 ms a frame on the Vita; the 2D is now composed with GL ES 2
+from the same register, palette, OAM and VRAM model, following the reference's rules step by step:
+
+- Memory: every 2D VRAM area as the engines see it through VRAMCNT's page tables, the extended palettes and
+  the standard palettes, end to end in one LUMINANCE_ALPHA texture of 512 x 1122 (two bytes a texel, 1 KiB
+  a row; the OBJ extended palettes take a 16 KiB page as in `vram_map.c`). Each frame only the 16 KiB pages
+  whose bytes changed are sent (`glTexSubImage2D` of their rows); the comparison runs word by word.
+- One render target (an atlas, 1280x384) holds each engine's four BG layers and its OBJ layer, so a frame
+  switches targets few times (each switch is a GPU scene on the Vita). The BG layers are drawn by one small
+  program per kind (text 16/256 colours, affine, extended affine, 256-colour and large bitmaps, direct
+  bitmaps), with mosaic; each texel holds the 5-bit colour times 8 and whether it is opaque. The OBJs are
+  quads in reverse DS priority order (attribute 2's priority, then the OAM index), so that the one the DS
+  shows is drawn last; a texel's colour shares its bytes with its priority and mode, and the OBJ window's
+  sprites mark the alpha channel in a second pass.
+- One composition program per engine: the windows (per-line vertical flags from
+  `khr_gpu2d_window_lines`, x ranges as uniforms), the first two layers by priority under the window mask,
+  BLDCNT's blending, brightening and darkening, the 3D's own alpha over a second target and the master
+  brightness, all in the DS's integer steps (floats holding integers, exact below 2^24). Picks and effects
+  are weights (step, mix), never branches: the Vita's shader compiler failed on branches on uniforms.
+- The 3D layer is the 3D renderer's colour texture itself (premultiplied), turned into the layer's 6-bit
+  colour and 5-bit alpha as the read-back did; with `KHR_SCALE=N` the 3D and the composition are drawn
+  N x 256x192 (the 2D at the DS's dots). The read-back of the 3D is gone from the GPU path.
+- Not modelled, as in the reference: OBJ mosaic, a bitmap OBJ's alpha. The VRAM and main-memory display
+  modes go to the software engine for that engine (its picture uploaded); so does engine A when the 3D
+  could only be drawn in software.
+- The programs (OBJ, composition, five BG kinds, the 3D, the layout) are made once at start; on the Vita
+  their compiled binaries are kept in `ux0:data/khrevita/shaders` (`render/khr_glcache.c`,
+  `KHR_SHADER_CACHE`): the first start compiles them (~6 s each), later starts load them. The watchdog
+  waits while the compiler runs.
+
+`KHR_RENDER2D=gpu|soft|check`: the GPU (the default with a window and on the Vita), software (the default
+headless), or both with the GPU's picture used and each engine's differing pixels reported
+(`khrevita: 2D check frame N engine A: D of 49152 pixels differ (largest d of 255)`); `KHR_CHECK_PERIOD=N`
+composes and checks every Nth frame of a headless run, not just the dumped ones. Check mode draws at scale
+1 and never widens.
+
+Result (2026-12-21, Linux, offscreen EGL on Mesa): all eight input scripts with `KHR_CHECK_PERIOD=15`,
+25,150 engine frames from the boot logos, title, movies, fields, battles, menus, the Stat Matrix, saves and
+loads to Traverse Town: **0 pixels differ** in every frame (no tolerance needed). `tools/playtest.py
+--render2d check` reports the same for its 98 shots.
+
+## 60 fps (`gfx/g3d_interp.c`, adapted from khdays-port)
+
+The game sends a 3D list every other VBlank. With `KHR_INTERP` (on with a window and on the Vita; off
+headless so dumps stay the game's), on the VBlank a new list arrives the picture halfway between it and the
+one before is drawn (polygons matched by material key and order, vertices placed between in clip space,
+texture coordinates the newer's, polygons that moved more than an eighth of the view drawn where the newer
+list has them), and on the next VBlank the new list itself: the 3D moves every VBlank, half a game frame
+(17 ms) late. Lists that come every VBlank, or further apart, are drawn as they are. The 2D is composed
+every displayed frame from the game's state (it changes at the game's rate).
+
 ## Next
 
-- Scaled 3D: the renderer already draws at `scale` x 256x192; the 2D composition then needs the
-  composition records (`khr_gpu2d_frame_ex`, khdays-port's approach) applied on the GPU instead of
-  the 256x192 readback. That also removes the readback, which matters on the Vita.
-- 60 fps: interpolate between `khr_g3d_previous()` and `khr_g3d_shown()` (port khdays-port's
-  `gfx/g3d_interp.c`).
+- Faster on the Vita (`docs/port/vita.md`, Measurements): the GPU time of the composition and layer
+  passes, the per-frame page comparison (dirty tracking from the VRAM write paths instead), the
+  interpolation's CPU cost (finishing a whole list again).
 - Edge marking (a polygon-ID target), the rear-plane bitmap, lines and dots, W-buffer depth per
   pixel (`GL_EXT_frag_depth` where present).
