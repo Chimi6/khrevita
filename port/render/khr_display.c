@@ -830,7 +830,7 @@ static void menu_loop(void)
                 }
                 khr_host_present_gl(top_is_a ? 0 : 1, NULL);
             }
-        } else if (khr_host_sem_wait(sem_free, 100000) == 0) {
+        } else if (khr_host_sem_wait(sem_free, menu_dump_due() ? 0 : 100000) == 0) { /* a dump waits its turn */
             fr.present_only = 1;
             fr.dump_menu = menu_dump_due() ? host_step : 0;
             khr_host_sem_post(sem_go);
