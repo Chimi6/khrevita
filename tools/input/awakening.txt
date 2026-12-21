@@ -36,10 +36,8 @@
 27920-27923     A           # the bonus boosters tutorial
 28000-28003     B           # back to the main menu
 28100-28103     B           # and to the field: a save point appears (~28,250)
-28450-28529     DOWN        # walk to the save point, from where the battle left Sora (4.4, -8.2) to the
-28530-28569     DOWN+LEFT   #   save point at (0, 7) (KHR_TRACE_PLAYER positions)
-28570-28609     DOWN
-28610-28628     DOWN+LEFT
+28450-28462     LEFT        # walk to the save point at (0, 7), from where the battle left Sora (1.2, 1.4)
+28470-28530     DOWN        #   (KHR_TRACE_PLAYER positions)
 28900-28903     A           # the save points tutorial (~28,640)
 29000-29003     A           # the door appears (~29,100): "What's that strange door?"
 29420-29423     A

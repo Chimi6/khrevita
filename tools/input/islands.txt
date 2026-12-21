@@ -3,8 +3,8 @@
 # "Track down Tidus!", the stranger at the seaside shack's invisible door, the system sector behind
 # it (two floors, the rewards screen), the bridge it brings back, Tidus on the paopu islet and his
 # battle, the stranger in the Secret Place, the keyhole, the Darkside on the Storm-tossed Island and
-# Traverse Town's First District (~89,500), the walk to the Second District and a save there in slot 1
-# (~92,500; traverse.txt continues from it). Run with KHR_SAVE naming a copy of that save.
+# Traverse Town's First District (~89,300), the walk to the Second District and a save there in slot 1
+# (~92,260; traverse.txt continues from it). Run with KHR_SAVE naming a copy of that save.
 # World positions in the comments are KHR_TRACE_PLAYER's (x, y, z). Format: docs/port/input_scripts.md.
 1700-1705       A           # title screen: CONTINUE (preselected when a save exists)
 2000-2003       A           # slot 1 ("Station of Awakening", LV 2): "Load the data in Slot 1?"
@@ -56,73 +56,71 @@
 18260-18263     UP          #   Yes
 18300-18303     A
 18400-20600/40  A           # the system sector (gap fill: InitResultsScene), floor 1: "Defeat all the bug
-#                           #   baddies in the room!", three Shadows, LV 2; "Link established!" (~20,300)
-20700-20760     RIGHT       # to (-0.8, 0, -3.4)
-20770-20890     DOWN        # to the platform's edge, a ledge grab (-0.8, 1.7, -11.5)
-20920-20940     UP          # climb up (-0.8, 3.0, -12.7)
-20980-21003     RIGHT
-21004-21030     DOWN        # to the terminal (1.5, 3.0, -10.5): Examine
+#                           #   baddies in the room!", three Shadows, LV 2; "Link established!" (~20,300),
+#                           #   Sora left at (-1.1, 0, -6.7)
+20770-20890     DOWN        # to the platform's edge, a ledge grab (-1.1, 1.7, -11.5)
+20920-20940     UP          # climb up (-1.2, 3.0, -14.1)
+20980-21006     RIGHT
+21007-21030     DOWN        # to the terminal (1.5, 3.0, -10.5): Examine
 21060-21063     A
 21140-21143     UP          # "Exit this floor?" Yes
 21170-21173     A
-21300-25500/40  A           # floor 2: 15 Shadows in four spawn groups (each spawns within 8 units of
-#                           #   its point: KHR_TRACE_ACTORS' SPW lines)
-25600-25900     RIGHT
-25920-26800/40  A
-26900-27100     DOWN
-27120-27500/12*4 A
-27510-27650     UP+RIGHT    # up to the y 4 level, the group at (-5, 4, -5)
-27660-29400/12*4 A
-29420-29800     UP+RIGHT    # to (0.6, 2.0, 2.4)
-29810-29880     DOWN
-29890-29990     RIGHT       # up to y 4 at (-7.3, 4.0, -2.8)
-30000-30150     UP          # up to y 6 and on to (-8, 6, 9): the last group spawns
-30160-31400/12*4 A          # cleared; the terminal appears at (-4.5, 6.0, 4.5)
-31560-31563     A           # the terminals tutorial
-31600-31635     LEFT
-31640-31652     DOWN        # to the terminal: Examine
-31680-31683     A
-31770-31773     UP          # "Exit this floor?" Yes
-31800-31803     A
-31900-32300/40  A           # the REWARDS screen (627 SP)
-32400-32403     B
-32500-32560/15*4 DOWN       # "Redeem for 63 EXP" (cash in the SP and leave the sector)
-32600-32603     A
-32680-32683     LEFT        #   Redeem
-32720-32723     A
-32800-33680/40  A           # back on the island: "Debugging a system sector fixes a glitch...": the bridge
+21300-25000/40  A           # floor 2: 15 Shadows in four spawn groups (each spawns within 8 units of
+#                           #   its point: KHR_TRACE_ACTORS' SPW lines): the two on the ground level (y 0) and
+#                           #   the y 2 level's are beaten by ~25,000, Sora at (7.8, 0, 7.7)
+25000-25100     DOWN        # south against the y 2 level's edge (7.5, 0, 0.9), up onto it, the last one there
+25110-25600/12*4 A
+25610-25730     RIGHT       # west up to the y 4 level (-1, 4, -2.5): its group at (-5, 4, -5)
+25740-26650/12*4 A          #   beaten by ~26,600
+26660-26800     LEFT        # the camera has turned (UP walks -x): north up to y 6, the last group at (-8, 6, 8)
+26810-28700/12*4 A          #   beaten by ~28,300 (16 of 16); the terminal at (-4.5, 6, 4.5), its tutorial; the
+#                           #   combos end in the corner (-11.4, 6, 11.4)
+28720-28812     DOWN+RIGHT  # to the terminal (-4.3, 6, 4.9): Examine
+28820-28834     RIGHT
+28910-28913     A
+29000-29003     UP          # "Exit this floor?" Yes
+29030-29033     A
+29130-29530/40  A           # the REWARDS screen (585 SP)
+29630-29633     B
+29730-29790/15*4 DOWN       # "Redeem for 59 EXP" (cash in the SP and leave the sector)
+29830-29833     A
+29910-29913     LEFT        #   Redeem
+29950-29953     A
+30030-30910/40  A           # back on the island: "Debugging a system sector fixes a glitch...": the bridge
 #                           #   from the shack's deck to the paopu islet; control at (16.0, 4.7, 4.0)
-33750-34100     UP          # south over the bridge
-34150-40160/40  A           # into trigger e5 on the islet (z 25-27, ~35,370): Tidus, "All right, you're
+30980-31330     UP          # south over the bridge
+31380-37390/40  A           # into trigger e5 on the islet (z 25-27, ~32,600): Tidus, "All right, you're
 #                           #   on!", the battle ("Defeat Tidus!", the item commands tutorial), won at
-#                           #   ~38,540; the waterfall (e8b); "Track down the stranger!" (~40,200)
-40250-40580     DOWN        # north over the bridge to the shack's deck (16.0, 4.7, -0.4)
-40590-40700     RIGHT       # west along the deck, over its end and down to the beach (6.2, 0, -3)
-40710-40800     DOWN        # north to (6.1, 0, -6.4)
-40810-41050     DOWN+RIGHT  # north-west up onto the ledge and the ridge (-5.2, 2.9, -16.9)
-41060-41280     DOWN+LEFT   # north-east along the path into the Secret Place (~41,290): trigger "end"
-41320-49000/40  A           # the stranger: Disney Castle (Mickey, Donald, Goofy, Jiminy), "There is a road
+#                           #   ~35,890; the waterfall (e8b, ~37,100); "Track down the stranger!"
+37480-37880     DOWN        # north over the bridge to the shack's deck (16.0, 4.7, -0.4): against its wall, so
+#                           #   the walk starts there however late control comes back
+37890-38000     RIGHT       # west along the deck, over its end and down to the beach (6.2, 0, -3)
+38010-38100     DOWN        # north to (6.1, 0, -6.4)
+38110-38350     DOWN+RIGHT  # north-west up onto the ledge and the ridge (-5.2, 2.9, -16.9)
+38360-38580     DOWN+LEFT   # north-east along the path into the Secret Place (~38,590): trigger "end"
+38620-46300/40  A           # the stranger: Disney Castle (Mickey, Donald, Goofy, Jiminy), "There is a road
 #                           #   you must take", the keyhole sealed with the Keyblade, the Storm-tossed
-#                           #   Island and the Darkside: "Defeat the Darkside!" (~48,300)
-49000-89400/12*4 A          # the Darkside battle in three phases (events e0b, e1b, e2b; the last restarts
-#                           #   twice, ~74,700 and ~77,300, and is won at ~80,240), Disney Castle, the
-#                           #   Traverse Town title card and its First District with Cid: "Search the
-#                           #   Second District for the triplets!" (~89,500)
-89650-89690     RIGHT       # Traverse Town, First District, from Cid's shop door (2.5, 2.4, -4.8): east
-89700-89760     UP          #   north to (5.9, 2.4, -7.7), against the wall
-89770-89773     RIGHT       #   face the bug blox east (7.2, 2.4, -7.5)
-89780-90180/20  A           #   and smash it (the combo carries Sora east to 14.7)
-90200-90400     UP          # north up the stairs to the upper level (14.7, 4.8, -24.8)
-90410-90440     DOWN        #   a step back south (a lamp stands at x 7 by the north wall)
-90450-90620     LEFT        #   west to (-1.6, 6.4, -23.1)
-90630-90800     UP          #   north through the door to the Second District (~90,800)
-91000-91036     RIGHT       # the Second District (-9.1, 3.0, 31.0): east onto the save point (-5.5, 30.5)
-91160-91163     A           # Save Menu; "The Avatar Menu" tutorial
-91400-91403     A
-91850-91853     A           # Save
-92200-92203     A           #   slot 1: "Overwrite data in Slot 1?"
-92450-92453     LEFT        #   Yes
-92500-92503     A           #   "Save complete." (slot 1: Traverse Town: Second District; traverse.txt starts here)
-92800-92803     B           # back to the slots,
-92880-92883     B           #   the save menu
-92960-92963     B           #   and the field (~93,100)
+#                           #   Island and the Darkside: "Defeat the Darkside!" (~45,600)
+46300-89160/12*4 A          # the Darkside battle in three phases (events e0b, e1b, e2b; e2b repeats twice,
+46306-89160/48*4 B          #   ~74,600 and ~77,100, and is won at ~80,000), Disney Castle, the Traverse Town
+#                           #   title card and its First District with Cid: "Search the Second District for
+#                           #   the triplets!" (~89,300). The jumps (B) keep Sora alive in e1b: with A alone
+#                           #   he fell to the dark orbs at ~72,950 (Game Over, Continue)
+89410-89450     RIGHT       # Traverse Town, First District, from Cid's shop door (2.5, 2.4, -4.8): east
+89460-89520     UP          #   north to (5.9, 2.4, -7.7), against the wall
+89530-89533     RIGHT       #   face the bug blox east (7.2, 2.4, -7.5)
+89540-89940/20  A           #   and smash it (the combo carries Sora east to 14.7)
+89960-90160     UP          # north up the stairs to the upper level (14.7, 4.8, -24.8)
+90170-90200     DOWN        #   a step back south (a lamp stands at x 7 by the north wall)
+90210-90380     LEFT        #   west to (-1.6, 6.4, -23.1)
+90390-90560     UP          #   north through the door to the Second District (~90,560)
+90760-90796     RIGHT       # the Second District (-9.1, 3.0, 31.0): east onto the save point (-5.5, 30.5)
+90920-90923     A           # Save Menu; "The Avatar Menu" tutorial
+91160-91163     A
+91610-91613     A           # Save
+91960-91963     A           #   slot 1: "Overwrite data in Slot 1?"
+92210-92213     LEFT        #   Yes
+92260-92263     A           #   "Save complete." (slot 1: Traverse Town: Second District; traverse.txt starts here)
+92560-92563     B           # back to the slots,
+92640-92643     B           #   the save menu
+92720-92723     B           #   and the field (~92,800)
