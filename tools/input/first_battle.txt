@@ -1,4 +1,4 @@
-# From a blank save through the Station of Awakening's events to the first battle.
+# From a blank save through the Station of Awakening's events and the first battle.
 # Format: docs/port/input_scripts.md. Frames are on the fast clock and shift when a fix
 # changes how the game waits; re-check the choices' frames after such changes.
 1700-1705       A           # title screen: NEW GAME
@@ -21,4 +21,10 @@
 13125-13128     A
 13160-18900/40  A           # Disney Castle scene; back on a platform with a rainbow stair (~18,500)
 19000-19800     UP          # climb the stair: the Shadows' cutscene, the Keyblade (~20,900)
-19900-22000/40  A           # the battle field (~21,080): its first event stops (boot log stop 75)
+19900-21480/40  A           # the battle field (~21,080): the voice's lines and the Attack and HP gauge tutorials
+#               (none)      # 21,500-21,900: Sora stands still and the Shadows close in and hit him
+21900-22700/20  A           # attack: combos defeat the three Shadows ("All right! You've got it.")
+22720-26600/40  A           # the prizes tutorial, more waves of Shadows, the command deck, stat matrix and clock
+#                           #   level tutorials, Blade Rush (~25,600), the last Shadow (~25,800), a level up and the
+#                           #   main menu tutorial (~26,400); the game then asks for the Level Up chip to be
+#                           #   installed from the main menu (START): not scripted yet
