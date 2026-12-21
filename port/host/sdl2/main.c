@@ -16,6 +16,7 @@
 
 int khr_game_main(void);
 void khr_placed_init(void); /* generated with the link stubs */
+void khr_code_tables_init(void); /* runtime/khr_codetables.c */
 
 /* The game's main runs on a context of its own, whose stack is below
  * 0x80000000 like every game thread's (host/linux/context_ucontext.c). */
@@ -55,6 +56,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "khrevita: no ROM given (argument or KHR_ROM): header left blank\n");
     khr_io_init();
     khr_placed_init();
+    khr_code_tables_init();
     khr_shared_init(rom);
     khr_card_open(rom);
     khr_time_start();
