@@ -4,6 +4,14 @@ Native port of Kingdom Hearts Re:coded (Nintendo DS, US `BK9E` rev 0) from the
 matching decompilation, with our own platform layer. Linux (32-bit) first, PS Vita
 next. Design: `docs/superpowers/specs/2026-12-20-linux-port-design.md`.
 
+## Goals for the Vita version (set by the owner, 2026-12-21)
+- 60 fps if at all possible (game logic at 30 Hz, 3D interpolated to the display rate).
+- The 100-floor Avatar Sector working.
+- Mod support (replaceable content, as khdays-port does).
+- Visual validation: play tests save screenshots, and a local gallery page lets the owner click
+  through them quickly to spot broken graphics. Screenshots are game data: never committed or
+  uploaded; the gallery lives under a gitignored folder (e.g. `docs/generated/`) and opens locally.
+
 ## Start here
 New session with no other instructions: read the Hard rules, then Status below,
 then ask the user what to start.
