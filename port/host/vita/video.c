@@ -5,19 +5,31 @@
  * Hold L + R + START + SELECT to quit. Our own code. */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <psp2/ctrl.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/power.h>
 #include <vitaGL.h>
+#include <vitashark.h>
 
 #include "khr_runtime.h"
+#include "../../render/khr_gl3d.h"
 #include "../../render/khr_render3d.h"
 
 /* vitaGL's pools (docs/port/vita.md, Memory) */
 #define KHR_VGL_RAM (32 * 1024 * 1024)
 #define KHR_VGL_CDRAM (64 * 1024 * 1024)
 #define KHR_VGL_PHYCONT (8 * 1024 * 1024)
+
+/* The shader compiler's messages (SceShaccCg through vitaShaRK, which vitaGL calls at glLinkProgram)
+ * into the log: vitaGL's own build does not check a failed compile and faults in sceGxm. */
+static void shader_log(const char *msg, shark_log_level level, int line)
+{
+    static const char *const names[] = {"info", "warning", "error"};
+    fprintf(stderr, "khrevita: shader compiler %s (line %d): %s\n", (unsigned)level < 3 ? names[level] : "?", line,
+            msg ? msg : "");
+}
 
 int khr_host_video_init(void)
 {
@@ -28,6 +40,11 @@ int khr_host_video_init(void)
     vglInitWithCustomSizes(0x100000, 960, 544, KHR_VGL_RAM, KHR_VGL_CDRAM, KHR_VGL_PHYCONT, 0,
                            SCE_GXM_MULTISAMPLE_NONE);
     vglWaitVblankStart(GL_FALSE);
+    shark_install_log_cb(shader_log);
+    shark_set_warnings_level(SHARK_WARN_MEDIUM);
+    /* compile at glCompileShader (vertex then fragment, as the renderers do), so that the compile
+     * status is real and a failed shader is reported and left out instead of faulting at the link */
+    vglSetSemanticBindingMode(VGL_MODE_SHADER_PAIR);
     /* End vitaGL's boot splash now: it runs on its own thread (priority 64, all cores) until the
      * first scene begins, and an exit while it runs faults in it (a crash dump and an error dialog
      * that blocks the next launch). The first glClear waits for its fade-out (about 1 s). */
@@ -38,6 +55,60 @@ int khr_host_video_init(void)
     fprintf(stderr, "khrevita: vitaGL up: %s / %s\n", (const char *)glGetString(GL_RENDERER),
             (const char *)glGetString(GL_VERSION));
     return 0;
+}
+
+/* Shader compile checks (KHR_SHADER_CHECK in env.txt, run at stage 3 of a staged run, host/vita/main.c):
+ * "1" compiles the 3D program's shaders, "file" ux0:data/khrevita/check.vert and check.frag (either
+ * may be missing: the 3D program's is used), vertex then fragment, and logs which compile; nothing
+ * is linked. SceShaccCg fails every later compile after a "fatal internal error" (and restarting it
+ * faults), so one run checks one pair; write new GLSL to the files and run again. */
+static char *read_text(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    long n;
+    char *text;
+    if (!f)
+        return NULL;
+    fseek(f, 0, SEEK_END);
+    n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    text = malloc((size_t)n + 1);
+    n = (long)fread(text, 1, (size_t)n, f);
+    text[n] = 0;
+    fclose(f);
+    return text;
+}
+
+static int try_compile(GLenum type, const char *src)
+{
+    GLuint s = glCreateShader(type);
+    GLint ok = 0;
+    glShaderSource(s, 1, &src, NULL);
+    glCompileShader(s);
+    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+    glDeleteShader(s);
+    return ok;
+}
+
+void khr_vita_shader_check(void (*crumb)(const char *fmt, ...))
+{
+    const char *which = getenv("KHR_SHADER_CHECK"), *vs, *fs;
+    char *fv = NULL, *ff = NULL;
+    int okv, okf;
+    if (!which)
+        return;
+    khr_gl3d_sources(&vs, &fs);
+    if (!strcmp(which, "file")) {
+        fv = read_text("ux0:data/khrevita/check.vert");
+        ff = read_text("ux0:data/khrevita/check.frag");
+    }
+    okv = try_compile(GL_VERTEX_SHADER, fv ? fv : vs);
+    okf = okv && try_compile(GL_FRAGMENT_SHADER, ff ? ff : fs);
+    fprintf(stderr, "khrevita: shader check (%s): vertex %s, fragment %s\n", which, okv ? "ok" : "FAILED",
+            okf ? "ok" : "FAILED");
+    crumb("shader check: %d %d", okv, okf);
+    free(fv);
+    free(ff);
 }
 
 unsigned int khr_host_poll(void)
