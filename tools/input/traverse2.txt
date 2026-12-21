@@ -1,9 +1,13 @@
 # Traverse Town's Alleyway from the save that traverse.txt writes (slot 1, at the Alleyway's save point
 # (-2.6, 1.0, 27.9) by its south wall): north up the walkway ("I'm right here!"), up a bug blox and onto
 # the ledge on the walkway's east side (trigger ev_vo3: "Hey, over here!"), onto the raised walkway east of
-# it (y 5), Dewey ("Gee, I musta..."), "Go after Dewey!", and back down to the walkway (~4,950). No fights.
+# it (y 5), Dewey's event, "Go after Dewey!", back down to the walkway (~4,950) and out through the
+# Alleyway's one door (named mesh entry gate06, by the spawn point) to the Second District (~5,384): Dewey's
+# event, a fight (enemy12 and four groups, ~6,140-9,146), Dewey's events (dc_st1: "Find the backdoor!",
+# ~10,560), up the stairs to the north terrace and a save at the Second District's save point (slot 1, ~12,150).
 # Run with KHR_SAVE naming a copy of that save. World positions are KHR_TRACE_PLAYER's (x, y, z); the
-# room's levels came from KHR_PROBE_FLOOR. Format: docs/port/input_scripts.md.
+# room's levels came from KHR_PROBE_FLOOR, the doors from the MSH/FCE lines of KHR_TRACE_ACTORS.
+# Format: docs/port/input_scripts.md.
 1700-1705       A           # title screen: CONTINUE
 2000-2003       A           # slot 1 ("Traverse Town: Alleyway", LV 2): "Load the data in Slot 1?"
 2100-2103       LEFT        #   Yes
@@ -24,6 +28,32 @@
 #                           #   he runs off (~4,400), trigger dewey2, "Go after Dewey!" (control ~4,550 at
 #                           #   (-5.5, 5.1, -1.2); the camera has turned: UP walks +z, RIGHT -x)
 4820-4900       RIGHT       # west over the railing and down to the walkway's west strip (-10.7, 1.0, -1.8)
+4960-5195       UP          # north (+z here) along the west strip to (-10.7, 0, 18.5)
+5230-5500       LEFT        # east (+x) up the step to the door's face (gate06, a wall face at (-4.0, 2.0, 19.7)
+#                           #   facing -x; door record: to room 2, the Second District): pushing against it
+#                           #   changes room (~5,384); Dewey's event in another room (0x28), the Second District
+5550-6100/30    A           #   (room 2, ~6,011): the fight starts (enemy11b)
+6140-9150/40*20 LEFT        # the fight: four spawn groups and enemy12 (done ~9,146), circling and attacking
+6160-9150/40*20 UP          #   as in traverse.txt
+6140-9150/12*4  A
+9200-10560/30   A           # Dewey's events: room 0x28 again, then dc_st1 (~9,960): "Find the backdoor!"
+#                           #   (control ~10,565 at (-9.5, 0, -12.5), UP walks +z)
+10620-10820     UP          # north along x -9.5 to (-9.5, 0, 6.8)
+10830-10880     LEFT        # east (+x) to (-6.7, 0, 7.0)
+10890-10955     DOWN        # south up the stairs (x -6..-3, z 6..2) to the y 3 plateau
+10965-11005     LEFT        # (-6.6, 1.6, 2.9) up onto it; the camera turns: UP walks +x
+11015-11180     UP          # east along z 3 to (2.2, 3.1, 3.0)
+11190-11215     DOWN        # back west to x 0.5
+11225-11495     RIGHT       # north (+z) along the y 3 walkway (x -1..2) to the terrace (1.0, 3.0, 26.9)
+11505-11570     DOWN        # west along the terrace to (-4.9, 3.0, 26.9)
+11580-11620     RIGHT       # north onto the save point (-5.1, 3.0, 30.3) (scene object 7, type 2)
+11670-11990/40  A           # Save Menu, Save, slot 1
+12070-12073     A           #   "Overwrite data in Slot 1?"
+12110-12113     LEFT        #   Yes
+12150-12153     A           #   "Save complete." (slot 1: Traverse Town: Second District; traverse3.txt starts here)
+12410-12413     B           # back to the slots,
+12490-12493     B           #   the save menu
+12570-12573     B           #   and the field (~12,600)
 #
 # Screenshot checkpoints for tools/playtest.py (docs/port/playtest.md); the game ignores them.
 # shot 2400 The Alleyway's save point (continued)
@@ -38,3 +68,18 @@
 # shot 4430 Dewey runs off
 # shot 4700 Go after Dewey!
 # shot 4950 Back on the walkway
+# shot 5300 The Alleyway's door to the Second District
+# shot 5600 Dewey's event
+# shot 6200 Second District: the fight
+# shot 7000 Second District: the fight (later)
+# shot 8000 Second District: the fight, a Soldier
+# shot 9150 Second District: the fight won
+# shot 9800 Dewey's event (room 0x28)
+# shot 10100 Dewey's event: the bug blox
+# shot 10450 Dewey's event: a grey block
+# shot 10700 Find the backdoor!
+# shot 10950 The stairs to the plateau
+# shot 11400 The walkway to the north terrace
+# shot 11650 The Second District's save point
+# shot 12200 Save complete
+# shot 12700 Back in the field

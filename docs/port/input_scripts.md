@@ -52,7 +52,11 @@ Only frame ranges and keys: no game data.
 | `continue_awakening.txt` | with a copy of the save `awakening.txt` writes as `KHR_SAVE`: CONTINUE, slot 1, Yes, the save point (~2,350), the door, Destiny Islands (~3,600) and its field (~6,500): the same place |
 | `islands.txt` | with a copy of the same save: `continue_awakening.txt`, then Destiny Islands: Selphie's five bug blox smashed, Wakka's event, the pier and stone blocks to the special block ("Obtained HP +2", ~10,800), the HP +2 chip installed in the Stat Matrix (~13,400, "Learned Scan."), Wakka again ("Track down Tidus!", ~14,950); the shack's deck (the stranger, ~15,750), the portal in its wall (~18,300), the system sector's two floors (floor 2 by spawn group, level by level, ending in a corner) and rewards (~18,500-30,000), the bridge to the paopu islet, Tidus and his battle (~32,600-35,890), the Secret Place (~38,590: the stranger, the keyhole), the Darkside (~45,600-80,000, attacking and jumping), Traverse Town's First District (~89,300), the walk to the Second District (~90,560) and a save there in slot 1 (~92,260) |
 | `traverse.txt` | with a copy of the save `islands.txt` writes: CONTINUE at the Second District's save point, north to Huey (~3,700), the Shadows and the Large Body waves (~4,100-10,280), "Head to the alleyway!", the door on the plaza's west wall (~12,364), the Alleyway ("Find Dewey and Louie!") and a save at its save point in slot 1 (~13,540) |
-| `traverse2.txt` | with a copy of the save `traverse.txt` writes: CONTINUE at the Alleyway's save point, north up the walkway's east side ("I'm right here!"), a bug blox and the ledge (trigger `ev_vo3`, "Hey, over here!", ~3,068), the raised walkway, Dewey's event, "Go after Dewey!" (~4,550) and back down to the walkway (~4,950); no fights |
+| `traverse2.txt` | with a copy of the save `traverse.txt` writes: CONTINUE at the Alleyway's save point, north up the walkway's east side ("I'm right here!"), a bug blox and the ledge (trigger `ev_vo3`, "Hey, over here!", ~3,068), the raised walkway, Dewey's event, "Go after Dewey!" (~4,550), back down to the walkway (~4,950), out through the Alleyway's door to the Second District (~5,384), Dewey's event, a fight (~6,140-9,146, circling and attacking), Dewey's events ("Find the backdoor!", ~10,565), up the stairs and the walkway to the north terrace and a save at the Second District's save point in slot 1 (~12,150) |
+| `traverse3.txt` | with a copy of the save `traverse2.txt` writes: CONTINUE at the Second District's save point, down to the ground, the strange portal by the west building (~3,500, Yes), its system sector (one floor: a tower of eight blox that walks the floor, worn down by circling and attacking, ~4,000-14,800; the run ends in the room's east corner), a ledge grab onto the terminal's platform, "Exit this floor?", the rewards redeemed for EXP, Dewey's event ("Take Dewey back to Cid's place!", ~19,070) and a save at the same save point in slot 1 (~20,640) |
+| `traverse4.txt` | with a copy of the save `traverse3.txt` writes: CONTINUE at the Second District's save point, through gate02 to the First District's upper terrace (~2,600), down to the ground, the Third District's door (gate08, "Huh? The door won't open.", ~4,300) and a townsman's hint, Cid at his counter on the plaza (Talk ~5,640: Cid, Dewey and Huey, "Search the Third District for Louie!", ~8,000), back up to gate02, walled off by a glitch (trigger `blockage`, "Find the backdoor!", ~9,300), down to the First District's save point and a save in slot 1 (~10,780) |
+| `traverse5.txt` | with a copy of the save `traverse4.txt` writes: CONTINUE at the First District's save point, up to the terrace's door (the backdoor, a strange portal, ~3,070), its system sector: floor 1 (Shadows, two bounce blox to the top and its bug baddie, the terminal, ~3,650-6,340), floor 2 (Shadows and a Soldier, the ghost blox staircases timed to their cycle, the top's bug baddie, the terminal, ~6,600-9,290), floor 3 (~9,700-15,720: the south staircase of blox, a high jump, the ghost blox column to the y 12 level, the y 9 platform of blox and two groups on the y 12 level), the terminal, the rewards (redeemed for EXP), the First District ("Search the Third District for Louie!", ~18,000) and a save at its save point in slot 1 (~19,470) |
+| `traverse6.txt` | with a copy of the save `traverse5.txt` writes: CONTINUE at the First District's save point, gate01 to the Second District (glitch blocks), over the walkway's west railing to the plaza, gate03 to the Third District (~5,100), trigger `go_ev600` ("Louie! Are you there?", "Defeat the Heartless!") and the fight's first wave (~6,300-9,900). Not finished: the second wave beats Sora (LV 2); no save |
 | `field_walk.txt` | the same to the field, then Sora walks DOWN, LEFT, RIGHT and UP round the Station of Awakening's platform (frames 9,000-9,600), avoiding the centre, whose event starts the story (`first_battle.txt`) |
 
 Regression check (the field's HUD on the bottom screen at frame 14,900):
@@ -119,10 +123,29 @@ for the stage's enemy spawn groups: a group spawns when Sora comes within its ra
 (state 7: done). That is how the system sector's last Shadows were found (a group up on the third level).
 
 `KHR_PROBE_FLOOR=<frame>` (with `KHR_TRACE_PLAYER`) prints once, at the first traced frame from that one,
-`FLR <x> <z> <y>` for a grid round the player (x -16..+20, z -70..+10, whole units): the floor height the game's
+`FLR <x> <z> <y> <frame>` for a grid round the player (x -16..+20, z -70..+10, whole units): the floor height the game's
 `QueryStageFloor_020983a0` finds under each point (a ray 14 units down from the player's y + 13; -1 for none).
 A text map of it shows a room's levels, ledges and stacked blox: that is how the Alleyway's raised walkway
-and the ledge of trigger `ev_vo3` were found.
+and the ledge of trigger `ev_vo3` were found. `KHR_PROBE_BOX=x0,x1,z0,z1` sets the grid in world units instead
+(a whole room: `-30,30,-30,30`). `KHR_PROBE_Y=<y>` starts every ray at that height instead of the player's y + 13 (a level
+more than 14 units below the player: the First District's ground seen from its upper terrace, a system sector's top
+floor seen from the bottom). `KHR_PROBE_REPEAT=1` probes again at every traced frame (`KHR_TRACE_PLAYER=N`); the
+line's last field is the frame. That is how the ghost blox's timing was read (each shows for 180 of 360 frames).
+
+## Doors: the `MSH` and `FCE` lines of `KHR_TRACE_ACTORS`
+
+A room's exits are not script triggers: they are faces of the stage collision mesh. Each face links (+0x80) to up
+to four of the mesh's named entries (`GetWorldMeshNamedEntry_0203625c`); an entry whose kind list holds 1 makes
+the face a door, and pushing against it for a moment (`UpdateTriggerWallContact_0206ce78`) starts the room change
+(ov028's `func_ov028_020bab00`). Door entries are named `gateNN` and opened or closed by `SyncDoorMeshState_020671e0`
+(kind 1 or 0); an open one points (+0x10) at a record: 0, the door taken in the next room, this door, the next room.
+`KHR_TRACE_ACTORS` prints, whenever the entries change,
+
+    MSH <index> name <12 bytes> kinds <4 bytes> [door <record>]
+    FCE <entry ids> centre <x> <y> <z> normal <x> <z>
+
+the second for every face that links to an entry (the first id is the door check; the others push back). That is
+how the Alleyway's one door was found (`gate06`, a face at (-4.0, 2.0, 19.7) facing -x, to the Second District).
 
 ## Event triggers: `KHR_TRACE_TRIGGERS` (debugging)
 

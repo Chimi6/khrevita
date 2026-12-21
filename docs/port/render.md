@@ -75,6 +75,7 @@ state, one vertex buffer upload per frame.
 | DS feature | Here |
 |---|---|
 | Perspective-correct colours and texture coordinates | Exact in kind (GL interpolates over 1/w): vertices are multiplied back by w in the vertex shader |
+| Edge-then-row interpolation of polygons with four or more vertices | A polygon whose attributes over w are not one plane on screen (a texture on a trapezoid, non-planar vertex colours) is cut into bands of at most 2 pixel rows between its vertices' rows, the cut points interpolated along its edges as the DS does; planar polygons stay one fan. Approximated (bilinear across a band against the DS's per-row linear): a fan put the system sectors' wall textures up to 20 texels off |
 | Z-buffer (z/w) | GL depth, 24 bits; the rear plane's clear depth mapped the same way |
 | W-buffer (SwapBuffers bit 1) | Depth from w, interpolated linearly in screen space (the DS interpolates it per pixel): approximated |
 | Depth test less / equal (POLYGON_ATTR bit 14) | GL_LESS; "equal" (the DS's +-0x200 window) as GL_LEQUAL: approximated |

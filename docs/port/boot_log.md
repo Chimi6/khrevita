@@ -3,6 +3,119 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-21: the backdoor sector's floor 3, the Third District and the GL quad interpolation (branch traverse5, decomp us-abi 8e842b87d)
+
+Run: the chain to `traverse4.txt`, then with a copy of its save `KHR_INPUT=@tools/input/traverse5.txt` (now saves in the
+First District, ~19,470), then with a copy of that save `KHR_INPUT=@tools/input/traverse6.txt`.
+
+**No new stops.** One renderer fix (below); the rest is game behaviour found with the traces.
+
+Furthest point (`traverse5.txt`, then `traverse6.txt`):
+- Floor 3 of the backdoor sector, from "3/9": the ring's south staircase of blox (x 0.8, tops 7.5, 9, 10.5), a high jump
+  (a long B press rises ~4.6) to the blox at x 5.2 (top 13.5), the y 15 row at z 17.2, then a column of ghost blox at
+  x 11.2 (solid 240 of 480 frames) north over a stack at z 11 (top 16.5) to the y 12 level; Sora climbs a 1.5-unit step
+  by himself when walking into it. The y 9 "platform" is a 5x6 grid of blox at (0.8-8.2, 7.5, -5.2..0.8): dropping onto
+  it spawns its group; a jump and ledge grab north at x 6.6 lead back up. Groups at (7.5, 12, -14) and (-4.5, 12, -13.5),
+  "Terminal open!" (9/9, ~15,720), the terminal (10.5, 12, -19.5), the rewards (678 SP: Wizard's Armlet, Strength +1,
+  HP +2, Heat Dash, Quick Blitz; redeemed for 68 EXP), the First District ("It worked! The door's back to normal.",
+  "Search the Third District for Louie!") and a save at its save point (~19,470).
+- `traverse6.txt`: gate01 back to the Second District, trigger `pop_blo1` (glitch blocks), the y 3 walkway's east
+  railing is a wall (the way down is over its west railing and along its top to the plaza), gate03 (13.9, 1.3, 25.3),
+  open now, to the Third District (room 3, ~5,100); trigger `go_ev600` (a box at (2, 0, -7) on the plaza): "Louie! Are you
+  there?", "Defeat the Heartless!". The first wave (spawn groups 0 and 1, Soldiers with four lives each) falls to
+  attacking in place (~9,900). The second wave (`enemy2`: a Large Body and four groups of four) kills Sora at ~11,300-
+  11,700 with attacking in place, circling, or circling with Quick Blitz: he is LV 2 (64 HP, 1,298 EXP, next level at
+  1,479). Game over restarts at the Third District's entrance. The script stops at the first wave's end, without a save.
+- A brief black bottom screen in fights (e.g. `traverse5` 14,900) is MASTER_BRIGHT B at 0x8010 while the bottom screen
+  turns to the Keyblade's level tree: the game's fade.
+
+**3D: GL against the software reference in system sectors.** The reference (`gpu/gpu3d.c`) is right: it interpolates
+along a polygon's left and right edges, then across each row, as the DS does; the GL renderer drew each polygon as one
+triangle fan. For a quad whose texture coordinates or colours over w are not one plane on screen (the sectors' circuit
+walls and floors are textured trapezoids: one wall quad's s/w missed the plane of the other three vertices by 2.8%, 20
+texels at s ~ -740) the fan puts the texture up to 20 texels off along the diagonal. Fixed in `render/khr_gl3d.c`: such a
+polygon (four or more vertices, attributes not planar to a 16th of a texel or colour step) is cut into bands of at most
+two pixel rows between its vertices' rows, the cut points interpolated along its edges as the DS does; planar polygons stay
+one fan (about 40% of the polygons in a sector frame are cut; 2,600 fan vertices become ~10,000). With the play tests'
+shots: `traverse5` far pixels (more than 4 steps) 10,300 -> 3,373 at worst, `traverse3` 52,821 -> 12,037 in total,
+`islands` 36,238 -> 8,345, `awakening` 5,667 -> 3,927. What remains: single texels at minified distances and polygon
+edges (rasterisation rules), 1-2 step colour rounding, and the bilinear-against-linear error inside a band (1 row gives
+little more). New `g3d_test` case: a quad with one red corner (9,594 pixels off as a fan, within tolerance banded).
+
+Two layouts (`build/linux`, `build/linux-a`) give the same pictures at all 197 play-test shots and the same saves; the
+changed older shots differ only in their 3D (the banding). The Avatar Sector (100 floors) has not come up; the decomp's
+"avatar" names are the tag mode's profile card avatars, not the sector.
+
+## 2026-12-21: the First District, Cid and the backdoor's system sector (branch traverse4, decomp us-abi 8e842b87d)
+
+Run: the chain to `traverse3.txt`, then with a copy of its save `KHR_INPUT=@tools/input/traverse4.txt` (saves at the
+First District's save point, ~10,780), then with a copy of that save `KHR_INPUT=@tools/input/traverse5.txt`.
+
+**No new stops.** Everything below is game behaviour found with the traces; no port fault showed up.
+
+Furthest point (`traverse4.txt`, then `traverse5.txt`):
+- `gate02` (a face at (-10.1, 4.8, 34.5) by the Second District's save point) leads to the First District's upper
+  terrace (y 6.4). Its doors: `gate01` (back) and `gate08` (17.8, 5.3, 8.4), the Third District's door, closed; trigger
+  `3rd_str` in front of it: "Huh? The door won't open."; a townsman: "You'll have to go through the Second District to
+  get to the Third. Take the north door." (the Second District's `gate03` stays closed and says "I need to head back
+  to Cid's." for now).
+- Cid's place is his counter on the plaza (y 2.4), not a door: Talk from (2.0, 2.4, -5.0) facing -z starts the event
+  (Cid, Dewey, Huey, a glitch block, "Search the Third District for Louie!", ~8,000). Then trigger `blockage` (a box at
+  z -28.5 on the terrace) turns `gate01` into a wall ("Must be a glitch...", "Find the backdoor!", ~9,300); the
+  terrace's door at z -19 is now a strange portal (scene object type 3 at (0.0, 7.4, -18.7)). `traverse4.txt` saves
+  at the First District's save point (-8.0, 0.1, 0.5) before entering it.
+- The portal's system sector has three floors. Floor 1: a bounce blox (top 1.5) by the start; bouncing on it reaches
+  a y 7 platform's edge (ledge grab), a second bounce blox the top (y 14.5), where the one counted bug baddie spawns.
+  Floor 2: two staircases of ghost blox (each solid for half of a 360-frame cycle, the steps a quarter cycle apart;
+  read with the new `KHR_PROBE_REPEAT`) from a y 3 ledge to a y 10.5 walkway and on to the top (y 15). Floor 3
+  ("0/9"): ground, a ring at y 6 (reached from a row of bounce blox at x -8.2), a y 9 platform and a y 12 level with
+  the terminal (10.5, 12.0, -19.5); five spawn groups. `traverse5.txt` stops at "3/9" (~11,950) after three groups.
+- Shadow groups in system sectors fall faster to attacking in place (A every 12 frames, no movement) than to the
+  circling pattern: floors 1-3 here in 500-800 frames each. The same in `traverse3.txt`'s blox tower ends the fight at
+  ~12,800 instead of ~14,900 (checked, not adopted: the walk after it would need re-doing).
+
+Floor-probe additions: `KHR_PROBE_Y` (rays from a fixed height) and `KHR_PROBE_REPEAT` (probe every traced frame).
+
+Two layouts (`build/linux`, `build/linux-a`) give the same pictures at all 175 play-test shots and the same saves; the
+135 older shots are unchanged. `KHR_RENDER3D=check`: in `traverse5.txt` all 22 3D frames differ, the worst by
+33,768 px (10,300 by more than 4 steps), more than elsewhere (the worst before: 8,456 in `traverse3.txt`'s sector);
+the system sectors' large grid surfaces, not looked into. The Avatar Sector (100 floors) has not come up.
+
+## 2026-12-21: the Alleyway's door to "Take Dewey back to Cid's place!" (branch traverse3, decomp us-abi 8e842b87d)
+
+Run: the chain to `traverse2.txt`, which now goes on through the Second District and saves at its save point
+(~12,150), then with a copy of that save `KHR_INPUT=@tools/input/traverse3.txt` (`docs/port/input_scripts.md`).
+
+**No new stops; the missing door was a wrong place, not a port bug.** Room exits are faces of the stage collision
+mesh, not script triggers: a face links to the mesh's named entries, and one whose kind list holds 1 is a door
+(`UpdateTriggerWallContact_0206ce78`: push against it for a moment, then ov028 changes room). Door entries are
+`gateNN`, opened and closed by `SyncDoorMeshState_020671e0`. Traced with the new `MSH`/`FCE` lines of
+`KHR_TRACE_ACTORS` and a temporary print in the wall-contact code (not kept): the Alleyway has one door, `gate06`,
+a face at (-4.0, 2.0, 19.7) facing -x beside the spawn point (record: to room 2, the Second District); it is open
+the whole time. The earlier tries pushed at (-5.6, 1, 14.2) and the north gate, which are not doors. The door Dewey
+runs to in his event is not in the Alleyway: "Go after Dewey!" leads back to the Second District.
+
+Furthest point (`traverse2.txt`, then `traverse3.txt`):
+- the Second District (~5,384): Dewey's event in a separate event room (0x28), "Defeat the Heartless!": four
+  spawn groups and enemy12 (Shadows and a Soldier), won by circling and attacking (~9,146); Dewey's events (dc_st1):
+  a grey block shown dropping in, "Find the backdoor!" (~10,565); the walk up the stairs and the y 3 walkway to the
+  north terrace and a save at the save point (-5.1, 3.0, 30.3).
+- `traverse3.txt`: down to the ground, the strange portal by the west building (scene object type 3 at
+  (-14.4, 0, -3.8)), its system sector: one floor, one bug baddie, a tower of eight blox ("Core Blox", actor slots
+  5-12) that forms ~4,400 and walks the floor; attacks score but its HP bar moves only late, and circling and
+  attacking clears it at ~14,800 (about 10,000 frames). "Terminal open!", a ledge grab onto the terminal's
+  platform, the rewards (1,141 SP, redeemed for 115 EXP), back in the Second District: Dewey's event, "Take Dewey
+  back to Cid's place!" (~19,070) and a save at the same save point (~20,640).
+- The Second District's `gate03` (at (13.9, 1.3, 25.3)) stays closed and triggers `3rd_str`/`3rd_str2` are armed
+  in front of it (the Third District); `gate02` (upper level, by the save point) leads to the First District, where
+  Cid's shop is: the next leg.
+
+Input-script note: a press's hold ends at its range's last frame (`3290-3350/30` makes the last press one frame long,
+and the Examine missed); give the range room for the hold.
+
+Two layouts (`build/linux`, `build/linux-a`) give the same pictures at all 135 play-test shots; the 98 older shots are
+unchanged. The Avatar Sector (100 floors) has not come up; system sectors so far are single portals in the story.
+
 ## 2026-12-21: the Alleyway to Dewey (branch traverse2, decomp us-abi 8e842b87d)
 
 Run: the chain to `traverse.txt`, which now saves at the Alleyway's save point (~13,540), then with a copy

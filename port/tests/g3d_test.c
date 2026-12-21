@@ -421,6 +421,31 @@ static void test_hook(void)
           (int)khr_g3d_read(0x640));
 }
 
+static void test_nonplanar_quad(void)
+{
+    /* a quad whose vertex colours are not one plane (red at one corner only): the DS interpolates
+     * along the left and right edges, then across each row; a fan of two triangles would put a
+     * crease along its diagonal (the system sectors' walls, texture coordinates on a trapezoid) */
+    static const int32_t quad_v[12] = {-ONE / 2, -ONE / 2, 0, ONE / 2, -ONE / 2, 0, ONE / 2, ONE / 2, 0,
+                                       -ONE / 2, ONE / 2, 0};
+    const KhrG3dList *l;
+    int k;
+    khr_g3d_reset();
+    identity_all();
+    cmd1(0x29, ATTR(31, 0, CULL_NONE));
+    cmd1(0x40, 1); /* quads */
+    for (k = 0; k < 4; k++) {
+        cmd1(0x20, k == 2 ? RGB5(31, 0, 0) : RGB5(0, 0, 0));
+        vtx(quad_v[k * 3], quad_v[k * 3 + 1], quad_v[k * 3 + 2]);
+    }
+    l = swap_and_show(0);
+    CHECK(l->npolys == 1 && l->polys[0].count == 4, "colour quad");
+    setup_render(0, 0);
+    draw_both(l, "quad with non-planar colours", 1, 64);
+    CHECK((px(out_soft, 70, 140) & 63) < 4 && (px(out_soft, 186, 52) & 63) > 50,
+          "red only towards the red corner: %08x %08x", px(out_soft, 70, 140), px(out_soft, 186, 52));
+}
+
 int main(void)
 {
     test_triangle();
@@ -430,6 +455,7 @@ int main(void)
     test_translucent();
     test_textures();
     test_depth();
+    test_nonplanar_quad();
     test_hook();
     if (have_gl == 0)
         fprintf(stderr, "g3d_test: no offscreen GL ES context: the GL renderer checks were skipped\n");

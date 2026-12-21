@@ -164,13 +164,34 @@ then ask the user what to start.
   blox and the ledge of trigger `ev_vo3` ("Hey, over here!"), the raised walkway (y 5), Dewey's event and "Go after
   Dewey!" (~4,550), back down (~4,950). Room levels from `KHR_PROBE_FLOOR` (floor heights over a grid); `PLR` in
   `KHR_TRACE_ACTORS` gives the player's address for `KHR_WATCH`. 98 play-test shots, the same in two layouts.
-- Next: "Go after Dewey!": Dewey runs to a large dark double door (cyan windows, a green statue); no new trigger is
-  armed in the Alleyway, and its "Second District" door and the north gate do not change room: find that door; then
-  Louie and the rest of Traverse Town. Send the decomp fixes in `docs/tech_debt.md` to the fork (the EU
-  InitResultsScene as a US unit, the MTX_Transpose43To33 name among them). The Avatar Sector (100 floors) has not
-  come up yet in play; nothing learned about its unlock.
-  Also: touch input (not needed yet), GPU composition of 2D over a scaled 3D, 60 fps interpolation,
-  real sound, overlay `.sinit`, the Vita's struct alignment.
+- Traverse Town's Second District (branch `traverse3`, `docs/port/boot_log.md`): no new stops. The Alleyway's only
+  exit is a collision-mesh door (`gate06`, beside the spawn point); doors are mesh faces linked to named entries,
+  traced by the new `MSH`/`FCE` lines of `KHR_TRACE_ACTORS` (`KHR_PROBE_BOX` sets the floor-probe grid).
+  `traverse2.txt` now goes on through that door to the Second District: Dewey, a fight, "Find the backdoor!" and a
+  save at its save point (~12,150); `tools/input/traverse3.txt` (from it): the strange portal, its system sector (a
+  walking tower of blox, cleared by circling and attacking), the rewards, "Take Dewey back to Cid's place!" and a
+  save at the same save point (~20,640). 135 play-test shots, the same in two layouts.
+- The First District and the backdoor (branch `traverse4`, `docs/port/boot_log.md`): no new stops. `tools/input/traverse4.txt`
+  (from the `traverse3.txt` save): `gate02` to the First District, the Third District's locked door, Cid at his counter
+  ("Search the Third District for Louie!"), the way back walled off ("Find the backdoor!") and a save at the First
+  District's save point (~10,780); `tools/input/traverse5.txt` (from it): the backdoor portal in the terrace's door, its
+  system sector's floors 1 (bounce blox) and 2 (ghost blox, timed with the new `KHR_PROBE_REPEAT`) and floor 3 to "3/9"
+  (~11,950; no save yet). Attacking in place beats system-sector Shadow groups faster than circling. 175 play-test
+  shots, the same in two layouts.
+- The backdoor sector's end and the Third District (branch `traverse5`, `docs/port/boot_log.md`): no new stops.
+  `traverse5.txt` now finishes floor 3 (a ghost blox column to the y 12 level, a platform of blox), the rewards and saves in
+  the First District ("Search the Third District for Louie!", ~19,470); `tools/input/traverse6.txt` (from it): gate01 to the
+  Second District, gate03 to the Third District, "Louie! Are you there?" and the first wave of its fight (~9,900; no save).
+  GL 3D fix: non-planar polygons of four or more vertices are drawn in two-row bands interpolated along their edges, as the
+  DS and the software reference do (a triangle fan shifted the system sectors' wall textures by up to 20 texels; far pixels
+  in `traverse5` 10,300 -> 3,373). 197 play-test shots, the same in two layouts.
+- Next: the Third District fight's second wave (a Large Body and four groups of four) kills Sora, who is LV 2 (64 HP): get
+  him stronger first (buy Strength +1 / HP +2 in a sector's rewards and install them in the Stat Matrix, or more EXP), or a
+  better pattern (guard, dodge); then Louie and the rest of Traverse Town. Send the decomp fixes in `docs/tech_debt.md` to
+  the fork (the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name among them). The Avatar Sector (100 floors)
+  has not come up in play; the decomp's "avatar" names are the tag mode's profile card avatars. Also: touch input (not
+  needed yet), GPU composition of 2D over a scaled 3D, 60 fps interpolation, real sound, overlay `.sinit`, the Vita's
+  struct alignment.
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from

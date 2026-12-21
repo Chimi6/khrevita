@@ -70,8 +70,11 @@ void khr_trace_player(void)
     {
         /* KHR_PROBE_FLOOR=<frame>: at that frame, the floor height under a grid of points round
          * the player (QueryStageFloor_020983a0: a ray 14 units down from y + 13), as
-         *     FLR <x> <z> <floor y>     (y -1 where the ray finds nothing)
-         * for working out a room's levels when writing a walk. */
+         *     FLR <x> <z> <floor y> <frame>     (y -1 where the ray finds nothing)
+         * for working out a room's levels when writing a walk. KHR_PROBE_BOX=x0,x1,z0,z1 sets the
+         * grid in world units instead; KHR_PROBE_Y=<y> starts every ray at that height (y + 13 by
+         * default), to see a level more than 14 units below the player; KHR_PROBE_REPEAT=1 probes at every
+         * traced frame from that one on (blox that come and go: ghost blox). */
         static long probe = -2;
         if (probe == -2) {
             const char *env = getenv("KHR_PROBE_FLOOR");
@@ -80,12 +83,19 @@ void khr_trace_player(void)
         if (probe >= 0 && khr_frame_number() >= (unsigned long)probe) {
             extern int QueryStageFloor_020983a0(int *position, int *floorPoint);
             int px = pos[0] >> 12, pz = pos[2] >> 12, x, z;
-            probe = -1;
-            for (z = pz - 70; z <= pz + 10; z++)
-                for (x = px - 16; x <= px + 20; x++) {
-                    int p[3] = {x << 12, pos[1] + (13 << 12), z << 12}, f[3] = {0, 0, 0};
+            int x0 = px - 16, x1 = px + 20, z0 = pz - 70, z1 = pz + 10;
+            const char *box = getenv("KHR_PROBE_BOX");
+            const char *top = getenv("KHR_PROBE_Y");
+            int y0 = top ? atoi(top) << 12 : pos[1] + (13 << 12);
+            if (!getenv("KHR_PROBE_REPEAT"))
+                probe = -1;
+            if (box)
+                sscanf(box, "%d,%d,%d,%d", &x0, &x1, &z0, &z1);
+            for (z = z0; z <= z1; z++)
+                for (x = x0; x <= x1; x++) {
+                    int p[3] = {x << 12, y0, z << 12}, f[3] = {0, 0, 0};
                     int ok = QueryStageFloor_020983a0(p, f);
-                    fprintf(stderr, "FLR %d %d %.1f\n", x, z, ok ? f[1] / 4096.0 : -1.0);
+                    fprintf(stderr, "FLR %d %d %.1f %lu\n", x, z, ok ? f[1] / 4096.0 : -1.0, khr_frame_number());
                 }
         }
     }
@@ -133,6 +143,68 @@ void khr_trace_player(void)
                     i, *(const unsigned short *)(ev + 2), ev[9], (signed char)ev[8],
                     *(const unsigned short *)(ev + 6), pos[0] / 4096.0, pos[1] / 4096.0,
                     pos[2] / 4096.0, pos[3] / 4096.0, pos[4] / 4096.0);
+        }
+    }
+    {
+        /* the stage collision mesh's named entries (GetWorldMeshNamedEntry_0203625c: mesh 0 of
+         * g_collisionWorld_0206083c, 0x14 bytes each, count at mesh + 0x82), whenever they change, as
+         *     MSH <index> name <12 bytes> kinds <4 bytes> [door <4 bytes>]
+         * A wall face links to up to four of them; kind 1 in the list makes it a door
+         * (UpdateTriggerWallContact_0206ce78: pushing against it for a moment changes room), 6 a
+         * push-back, 7 a ladder. A door entry ("gateNN", opened by SyncDoorMeshState_020671e0)
+         * points (+0x10) at its record: 0, the door taken in the next room, this door, the next
+         * room (func_ov028_020bab00 hands bytes 1 and 3 to the room change). */
+        extern unsigned char *g_collisionWorld_0206083c;
+        static const unsigned char *last;
+        static unsigned int lastsum;
+        const unsigned char *mesh = g_collisionWorld_0206083c && *(const unsigned short *)(g_collisionWorld_0206083c + 2)
+                                        ? **(unsigned char *const *const *)(g_collisionWorld_0206083c + 4) : NULL;
+        unsigned int sum = 0, k;
+        if (mesh) {
+            const unsigned char *e = *(unsigned char *const *)(mesh + 0xac);
+            unsigned int n = *(const unsigned short *)(mesh + 0x82);
+            for (k = 0; e && k < n * 0x14 && k < 256 * 0x14; k++)
+                sum = sum * 31 + e[k];
+        }
+        if (mesh && (mesh != last || sum != lastsum)) {
+            const unsigned char *e = *(unsigned char *const *)(mesh + 0xac);
+            unsigned int n = *(const unsigned short *)(mesh + 0x82);
+            last = mesh;
+            lastsum = sum;
+            fprintf(stderr, "MSH frame %lu meshes %u\n", khr_frame_number(),
+                    *(const unsigned short *)(g_collisionWorld_0206083c + 2));
+            for (i = 0; e && i < (int)n && i < 256; i++, e += 0x14) {
+                fprintf(stderr, "MSH %d name", i);
+                for (k = 0; k < 12; k++)
+                    fprintf(stderr, " %02x", e[k]);
+                fprintf(stderr, " kinds %02x %02x %02x %02x", e[12], e[13], e[14], e[15]);
+                if (*(const unsigned char *const *)(e + 16)) {
+                    const unsigned char *r = *(const unsigned char *const *)(e + 16);
+                    fprintf(stderr, " door %02x %02x %02x %02x", r[0], r[1], r[2], r[3]);
+                }
+                fputc('\n', stderr);
+            }
+            /* the faces that link to a named entry (links at face + 0x80, vertices from + 0x50;
+             * quads of 0x88 bytes at mesh + 0xa0, count + 0x7c; triangles of 0x84 at + 0xa4 and
+             * + 0xa8, counts + 0x7e and + 0x80), as  FCE <entry ids> centre <x y z> normal <x z>
+             * (an entry in the first slot is the door check, the others push back) */
+            for (k = 0; k < 3; k++) {
+                const unsigned char *f = *(unsigned char *const *)(mesh + 0xa0 + k * 4);
+                unsigned int nf = *(const unsigned short *)(mesh + 0x7c + k * 2), j, v;
+                unsigned int size = k ? 0x84 : 0x88, nv = k ? 3 : 4;
+                for (j = 0; f && j < nf; j++, f += size) {
+                    const unsigned char *ids = f + 0x80;
+                    double c[3] = {0, 0, 0};
+                    if ((ids[0] & ids[1] & ids[2] & ids[3]) == 0xff)
+                        continue;
+                    for (v = 0; v < nv; v++)
+                        for (n = 0; n < 3; n++)
+                            c[n] += ((const int *)(f + 0x50))[v * 3 + n] / 4096.0 / nv;
+                    fprintf(stderr, "FCE %02x %02x %02x %02x centre %.1f %.1f %.1f normal %.2f %.2f\n",
+                            ids[0], ids[1], ids[2], ids[3], c[0], c[1], c[2],
+                            *(const short *)(f + 0x14) / 4096.0, *(const short *)(f + 0x18) / 4096.0);
+                }
+            }
         }
     }
     if (!(reg = g_actorRegistry_0206083c))
