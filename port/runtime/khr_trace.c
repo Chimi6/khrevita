@@ -57,6 +57,26 @@ void khr_trace_player(void)
     if (!mgr || *(const int *)(mgr + 0x7c) < 1 || !(slot = *(unsigned char *const *)(mgr + 8)))
         return;
     pos = (const int *)(slot + 0xbc);
+    {
+        /* KHR_TELEPORT=<frame>:<x>,<y>,<z>: at that traced frame, put the player there (world units). A
+         * debugging aid for looking round a room from a place not reached yet (the camera follows); runs
+         * that use it are not play-throughs. */
+        static long tframe = -2;
+        static double tp[3];
+        if (tframe == -2) {
+            const char *env = getenv("KHR_TELEPORT");
+            tframe = -1;
+            if (env && sscanf(env, "%ld:%lf,%lf,%lf", &tframe, &tp[0], &tp[1], &tp[2]) != 4)
+                tframe = -1;
+        }
+        if (tframe >= 0 && khr_frame_number() >= (unsigned long)tframe) {
+            int *w = (int *)(slot + 0xbc);
+            tframe = -1;
+            w[0] = (int)(tp[0] * 4096);
+            w[1] = (int)(tp[1] * 4096);
+            w[2] = (int)(tp[2] * 4096);
+        }
+    }
     fprintf(stderr, "POS %lu %.1f %.1f %.1f", khr_frame_number(), pos[0] / 4096.0, pos[1] / 4096.0,
             pos[2] / 4096.0);
     if ((cam = g_cameraManager_020c34e0)) {
@@ -86,7 +106,7 @@ void khr_trace_player(void)
             int x0 = px - 16, x1 = px + 20, z0 = pz - 70, z1 = pz + 10;
             const char *box = getenv("KHR_PROBE_BOX");
             const char *top = getenv("KHR_PROBE_Y");
-            int y0 = top ? atoi(top) << 12 : pos[1] + (13 << 12);
+            int y0 = top ? (int)(atof(top) * 4096) : pos[1] + (13 << 12);
             if (!getenv("KHR_PROBE_REPEAT"))
                 probe = -1;
             if (box)
@@ -165,6 +185,34 @@ void khr_trace_player(void)
             unsigned int n = *(const unsigned short *)(mesh + 0x82);
             for (k = 0; e && k < n * 0x14 && k < 256 * 0x14; k++)
                 sum = sum * 31 + e[k];
+        }
+        {
+            /* KHR_DUMP_MESH=<frame>: once, at the first traced frame from that one, every face of the
+             * stage collision mesh (all of them, not only the linked ones) as
+             *     MFC <kind 0 quad, 1-2 triangles> <entry ids> n <nx ny nz> v <x y z>...
+             * for drawing a room's walls from above (tools/meshmap.py) when a way is not found by walking */
+            static long dump = -2;
+            if (dump == -2)
+                dump = getenv("KHR_DUMP_MESH") ? atol(getenv("KHR_DUMP_MESH")) : -1;
+            if (mesh && dump >= 0 && khr_frame_number() >= (unsigned long)dump) {
+                dump = -1;
+                for (k = 0; k < 3; k++) {
+                    const unsigned char *f = *(unsigned char *const *)(mesh + 0xa0 + k * 4);
+                    unsigned int nf = *(const unsigned short *)(mesh + 0x7c + k * 2), j, v;
+                    unsigned int size = k ? 0x84 : 0x88, nv = k ? 3 : 4;
+                    for (j = 0; f && j < nf; j++, f += size) {
+                        const unsigned char *ids = f + 0x80;
+                        fprintf(stderr, "MFC %u %02x %02x %02x %02x n %.2f %.2f %.2f v", k, ids[0], ids[1], ids[2],
+                                ids[3], *(const short *)(f + 0x14) / 4096.0, *(const short *)(f + 0x16) / 4096.0,
+                                *(const short *)(f + 0x18) / 4096.0);
+                        for (v = 0; v < nv; v++)
+                            fprintf(stderr, " %.2f %.2f %.2f", ((const int *)(f + 0x50))[v * 3] / 4096.0,
+                                    ((const int *)(f + 0x50))[v * 3 + 1] / 4096.0,
+                                    ((const int *)(f + 0x50))[v * 3 + 2] / 4096.0);
+                        fputc('\n', stderr);
+                    }
+                }
+            }
         }
         if (mesh && (mesh != last || sum != lastsum)) {
             const unsigned char *e = *(unsigned char *const *)(mesh + 0xac);
@@ -250,5 +298,30 @@ void khr_trace_triggers(void)
         fprintf(stderr, "TRG %lu %#x cfg %u fired %u on %u set %u %.20s\n", khr_frame_number(), id,
                 node[0x53], node[0x18], (sig >> 16) & 1, (sig >> 17) & 1,
                 (node[0x53] & 2) ? (const char *)node + 0x38 + 0xc : "");
+    }
+}
+
+/* KHR_FREECAM=<x>,<y>,<z>,<tx>,<ty>,<tz> (world units): from frame KHR_FREECAM_FROM (default 0) on, the camera
+ * looks from (x, y, z) at (tx, ty, tz), called by camera_commit_projection_0202a814 (patch) before the view matrix
+ * is built. For looking round a room (a system sector's blox, a ledge) while working out a route. The game's view
+ * tests follow the camera, so a run with it plays differently from that frame on: not a play-through. */
+void khr_freecam(void *pos, void *up, void *target)
+{
+    static int state = -1;
+    static double v[6];
+    static unsigned long from;
+    int *p = pos, *u = up, *t = target, i;
+    if (state < 0) {
+        const char *env = getenv("KHR_FREECAM");
+        const char *f = getenv("KHR_FREECAM_FROM");
+        state = env && sscanf(env, "%lf,%lf,%lf,%lf,%lf,%lf", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6;
+        from = f ? strtoul(f, NULL, 10) : 0;
+    }
+    if (!state || khr_frame_number() < from)
+        return;
+    for (i = 0; i < 3; i++) {
+        p[i] = (int)(v[i] * 4096);
+        t[i] = (int)(v[3 + i] * 4096);
+        u[i] = i == 1 ? 4096 : 0;
     }
 }
