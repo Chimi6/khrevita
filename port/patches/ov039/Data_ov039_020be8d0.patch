@@ -1,0 +1,62 @@
+# wrong-overlay: the main menu's second sub-screen table (overlay id, descriptor), as Data_ov039_020be930: each descriptor is in the overlay its id names (ov073-ov102), not ov034/ov036/ov085. Fix candidate for the fork.
+--- a/src/ov039/data/Data_ov039_020be8d0.c
++++ b/src/ov039/data/Data_ov039_020be8d0.c
+@@ -2,34 +2,41 @@
+ 
+ #pragma explicit_zero_data on
+ 
+-extern u8 data_ov034_020beac0[];
+-extern u8 data_ov034_020bee60[];
+-extern u8 data_ov034_020bf680[];
+-extern u8 data_ov036_020c4140[];
+-extern u8 data_ov085_020c2360[];
++extern u8 data_ov073_020c4140[];
++extern u8 data_ov082_020bf680[];
++extern u8 data_ov083_020bf680[];
++extern u8 data_ov086_020c2360[];
++extern u8 data_ov088_020bee60[];
++extern u8 data_ov090_020beac0[];
++extern u8 data_ov092_020beac0[];
++extern u8 data_ov094_020beac0[];
++extern u8 data_ov096_020beac0[];
++extern u8 data_ov098_020beac0[];
++extern u8 data_ov100_020beac0[];
++extern u8 data_ov102_020beac0[];
+ 
+ void *data_ov039_020be8d0[23] = {
+-    (void *)data_ov036_020c4140,
++    (void *)data_ov073_020c4140,
+     (void *)0x00000053,
+-    (void *)data_ov034_020bf680,
++    (void *)data_ov083_020bf680,
+     (void *)0x00000056,
+-    (void *)data_ov085_020c2360,
++    (void *)data_ov086_020c2360,
+     (void *)0x00000058,
+-    (void *)data_ov034_020bee60,
++    (void *)data_ov088_020bee60,
+     (void *)0x0000005A,
+-    (void *)data_ov034_020beac0,
++    (void *)data_ov090_020beac0,
+     (void *)0x0000005C,
+-    (void *)data_ov034_020beac0,
++    (void *)data_ov092_020beac0,
+     (void *)0x0000005E,
+-    (void *)data_ov034_020beac0,
++    (void *)data_ov094_020beac0,
+     (void *)0x00000060,
+-    (void *)data_ov034_020beac0,
++    (void *)data_ov096_020beac0,
+     (void *)0x00000062,
+-    (void *)data_ov034_020beac0,
++    (void *)data_ov098_020beac0,
+     (void *)0x00000064,
+-    (void *)data_ov034_020beac0,
++    (void *)data_ov100_020beac0,
+     (void *)0x00000066,
+-    (void *)data_ov034_020beac0,
++    (void *)data_ov102_020beac0,
+     (void *)0x00000052,
+-    (void *)data_ov034_020bf680,
++    (void *)data_ov082_020bf680,
+ };
