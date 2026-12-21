@@ -213,3 +213,19 @@ def test_taken_address_binds_to_the_overlay_its_name_gives():
             "m.c": obj(["Second_02000040"], ["func_ov001_02100000"])}
     res = link.resolve(modules(), units, objs, set())
     assert res.aliases["func_ov001_02100000"] == "Cb_02100000"
+
+
+def test_thumb_binding_named_for_the_wrong_overlay_goes_to_the_thumb_function():
+    # ov001 calls func_ov000_02100000 with a Thumb address; ov000 has an ARM
+    # routine there and ov001 the Thumb one: the instruction set decides
+    mods = modules()
+    mods["ov000"].symbols[0x02100000] = link.DsdSymbol("func_ov000_02100000", "function", 0x02100000, 0x90, False)
+    mods["ov001"].symbols[0x02100000] = link.DsdSymbol("func_ov001_02100000", "function", 0x02100000, 0x34, True)
+    units = {"ov1.c": c_unit("ov1.c", "ov001", "func_ov001_02100000", "Thumb_02100000", 0x02100000),
+             "ov0.c": c_unit("ov0.c", "ov000", "func_ov000_02100000", "Arm_02100000", 0x02100000),
+             "m.c": c_unit("m.c", "ov001", "func_ov001_02000040", "Caller_02000040", 0x02000040,
+                           {"func_ov000_02100000": 0x02100001})}
+    objs = {"ov1.c": obj(["Thumb_02100000"]), "ov0.c": obj(["Arm_02100000"]),
+            "m.c": obj(["Caller_02000040"], ["func_ov000_02100000"])}
+    res = link.resolve(mods, units, objs, set())
+    assert res.aliases["func_ov000_02100000"] == "Thumb_02100000"

@@ -67,6 +67,7 @@ class DsdSymbol:
     address: int
     size: int      # 0 when symbols.txt has none
     thumb: bool = False
+    ambiguous: bool = False  # dsd could not tell what the address holds in this module
 
 
 @dataclass
@@ -180,7 +181,8 @@ def load_modules(root: Path) -> dict[str, Module]:
             address = int(found.group(4), 16)
             m.symbols.setdefault(address, DsdSymbol(found.group(1), found.group(2), address,
                                                     int(size.group(1), 16) if size else 0,
-                                                    "thumb" in (found.group(3) or "")))
+                                                    "thumb" in (found.group(3) or ""),
+                                                    line.rstrip().endswith(" ambiguous")))
         header = _read(d / "delinks.txt").split("\n\n", 1)[0]
         m.spans = [(kind, int(a, 16), int(b, 16)) for _, a, b, kind in SPAN_RE.findall(header)]
         for line in _read(d / "relocs.txt").splitlines():
@@ -419,6 +421,16 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
                     found += [f"ov{int(n):03d}" for n in nums if text.startswith("overlay")]
         return [m for m in dict.fromkeys(found) if m in modules]
 
+    def mode_fits(m: str, address: int) -> bool:
+        # a Thumb address (bit 0) names a Thumb function; an even address of
+        # code an ARM one. A name can carry the wrong overlay (ov001 calling
+        # func_ov000_02062c64, Thumb, where ov000 has an ARM routine and ov001
+        # the Thumb one): the instruction set decides.
+        sym = modules[m].symbols.get(address & ~1)
+        if sym is None or sym.kind != "function":
+            return True
+        return sym.thumb == bool(address & 1) if address & 1 or sym.thumb else True
+
     def owner_of(u: Unit, address: int, called: bool | None = None) -> str | None:
         candidates = (address, address & ~1) if address & 1 else (address,)
         hints = reloc_hints(u, candidates)
@@ -429,10 +441,17 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
             # address, the one whose symbol there is of that kind
             sym = next((modules[m].symbols[c] for c in candidates if c in modules[m].symbols), None)
             return called is None or sym is None or (sym.kind == "function") == called
+        def definite(m: str) -> bool:
+            # a symbol dsd marks ambiguous (data(any) at a shared address) is a
+            # guess; an overlay that really defines the object there wins
+            sym = next((modules[m].symbols[c] for c in candidates if c in modules[m].symbols), None)
+            return sym is not None and not sym.ambiguous
         if hints:
             good = [m for m in hints if known(m)]
             fitting = [m for m in good if kind_fits(m)]
-            return (fitting or good or hints)[0]
+            sure = [m for m in fitting if definite(m)]
+            moded = [m for m in (sure or fitting) if mode_fits(m, address)]
+            return (moded or sure or fitting or good or hints)[0]
         prefer = [u.module, "arm9", "itcm", "dtcm"]
         for m in prefer:
             if m in modules and known(m):
@@ -464,8 +483,22 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
                 named = NAMED_MODULE_RE.match(name)
                 owner = None
                 if named and named.group(1) in modules and \
-                        any(c in modules[named.group(1)].symbols for c in (address, address & ~1)):
+                        any(c in modules[named.group(1)].symbols for c in (address, address & ~1)) and \
+                        (mode_fits(named.group(1), address) or
+                         not any(mode_fits(m, address) and (address & ~1) in modules[m].symbols
+                                 and modules[m].symbols[address & ~1].kind == "function"
+                                 for m in modules if m != named.group(1))):
                     owner = named.group(1)   # func_ov001_02064574 names its overlay
+                if owner is None and name in definers:
+                    # the bound name is a unit's own definition at that address
+                    # (an ARM callback taken by name, Camera_CanTrackTarget_020c1ba8,
+                    # where other overlays have data): that unit's module
+                    mods = {units[d].module for d in definers[name]
+                            if units[d].address is not None and units[d].address == address & ~1}
+                    if len(mods) == 1:
+                        owner = mods.pop()
+                        kind = True if units[next(d for d in definers[name]
+                                                   if units[d].module == owner)].kind == "c" else kind
                 if owner is None:
                     owner = owner_of(u, address, kind)
                 if owner is None:
