@@ -38,10 +38,10 @@ build)
     ;;
 run)
     shift
-    run qemu-arm -L /usr/arm-linux-gnueabihf build/arm/khrevita "$@"
+    run sh -c 'ulimit -c 0; exec qemu-arm -L /usr/arm-linux-gnueabihf build/arm/khrevita "$@"' sh "$@"
     ;;
 test)
-    run sh -c 'qemu-arm -L /usr/arm-linux-gnueabihf build/arm/context_arm_test &&
+    run sh -c 'ulimit -c 0; qemu-arm -L /usr/arm-linux-gnueabihf build/arm/context_arm_test &&
                KHR_RENDER3D=soft qemu-arm -L /usr/arm-linux-gnueabihf build/arm/g3d_test'
     ;;
 sh)
