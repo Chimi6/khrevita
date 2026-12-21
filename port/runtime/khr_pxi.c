@@ -85,17 +85,17 @@ int khr_pxi_recv(uint32_t *tag, uint32_t *data, uint32_t *err)
 #define SND_COMMAND_STOP_TIMER 0x0d
 #define SND_COMMAND_SETUP_ALARM 0x12
 #define SND_ALARMS 8
-#define SND_TICK_HZ (33513982.0 / 64.0)
+#define SND_TICK_CYCLES 64ull /* the sound alarms' tick: 33.513982 MHz / 64 */
 
 static struct {
     uint32_t tick, period, id;
     int active;
-    double due; /* seconds on the VBlank clock */
+    unsigned long long due; /* bus cycles on the VBlank clock */
 } alarms[SND_ALARMS];
 
-static double now_seconds(void)
+static unsigned long long now_cycles(void)
 {
-    return khr_seconds();
+    return khr_bus_cycles();
 }
 
 static void sound(uint32_t data)
@@ -118,7 +118,7 @@ static void sound(uint32_t data)
             for (i = 0; i < SND_ALARMS; i++) {
                 if (c->arg[2] & (1u << i)) {
                     alarms[i].active = 1;
-                    alarms[i].due = now_seconds() + alarms[i].tick / SND_TICK_HZ;
+                    alarms[i].due = now_cycles() + alarms[i].tick * SND_TICK_CYCLES;
                 }
             }
             break;
@@ -133,13 +133,14 @@ static void sound(uint32_t data)
         snd_shared_work[0]++; /* finishCommandTag */
 }
 
-double khr_sound_seconds_left(void)
+long long khr_sound_cycles_left(void)
 {
-    double now = now_seconds(), best = -1;
+    unsigned long long now = now_cycles();
+    long long best = -1;
     unsigned int i;
     for (i = 0; i < SND_ALARMS; i++)
         if (alarms[i].active) {
-            double left = alarms[i].due > now ? alarms[i].due - now : 0;
+            long long left = alarms[i].due > now ? (long long)(alarms[i].due - now) : 0;
             if (best < 0 || left < best)
                 best = left;
         }
@@ -148,7 +149,7 @@ double khr_sound_seconds_left(void)
 
 void khr_sound_alarms(void)
 {
-    double now = now_seconds();
+    unsigned long long now = now_cycles();
     unsigned int i;
     int fired;
     for (i = 0; i < SND_ALARMS; i++) {
@@ -157,7 +158,7 @@ void khr_sound_alarms(void)
             if (alarms[i].period == 0) {
                 alarms[i].active = 0;
             } else {
-                alarms[i].due += alarms[i].period / SND_TICK_HZ;
+                alarms[i].due += alarms[i].period * SND_TICK_CYCLES;
             }
         }
         if (alarms[i].active && alarms[i].due <= now)

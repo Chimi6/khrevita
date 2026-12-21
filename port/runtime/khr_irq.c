@@ -29,6 +29,7 @@
 int khr_irq_take(void); /* hal/os_irq.c */
 
 #define BUS_HZ 33513982.0
+#define BUS_CYCLES_HZ 33513982ull
 #define CYCLES_PER_VBLANK (263ull * 2130ull * 2ull) /* ARM9 bus cycles: 1,120,380 */
 
 static unsigned long long start_count, frequency;
@@ -74,16 +75,26 @@ double khr_seconds(void)
     return (double)(khr_host_counter() - start_count) / (double)frequency;
 }
 
+/* In integers, so that no host's floating point (x87's extended precision, ARM's doubles) moves
+ * the OS tick or a sound alarm by a cycle (docs/port/arm.md). */
+unsigned long long khr_bus_cycles(void)
+{
+    unsigned long long elapsed;
+    if (fast)
+        return vcycles;
+    elapsed = khr_host_counter() - start_count;
+    return elapsed / frequency * BUS_CYCLES_HZ + elapsed % frequency * BUS_CYCLES_HZ / frequency;
+}
+
 /* fast clock: move to the next thing that would wake a halted CPU */
 static void advance_to_next_event(void)
 {
     unsigned long long next = (vcycles / CYCLES_PER_VBLANK + 1) * CYCLES_PER_VBLANK;
-    double s;
-    long long t;
+    long long s, t;
     if ((t = khr_alarm_cycles_left()) >= 0 && vcycles + (unsigned long long)t < next)
         next = vcycles + (unsigned long long)t;
-    if ((s = khr_sound_seconds_left()) >= 0) {
-        unsigned long long c = (unsigned long long)(s * BUS_HZ) + 1;
+    if ((s = khr_sound_cycles_left()) >= 0) {
+        unsigned long long c = (unsigned long long)s + 1;
         if (vcycles + c < next)
             next = vcycles + c;
     }

@@ -22,8 +22,9 @@ void khr_irq_raise(unsigned int bits);
 void khr_irq_ack(unsigned int bits);
 /* VBlank ticks since start. */
 unsigned int khr_vblank_ticks(void);
-/* Seconds on the host clock since khr_time_start. */
+/* Seconds on the host clock since khr_time_start; the same as ARM9 bus cycles (33.513982 MHz), in integers. */
 double khr_seconds(void);
+unsigned long long khr_bus_cycles(void);
 /* Sound alarms that fell due go to the ARM9 (khr_pxi.c); called at delivery points. */
 void khr_sound_alarms(void);
 void khr_alarm_poll(void); /* khr_alarm.c: OS alarms (timer 1) */
@@ -33,8 +34,8 @@ int khr_fast_clock(void);
 void khr_clock_advance(unsigned long long cycles);
 /* Bus cycles until the armed OS alarm is due (0 if past), -1 if none. */
 long long khr_alarm_cycles_left(void);
-/* Seconds until the next sound alarm is due (0 if past), -1 if none. */
-double khr_sound_seconds_left(void);
+/* Bus cycles until the next sound alarm is due (0 if past), -1 if none. */
+long long khr_sound_cycles_left(void);
 
 /* The host clock (host/sdl2/main.c, host/vita/main.c): a free-running counter, its rate
  * in counts per second, and a sleep. */
