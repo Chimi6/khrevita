@@ -7,7 +7,8 @@
  * context (host/linux/gl_offscreen.c), or is drawn in software. Keyboard and game controllers map to DS buttons:
  *
  *   keyboard: arrows = D-pad, X = A, Z = B, S = X, A = Y, Q = L, W = R,
- *             Enter = Start, Right Shift or Backspace = Select, Escape quits
+ *             Enter = Start, Right Shift or Backspace = Select, Escape quits,
+ *             F1 = the next one-screen layout (render/khr_layout.h)
  *   controller (SDL's Xbox layout): right face (B) = DS A, bottom (A) = DS B,
  *             top (Y) = DS X, left (X) = DS Y, shoulders = L/R, Start, Back =
  *             Select, D-pad or left stick = D-pad
@@ -20,6 +21,7 @@
 
 #include "khr_runtime.h"
 #include "../../render/khr_render3d.h"
+#include "../../render/khr_layout.h"
 
 static SDL_Window *window;
 static SDL_GLContext gl;
@@ -59,7 +61,7 @@ int khr_host_video_init(void)
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
-        window = SDL_CreateWindow("khReVita", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 512, 768,
+        window = SDL_CreateWindow("khReVita", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 960, 544,
                                   SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
         if (window && (gl = SDL_GL_CreateContext(window)) != NULL) {
             SDL_GL_MakeCurrent(window, gl);
@@ -159,6 +161,21 @@ unsigned int khr_host_poll(void)
             fprintf(stderr, "khrevita: window closed\n");
             exit(0);
         }
+        if (ev.type == SDL_KEYDOWN && ev.key.keysym.scancode == SDL_SCANCODE_F1)
+            khr_layout_cycle(1); /* F1: the next layout (after the last: by the rules again) */
+        if ((ev.type == SDL_MOUSEBUTTONDOWN || ev.type == SDL_MOUSEMOTION || ev.type == SDL_MOUSEBUTTONUP) && gl) {
+            /* the mouse as the touch pen, through the active layout (the window shows the 960x544 picture
+             * as large as fits, centred) */
+            int ww, wh, mx, my;
+            const Uint32 b = SDL_GetMouseState(&mx, &my);
+            SDL_GetWindowSize(window, &ww, &wh);
+            khr_touch.down = 0;
+            if ((b & SDL_BUTTON_LMASK) && ww > 0 && wh > 0) {
+                const float s = (float)ww / 960 < (float)wh / 544 ? (float)ww / 960 : (float)wh / 544;
+                const int px = (int)((mx - (ww - 960 * s) / 2) / s), py = (int)((my - (wh - 544 * s) / 2) / s);
+                khr_touch.down = khr_layout_touch(px, py, &khr_touch.x, &khr_touch.y);
+            }
+        }
         if (ev.type == SDL_CONTROLLERDEVICEADDED)
             open_pad(ev.cdevice.which);
         if (ev.type == SDL_CONTROLLERDEVICEREMOVED) {
@@ -204,4 +221,17 @@ void khr_host_present(const unsigned int *pixels, int w, int h)
     SDL_RenderClear(renderer);
     SDL_RenderCopy(renderer, texture, NULL, NULL);
     SDL_RenderPresent(renderer);
+}
+
+int khr_host_present_gl(int upper_engine, const unsigned int *pixels)
+{
+    int dw, dh;
+    if (!gl)
+        return 0;
+    SDL_GL_MakeCurrent(window, gl);
+    SDL_GL_GetDrawableSize(window, &dw, &dh);
+    if (!khr_layout_present_gl(upper_engine, pixels, dw, dh))
+        return 0;
+    SDL_GL_SwapWindow(window);
+    return 1;
 }

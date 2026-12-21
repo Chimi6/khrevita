@@ -67,7 +67,7 @@ static void identify(uint32_t type)
     if ((f = fopen(save_path(), "rb"))) {
         size_t n = fread(chip, 1, chip_size, f);
         fclose(f);
-        fprintf(stderr, "khrevita: backup chip type 0x%x, %u bytes, %zu from %s\n", type, chip_size, n, path);
+        fprintf(stderr, "khrevita: backup chip type 0x%x, %u bytes, %lu from %s\n", type, chip_size, (unsigned long)n, path);
     } else {
         fprintf(stderr, "khrevita: backup chip type 0x%x, %u bytes, blank (no %s)\n", type, chip_size, path);
     }

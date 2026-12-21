@@ -1,0 +1,13 @@
+# widescreen: the cameras' default aspect ratio (fx32 4:3, 0x1555) comes from the port, which widens it while a one-screen layout draws the upper screen's 3D wider than the DS's (render/khr_layout.c; the same value KH Melon Mix patches at 0x0202A810).
+--- a/src/arm9/graphics_and_transforms/LoadDefaultProjectionValues_0202a7b4.c
++++ b/src/arm9/graphics_and_transforms/LoadDefaultProjectionValues_0202a7b4.c
+@@ -1,7 +1,8 @@
++extern unsigned int khr_projection_aspect; /* port: 0x1555 (4:3) unless a layout widens the 3D */
+ void LoadDefaultProjectionValues_0202a7b4(unsigned int *projection_values) {
+     projection_values[0]  = 0x800;
+     projection_values[1]  = 0xddb;
+-    projection_values[2]  = 0x1555;
++    projection_values[2]  = khr_projection_aspect;
+     projection_values[3]  = 0x1000;
+     projection_values[4]  = 0x3e8000;
+     projection_values[5]  = projection_values[6] = projection_values[7] = 0;

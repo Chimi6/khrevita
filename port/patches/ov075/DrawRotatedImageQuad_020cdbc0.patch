@@ -1,0 +1,13 @@
+# sequence-point: the sine index is assigned inside one argument and read in the next; argument order is unspecified, and the x86 build read the cosine before the assignment (with `value` taken as 0: cos 1.0 whatever the angle, the Stat Matrix's dial drawn sheared at 45 degrees), while ARM and mwcc go left to right. Assign it first. The only real case GCC's -Wsequence-point reports over the game's units (the others are NNS_G2D_UNPACK_OFFSET_PTR's harmless double store). Fix candidate for the fork.
+--- a/src/ov075/unclassified_helpers/DrawRotatedImageQuad_020cdbc0.c
++++ b/src/ov075/unclassified_helpers/DrawRotatedImageQuad_020cdbc0.c
+@@ -82,7 +82,8 @@
+     if (quad->y <= 0) {
+         scale.y += FX32_ONE;
+     }
+-    MTX_RotZ33_01ff9258(&rot, data_0205356c[value = angle >> 4], data_0205356c[(0x400 - value) & 0xfff]);
++    value = angle >> 4;
++    MTX_RotZ33_01ff9258(&rot, data_0205356c[value], data_0205356c[(0x400 - value) & 0xfff]);
+     func_0201931c(&scale);
+     func_020192ec(&trans);
+     MI_Copy36B_01ff87c4(&rot, &data_0205a9b8);

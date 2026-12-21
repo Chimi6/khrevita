@@ -1,0 +1,83 @@
+/* Frame cost counters (khr_prof.h). Our own code. */
+#include "khr_prof.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "khr_runtime.h"
+
+static const char *const names[KHR_PROF_N] = {"wait", "3d", "2d", "present", "interp", "sync", "(2d upload", "2d sprites)"};
+static int enabled = -1;
+static unsigned long long started[KHR_PROF_N], spent[KHR_PROF_N];
+static unsigned long long window_start;
+static unsigned long displayed, ticks;
+static void (*extra)(void);
+
+int khr_prof_on(void)
+{
+    if (enabled < 0) {
+        const char *env = getenv("KHR_PROF");
+        enabled = env && *env && atoi(env) != 0;
+    }
+    return enabled;
+}
+
+void khr_prof_report_hook(void (*fn)(void))
+{
+    extra = fn;
+}
+
+void khr_prof_begin(int what)
+{
+    if (khr_prof_on())
+        started[what] = khr_host_counter();
+}
+
+void khr_prof_end(int what)
+{
+    if (khr_prof_on())
+        spent[what] += khr_host_counter() - started[what];
+}
+
+void khr_prof_ticks(unsigned long count)
+{
+    ticks += count;
+}
+
+void khr_prof_frame(void)
+{
+    unsigned long long now, wall, other = 0;
+    double hz, ms;
+    int i;
+    if (!khr_prof_on())
+        return;
+    now = khr_host_counter();
+    if (!window_start) {
+        window_start = now;
+        for (i = 0; i < KHR_PROF_N; i++)
+            spent[i] = 0;
+        displayed = ticks = 0;
+        return;
+    }
+    displayed++;
+    wall = now - window_start;
+    hz = (double)khr_host_counter_hz();
+    if ((double)wall < 5.0 * hz)
+        return;
+    /* per displayed frame, in ms; "logic" is what is left: the game's code and the runtime */
+    ms = 1000.0 / hz / (double)displayed;
+    fprintf(stderr, "khrevita: prof %lu frames %lu vblanks in %.2f s (%.1f fps): ms/frame wall %.2f", displayed,
+            ticks, (double)wall / hz, (double)displayed * hz / (double)wall, (double)wall * ms);
+    for (i = 0; i < KHR_PROF_N; i++) {
+        fprintf(stderr, " %s %.2f", names[i], (double)spent[i] * ms);
+        if (i < KHR_PROF_NESTED)
+            other += spent[i];
+    }
+    fprintf(stderr, " logic %.2f\n", (double)(wall - other) * ms);
+    if (extra)
+        extra();
+    window_start = now;
+    for (i = 0; i < KHR_PROF_N; i++)
+        spent[i] = 0;
+    displayed = ticks = 0;
+}

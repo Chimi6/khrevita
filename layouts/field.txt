@@ -1,0 +1,5 @@
+# The field and battles: the upper screen filling the picture, its 3D drawn wide (the game's projection
+# widened to 16:9, the 2D HUD at its DS place in the middle), the lower screen's map as an overlay at
+# the top right, where the upper HUD leaves the 3D free.
+shape upper to 0 0 960 544 wide
+shape lower 8 24 240 128 to 752 108 200 107 opacity 0.85 smooth

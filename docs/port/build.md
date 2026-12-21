@@ -53,3 +53,7 @@ These match the DS's 32-bit ARM layout and char/overflow behaviour that the deco
 
 Details, flags and symbol resolution: `docs/port/link.md`. The `-fcommon`,
 `-fno-pie` and `-w` additions to the flags above are explained there.
+
+## PS Vita
+
+`tools/vita.sh build` (VitaSDK's container image under podman): `docs/port/vita.md`.

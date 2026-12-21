@@ -14,11 +14,11 @@
  * The IRQ is then taken if IME, IE and the CPSR allow (hal/os_irq.c). */
 #include "khr_runtime.h"
 
-#include <SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 #include "khr_hw.h"
+#include "khr_prof.h"
 
 /* the ARM7 clock over 263 lines of 2130 cycles: 59.8261 Hz */
 #define VBLANK_HZ (33513982.0 / (263.0 * 2130.0))
@@ -29,9 +29,10 @@
 int khr_irq_take(void); /* hal/os_irq.c */
 
 #define BUS_HZ 33513982.0
+#define BUS_CYCLES_HZ 33513982ull
 #define CYCLES_PER_VBLANK (263ull * 2130ull * 2ull) /* ARM9 bus cycles: 1,120,380 */
 
-static Uint64 start_count, frequency;
+static unsigned long long start_count, frequency;
 static unsigned long long ticks_done;
 static int fast;
 static unsigned long long vcycles; /* fast clock: bus cycles since start */
@@ -40,8 +41,8 @@ void khr_time_start(void)
 {
     const char *env = getenv("KHR_FAST");
     fast = env && *env ? atoi(env) != 0 : khr_headless();
-    frequency = SDL_GetPerformanceFrequency();
-    start_count = SDL_GetPerformanceCounter();
+    frequency = khr_host_counter_hz();
+    start_count = khr_host_counter();
     ticks_done = 0;
     vcycles = 0;
     if (fast)
@@ -63,7 +64,7 @@ static unsigned long long ticks_due(void)
 {
     if (fast)
         return vcycles / CYCLES_PER_VBLANK;
-    Uint64 elapsed = SDL_GetPerformanceCounter() - start_count;
+    unsigned long long elapsed = khr_host_counter() - start_count;
     return (unsigned long long)((double)elapsed / (double)frequency * VBLANK_HZ);
 }
 
@@ -71,19 +72,29 @@ double khr_seconds(void)
 {
     if (fast)
         return (double)vcycles / BUS_HZ;
-    return (double)(SDL_GetPerformanceCounter() - start_count) / (double)frequency;
+    return (double)(khr_host_counter() - start_count) / (double)frequency;
+}
+
+/* In integers, so that no host's floating point (x87's extended precision, ARM's doubles) moves
+ * the OS tick or a sound alarm by a cycle (docs/port/arm.md). */
+unsigned long long khr_bus_cycles(void)
+{
+    unsigned long long elapsed;
+    if (fast)
+        return vcycles;
+    elapsed = khr_host_counter() - start_count;
+    return elapsed / frequency * BUS_CYCLES_HZ + elapsed % frequency * BUS_CYCLES_HZ / frequency;
 }
 
 /* fast clock: move to the next thing that would wake a halted CPU */
 static void advance_to_next_event(void)
 {
     unsigned long long next = (vcycles / CYCLES_PER_VBLANK + 1) * CYCLES_PER_VBLANK;
-    double s;
-    long long t;
+    long long s, t;
     if ((t = khr_alarm_cycles_left()) >= 0 && vcycles + (unsigned long long)t < next)
         next = vcycles + (unsigned long long)t;
-    if ((s = khr_sound_seconds_left()) >= 0) {
-        unsigned long long c = (unsigned long long)(s * BUS_HZ) + 1;
+    if ((s = khr_sound_cycles_left()) >= 0) {
+        unsigned long long c = (unsigned long long)s + 1;
         if (vcycles + c < next)
             next = vcycles + c;
     }
@@ -123,6 +134,7 @@ void khr_irq_poll(void)
 {
     unsigned long long due = ticks_due();
     if (due > ticks_done) {
+        khr_prof_ticks((unsigned long)(due - ticks_done));
         vblank(due - ticks_done);
         ticks_done = due;
     }
@@ -145,15 +157,17 @@ void khr_irq_wait(void)
             advance_to_next_event();
     } else if (due <= ticks_done && !pending) {
         /* sleep to the next tick */
-        Uint64 next = start_count + (Uint64)((double)(ticks_done + 1) / VBLANK_HZ *
+        unsigned long long next = start_count + (unsigned long long)((double)(ticks_done + 1) / VBLANK_HZ *
                                              (double)frequency) + 1;
-        Uint64 now = SDL_GetPerformanceCounter();
+        unsigned long long now = khr_host_counter();
         if (next > now) {
-            Uint32 ms = (Uint32)((next - now) * 1000 / frequency);
+            khr_prof_begin(KHR_PROF_WAIT);
+            unsigned int ms = (unsigned int)((next - now) * 1000 / frequency);
             if (ms)
-                SDL_Delay(ms);
-            while (SDL_GetPerformanceCounter() < next)
+                khr_host_sleep_ms(ms);
+            while (khr_host_counter() < next)
                 ;
+            khr_prof_end(KHR_PROF_WAIT);
         }
     }
     khr_irq_poll();

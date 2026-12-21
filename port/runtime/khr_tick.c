@@ -8,13 +8,11 @@
  * On the fast clock (khr_irq.c) the tick is virtual too. */
 #include "khr_runtime.h"
 
-#define TICK_HZ (33513982.0 / 64.0)
-
 static unsigned long long offset; /* OS_SetTick's value minus the clock's then */
 
 static unsigned long long clock_ticks(void)
 {
-    return (unsigned long long)(khr_seconds() * TICK_HZ);
+    return khr_bus_cycles() / 64; /* the tick is 64 bus cycles */
 }
 
 unsigned long long OS_GetTick_raw(void)

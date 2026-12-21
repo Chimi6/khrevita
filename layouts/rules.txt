@@ -1,0 +1,7 @@
+# Which layout each scene gets (docs/port/layouts.md): the first rule whose conditions all hold.
+# Field and battles: the upper screen filling the picture; menus, the title, movies and the rest: both
+# screens side by side. `never` rules only load a layout for choosing by hand (F1 on Linux, a tap on
+# the Vita's rear touch pad, or KHR_LAYOUT=<name>), which cycles field, menu, stacked, then the rules.
+rule field if 3d-upper playable !pause
+rule menu
+rule stacked if never

@@ -24,6 +24,10 @@ Options:
   ones whose pixels changed ("changed N px" badge; `only changed` filter in the page).
 - `--with-a [build/linux-a]`: also run a comparison build; shots that differ from it get an "A differs"
   badge, and `a` in the large view shows the other build's picture.
+- `--render2d check|gpu|soft`: set `KHR_RENDER2D`; `check` composes each shot's 2D on the GPU and in software and
+  reports per script how many engine frames differ (the page header shows it).
+- Each shot also has the one-screen 960x544 view (`_one.png`, `docs/port/layouts.md`); `v` in the large view shows
+  both, the DS screens or the one-screen view. Frames dumped on the Vita: `tools/vita_gallery.py`.
 - `--render3d check|soft`: set `KHR_RENDER3D`; `check` reports how often the GL and software 3D
   differ (a summary in the page header; the game counts 3D frames, so it cannot be tied to one shot).
 - `--jobs N` (scripts at once, default 4), `--timeout`, `--binary`, `--out`.

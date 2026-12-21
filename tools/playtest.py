@@ -53,6 +53,7 @@ MAX_DUMPS = 32  # KHR_DUMP_FRAME holds at most 32 frames
 
 SHOT_RE = re.compile(r"^\s*#\s*shot\s+(\d+)\s+(.+?)\s*$")
 CHECK_RE = re.compile(r"3D check frame (\d+): (\d+) of (\d+) pixels differ, (\d+) by more")
+CHECK2D_RE = re.compile(r"2D check frame (\d+) engine ([AB]): (\d+) of (\d+) pixels differ \(largest (\d+) of 255\)")
 
 
 # ---------------------------------------------------------------- scripts
@@ -178,7 +179,21 @@ def summarize_checks(log):
             "worst_big": max(b for _, b in rows)}
 
 
-def run_script(name, shots, binary, rom, workdir, savein, render3d, timeout):
+def summarize_checks2d(log):
+    """KHR_RENDER2D=check lines of a log: engine frames compared, those that differ, the most pixels and the
+    largest channel difference in one."""
+    frames = differ = worst = largest = 0
+    for m in CHECK2D_RE.finditer(log):
+        frames += 1
+        n = int(m.group(3))
+        if n:
+            differ += 1
+        worst = max(worst, n)
+        largest = max(largest, int(m.group(5)))
+    return {"frames": frames, "with_diff": differ, "worst_differ": worst, "largest": largest} if frames else None
+
+
+def run_script(name, shots, binary, rom, workdir, savein, render3d, timeout, render2d=None):
     """Run one input script, dumping its checkpoint frames into workdir. Returns a result dict."""
     workdir.mkdir(parents=True, exist_ok=True)
     sav = workdir / "run.sav"
@@ -196,6 +211,8 @@ def run_script(name, shots, binary, rom, workdir, savein, render3d, timeout):
     }
     if render3d:
         env["KHR_RENDER3D"] = render3d
+    if render2d:
+        env["KHR_RENDER2D"] = render2d
     t0 = time.time()
     proc = subprocess.run(game_command(binary, env, rom), cwd=REPO, capture_output=True, text=True,
                           timeout=timeout, errors="replace")
@@ -203,20 +220,21 @@ def run_script(name, shots, binary, rom, workdir, savein, render3d, timeout):
     (workdir / "log.txt").write_text(log)
     checks = summarize_checks(log)
     return {"name": name, "seconds": time.time() - t0, "returncode": proc.returncode, "save": sav,
-            "checks": checks, "dir": workdir}
+            "checks": checks, "checks2d": summarize_checks2d(log), "dir": workdir}
 
 
-def convert_dumps(workdir, frames, outdir, prefix):
-    """PPM dumps -> PNG in outdir. Returns {frame: png file name or None}."""
+def convert_dumps(workdir, frames, outdir, prefix, suffix=""):
+    """PPM dumps -> PNG in outdir. Returns {frame: png file name or None}. suffix "_one": the one-screen
+    960x544 view the game writes beside each DS frame (layouts/)."""
     outdir.mkdir(parents=True, exist_ok=True)
     out = {}
     for f in frames:
-        ppm = workdir / ("frame_%05d.ppm" % f)
+        ppm = workdir / ("frame_%05d%s.ppm" % (f, suffix))
         if not ppm.exists():
             out[f] = None
             continue
         w, h, rgb = read_ppm(ppm.read_bytes())
-        fn = "%s_%05d.png" % (prefix, f)
+        fn = "%s_%05d%s.png" % (prefix, f, suffix)
         (outdir / fn).write_bytes(write_png(w, h, rgb))
         out[f] = fn
     return out
@@ -268,7 +286,7 @@ def embed_images(manifest, rundir):
     portal) cannot load the PNGs beside index.html."""
     out = json.loads(json.dumps(manifest))
     for s in out["shots"]:
-        for k in ("png", "png_a"):
+        for k in ("png", "png_a", "png_one"):
             if s.get(k):
                 data = (Path(rundir) / s[k]).read_bytes()
                 s[k] = "data:image/png;base64," + base64.b64encode(data).decode("ascii")
@@ -317,7 +335,8 @@ h2{margin:18px 14px 6px;font-size:15px;color:#9bd}
 <button class="ok-btn" id="okbtn">OK (o)</button><button class="bad-btn" id="badbtn">Problem (p)</button>
 <input type="text" id="note" placeholder="note on the problem (optional)">
 <button id="zoom">zoom 3x (z)</button><button id="abtn">show build A (a)</button><button id="close">close (Esc)</button>
-</div><div class="stage"><img id="big"></div></div>
+<button id="vbtn">view: both (v)</button>
+</div><div class="stage"><img id="big"> <img id="one"></div></div>
 <div id="exp"><div class="small">Copy this text and paste it to Claude. <button id="expclose">close</button> <button id="expcopy">copy</button></div><textarea id="exptext" readonly></textarea></div>
 <script>
 const M=__DATA__;
@@ -328,7 +347,9 @@ const save=()=>localStorage.setItem("khr_playtest_verdicts",JSON.stringify(V));
 let zoom=3,cur=-1,showA=false,visible=[];
 const $=id=>document.getElementById(id);
 $("meta").textContent=M.meta.run+" | "+shots.length+" shots"+(M.meta.previous?" | compared with "+M.meta.previous:"")
- +Object.entries(M.meta.render3d_check||{}).map(([n,c])=>" | 3D check "+n+": "+c.with_diff+"/"+c.frames+" frames differ, worst "+c.worst_differ+" px ("+c.worst_big+" by >4)").join("");
+ +Object.entries(M.meta.render3d_check||{}).map(([n,c])=>" | 3D check "+n+": "+c.with_diff+"/"+c.frames+" frames differ, worst "+c.worst_differ+" px ("+c.worst_big+" by >4)").join("")
+ +Object.entries(M.meta.render2d_check||{}).map(([n,c])=>" | 2D check "+n+": "+c.with_diff+"/"+c.frames+" engine frames differ").join("");
+const VIEWS=["both","DS","one screen"];let view=0;
 function badge(s){
  let h="";
  if(!s.png)h+='<span class="badge b-miss">no image</span>';
@@ -363,6 +384,9 @@ function show(){
  const s=shots[cur],v=V[KEY(s)];
  const src=showA&&s.png_a?s.png_a:s.png;
  const im=$("big");im.src=src||"";im.style.width=(256*zoom)+"px";
+ const one=$("one");one.src=s.png_one||"";one.style.width=(320*zoom)+"px";
+ im.style.display=view!==2?"":"none";one.style.display=view!==1&&s.png_one?"":"none";
+ $("vbtn").textContent="view: "+VIEWS[view]+" (v)";
  $("lbcap").textContent=s.label;
  let info=s.script+" @ frame "+s.frame+" ("+(visible.indexOf(cur)+1)+"/"+visible.length+")";
  if(showA)info+=" | BUILD A";
@@ -379,6 +403,7 @@ $("okbtn").onclick=()=>mark("ok");$("badbtn").onclick=()=>mark("bad");
 $("note").oninput=()=>{const k=KEY(shots[cur]);if(V[k]&&V[k].v==="bad"){V[k].note=$("note").value;save();}};
 $("zoom").onclick=()=>{zoom=zoom%4+1;if(zoom<2)zoom=2;show();};
 $("abtn").onclick=()=>{showA=!showA;show();};
+$("vbtn").onclick=()=>{view=(view+1)%3;show();};
 $("close").onclick=()=>{$("lb").style.display="none";cur=-1;};
 $("onlychg").onchange=$("onlybad").onchange=render;
 $("exportbtn").onclick=()=>{
@@ -395,6 +420,7 @@ document.addEventListener("keydown",e=>{
  else if(e.key==="ArrowLeft"){e.preventDefault();step(-1);}
  else if(e.key==="Escape")$("close").onclick();
  else if(e.key==="o")mark("ok");else if(e.key==="p")mark("bad");
+ else if(e.key==="v")$("vbtn").onclick();
  else if(e.key==="z")$("zoom").onclick();else if(e.key==="a"&&shots[cur].png_a)$("abtn").onclick();
 });
 render();
@@ -436,6 +462,8 @@ def main(argv=None):
                     help="also run this comparison build (default build/linux-a) and flag shots that differ")
     ap.add_argument("--render3d", choices=["soft", "check"], help="KHR_RENDER3D mode ('check' reports the "
                     "GL/software 3D differences per shot)")
+    ap.add_argument("--render2d", choices=["soft", "gpu", "check"], help="KHR_RENDER2D mode: the 2D composed in "
+                    "software (the headless default), on the GPU, or both with the differences reported")
     ap.add_argument("--diff", action="store_true", help="mark shots whose image changed since the previous run")
     ap.add_argument("--diff-against", help="a playtest run folder to compare with instead of the previous one")
     ap.add_argument("--jobs", type=int, default=4, help="scripts to run at once")
@@ -475,7 +503,7 @@ def main(argv=None):
         src = CHAIN[n]
         wd = work / (n if which == "main" else n + "_a")
         savein = (results if which == "main" else awork)[src]["save"] if src else None
-        return run_script(n, shotlist[n], b, rom, wd, savein, args.render3d, args.timeout)
+        return run_script(n, shotlist[n], b, rom, wd, savein, args.render3d, args.timeout, args.render2d)
 
     for runs, which, b in ((results, "main", binary), (awork, "a", abin)):
         if which == "a" and not abin:
@@ -496,9 +524,10 @@ def main(argv=None):
     for n in names:
         frames = sorted({f for f, _ in shotlist[n]})
         pngs = convert_dumps(results[n]["dir"], frames, rundir, n)
+        ones = convert_dumps(results[n]["dir"], frames, rundir, n, "_one")
         apngs = convert_dumps(awork[n]["dir"], frames, rundir, n + "_a") if abin else {}
         for f, label in shotlist[n]:
-            s = {"script": n, "frame": f, "label": label, "png": pngs.get(f)}
+            s = {"script": n, "frame": f, "label": label, "png": pngs.get(f), "png_one": ones.get(f)}
             if abin:
                 s["png_a"] = apngs.get(f)
                 s["vs_a"] = None
@@ -516,7 +545,9 @@ def main(argv=None):
     meta = {"title": "khReVita play tests", "run": rundir.name, "previous": prev.name if prev else None,
             "binary": str(args.binary), "render3d": args.render3d,
             "seconds": round(time.time() - t0, 1), "scripts": names,
-            "render3d_check": {n: results[n]["checks"] for n in names if results[n]["checks"]}}
+            "render3d_check": {n: results[n]["checks"] for n in names if results[n]["checks"]},
+            "render2d": args.render2d,
+            "render2d_check": {n: results[n]["checks2d"] for n in names if results[n]["checks2d"]}}
     manifest = build_manifest(shots, meta)
     (rundir / "manifest.json").write_text(json.dumps(manifest, indent=1))
     (rundir / "index.html").write_text(render_gallery(manifest))
@@ -527,6 +558,9 @@ def main(argv=None):
     for n, c in meta["render3d_check"].items():
         print("3D check %s: %d frames, %d differ (worst %d px, %d by more than 4 steps)" % (
             n, c["frames"], c["with_diff"], c["worst_differ"], c["worst_big"]))
+    for n, c in meta["render2d_check"].items():
+        print("2D check %s: %d engine frames, %d differ (worst %d px, largest difference %d of 255)" % (
+            n, c["frames"], c["with_diff"], c["worst_differ"], c["largest"]))
     ok = sum(1 for s in shots if s["png"])
     chg = sum(1 for s in shots if s.get("changed"))
     print("%d shots (%d with images), %.0fs%s" % (len(shots), ok, time.time() - t0,

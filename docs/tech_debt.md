@@ -24,6 +24,48 @@ Shortcuts taken and things left open, newest first.
     - `traverse6.txt` wins the second wave by circling; like the other fight scripts it holds only while the fight goes as
       it did when written. A Red Nocturne wave is lost by any pattern that stands still.
 
+- The Vita spike and the armhf build under qemu (branch vita-spike, `docs/port/vita.md`, `docs/port/arm.md`):
+  - Decomp fixes to send to the fork and upstream (port patches until then):
+    - `src/arm9/math/NewtonSolveFloat_0204c0e0.c`, `PowThenAddFloat_02049e30.c`,
+      `PowDerivativeTimesN_02049e6c.c`: the solver is declared `(float, float, float, ...)` but called
+      with `(float, int n, float, ...)` by `NthRootFloat_0204a03c`, and the callbacks are written on
+      soft-float words (u32 arguments, no return). Only the DS's soft-float ABI makes them agree.
+    - `src/ov075/unclassified_helpers/DrawRotatedImageQuad_020cdbc0.c`: `value` assigned in one argument
+      and read in the next (unsequenced; x86 GCC read it first). Assign it before the call.
+  - The five bit-31 tests patched under qemu (shared records, ov027 file loads) and the four before
+    rely on `khr_is_file_id`'s guess on the Vita (a pointer into host memory at a whole printable
+    string is a name). A packed id pointing at such a string would be misread; checking the decoded
+    container against the open containers would be exact.
+  - Open (`docs/port/arm.md`): a text-window cursor's animation frame differs between x86 and armhf
+    from frame 34,767 of `awakening.txt`; `islands.txt` parts in Tidus's battle at 34,166 (an actor
+    flag, bit 16). Causes not found.
+  - Float/int calling-convention mismatches through function pointers are not covered by the scan
+    that found the Newton solver's (declarations against definitions only).
+  - The 64-bit alignment rule rewrites `long long`/`double` in struct bodies by regular expression;
+    a macro that expands to `long long` inside a struct would escape it (the DWARF comparison in
+    `docs/port/vita.md` found none). The port's own copies of game structs are not rewritten: the
+    OSAlarm one had a plain u64 (fixed, with a static assertion); write such copies with `khr_u64_a4`.
+  - Vita stacks: no MMU guard, so an overrun is detected after the fact (red zones, guard, checks at
+    each switch and VBlank); runs on the device since 2026-12-21.
+  - Vita bring-up aids left in: `KHR_WATCHDOG` (default on, 30 s), the system-call probe before the
+    game, the staged start-up (`stage.txt`), the sceIo crumbs (a synced write per start-up step),
+    `KHR_SHADER_CHECK`; `host/vita/compat/` stubs `backtrace` and `dladdr` (diagnostics print nothing).
+  - Vita: why the earlier builds took the whole system down was not proven; the explicit vitaGL budget
+    stopped it (`docs/port/vita.md`, Memory). The budget's sizes are guesses with plenty of room.
+  - Vita: the 2D is composed in software at ~100-115 ms per frame (6.5 fps at the title); GPU
+    composition is needed for 60 fps. The real-clock boot stayed white in one run (fast clock fine).
+  - Vita: the 3D fragment shader avoids branches on uniforms because of a SceShaccCg internal error;
+    keep new shaders branch-free on the Vita or check them with `KHR_SHADER_CHECK=file` first. The
+    `v_depth` scalar varying costs p-buffer space (compiler warning).
+  - Vita: the memory report's image size is wrong (`__executable_start` is not relocated).
+  - x86 now builds with SSE arithmetic (`-msse2 -mfpmath=sse`): x86 frames differ from earlier builds
+    by a few 3D pixels, and the Stat Matrix dial is drawn at its right angle (the patch above).
+    Against main's build (bae137f), this branch's x86 build gives the same saves and the same frames
+    to `awakening.txt`'s end and `islands.txt`'s 51,000 but for those pixels; from 54,000 (the Darkside)
+    to 87,000 the fight plays differently (SSE floats and the Newton solver's now-real roots in the
+    collision code), and the script still reaches Traverse Town (89,500: 158 pixels apart). Scripts
+    walked on main may need a re-check once this branch is merged.
+
 - Traverse Town (branch traverse, decomp us-abi 8e842b87d, `docs/port/boot_log.md` stop 94):
   - Decomp fixes to send to the fork and upstream:
     - `MTX_Copy43To33_01ff913c` (ITCM, original assembly) is NitroSDK's `MTX_Transpose43To33`: it stores

@@ -36,6 +36,35 @@ unsigned char *khr_fileid_container(unsigned int file_id)
     return p;
 }
 
+/* The game's bit-31 tests (the file-id-test patches in port/patches: four file routines, the shared
+ * records and ov027's file load requests): on the DS a word with bit 31 set is a packed id, since no
+ * address has it. On a host whose own addresses have bit 31 set (the Vita, and the armhf build
+ * linked as on the Vita: docs/port/arm.md), a word that points into memory the host owns and at a
+ * NUL-terminated printable string is a name; ids that happen to point at one would be misread
+ * (none seen). */
+#ifdef KHR_HOST_HIGH_POINTERS
+int khr_host_owns(const void *p); /* host/vita */
+#endif
+
+int khr_is_file_id(unsigned int data)
+{
+    if (!(data & 0x80000000u))
+        return 0;
+#ifdef KHR_HOST_HIGH_POINTERS
+    if (khr_host_owns((const void *)data)) {
+        /* a name: 1-127 printable characters and a NUL (a packed id that lands in host memory
+         * would have to point at such a string to be misread) */
+        const unsigned char *c = (const unsigned char *)data;
+        int n = 0;
+        while (n < 128 && c[n] >= 0x20 && c[n] < 0x7f && khr_host_owns(c + n + 1))
+            n++;
+        if (n > 0 && n < 128 && c[n] == 0)
+            return 0;
+    }
+#endif
+    return 1;
+}
+
 static unsigned int fat_word(const unsigned char *c, unsigned int index)
 {
     unsigned int count = *(const unsigned short *)(c + 2) & 0x1ffu;

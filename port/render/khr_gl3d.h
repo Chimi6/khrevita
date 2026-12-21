@@ -17,9 +17,17 @@
  * bits 24-28, 0 transparent. Returns 0 when GL could not be set up (nothing drawn). */
 int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages *vram, int scale, uint32_t *out);
 
+/* Widescreen: the pictures drawn from now on cover `columns` more DS columns on each side (the game's
+ * projection widened to match, render/khr_layout.c), stretched over a framebuffer that much wider; no
+ * read-back then. 0: the DS's 256. */
+void khr_gl3d_set_columns(int columns);
+
 /* The last picture as a GL texture (RGBA, premultiplied alpha, rows bottom up), 0 before the first;
  * for a compositor that draws the 2D layers over it on the GPU. */
 unsigned int khr_gl3d_texture(int *width, int *height);
+
+/* The 3D program's GLSL sources (for a host's shader compiler checks). */
+void khr_gl3d_sources(const char **vertex, const char **fragment);
 
 /* Textures decoded and uploaded so far (for the tests and traces). */
 unsigned long khr_gl3d_uploads(void);

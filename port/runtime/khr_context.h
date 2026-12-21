@@ -23,4 +23,12 @@ void khr_host_context_destroy(khr_host_context *context);
  * the end of its stack (0 for the host's own thread). */
 void khr_host_context_stack(khr_host_context *context, unsigned long *sp, unsigned long *top);
 
+/* Checks the running context's stack (called each VBlank): on the ARM hosts, whose stacks have no
+ * guard pages, sp within its stack and the stack's red zone untouched (host/arm/context_arm.c);
+ * a failed check ends the process through khr_host_fatal. Nothing on Linux x86 (mmap'd stacks). */
+void khr_host_context_check(void);
+/* Ends the process at once after a fatal runtime error has been logged (the host's own exit: on
+ * the Vita sceKernelExitProcess, never a fault). Hosts with host/arm/context_arm.c provide it. */
+void khr_host_fatal(void) __attribute__((noreturn));
+
 #endif

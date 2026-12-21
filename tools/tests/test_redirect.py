@@ -167,3 +167,15 @@ def test_register_looking_words_in_data_unit_tables():
     assert "KHR_HW" not in text and n == 0
     # function code keeps the call-argument rule
     assert "KHR_HW_U(0x04000002)" in redirect.rewrite("f(0x04000002, 0x00800080);\n")[0]
+
+
+def test_64bit_members_are_4_aligned():
+    text = ("typedef unsigned long long u64;\ntypedef long long int s64;\n"
+            "typedef struct { u32 a; long long t; unsigned long long u; double d; } S;\n"
+            "long long f(long long a) { double z = a; return z; }\n")
+    new, count = redirect.rewrite(text)
+    assert "typedef unsigned long long u64 __attribute__((aligned(4)));" in new
+    assert "typedef long long int s64 __attribute__((aligned(4)));" in new
+    assert "{ u32 a; khr_s64_a4 t; khr_u64_a4 u; khr_f64_a4 d; } S;" in new
+    assert "long long f(long long a) { double z = a; return z; }" in new   # not a struct body
+    assert count == 5

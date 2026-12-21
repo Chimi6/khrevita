@@ -79,6 +79,8 @@ static void on_crash(int sig, siginfo_t *si, void *ctx)
     pc = (void *)uc->uc_mcontext.gregs[REG_EIP];
 #elif defined(__x86_64__)
     pc = (void *)uc->uc_mcontext.gregs[REG_RIP];
+#elif defined(__arm__)
+    pc = (void *)uc->uc_mcontext.arm_pc;
 #endif
     len = snprintf(line, sizeof line, "khrevita: signal %d (%s)", sig, strsignal(sig));
     write(2, line, len);
@@ -92,12 +94,19 @@ static void on_crash(int sig, siginfo_t *si, void *ctx)
         write(2, "\n", 1);
     }
     describe("pc", pc);
-#if defined(__i386__)
+#if defined(__arm__)
+    describe("lr", (void *)uc->uc_mcontext.arm_lr);
+#endif
+#if defined(__i386__) || defined(__arm__)
     {
         /* a jump to a bad address leaves no frame chain: show the words on the
          * stack that point into the program, newest first */
         extern char __executable_start[], etext[];
+#if defined(__arm__)
+        unsigned int *sp = (unsigned int *)uc->uc_mcontext.arm_sp;
+#else
         unsigned int *sp = (unsigned int *)uc->uc_mcontext.gregs[REG_ESP];
+#endif
         int i, shown = 0;
         for (i = 0; i < 256 && shown < 10; i++) {
             if (sp[i] >= (unsigned int)__executable_start && sp[i] < (unsigned int)etext) {

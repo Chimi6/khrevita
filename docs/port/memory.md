@@ -74,7 +74,8 @@ Globals in data units without an address suffix (the NNS stream library's
 Game and port code build with `-m32` and no `-malign-double`: mwcc lays structs out by
 ATPCS, with 64-bit members (`u64`, `OSTick`, `double`) 4-aligned, which is the i386 rule
 too (the decomp's offsets assume it: the party actor has a `u64` at 0x9ac). The ARM EABI
-(the Vita) aligns them to 8 and will need attention.
+(the Vita) aligns them to 8: the redirect pass makes 64-bit typedefs and struct members 4-aligned
+(`docs/port/vita.md`), and the Vita build's struct layout matches the Linux build's.
 
 ## Arenas (`port/runtime/khr_arena.c`)
 
@@ -84,11 +85,12 @@ ask the runtime. DTCM and shared-area arena bounds are redirected addresses.
 
 ## Host addresses the game can see
 
-- Game pointers must stay below 0x80000000: `FileLoader_LoadAlloc` takes a file
+- On Linux game pointers stay below 0x80000000: `FileLoader_LoadAlloc` takes a file
   name or a packed file id in one word and tells them apart by bit 31. Game
   stacks (every thread's, and the one the game's main runs on) are mapped from
   0x40000000 up (`host/linux/context_ucontext.c`); static data and the arenas are
-  in the executable's `.bss`.
+  in the executable's `.bss`. On the Vita every address has bit 31 set; the four tests call
+  `khr_is_file_id` instead (`docs/port/vita.md`).
 - Packed file ids hold a container's address as `(address - 0x01ff8000) & 0xfffffc`
   shifted left 7: 24 bits. The two routines that unpack them are replaced
   (`runtime/khr_fileid.c`) and rebuild the host address relative to the main

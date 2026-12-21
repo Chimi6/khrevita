@@ -22,8 +22,9 @@ void khr_irq_raise(unsigned int bits);
 void khr_irq_ack(unsigned int bits);
 /* VBlank ticks since start. */
 unsigned int khr_vblank_ticks(void);
-/* Seconds on the host clock since khr_time_start. */
+/* Seconds on the host clock since khr_time_start; the same as ARM9 bus cycles (33.513982 MHz), in integers. */
 double khr_seconds(void);
+unsigned long long khr_bus_cycles(void);
 /* Sound alarms that fell due go to the ARM9 (khr_pxi.c); called at delivery points. */
 void khr_sound_alarms(void);
 void khr_alarm_poll(void); /* khr_alarm.c: OS alarms (timer 1) */
@@ -33,8 +34,14 @@ int khr_fast_clock(void);
 void khr_clock_advance(unsigned long long cycles);
 /* Bus cycles until the armed OS alarm is due (0 if past), -1 if none. */
 long long khr_alarm_cycles_left(void);
-/* Seconds until the next sound alarm is due (0 if past), -1 if none. */
-double khr_sound_seconds_left(void);
+/* Bus cycles until the next sound alarm is due (0 if past), -1 if none. */
+long long khr_sound_cycles_left(void);
+
+/* The host clock (host/sdl2/main.c, host/vita/main.c): a free-running counter, its rate
+ * in counts per second, and a sleep. */
+unsigned long long khr_host_counter(void);
+unsigned long long khr_host_counter_hz(void);
+void khr_host_sleep_ms(unsigned int ms);
 
 /* --- VRAM banks (khr_vram.c) ----------------------------------------------- */
 /* Takes up VRAMCNT changes: a bank leaving a BG/OBJ range is copied back into its own storage,
@@ -128,5 +135,17 @@ int khr_host_video_init(void);
 unsigned int khr_host_poll(void);
 /* The host: shows a w x h picture of 0x00RRGGBB pixels. */
 void khr_host_present(const unsigned int *pixels, int w, int h);
+/* The DS's touch panel as the host last saw it, in lower-screen dots (a touch on the one-screen picture
+ * mapped through the active layout, render/khr_layout.h). Not handed to the game yet (the ARM7's touch
+ * panel sampling is not modelled, runtime/khr_pxi.c). */
+typedef struct {
+    int x, y, down;
+} KhrTouch;
+extern KhrTouch khr_touch;
+
+/* The host: shows the frame through the one-screen layout with GL (render/khr_layout.h) from the GPU
+ * compositor's screen textures; `pixels` (both screens stacked, the upper first) when the frame was
+ * made in software. 0 when the host has no GL presentation (then khr_host_present is used). */
+int khr_host_present_gl(int upper_engine, const unsigned int *pixels);
 
 #endif

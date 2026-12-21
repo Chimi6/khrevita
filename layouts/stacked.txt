@@ -1,0 +1,3 @@
+# Both screens stacked, the upper above, as large as the 960x544 picture allows.
+shape upper to 299 0 362 272
+shape lower to 299 272 362 272

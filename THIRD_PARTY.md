@@ -17,9 +17,10 @@ its top.
 | `port/hal/os_irq.c` | `port/hal/sdk_irq.c` (IRQ dispatch and thread-switch return path) | 2037f79a171524eafcf40a1d641b16da14667a64 |
 | `port/hal/os_context.c` | `port/hal/sdk_thread.c` (OS_InitContext register image) | 2037f79a171524eafcf40a1d641b16da14667a64 |
 | `port/runtime/khr_backup.c` | `port/runtime/core/arm7.c` (backup memory service: request protocol, identify) | 2037f79a171524eafcf40a1d641b16da14667a64 |
-| `port/gpu/gpu2d.c`, `port/gpu/gpu2d.h` | `port/gpu/gpu2d.c`, `port/gpu/gpu2d.h` (the 2D engines; names changed only) | 2037f79a171524eafcf40a1d641b16da14667a64 |
+| `port/gpu/gpu2d.c`, `port/gpu/gpu2d.h` | `port/gpu/gpu2d.c`, `port/gpu/gpu2d.h` (the 2D engines; names changed, `khr_gpu2d_window_lines` added) | 2037f79a171524eafcf40a1d641b16da14667a64 |
 | `port/gpu/vram_map.c`, `port/gpu/vram_map.h` | `port/gpu/vram_map.c`, `port/gpu/vram_map.h` (VRAM bank placement; names changed only) | 2037f79a171524eafcf40a1d641b16da14667a64 |
 | `port/gfx/g3d_geometry.c`, `port/gfx/g3d.h` | `port/gfx/g3d_geometry.c`, `port/gfx/g3d.h` (the geometry engine; mod models, shadows, HUD and draw keys left out) | 2037f79a171524eafcf40a1d641b16da14667a64 |
+| `port/gfx/g3d_interp.c`, `port/gfx/g3d_interp.h` | `port/gfx/g3d_interp.c`, `port/gfx/g3d_interp.h` (a 3D picture between two lists, for 60 fps; matched by material key alone, no model-draw groups, mods or markers) | 2037f79a171524eafcf40a1d641b16da14667a64 |
 | `port/gpu/gpu3d.c`, `port/gpu/gpu3d.h` | `port/gpu/gpu3d.c`, `port/gpu/gpu3d.h` (the software 3D rasteriser, the reference; marker and mod cases left out; highlight shading fixed) | 2037f79a171524eafcf40a1d641b16da14667a64 |
 | `port/gpu/texdecode.c`, `port/gpu/texdecode.h` | `port/gpu/texdecode.c`, `port/gpu/texdecode.h` (the DS texture formats; names changed only) | 2037f79a171524eafcf40a1d641b16da14667a64 |
 

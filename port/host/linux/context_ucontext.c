@@ -98,3 +98,8 @@ void khr_host_context_stack(khr_host_context *c, unsigned long *sp, unsigned lon
 #endif
     *top = c->stack ? (unsigned long)c->stack + c->stack_size : 0;
 }
+
+void khr_host_context_check(void)
+{
+    /* mmap'd stacks: a run past one faults on the gap page below it */
+}

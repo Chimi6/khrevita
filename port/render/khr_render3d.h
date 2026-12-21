@@ -14,6 +14,12 @@
  * with both and reports how many pixels differ (the GL picture is used). */
 void khr_render3d(const KhrG3dList *list, const uint8_t *io, const KhrVramPages *vram, uint32_t *out);
 
+/* The same list drawn by GL ES 2 only, at `scale` x 256x192, left in the renderer's texture for the GPU
+ * compositor (render/khr_gl2d.c): returns that texture (and its size), or 0 when GL could not draw it
+ * (no context, or KHR_RENDER3D=soft). With `out` not NULL the picture is also read back into it. */
+unsigned int khr_render3d_gl(const KhrG3dList *list, const uint8_t *io, const KhrVramPages *vram, int scale,
+                             uint32_t *out, int *w, int *h);
+
 /* The host: makes a GL ES 2 context current for the 3D (the window's, or an offscreen one); 0 when
  * there is none. */
 int khr_host_gl_current(void);
