@@ -1169,6 +1169,7 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
             memcpy(lc->oam, oam, 0x400);
             lc->drawn = sync_count;
             redrawn = 1;
+            khr_prof_count(KHR_COUNT_PASSES, 1);
         }
         khr_prof_end(KHR_PROF_SPRITES);
     }
@@ -1209,6 +1210,7 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
             lc->rec = rec;
             lc->drawn = sync_count;
             redrawn = 1;
+            khr_prof_count(KHR_COUNT_PASSES, 1);
         }
     }
 
@@ -1283,6 +1285,7 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
         }
     }
     showing_soft[engine] = 0;
+    khr_prof_count(KHR_COUNT_COMPOSED, 1);
     glActiveTexture(GL_TEXTURE6);
     glBindTexture(GL_TEXTURE_2D, lines_tex);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, 2, GL_RGBA, GL_UNSIGNED_BYTE, lines);

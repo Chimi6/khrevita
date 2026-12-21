@@ -26,6 +26,8 @@ enum {
     KHR_COUNT_TEXHASH_KIB, /* 3D texture bytes checked for changes (counted in bytes) */
     KHR_COUNT_COMPARED_KIB, /* 2D memory compared with the GPU's copy (counted in bytes) */
     KHR_COUNT_UNMARKED,   /* 2D memory granules found changed with no write seen */
+    KHR_COUNT_PASSES,     /* 2D layer passes drawn (BG and OBJ) */
+    KHR_COUNT_COMPOSED,   /* 2D screens composed */
     KHR_COUNT_N
 };
 
