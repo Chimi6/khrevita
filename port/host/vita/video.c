@@ -2,8 +2,8 @@
  * screens stacked and scaled to the screen's height (render/khr_gl_present.c), no vsync wait
  * (the runtime paces frames to the DS's VBlank). Buttons by position, as the DS has them:
  * circle = A, cross = B, triangle = X, square = Y, L, R, START, SELECT, D-pad or left stick (eight
- * directions, as the D-pad). Start and Select together: the settings menu (render/khr_menu.h), where the
- * game is quit. Our own code. */
+ * directions, as the D-pad). Start and Select together: the settings menu (render/khr_display.c tells the
+ * chord apart, render/khr_menu.h). Our own code. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -143,12 +143,6 @@ unsigned int khr_host_poll(void)
         {SCE_CTRL_START, KHR_KEY_START},  {SCE_CTRL_SELECT, KHR_KEY_SELECT}, {SCE_CTRL_UP, KHR_KEY_UP},
         {SCE_CTRL_DOWN, KHR_KEY_DOWN},    {SCE_CTRL_LEFT, KHR_KEY_LEFT}, {SCE_CTRL_RIGHT, KHR_KEY_RIGHT},
     };
-    /* Start and Select pressed together open the settings menu (the game uses each alone, never both): the
-     * game gets those two buttons CHORD_WAIT VBlanks late (a short press stays as long), so that the other
-     * has time to join; from a chord until both are released, neither reaches the game. */
-    enum { CHORD_WAIT = 3 };
-    const unsigned int chord = SCE_CTRL_START | SCE_CTRL_SELECT;
-    static unsigned int history[CHORD_WAIT + 1], at, in_chord;
     SceCtrlData pad;
     unsigned int keys = 0, i, buttons;
     /* every idle timer (screen dimming and off, suspend), as a button press would: the game is played
@@ -156,18 +150,7 @@ unsigned int khr_host_poll(void)
     sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
     if (sceCtrlPeekBufferPositive(0, &pad, 1) < 0)
         return 0;
-    buttons = pad.buttons;
-    if ((buttons & chord) == chord && !in_chord) {
-        in_chord = 1;
-        khr_menu_request = 1;
-        for (i = 0; i <= CHORD_WAIT; i++)
-            history[i] = 0; /* the first of the two, still on its way, never reaches the game */
-    }
-    if (!(buttons & chord))
-        in_chord = 0;
-    at = (at + 1) % (CHORD_WAIT + 1);
-    history[at] = in_chord ? 0 : buttons & chord;
-    buttons = (buttons & ~chord) | history[(at + 1) % (CHORD_WAIT + 1)]; /* CHORD_WAIT VBlanks ago */
+    buttons = pad.buttons; /* Start and Select as they are: the display tells the menu's chord apart */
     for (i = 0; i < sizeof map / sizeof map[0]; i++)
         if (buttons & map[i].button)
             keys |= map[i].key;
