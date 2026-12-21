@@ -23,6 +23,17 @@ def test_literal_macro_after_cast_and_offset_inside_cast():
     assert "(i * 4 + ((char *)KHR_HW(0x02fffdc4)))" in text
 
 
+def test_constant_offset_after_a_base_is_mapped_with_it():
+    text, _ = redirect.rewrite("(*(REGType32v *)(0x04000000 + 0x440)) = m;\n"
+                               "(*(REGType32v *)(0x04000000 + 0x10 * i)) = m;\n"
+                               "(*(REGType32v *)(0x04000000 + 0x4a4 + i)) = m;\n")
+    assert "(*(REGType32v *)(((char *)KHR_HW(0x04000000 + 0x440)))) = m;" in text
+    assert "(((char *)KHR_HW(0x04000000)) + 0x10 * i)" in text
+    assert "(((char *)KHR_HW(0x04000000 + 0x4a4)) + i)" in text
+    text, _ = redirect.rewrite("x = *(vu32 *)0x04000000 + 0x10;\n")   # pointer arithmetic: as before
+    assert "*(vu32 *)KHR_HW(0x04000000) + 0x10;" in text
+
+
 def test_literal_macro_behind_an_integer_cast():
     text, _ = redirect.rewrite("#define TM 0x04000102\n"
                                "*((vu16 *)((u32)TM + id * 4)) = c;\n")

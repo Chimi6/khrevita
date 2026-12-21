@@ -172,6 +172,9 @@ CAST_PAREN_RE = re.compile(CAST + r"\s*\(")
 # an arm of a conditional choosing between bases
 ADDEND_RE = re.compile(r"(?<=[(+?:])(\s*)(0[xX][0-9a-fA-F]{7,8})([uUlL]*)(?=\s*[-+):])")
 
+# `+ 0x440` (or a decimal) after such a base, not bound tighter to what follows
+CONST_OFFSET_RE = re.compile(r"\s*\+\s*(0[xX][0-9a-fA-F]+|\d+)([uUlL]*)(?=\s*[-+):?,;]|\s*$)")
+
 
 BARE_RE = re.compile(r"(?<![\w.])(0[xX]0?2(?:[7f]ff|7e[0-3])[0-9a-fA-F]{3})([uUlL]*)(?!\w)")
 BARE_REGIONS = {"shared", "dtcm"}
@@ -235,8 +238,18 @@ def rewrite(text: str, literal_macros: dict[str, int] | None = None,
         if sym:
             edits.append((m.start(1), m.end(2), sym))
         elif redirected(address):
+            inner, stop = m.group(1), m.end(2)
+            # `(T *)(0x04000000 + 0x440)`: inside the parentheses (not pointer arithmetic), a
+            # constant offset goes in with the base (see the addend rule below)
+            offset = CONST_OFFSET_RE.match(clean, m.end(2))
+            gap = m.start(1)
+            while gap > m.start() and clean[gap - 1] in " \t\n(":
+                gap -= 1
+            if offset and "(" in clean[gap:m.start(1)]:
+                address = (address + int(offset.group(1), 0)) & 0xffffffff
+                inner, stop = clean[m.start(1):offset.end(1)], offset.end(2)
             macro = "KHR_HW_HOOK" if hooks and address in HOOKED else "KHR_HW"
-            edits.append((m.start(1), m.end(2), f"{macro}({m.group(1)})"))
+            edits.append((m.start(1), stop, f"{macro}({inner})"))
     for m in CAST_NAME_RE.finditer(clean):
         name = m.group(1)
         if name in literal and redirected(literal[name]):
@@ -250,9 +263,19 @@ def rewrite(text: str, literal_macros: dict[str, int] | None = None,
             continue
         for lit in ADDEND_RE.finditer(clean, start, end + 1):
             address = int(lit.group(2), 16)
+            # a constant offset right after the base goes inside, so the whole address is
+            # mapped: `(0x04000000 + 0x440)` is a geometry command port (KHR_HW's GX hook),
+            # not the I/O block's start plus 0x440
+            offset = CONST_OFFSET_RE.match(clean, lit.end(3), end)
+            if offset and redirected(address):
+                address = (address + int(offset.group(1), 0)) & 0xffffffff
+                inner = clean[lit.start(2):offset.end(1)]
+                stop = offset.end(2)
+            else:
+                inner, stop = lit.group(2), lit.end(3)
             if redirected(address):
                 macro = "KHR_HW_HOOK" if hooks and address in HOOKED else "KHR_HW"
-                edits.append((lit.start(2), lit.end(3), f"((char *){macro}({lit.group(2)}))"))
+                edits.append((lit.start(2), stop, f"((char *){macro}({inner}))"))
     # a bare shared-area or DTCM address used as a number (`return 0x2fffc40;`,
     # `#define STACK_LO 0x027e0280`): nothing else lives at those values. KHR_HW
     # passes host addresses through, so a macro rewritten here and again at a
