@@ -7,6 +7,8 @@ upload the ROM, launch, fetch the log. docs/port/vita.md.
     python3 tools/vita_deploy.py launch | quit
     python3 tools/vita_deploy.py log [out]                          # ux0:data/khrevita/log.txt
     python3 tools/vita_deploy.py ls <remote dir>
+    python3 tools/vita_deploy.py get <remote> [local]               # any file, e.g. crumbs.txt
+    python3 tools/vita_deploy.py alive                              # exit 0 if vitacompanion answers
 
 KHR_VITA_HOST (default 192.168.1.207), KHR_VITA_TITLEID (default KHRV00001).
 """
@@ -97,6 +99,9 @@ def main(argv: list[str]) -> int:
         put(f, Path(argv[1]), argv[2])
         f.quit()
     elif cmd == "launch":
+        # a crashed run stays open behind its error dialog and the launch is ignored: quit first
+        command(f"quit {TITLE}")
+        time.sleep(3)
         print(command(f"launch {TITLE}").strip())
     elif cmd == "quit":
         print(command(f"quit {TITLE}").strip())
@@ -107,6 +112,21 @@ def main(argv: list[str]) -> int:
             f.retrbinary(f"RETR {DATA}/log.txt", fh.write)
         f.quit()
         sys.stdout.write(out.read_text(errors="replace"))
+    elif cmd == "get":
+        out = Path(argv[2]) if len(argv) > 2 else Path("build/vita") / Path(argv[1].split("/")[-1])
+        f = ftp()
+        with open(out, "wb") as fh:
+            f.retrbinary(f"RETR {argv[1]}", fh.write)
+        f.quit()
+        sys.stdout.write(out.read_text(errors="replace"))
+    elif cmd == "alive":
+        try:
+            reply = command("version").strip()
+        except OSError as e:
+            print(f"no answer: {e}")
+            return 1
+        print(reply or "no reply")
+        return 0 if reply else 1
     elif cmd == "ls":
         f = ftp()
         f.retrlines(f"LIST {argv[1]}")
