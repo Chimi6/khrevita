@@ -72,6 +72,7 @@ set(KHR_PORT_SOURCES
   port/gpu/vram_map.c
   port/hal/bios.c
   port/hal/gx_mtx.c
+  port/hal/math_sha1.c
   port/hal/mi_copy.c
   port/hal/msl_rt.c
   port/hal/os_context.c
