@@ -38,6 +38,14 @@ unused bytes (offset +1); mwcc starts it after the whole container (+4), as the
 ROM's offsets show (the field session's music state at 0x27f8, after the flags at
 0x214). The zero-width field makes GCC do the same.
 
+Also (a layout rule): 64-bit members are 4-aligned, as mwcc lays them out (ATPCS) and the
+decomp's offsets assume. i386 already does this; the ARM EABI (the Vita) aligns them to 8.
+A `typedef` of `long long`/`double` (`u64`, `s64`, and through them `OSTick`) gets
+`__attribute__((aligned(4)))`, and `long long`/`double` written directly in a struct or
+union body become `khr_s64_a4`/`khr_u64_a4`/`khr_f64_a4` (typedefs with that alignment,
+`port/include/khr_hw.h`). A typedef may lower alignment; sizes and argument passing are
+unchanged.
+
 `KHR_HW` keeps a pointer type (`void *`), so offset arithmetic written as
 `(T *)(BASE + 8)` still works: the literal became `KHR_HW(BASE)` and char
 arithmetic on it matches the integer arithmetic. `mainram` addresses are left
@@ -173,6 +181,32 @@ def bitfield_container_edits(clean: str) -> list[tuple[int, int, str]]:
         if nxt >= len(clean) or clean[nxt] in "}#" or BITFIELD_RE.match(clean, nxt):
             continue
         edits.append((m.end(), m.end(), f" {m.group(1)} : 0;"))
+    return edits
+
+
+# `long long` in any spelling, `double`
+LONGLONG_RE = re.compile(r"\b(?:(unsigned|signed)\s+)?long\s+long(?:\s+(unsigned|signed))?(?:\s+int)?\b")
+DOUBLE_RE = re.compile(r"(?<!long )\bdouble\b")
+TYPEDEF64_RE = re.compile(
+    r"\btypedef\s+(?:(?:const|volatile)\s+)*(?:(?:unsigned|signed)\s+)?(?:long\s+long(?:\s+int)?|double)"
+    r"\s+([A-Za-z_]\w*)\s*;")
+ALIGN4 = " __attribute__((aligned(4)))"
+
+
+def align64_edits(clean: str) -> list[tuple[int, int, str]]:
+    """64-bit members 4-aligned (see the module docstring)."""
+    edits = []
+    for m in TYPEDEF64_RE.finditer(clean):
+        edits.append((m.end(1), m.end(1), ALIGN4))
+    for b in STRUCT_BODY_RE.finditer(clean):
+        end = _matching_brace(clean, b.end() - 1)
+        if end < 0:
+            continue
+        for m in LONGLONG_RE.finditer(clean, b.end(), end):
+            unsigned = "unsigned" in (m.group(1), m.group(2))
+            edits.append((m.start(), m.end(), "khr_u64_a4" if unsigned else "khr_s64_a4"))
+        for m in DOUBLE_RE.finditer(clean, b.end(), end):
+            edits.append((m.start(), m.end(), "khr_f64_a4"))
     return edits
 
 
@@ -414,6 +448,7 @@ def rewrite(text: str, literal_macros: dict[str, int] | None = None,
     if hooks:   # function code: the aggregate-return rule (see the module docstring)
         edits += aggregate_return_edits(clean)
     edits += bitfield_container_edits(clean)
+    edits += align64_edits(clean)
     edits = sorted(set(edits))
     if not edits:
         return text, 0

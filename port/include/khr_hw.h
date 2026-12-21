@@ -22,6 +22,11 @@
 #ifndef KHR_HW_H
 #define KHR_HW_H
 
+/* 64-bit types 4-aligned in structs, as mwcc lays them out (tools/gen/redirect.py) */
+typedef long long khr_s64_a4 __attribute__((aligned(4)));
+typedef unsigned long long khr_u64_a4 __attribute__((aligned(4)));
+typedef double khr_f64_a4 __attribute__((aligned(4)));
+
 #define KHR_IO_SIZE 0x4000
 #define KHR_SHARED_SIZE 0x1000
 #define KHR_DTCM_SIZE 0x4000
