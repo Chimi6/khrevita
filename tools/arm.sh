@@ -4,6 +4,7 @@
 #   tools/arm.sh image             build the image (localhost/khrevita-armhf, ~1.2 GB) once
 #   tools/arm.sh build             configure and build build/arm/khrevita (and g3d_test)
 #   tools/arm.sh run <args...>     build/arm/khrevita <args...> under qemu-arm (environment: KHR_* passed on)
+#   tools/arm.sh test              the ARM context switch's tests and g3d_test under qemu-arm
 #   tools/arm.sh sh <cmd...>       any command in the container, from the repo root
 set -euo pipefail
 IMAGE=${KHR_ARM_IMAGE:-localhost/khrevita-armhf:latest}
@@ -39,12 +40,16 @@ run)
     shift
     run qemu-arm -L /usr/arm-linux-gnueabihf build/arm/khrevita "$@"
     ;;
+test)
+    run sh -c 'qemu-arm -L /usr/arm-linux-gnueabihf build/arm/context_arm_test &&
+               KHR_RENDER3D=soft qemu-arm -L /usr/arm-linux-gnueabihf build/arm/g3d_test'
+    ;;
 sh)
     shift
     run "$@"
     ;;
 *)
-    echo "usage: $0 image|build|run <args...>|sh <cmd...>" >&2
+    echo "usage: $0 image|build|run <args...>|test|sh <cmd...>" >&2
     exit 2
     ;;
 esac

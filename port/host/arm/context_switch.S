@@ -1,4 +1,4 @@
-@ The context switch for host/vita/context_arm.c (ARMv7, AAPCS with VFP). Our own code.
+@ The context switch for host/arm/context_arm.c (ARMv7, AAPCS with VFP). Our own code.
     .syntax unified
     .text
     .arm

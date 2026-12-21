@@ -295,6 +295,15 @@ if(VITA)
   return()
 endif()
 
+if(KHR_ARM_LINUX)
+  # the Vita's context switch and stack checks, under qemu (tools/arm.sh test)
+  add_executable(context_arm_test port/tests/context_arm_test.c port/host/arm/context_arm.c
+    port/host/arm/context_switch.S)
+  target_compile_options(context_arm_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
+  target_include_directories(context_arm_test PRIVATE port/runtime)
+  target_link_options(context_arm_test PRIVATE ${KHR_ARCH_FLAGS})
+endif()
+
 # The 3D pipeline's tests (port/tests/g3d_test.c): hand-written command streams through the geometry
 # engine and the GX hook, drawn by the reference rasteriser and the GL ES 2 renderer.
 enable_testing()

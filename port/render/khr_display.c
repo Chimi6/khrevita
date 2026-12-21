@@ -23,6 +23,7 @@
  * joined by '+': A B X Y L R START SELECT UP DOWN LEFT RIGHT), KHR_RENDER3D=soft|check (the 3D
  * by the software rasteriser, or by both with the differences reported). */
 #include "khr_runtime.h"
+#include "khr_context.h"
 
 #include <errno.h>
 #include <stdint.h>
@@ -271,6 +272,7 @@ void khr_display_vblank(void)
     frame_no++;
     khr_trace_player();
     khr_trace_triggers();
+    khr_host_context_check();
     if (khr_prof_on() && (frame_no == 1 || frame_no % 600 == 0))
         fprintf(stderr, "khrevita: frame %lu\n", frame_no);
     khr_vram_sync();
