@@ -1,0 +1,12 @@
+# register-args: ReleaseResourceAndDetach (func_0202eee8) gets the resource at context+0x11c, loaded into r0 for the test before it; the decomp calls it with no arguments (natively a fault at 0xe0 when the field shuts down after the Station of Awakening's choice event: boot log stop 70). Fix candidate for the fork.
+--- a/src/ov001/unclassified_helpers/func_ov001_0207ef78.c
++++ b/src/ov001/unclassified_helpers/func_ov001_0207ef78.c
+@@ -14,7 +14,7 @@
+     func_ov001_0207eef4();
+     *(u32 *)(context + 0x120) = 0;
+     if (*(s32 *)(context + 0x11c) != 0) {
+-        func_0202eee8();
++        func_0202eee8(*(void **)(context + 0x11c));
+         func_0202a1c4(*(void **)(context + 0x11c));
+         *(u32 *)(context + 0x11c) = 0;
+     }

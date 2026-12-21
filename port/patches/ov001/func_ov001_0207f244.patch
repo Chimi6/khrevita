@@ -1,0 +1,12 @@
+# register-args: the heap free (func_0202a1c4) gets the pointer just tested, left in r0; the decomp calls it with no arguments, so natively a stack word was freed (heap corruption) and the block leaked. Fix candidate for the fork.
+--- a/src/ov001/unclassified_helpers/func_ov001_0207f244.c
++++ b/src/ov001/unclassified_helpers/func_ov001_0207f244.c
+@@ -6,7 +6,7 @@
+ func_ov001_0207f244(int self)
+ {
+     if (*(int *)(self + 0x18) != 0) {
+-        func_0202a1c4();
++        func_0202a1c4(*(void **)(self + 0x18));
+         *(u32 *)(self + 0x18) = 0;
+     }
+ }

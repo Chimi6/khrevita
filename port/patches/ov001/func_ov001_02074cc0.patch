@@ -1,0 +1,30 @@
+# register-args: the heap free (func_0202a1c4, nine times) gets the pointer just tested, left in r0; the decomp calls it with no arguments, so natively a stack word was freed (heap corruption) and the block leaked. Fix candidate for the fork.
+--- a/src/ov001/unclassified_helpers/func_ov001_02074cc0.c
++++ b/src/ov001/unclassified_helpers/func_ov001_02074cc0.c
+@@ -10,21 +10,21 @@
+ 
+     context = data_ov001_020a04ac;
+     if (*(s32 *)(context + 0x18) != 0) {
+-        func_0202a1c4();
++        func_0202a1c4(*(void **)(context + 0x18));
+     }
+     if (*(s32 *)(context + 0x1c) != 0) {
+-        func_0202a1c4();
++        func_0202a1c4(*(void **)(context + 0x1c));
+     }
+     if (*(s32 *)(context + 0x20) != 0) {
+-        func_0202a1c4();
++        func_0202a1c4(*(void **)(context + 0x20));
+     }
+     index = 0;
+     do {
+         if (*(s32 *)(context + index * 4) != 0) {
+-            func_0202a1c4();
++            func_0202a1c4(*(void **)(context + index * 4));
+         }
+         if (*(s32 *)(context + index * 4 + 0xc) != 0) {
+-            func_0202a1c4();
++            func_0202a1c4(*(void **)(context + index * 4 + 0xc));
+         }
+         index = index + 1;
+     } while (index < 3);

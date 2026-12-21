@@ -1,0 +1,12 @@
+# register-args: func_ov021_020af4ac gets ActorChannel_SelectBuffer's result, left in r0; the decomp calls it with no arguments. Fix candidate for the fork.
+--- a/src/ov001/reviewed_helpers/func_ov001_0208877c.c
++++ b/src/ov001/reviewed_helpers/func_ov001_0208877c.c
+@@ -83,7 +83,6 @@
+       }
+       index = index + 1;
+     } while (index < 5);
+-    ActorChannel_SelectBuffer_0208bd04();
+-    func_ov021_020af4ac();
++    func_ov021_020af4ac(ActorChannel_SelectBuffer_0208bd04());
+   }
+ }
