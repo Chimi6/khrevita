@@ -39,6 +39,7 @@
 #include <sys/stat.h>
 
 #include "../gfx/g3d.h"
+#include "../gfx/g3d_interp.h"
 #include "../gpu/gpu2d.h"
 #include "khr_render3d.h"
 #include "khr_gl2d.h"
@@ -67,6 +68,40 @@ static int gl_scale = 1;
 static unsigned long check_period;
 static int gl_failed2d;
 static int last_gpu_frame; /* the frame being dumped was composed on the GPU */
+static int interp_on = -1;  /* KHR_INTERP: 3D between the game's frames (60 fps) */
+
+/* The 3D list to draw this VBlank. The game sends a list every other VBlank (30 a second); on the VBlank
+ * a new one comes, the picture halfway between it and the one before is drawn, on the next the new one
+ * itself: the 3D moves every VBlank, half a game frame (17 ms) late (gfx/g3d_interp.h). When lists come
+ * every VBlank, or further apart than two, or not one after the other, the list as it is. */
+static const KhrG3dList *list_to_draw(void)
+{
+    static KhrG3dInterp work;
+    static KhrG3dList between;
+    static uint32_t last_serial;
+    static unsigned long last_change, gap;
+    const KhrG3dList *shown = khr_g3d_shown(), *previous = khr_g3d_previous();
+    int changed = 0;
+    if (interp_on < 0)
+        interp_on = getenv("KHR_INTERP") ? atoi(getenv("KHR_INTERP")) != 0 : !headless;
+    if (!shown)
+        return shown;
+    if (shown->serial != last_serial) {
+        gap = frame_no - last_change;
+        last_change = frame_no;
+        last_serial = shown->serial;
+        changed = 1;
+    }
+    if (!interp_on || !changed || gap != 2 || !previous || previous->serial + 1 != shown->serial)
+        return shown;
+    khr_prof_begin(KHR_PROF_INTERP);
+    if (!khr_g3d_interpolate(&work, previous, shown, 0.5f, &between) || between.npolys == 0) {
+        khr_prof_end(KHR_PROF_INTERP);
+        return shown;
+    }
+    khr_prof_end(KHR_PROF_INTERP);
+    return &between;
+}
 
 typedef struct {
     unsigned long first, last;
@@ -409,8 +444,9 @@ void khr_display_vblank(void)
         for (i = 0; i < dump_count; i++)
             want_pixels |= dump_frames[i] == frame_no;
         if (*(volatile uint32_t *)khr_hw_io & 8) { /* DISPCNT: BG0 is the 3D */
+            const KhrG3dList *list = list_to_draw();
             khr_prof_begin(KHR_PROF_3D);
-            tex3d = khr_render3d_gl(khr_g3d_shown(), khr_hw_io, &pages, gl_scale,
+            tex3d = khr_render3d_gl(list, khr_hw_io, &pages, gl_scale,
                                     render2d == R2D_CHECK ? layer3d : NULL, &w3d, &h3d);
             if (!tex3d || render2d == R2D_CHECK) {
                 if (!tex3d)

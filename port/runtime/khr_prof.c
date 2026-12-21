@@ -6,7 +6,7 @@
 
 #include "khr_runtime.h"
 
-static const char *const names[KHR_PROF_N] = {"wait", "3d", "2d", "present"};
+static const char *const names[KHR_PROF_N] = {"wait", "3d", "2d", "present", "interp"};
 static int enabled = -1;
 static unsigned long long started[KHR_PROF_N], spent[KHR_PROF_N];
 static unsigned long long window_start;

@@ -108,6 +108,7 @@ target_include_directories(game PRIVATE ${KHR_REDIRECT}/include ${KHR_DECOMP}/in
 # SDK routines, named for the routines they replace) and the runtime.
 set(KHR_PORT_SOURCES
   port/gfx/g3d_geometry.c
+  port/gfx/g3d_interp.c
   port/gpu/gpu2d.c
   port/gpu/gpu3d.c
   port/gpu/texdecode.c
@@ -181,7 +182,7 @@ elseif(KHR_ARM_LINUX AND KHR_ARM_HIGH)
   target_compile_definitions(port PRIVATE KHR_HOST_HIGH_POINTERS=1 KHR_ARM_HIGH=1)
 endif()
 # the 2D engines, the 3D and the movie decoder run every frame
-set_source_files_properties(port/gpu/gpu2d.c port/gpu/vram_map.c port/gfx/g3d_geometry.c port/gpu/gpu3d.c
+set_source_files_properties(port/gpu/gpu2d.c port/gpu/vram_map.c port/gfx/g3d_geometry.c port/gfx/g3d_interp.c port/gpu/gpu3d.c
   port/gpu/texdecode.c port/render/khr_gl3d.c port/render/khr_gx.c port/render/khr_gl2d.c port/render/khr_layout.c
   port/movie/mobiclip_frame_core.cpp port/movie/mobiclip_reference.cpp PROPERTIES COMPILE_OPTIONS -O2)
 target_include_directories(port PRIVATE port/include port/runtime port/hal)
