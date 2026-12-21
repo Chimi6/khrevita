@@ -64,6 +64,7 @@ typedef struct {
     int layout;
     int ncond;
     int cond[8], neg[8];
+    int hide; /* `hide-overlays`: the layout drawn without its overlays (cutscenes) */
 } Rule;
 
 static Layout layouts[MAX_LAYOUTS];
@@ -71,7 +72,7 @@ static int nlayouts;
 static Rule rules[MAX_RULES];
 static int nrules;
 static int loaded;
-static int active, candidate, candidate_frames, forced = -1;
+static int active, candidate, candidate_frames, forced = -1; /* candidate: layout * 2 + hide */
 static char dir[256];
 
 /* the game's camera aspect (fx32), which LoadDefaultProjectionValues_0202a7b4 takes (a port patch):
@@ -82,61 +83,101 @@ KhrTouch khr_touch;
 
 static void load(void);
 
-/* Display modes (the `display` setting) for the layout named "field": wide (the 3D widened: field.txt),
- * 43 (the DS's 4:3, pillarboxed: field43.txt) or stretch (the 4:3 picture over the whole screen:
- * fieldstretch.txt). Where the 3D cannot be widened (headless runs, KHR_WIDE=0) wide shows as 43, so that
- * no picture is ever stretched by accident. */
-static const char *const display_names[KHR_DISPLAY_COUNT] = {"wide", "43", "stretch"};
-static const char *const display_titles[KHR_DISPLAY_COUNT] = {"Widescreen", "Original 4:3", "Stretch"};
-static int variant[KHR_DISPLAY_COUNT]; /* the field layout's in each mode (0: not found) */
+/* The display settings (docs/port/layouts.md "Settings"). The layout named "field" is drawn in the variant of
+ * the field view: wide (field.txt: the 3D widened), 43 (field43.txt: the DS's 4:3 centred, black bars each
+ * side), 43side (field43side.txt: 4:3 at the left at full height, the whole bottom screen at the right) or
+ * stretch (fieldstretch.txt: the 4:3 picture over the whole screen). Where the 3D cannot be widened (headless
+ * runs, KHR_WIDE=0) wide shows as 43, so that no picture is ever stretched by accident. The bottom screen's
+ * overlay box (`overlay` shapes: the minimap) is shown or hidden and placed by the settings; the layout mode
+ * is auto (the rules pick per scene) or locked (the field view everywhere). */
+static const char *const view_names[KHR_VIEW_COUNT] = {"wide", "43", "43side", "stretch"};
+static const char *const view_files[KHR_VIEW_COUNT] = {"field", "field43", "field43side", "fieldstretch"};
+static const char *const view_titles[KHR_VIEW_COUNT] = {"Widescreen", "4:3 centred", "4:3 + side screen",
+                                                        "Stretch"};
+static int variant[KHR_VIEW_COUNT]; /* the field layout's in each view (0: not found) */
 static int field_index = -1;
-static int display_mode = -1, overlay_on = -1;
+static int view = -1, bottom_on, minimap_on, smooth_on, swap_on, auto_on;
+static int hide_overlays; /* the rule that chose the active layout hides the overlays (cutscenes) */
+static int preview_field; /* the settings menu shows the field view whatever the scene (moving the box) */
 int khr_layout_can_widen = 1;
 static float overlay_fade = 1; /* the bottom screen's overlays faded out where the game blanks that screen */
 
 static void settings(void)
 {
-    const char *d;
+    const char *v;
     int i;
-    if (display_mode >= 0)
+    if (view >= 0)
         return;
-    d = khr_setting("display", "wide");
-    display_mode = KHR_DISPLAY_WIDE;
-    for (i = 0; i < KHR_DISPLAY_COUNT; i++)
-        if (!strcmp(d, display_names[i]))
-            display_mode = i;
-    overlay_on = khr_setting_int("overlay", 1) != 0;
+    /* older files: display=wide|43|stretch, overlay=1|0, layout=auto|<name> */
+    v = khr_setting("view", khr_setting("display", "wide"));
+    view = KHR_VIEW_WIDE;
+    for (i = 0; i < KHR_VIEW_COUNT; i++)
+        if (!strcmp(v, view_names[i]))
+            view = i;
+    bottom_on = strcmp(khr_setting("bottom", khr_setting_int("overlay", 1) ? "overlay" : "hidden"), "hidden") != 0;
+    minimap_on = khr_setting_int("minimap", 1) != 0;
+    smooth_on = !strcmp(khr_setting("filter", "sharp"), "smooth");
+    swap_on = khr_setting_int("swap", 0) != 0;
+    v = khr_setting("layout", "auto");
+    auto_on = !strcmp(v, "auto");
 }
 
-/* the layout drawn for layout `i`: the field layout's variant for the display mode */
+/* the layout drawn for layout `i`: the field layout's variant for the field view */
 static int effective(int i)
 {
     int m;
     settings();
     if (i != field_index || field_index < 0)
         return i;
-    m = display_mode == KHR_DISPLAY_WIDE && !khr_layout_can_widen ? KHR_DISPLAY_43 : display_mode;
+    m = view == KHR_VIEW_WIDE && !khr_layout_can_widen ? KHR_VIEW_43 : view;
     return variant[m] > 0 ? variant[m] : i;
 }
 
+static int shown_index(void);
 static const Layout *cur(void)
 {
-    return &layouts[effective(active)];
+    return &layouts[effective(shown_index())];
 }
 
-/* a shape as drawn: an overlay's place from the settings (overlay_pos_<layout>=x,y) */
+static const char *overlay_key(const Layout *l, char *key, size_t n)
+{
+    snprintf(key, n, "overlay_pos_%s", l->name);
+    return key;
+}
+
+/* a shape as drawn: the settings applied (the filter, the screens swapped, the overlay's place and whether
+ * it shows) */
 static int shape_drawn(const Layout *l, const Shape *in, Shape *out)
 {
     *out = *in;
+    if (!in->overlay && !in->nkeys)
+        out->smooth = smooth_on;
+    if (swap_on) {
+        /* the other screen in the same place: whole and at its aspect (the lower screen has no wide 3D) */
+        out->lower = !in->lower;
+        out->sx = out->sy = 0;
+        out->sw = DS_W;
+        out->sh = DS_H;
+        out->wide = 0;
+        if (in->overlay) {
+            out->dh = in->dw * DS_H / DS_W;
+        } else if (in->dw * DS_H != in->dh * DS_W) {
+            const float w = in->dh * DS_W / DS_H < in->dw ? in->dh * DS_W / DS_H : in->dw;
+            const float h = w * DS_H / DS_W;
+            out->dx = in->dx + (in->dw - w) / 2;
+            out->dy = in->dy + (in->dh - h) / 2;
+            out->dw = w;
+            out->dh = h;
+        }
+    }
     if (!in->overlay)
         return 1;
-    if (!overlay_on || overlay_fade <= 0.0f)
+    if (!bottom_on || !minimap_on || hide_overlays || overlay_fade <= 0.0f)
         return 0;
     {
         char key[64];
         const char *pos;
-        snprintf(key, sizeof key, "overlay_pos_%s", l->name);
-        if ((pos = khr_setting(key, NULL)) && strchr(pos, ',')) {
+        if ((pos = khr_setting(overlay_key(l, key, sizeof key), NULL)) && strchr(pos, ',')) {
             out->dx = (float)atof(pos);
             out->dy = (float)atof(strchr(pos, ',') + 1);
         }
@@ -145,39 +186,161 @@ static int shape_drawn(const Layout *l, const Shape *in, Shape *out)
     return 1;
 }
 
-int khr_layout_display(void)
+int khr_layout_view(void)
 {
     settings();
-    return display_mode;
+    return view;
 }
 
-const char *khr_layout_display_title(int mode)
+const char *khr_layout_view_title(int v)
 {
-    return mode >= 0 && mode < KHR_DISPLAY_COUNT ? display_titles[mode] : "?";
+    return v >= 0 && v < KHR_VIEW_COUNT ? view_titles[v] : "?";
 }
 
-void khr_layout_set_display(int mode)
+void khr_layout_set_view(int v)
 {
     settings();
-    if (mode < 0 || mode >= KHR_DISPLAY_COUNT)
+    if (v < 0 || v >= KHR_VIEW_COUNT)
         return;
-    display_mode = mode;
-    khr_setting_set("display", display_names[mode]);
-    fprintf(stderr, "khrevita: display %s\n", display_titles[mode]);
+    view = v;
+    khr_setting_set("view", view_names[v]);
+    fprintf(stderr, "khrevita: field view %s\n", view_titles[v]);
 }
 
-int khr_layout_overlay(void)
+int khr_layout_bottom(void)
 {
     settings();
-    return overlay_on;
+    return bottom_on;
 }
 
-void khr_layout_set_overlay(int on)
+void khr_layout_set_bottom(int on)
 {
     settings();
-    overlay_on = on != 0;
-    khr_setting_set_int("overlay", overlay_on);
-    fprintf(stderr, "khrevita: bottom screen overlay %s\n", overlay_on ? "on" : "off");
+    bottom_on = on != 0;
+    khr_setting_set("bottom", bottom_on ? "overlay" : "hidden");
+    fprintf(stderr, "khrevita: bottom screen %s\n", bottom_on ? "overlay" : "hidden");
+}
+
+int khr_layout_minimap(void)
+{
+    settings();
+    return minimap_on;
+}
+
+void khr_layout_set_minimap(int on)
+{
+    settings();
+    minimap_on = on != 0;
+    khr_setting_set_int("minimap", minimap_on);
+}
+
+int khr_layout_smooth(void)
+{
+    settings();
+    return smooth_on;
+}
+
+void khr_layout_set_smooth(int on)
+{
+    settings();
+    smooth_on = on != 0;
+    khr_setting_set("filter", smooth_on ? "smooth" : "sharp");
+}
+
+int khr_layout_swap(void)
+{
+    settings();
+    return swap_on;
+}
+
+void khr_layout_set_swap(int on)
+{
+    settings();
+    swap_on = on != 0;
+    khr_setting_set_int("swap", swap_on);
+}
+
+int khr_layout_auto(void)
+{
+    settings();
+    return auto_on;
+}
+
+void khr_layout_set_auto(int on)
+{
+    settings();
+    auto_on = on != 0;
+    khr_setting_set("layout", auto_on ? "auto" : "locked");
+}
+
+void khr_layout_preview_field(int on)
+{
+    preview_field = on;
+}
+
+/* The overlay box of the field view now shown: its layout and shape (NULL when it has none). */
+static const Shape *field_overlay(const Layout **lp)
+{
+    int i;
+    const Layout *l;
+    if (!loaded)
+        load();
+    l = &layouts[effective(field_index > 0 ? field_index : 0)];
+    for (i = 0; i < l->nshapes; i++)
+        if (l->shape[i].overlay) {
+            *lp = l;
+            return &l->shape[i];
+        }
+    return NULL;
+}
+
+int khr_layout_overlay_box(int *x, int *y, int *w, int *h)
+{
+    const Layout *l;
+    const Shape *s = field_overlay(&l);
+    Shape d;
+    int was = bottom_on, was_min = minimap_on, was_hide = hide_overlays;
+    float was_fade = overlay_fade;
+    if (!s)
+        return 0;
+    bottom_on = minimap_on = 1;
+    hide_overlays = 0;
+    overlay_fade = 1;
+    shape_drawn(l, s, &d);
+    bottom_on = was;
+    minimap_on = was_min;
+    hide_overlays = was_hide;
+    overlay_fade = was_fade;
+    *x = (int)d.dx;
+    *y = (int)d.dy;
+    *w = (int)d.dw;
+    *h = (int)d.dh;
+    return 1;
+}
+
+void khr_layout_overlay_move(int dx, int dy)
+{
+    const Layout *l;
+    char key[64], v[32];
+    int x, y, w, h;
+    if (!khr_layout_overlay_box(&x, &y, &w, &h))
+        return;
+    field_overlay(&l);
+    x += dx;
+    y += dy;
+    x = x < 0 ? 0 : x > CW - w ? CW - w : x;
+    y = y < 0 ? 0 : y > CH - h ? CH - h : y;
+    snprintf(v, sizeof v, "%d,%d", x, y);
+    khr_setting_set(overlay_key(l, key, sizeof key), v);
+}
+
+void khr_layout_overlay_reset(void)
+{
+    const Layout *l;
+    char key[64];
+    if (!field_overlay(&l))
+        return;
+    khr_setting_set(overlay_key(l, key, sizeof key), "");
 }
 
 int khr_layout_screen_view(int lower, int *x, int *y, int *w, int *h)
@@ -417,6 +580,10 @@ static void load(void)
             int neg = 0, c;
             if (!strcmp(tok, "if"))
                 continue;
+            if (!strcmp(tok, "hide-overlays")) {
+                r->hide = 1;
+                continue;
+            }
             if (*tok == '!') {
                 neg = 1;
                 tok++;
@@ -436,15 +603,11 @@ static void load(void)
     for (i = 0; i < (size_t)nlayouts; i++)
         if (!strcmp(layouts[i].name, "field"))
             field_index = (int)i;
-    if (field_index > 0) {
-        variant[KHR_DISPLAY_WIDE] = field_index;
-        variant[KHR_DISPLAY_43] = layout_index("field43");
-        variant[KHR_DISPLAY_STRETCH] = layout_index("fieldstretch");
-    }
+    if (field_index > 0)
+        for (i = 0; i < KHR_VIEW_COUNT; i++)
+            variant[i] = i == 0 ? field_index : layout_index(view_files[i]);
     if ((env = getenv("KHR_LAYOUT")) && *env)
-        forced = layout_index(env);
-    else if ((env = khr_setting("layout", NULL)) && *env && strcmp(env, "auto"))
-        forced = layout_index(env); /* a layout locked by hand (the settings menu) */
+        forced = layout_index(env); /* by hand, for tests */
 }
 
 /* --- Scenes ---------------------------------------------------------------------- */
@@ -507,9 +670,10 @@ static float lower_shown(void)
 void khr_layout_update(void)
 {
     static int trace = -1, last_mask = -1;
-    int i, j, choice = 0, mask = 0;
+    int i, j, choice = 0, hide = 0, mask = 0;
     if (!loaded)
         load();
+    settings();
     overlay_fade = lower_shown();
     if (trace < 0)
         trace = getenv("KHR_TRACE_LAYOUT") != NULL;
@@ -521,21 +685,29 @@ void khr_layout_update(void)
                 break;
         if (j == rules[i].ncond) {
             choice = rules[i].layout;
+            hide = rules[i].hide;
             break;
         }
     }
-    if (forced >= 0)
+    if (forced >= 0) {
         choice = forced;
-    if (choice == candidate) {
+        hide = 0;
+    } else if (!auto_on && field_index > 0) {
+        choice = field_index; /* locked: the field view everywhere */
+        hide = 0;
+    }
+    if (choice * 2 + hide == candidate) {
         candidate_frames++;
     } else {
-        candidate = choice;
+        candidate = choice * 2 + hide;
         candidate_frames = 1;
     }
-    if ((candidate_frames >= 8 || forced >= 0) && active != candidate) {
-        active = candidate;
+    if ((candidate_frames >= 8 || forced >= 0 || !auto_on) && active * 2 + hide_overlays != candidate) {
+        active = candidate / 2;
+        hide_overlays = candidate & 1;
         if (trace)
-            fprintf(stderr, "khrevita: frame %lu: layout %s\n", khr_frame_number(), layouts[active].name);
+            fprintf(stderr, "khrevita: frame %lu: layout %s%s\n", khr_frame_number(), layouts[active].name,
+                    hide_overlays ? " (no overlays)" : "");
     }
     if (trace && mask != last_mask) {
         fprintf(stderr, "khrevita: frame %lu: scene", khr_frame_number());
@@ -547,6 +719,11 @@ void khr_layout_update(void)
     }
 }
 
+static int shown_index(void)
+{
+    return preview_field && field_index > 0 ? field_index : active;
+}
+
 const char *khr_layout_name(void)
 {
     if (!loaded)
@@ -554,28 +731,10 @@ const char *khr_layout_name(void)
     return cur()->name;
 }
 
-const char *khr_layout_locked(void)
-{
-    if (!loaded)
-        load();
-    return forced < 0 ? NULL : layouts[forced].name;
-}
-
+/* F1 on Linux: the next field view */
 void khr_layout_cycle(int dir_)
 {
-    if (!loaded)
-        load();
-    /* the files' layouts (1 ..), then back to the rules (-1); the built-in one only without files */
-    forced += dir_;
-    if (forced == 0)
-        forced = dir_ > 0 ? (nlayouts > 1 ? 1 : 0) : -1;
-    if (forced >= nlayouts)
-        forced = -1;
-    if (forced < -1)
-        forced = nlayouts - 1;
-    fprintf(stderr, "khrevita: layout %s\n", forced < 0 ? "by the rules" : layouts[forced].name);
-    if (!getenv("KHR_LAYOUT"))
-        khr_setting_set("layout", forced < 0 ? "auto" : layouts[forced].name);
+    khr_layout_set_view((khr_layout_view() + KHR_VIEW_COUNT + dir_) % KHR_VIEW_COUNT);
 }
 
 int khr_layout_wide_columns(void)

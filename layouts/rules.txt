@@ -1,7 +1,8 @@
-# Which layout each scene gets (docs/port/layouts.md): the first rule whose conditions all hold.
-# Field and battles: the upper screen filling the picture; menus, the title, movies and the rest: both
-# screens side by side. `never` rules only load a layout for choosing by hand (F1 on Linux, a tap on
-# the Vita's rear touch pad, or KHR_LAYOUT=<name>), which cycles field, menu, stacked, then the rules.
-rule field if 3d-upper playable !pause
+# Which layout each scene gets in the Auto layout mode (docs/port/layouts.md): the first rule whose conditions
+# all hold. Fields and battles: the field view (the `view` setting picks field.txt, field43.txt, field43side.txt or
+# fieldstretch.txt); cutscenes over the field: the same, full screen (no overlays); menus, the Stat Matrix, shops,
+# saves, the title, movies and the rest: both screens side by side. In the Locked mode the field view is shown
+# everywhere.
+rule field if 3d-upper playable !pause !cutscene
+rule field if 3d-upper cutscene hide-overlays
 rule menu
-rule stacked if never

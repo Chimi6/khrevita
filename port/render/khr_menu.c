@@ -1,7 +1,10 @@
-/* The port's own settings menu (khr_menu.h): a placeholder until the designed one comes (docs/port/layouts.md,
- * "Settings"). Start and Select pressed together open it on the Vita (F2 on Linux); the game waits while it
- * is open. Items: resume, display mode, the bottom screen's overlay, the layout (by the rules or locked),
- * quit (asked again). Text in a 5x7 font of our own, drawn into a texture over the picture. Our own code. */
+/* The port's own settings menu (khr_menu.h; the design in docs/port/layouts.md "Settings menu"). Start and
+ * Select together open it on the Vita (F2 on Linux); the game waits, its picture behind the menu, which shows
+ * display changes as they are made. Pages: the main one (Resume, Display, Overlays, Performance, Quit game),
+ * Display, Overlays (with the minimap box moved over the picture), Performance, and the quit question. The
+ * menu is drawn in software into a 960x544 picture of its own (fonts: render/khr_font.h, from Noto Sans),
+ * sent to a texture when it changes and laid over the presented picture; the same picture goes over the
+ * software one-screen view in dumps. Also the fps counter (khr_menu_set_fps). Our own code. */
 #include "khr_menu.h"
 
 #include <GLES2/gl2.h>
@@ -9,16 +12,57 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "khr_font.h"
 #include "khr_layout.h"
 #include "khr_runtime.h"
 
-/* --- State (the game's thread changes it, the drawing reads it) ------------------------------------ */
+#define CW 960
+#define CH 544
 
-enum { ITEM_RESUME, ITEM_DISPLAY, ITEM_OVERLAY, ITEM_LAYOUT, ITEM_QUIT, ITEM_COUNT };
+/* --- Pages and items ---------------------------------------------------------------------------------- */
 
-static volatile int active, quit_asked, selected;
+enum { PAGE_MAIN, PAGE_DISPLAY, PAGE_OVERLAYS, PAGE_PERF, PAGE_QUIT, PAGE_MOVE, PAGE_COUNT };
+
+enum {
+    IT_RESUME, IT_DISPLAY, IT_OVERLAYS, IT_PERF, IT_QUIT,                 /* main */
+    IT_MODE, IT_VIEW, IT_BOTTOM, IT_FILTER, IT_SWAP,                      /* display */
+    IT_MINIMAP, IT_MOVE, IT_RESET,                                        /* overlays */
+    IT_INTERP, IT_FPS,                                                    /* performance */
+    IT_NO, IT_YES,                                                        /* quit */
+};
+
+static const int page_items[PAGE_COUNT][6] = {
+    {IT_RESUME, IT_DISPLAY, IT_OVERLAYS, IT_PERF, IT_QUIT, -1},
+    {IT_MODE, IT_VIEW, IT_BOTTOM, IT_FILTER, IT_SWAP, -1},
+    {IT_MINIMAP, IT_MOVE, IT_RESET, -1},
+    {IT_INTERP, IT_FPS, -1},
+    {IT_NO, IT_YES, -1},
+    {-1},
+};
+static const char *const page_titles[PAGE_COUNT] = {"Settings", "Display", "Overlays", "Performance", "Quit game",
+                                                    "Move minimap"};
+
+static volatile int active;
+static int page, sel[PAGE_COUNT], quit_now;
 static volatile unsigned int version = 1; /* moves on whenever what is shown changes */
-static int quit_now;
+
+static int item_count(int p)
+{
+    int n = 0;
+    while (n < 6 && page_items[p][n] >= 0)
+        n++;
+    return n;
+}
+
+static int interp_setting(void)
+{
+    return khr_setting_int("interp", 1) != 0;
+}
+
+int khr_menu_interp(void)
+{
+    return interp_setting();
+}
 
 int khr_menu_active(void)
 {
@@ -28,8 +72,8 @@ int khr_menu_active(void)
 void khr_menu_open(void)
 {
     active = 1;
-    quit_asked = 0;
-    selected = ITEM_RESUME;
+    page = PAGE_MAIN;
+    memset(sel, 0, sizeof sel);
     version++;
     fprintf(stderr, "khrevita: settings menu open (frame %lu)\n", khr_frame_number());
 }
@@ -37,6 +81,7 @@ void khr_menu_open(void)
 static void close_menu(void)
 {
     active = 0;
+    khr_layout_preview_field(0);
     version++;
     fprintf(stderr, "khrevita: settings menu closed\n");
 }
@@ -46,184 +91,586 @@ int khr_menu_quit_chosen(void)
     return quit_now;
 }
 
-static void change(int item, int dir)
+static void go(int p)
+{
+    page = p;
+    khr_layout_preview_field(p == PAGE_MOVE || p == PAGE_OVERLAYS);
+    if (p == PAGE_QUIT)
+        sel[p] = 0; /* No first */
+}
+
+/* an item's value changed by `dir` (+1 / -1); 0 when it has none */
+static int change(int item, int dir)
 {
     switch (item) {
-    case ITEM_DISPLAY:
-        khr_layout_set_display((khr_layout_display() + KHR_DISPLAY_COUNT + dir) % KHR_DISPLAY_COUNT);
+    case IT_MODE: khr_layout_set_auto(!khr_layout_auto()); return 1;
+    case IT_VIEW: khr_layout_set_view((khr_layout_view() + KHR_VIEW_COUNT + dir) % KHR_VIEW_COUNT); return 1;
+    case IT_BOTTOM:
+        if (khr_layout_view() == KHR_VIEW_43SIDE)
+            return 0;
+        khr_layout_set_bottom(!khr_layout_bottom());
+        return 1;
+    case IT_FILTER: khr_layout_set_smooth(!khr_layout_smooth()); return 1;
+    case IT_SWAP: khr_layout_set_swap(!khr_layout_swap()); return 1;
+    case IT_MINIMAP: khr_layout_set_minimap(!khr_layout_minimap()); return 1;
+    case IT_INTERP: khr_setting_set_int("interp", !interp_setting()); return 1;
+    case IT_FPS: khr_setting_set_int("fps", !khr_setting_int("fps", 0)); return 1;
+    default: return 0;
+    }
+}
+
+static void select_item(int item)
+{
+    switch (item) {
+    case IT_RESUME: close_menu(); break;
+    case IT_DISPLAY: go(PAGE_DISPLAY); break;
+    case IT_OVERLAYS: go(PAGE_OVERLAYS); break;
+    case IT_PERF: go(PAGE_PERF); break;
+    case IT_QUIT: go(PAGE_QUIT); break;
+    case IT_MOVE:
+        if (khr_layout_minimap() && khr_layout_bottom())
+            go(PAGE_MOVE);
         break;
-    case ITEM_OVERLAY:
-        khr_layout_set_overlay(!khr_layout_overlay());
+    case IT_RESET: khr_layout_overlay_reset(); break;
+    case IT_NO: go(PAGE_MAIN); break;
+    case IT_YES:
+        quit_now = 1;
+        fprintf(stderr, "khrevita: quit chosen in the settings menu\n");
         break;
-    case ITEM_LAYOUT:
-        khr_layout_cycle(dir);
-        break;
+    default: change(item, 1); break;
+    }
+}
+
+static void back(void)
+{
+    if (page == PAGE_MAIN)
+        close_menu();
+    else if (page == PAGE_MOVE)
+        go(PAGE_OVERLAYS);
+    else {
+        static const int parent_item[PAGE_COUNT] = {0, 1, 2, 3, 4, 0};
+        sel[PAGE_MAIN] = parent_item[page];
+        go(PAGE_MAIN);
     }
 }
 
 void khr_menu_keys(unsigned int pressed)
 {
-    if (!active)
+    const int n = item_count(page);
+    if (!active || !pressed)
         return;
-    if (quit_asked) {
-        if (pressed & KHR_KEY_A) {
-            quit_now = 1;
-            fprintf(stderr, "khrevita: quit chosen in the settings menu\n");
-        } else if (pressed & (KHR_KEY_B | KHR_KEY_START)) {
-            quit_asked = 0;
-        }
+    if (pressed & KHR_KEY_START) {
+        close_menu();
+        return;
+    }
+    if (page == PAGE_MOVE) {
+        /* the D-pad moves the box over the live picture, 8 dots a press (with L or R held: 2) */
+        const int step = 8;
+        if (pressed & KHR_KEY_LEFT)
+            khr_layout_overlay_move(-step, 0);
+        if (pressed & KHR_KEY_RIGHT)
+            khr_layout_overlay_move(step, 0);
+        if (pressed & KHR_KEY_UP)
+            khr_layout_overlay_move(0, -step);
+        if (pressed & KHR_KEY_DOWN)
+            khr_layout_overlay_move(0, step);
+        if (pressed & (KHR_KEY_A | KHR_KEY_B))
+            go(PAGE_OVERLAYS);
         version++;
         return;
     }
-    if (pressed & KHR_KEY_UP)
-        selected = (selected + ITEM_COUNT - 1) % ITEM_COUNT;
-    if (pressed & KHR_KEY_DOWN)
-        selected = (selected + 1) % ITEM_COUNT;
-    if (pressed & KHR_KEY_LEFT)
-        change(selected, -1);
-    if (pressed & KHR_KEY_RIGHT)
-        change(selected, 1);
-    if (pressed & KHR_KEY_A) {
-        if (selected == ITEM_RESUME)
-            close_menu();
-        else if (selected == ITEM_QUIT)
-            quit_asked = 1;
+    if ((pressed & KHR_KEY_UP) && n)
+        sel[page] = (sel[page] + n - 1) % n;
+    if ((pressed & KHR_KEY_DOWN) && n)
+        sel[page] = (sel[page] + 1) % n;
+    if (n && (pressed & (KHR_KEY_LEFT | KHR_KEY_RIGHT))) {
+        if (page == PAGE_QUIT)
+            sel[page] = 1 - sel[page];
         else
-            change(selected, 1);
+            change(page_items[page][sel[page]], pressed & KHR_KEY_LEFT ? -1 : 1);
     }
-    if (pressed & (KHR_KEY_B | KHR_KEY_START))
-        close_menu();
+    if (pressed & KHR_KEY_A) {
+        if (n)
+            select_item(page_items[page][sel[page]]);
+    } else if (pressed & KHR_KEY_B) {
+        back();
+    }
     version++;
 }
 
-/* --- Text ------------------------------------------------------------------------------------------ */
-
-static const char font_chars[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:.-/?<>()!+,";
-static const unsigned char font[][7] = {
-    {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}, {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E},
-    {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E}, {0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E},
-    {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F}, {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10},
-    {0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F}, {0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11},
-    {0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E}, {0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C},
-    {0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11}, {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F},
-    {0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11}, {0x11, 0x11, 0x19, 0x15, 0x13, 0x11, 0x11},
-    {0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}, {0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10},
-    {0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D}, {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11},
-    {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E}, {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04},
-    {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}, {0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04},
-    {0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A}, {0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11},
-    {0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04}, {0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F},
-    {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}, {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E},
-    {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F}, {0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E},
-    {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02}, {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E},
-    {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E}, {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08},
-    {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E}, {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C},
-    {0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00}, {0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C},
-    {0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00}, {0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x00},
-    {0x0E, 0x11, 0x01, 0x02, 0x04, 0x00, 0x04}, {0x02, 0x04, 0x08, 0x10, 0x08, 0x04, 0x02},
-    {0x08, 0x04, 0x02, 0x01, 0x02, 0x04, 0x08}, {0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02},
-    {0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08}, {0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04},
-    {0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00}, {0x00, 0x00, 0x00, 0x00, 0x0C, 0x04, 0x08},
-};
-
-#define PW 280 /* the panel, in its own dots (drawn at twice that over the 960x544 picture) */
-#define PH 150
-static uint8_t panel[PW * PH * 4];
-
-static void text(int x, int y, const char *s, uint32_t rgb)
+/* the label, value (NULL: none; a page arrow for the main page's entries) and one-line description */
+static void item_text(int item, const char **label, const char **value, const char **desc, int *greyed)
 {
-    for (; *s; s++, x += 6) {
-        const char c = (char)(*s >= 'a' && *s <= 'z' ? *s - 32 : *s);
-        const char *at = c == ' ' ? NULL : strchr(font_chars, c);
-        int r, b;
-        if (!at)
-            continue;
-        for (r = 0; r < 7; r++)
-            for (b = 0; b < 5; b++)
-                if ((font[at - font_chars][r] >> (4 - b)) & 1) {
-                    const int px = x + b, py = y + r;
-                    uint8_t *p = &panel[(py * PW + px) * 4];
-                    if (px < 0 || py < 0 || px >= PW || py >= PH)
-                        continue;
-                    p[0] = (uint8_t)(rgb >> 16);
-                    p[1] = (uint8_t)(rgb >> 8);
-                    p[2] = (uint8_t)rgb;
-                }
-    }
-}
-
-static void render_panel(void)
-{
-    char line[64];
-    const char *locked = khr_layout_locked();
-    int i, y;
-    for (i = 0; i < PW * PH; i++) {
-        const int x = i % PW, yy = i / PW, edge = x < 2 || yy < 2 || x >= PW - 2 || yy >= PH - 2;
-        panel[i * 4 + 0] = edge ? 120 : 16;
-        panel[i * 4 + 1] = edge ? 140 : 20;
-        panel[i * 4 + 2] = edge ? 200 : 40;
-        panel[i * 4 + 3] = 255;
-    }
-    text(12, 10, "KHREVITA SETTINGS", 0xffd860);
-    for (i = 0; i < ITEM_COUNT; i++) {
-        const uint32_t c = i == selected ? 0xffffff : 0x9098b0;
-        y = 30 + i * 16;
-        switch (i) {
-        case ITEM_RESUME: snprintf(line, sizeof line, "RESUME"); break;
-        case ITEM_DISPLAY: snprintf(line, sizeof line, "DISPLAY: < %s >", khr_layout_display_title(khr_layout_display())); break;
-        case ITEM_OVERLAY: snprintf(line, sizeof line, "BOTTOM SCREEN BOX: %s", khr_layout_overlay() ? "ON" : "OFF"); break;
-        case ITEM_LAYOUT: snprintf(line, sizeof line, "LAYOUT: < %s >", locked ? locked : "AUTO"); break;
-        default: snprintf(line, sizeof line, "QUIT GAME"); break;
+    static char buf[64];
+    const int v = khr_layout_view();
+    *value = NULL;
+    *greyed = 0;
+    switch (item) {
+    case IT_RESUME: *label = "Resume"; *desc = "Back to the game."; break;
+    case IT_DISPLAY: *label = "Display"; *desc = "How the two DS screens fill the Vita's screen."; break;
+    case IT_OVERLAYS: *label = "Overlays"; *desc = "The minimap box over the field: show, hide or move it."; break;
+    case IT_PERF: *label = "Performance"; *desc = "Smoother motion and the frame counter."; break;
+    case IT_QUIT: *label = "Quit game"; *desc = "Close khReVita. Progress since your last save is lost."; break;
+    case IT_MODE:
+        *label = "Layout mode";
+        *value = khr_layout_auto() ? "Auto" : "Locked";
+        *desc = khr_layout_auto() ? "Fields use the field view; menus show both screens side by side."
+                                  : "The field view everywhere, menus and cutscenes too.";
+        break;
+    case IT_VIEW:
+        *label = "Field view";
+        *value = khr_layout_view_title(v);
+        *desc = v == KHR_VIEW_WIDE    ? "The 3D fills the wide screen; the HUD stays in the middle."
+                : v == KHR_VIEW_43    ? "The DS's own shape in the middle, black bars at both sides."
+                : v == KHR_VIEW_43SIDE ? "The DS's shape at the left, the bottom screen small at the right."
+                                       : "The DS's picture stretched over the whole screen.";
+        break;
+    case IT_BOTTOM:
+        *label = "Bottom screen";
+        if (v == KHR_VIEW_43SIDE) {
+            *value = "Side screen";
+            *greyed = 1;
+            *desc = "4:3 + side screen always shows the bottom screen at the right.";
+        } else {
+            *value = khr_layout_bottom() ? "Overlay" : "Hidden";
+            *desc = khr_layout_bottom() ? "The minimap box over the picture (Overlays to move it)."
+                                        : "No bottom screen in fields (menus still show both).";
         }
-        if (i == selected)
-            text(4, y, ">", 0xffd860);
-        text(14, y, line, c);
+        break;
+    case IT_FILTER:
+        *label = "Filter";
+        *value = khr_layout_smooth() ? "Smooth" : "Sharp";
+        *desc = khr_layout_smooth() ? "Softens the DS's pixels when they are scaled up." : "Keeps the DS's pixels crisp.";
+        break;
+    case IT_SWAP:
+        *label = "Swap screens";
+        *value = khr_layout_swap() ? "On" : "Off";
+        *desc = "Shows the bottom screen where the top screen goes, and the other way round.";
+        break;
+    case IT_MINIMAP:
+        *label = "Minimap";
+        *value = khr_layout_minimap() ? "On" : "Off";
+        *greyed = !khr_layout_bottom() || v == KHR_VIEW_43SIDE;
+        *desc = *greyed ? "Shown only with Display > Bottom screen: Overlay." : "The bottom screen's map box over the field.";
+        break;
+    case IT_MOVE:
+        *label = "Move minimap";
+        *greyed = !khr_layout_bottom() || !khr_layout_minimap() || v == KHR_VIEW_43SIDE;
+        *desc = "Place the box with the D-pad over the picture.";
+        break;
+    case IT_RESET:
+        *label = "Reset position";
+        *desc = "Put the box back at the top right.";
+        break;
+    case IT_INTERP:
+        *label = "60 fps interpolation";
+        *value = interp_setting() ? "On" : "Off";
+        *desc = "Draws a frame between the game's own for smoother motion.";
+        break;
+    case IT_FPS:
+        *label = "FPS counter";
+        *value = khr_setting_int("fps", 0) ? "On" : "Off";
+        *desc = "Drawn and game frames a second, at the top left.";
+        break;
+    case IT_NO: *label = "No, keep playing"; *desc = "Back to the settings."; break;
+    case IT_YES: *label = "Yes, quit"; *desc = "Unsaved progress is lost."; break;
+    default: *label = "?"; *desc = ""; break;
     }
-    if (quit_asked)
-        text(12, 118, "QUIT? CIRCLE: YES  CROSS: NO", 0xff8070);
-    else
-        text(12, 118, "UP/DOWN, LEFT/RIGHT, CIRCLE", 0x707890);
-    text(12, 132, "CROSS OR START: BACK", 0x707890);
+    (void)buf;
 }
 
-/* --- Drawing --------------------------------------------------------------------------------------- */
+/* --- Drawing into the menu's picture (straight RGBA) ----------------------------------------------- */
+
+static uint8_t pic[CW * CH * 4];
+static int pic_x0 = CW, pic_y0 = CH, pic_x1, pic_y1; /* what is not clear */
+
+static void mark(int x0, int y0, int x1, int y1)
+{
+    pic_x0 = x0 < pic_x0 ? x0 : pic_x0;
+    pic_y0 = y0 < pic_y0 ? y0 : pic_y0;
+    pic_x1 = x1 > pic_x1 ? x1 : pic_x1;
+    pic_y1 = y1 > pic_y1 ? y1 : pic_y1;
+}
+
+static void clear_pic(void)
+{
+    int y;
+    if (pic_x1 > pic_x0)
+        for (y = pic_y0; y < pic_y1; y++)
+            memset(&pic[(y * CW + pic_x0) * 4], 0, (size_t)(pic_x1 - pic_x0) * 4);
+    pic_x0 = CW;
+    pic_y0 = CH;
+    pic_x1 = pic_y1 = 0;
+}
+
+/* `rgb` at coverage `a` (0-255) over the pixel (source over, straight alpha) */
+static void blend(int x, int y, uint32_t rgb, int a)
+{
+    uint8_t *p;
+    int da, oa;
+    if (x < 0 || y < 0 || x >= CW || y >= CH || a <= 0)
+        return;
+    p = &pic[(y * CW + x) * 4];
+    da = p[3];
+    oa = a + da * (255 - a) / 255;
+    if (oa <= 0)
+        return;
+    p[0] = (uint8_t)((((rgb >> 16) & 255) * a + p[0] * da * (255 - a) / 255) / oa);
+    p[1] = (uint8_t)((((rgb >> 8) & 255) * a + p[1] * da * (255 - a) / 255) / oa);
+    p[2] = (uint8_t)(((rgb & 255) * a + p[2] * da * (255 - a) / 255) / oa);
+    p[3] = (uint8_t)oa;
+}
+
+static uint32_t mix(uint32_t a, uint32_t b, int t) /* t 0-256 */
+{
+    uint32_t r = 0;
+    int s;
+    for (s = 0; s < 24; s += 8)
+        r |= (uint32_t)((((a >> s) & 255) * (256 - t) + ((b >> s) & 255) * t) >> 8) << s;
+    return r;
+}
+
+/* a rounded rectangle: vertical gradient top->bottom, `alpha`, an outline of `edge` (0: none) */
+static void panel(int x, int y, int w, int h, int r, uint32_t top, uint32_t bottom, int alpha, uint32_t edge,
+                  int edge_alpha)
+{
+    int px, py;
+    mark(x, y, x + w, y + h);
+    for (py = 0; py < h; py++) {
+        const uint32_t c = mix(top, bottom, py * 256 / (h > 1 ? h - 1 : 1));
+        for (px = 0; px < w; px++) {
+            /* distance outside the rounded corner, for a soft edge */
+            int dx = px < r ? r - px : px >= w - r ? px - (w - r - 1) : 0;
+            int dy = py < r ? r - py : py >= h - r ? py - (h - r - 1) : 0;
+            int cov = 255, d2 = dx * dx + dy * dy;
+            int on_edge;
+            if (dx && dy) {
+                if (d2 > r * r)
+                    continue;
+                if (d2 > (r - 1) * (r - 1))
+                    cov = 128;
+            }
+            on_edge = edge_alpha && (px < 2 || py < 2 || px >= w - 2 || py >= h - 2 ||
+                                     (dx && dy && d2 > (r - 2) * (r - 2)));
+            if (on_edge)
+                blend(x + px, y + py, edge, edge_alpha * cov / 255);
+            else
+                blend(x + px, y + py, c, alpha * cov / 255);
+        }
+    }
+}
+
+static int text_width(const KhrFont *f, const char *s)
+{
+    int w8 = 0;
+    for (; *s; s++)
+        if (*s >= 32 && *s < 127)
+            w8 += f->glyph[*s - 32].adv8;
+    return (w8 + 7) / 8;
+}
+
+/* text with its top at y (the font's line box); returns the width */
+static int text(const KhrFont *f, int x, int y, const char *s, uint32_t rgb, int alpha)
+{
+    int pen8 = x * 8, gx, gy;
+    const int x_start = x;
+    for (; *s; s++) {
+        const KhrGlyph *g;
+        if (*s < 32 || *s >= 127)
+            continue;
+        g = &f->glyph[*s - 32];
+        for (gy = 0; gy < f->height; gy++)
+            for (gx = 0; gx < g->w; gx++) {
+                const int sx = g->x + gx;
+                const uint8_t b = f->bits[(gy * ((f->width + 1) / 2)) + sx / 2];
+                const int a = ((sx & 1) ? b >> 4 : b & 15) * 17;
+                if (a)
+                    blend(pen8 / 8 + g->off + gx, y + gy, rgb, a * alpha / 255);
+            }
+        pen8 += g->adv8;
+    }
+    mark(x_start - 4, y, pen8 / 8 + 4, y + f->height);
+    return (pen8 + 7) / 8 - x_start;
+}
+
+/* text in at most two lines of `w` dots, broken at spaces */
+static void wrapped(const KhrFont *f, int x, int y, int w, const char *s, uint32_t rgb)
+{
+    char line[160];
+    const char *brk = NULL, *p;
+    if (text_width(f, s) <= w) {
+        text(f, x, y, s, rgb, 255);
+        return;
+    }
+    for (p = s; *p; p++) {
+        if (*p == ' ') {
+            snprintf(line, sizeof line, "%.*s", (int)(p - s), s);
+            if (text_width(f, line) > w)
+                break;
+            brk = p;
+        }
+    }
+    if (!brk) {
+        text(f, x, y, s, rgb, 255);
+        return;
+    }
+    snprintf(line, sizeof line, "%.*s", (int)(brk - s), s);
+    text(f, x, y, line, rgb, 255);
+    text(f, x, y + f->height, brk + 1, rgb, 255);
+}
+
+/* a filled or ring circle, for the button glyphs */
+static void circle(int cx, int cy, int r, int ring, uint32_t rgb)
+{
+    int x, y;
+    mark(cx - r - 1, cy - r - 1, cx + r + 2, cy + r + 2);
+    for (y = -r - 1; y <= r + 1; y++)
+        for (x = -r - 1; x <= r + 1; x++) {
+            const float d = (float)(x * x + y * y);
+            const float rr = (float)r;
+            float cov = rr + 0.5f - __builtin_sqrtf(d);
+            if (ring) {
+                const float in = __builtin_sqrtf(d) - (rr - (float)ring) + 0.5f;
+                cov = cov < in ? cov : in;
+            }
+            if (cov > 0)
+                blend(cx + x, cy + y, rgb, cov >= 1 ? 255 : (int)(cov * 255));
+        }
+}
+
+static void line_aa(float x0, float y0, float x1, float y1, float width, uint32_t rgb)
+{
+    const int minx = (int)(x0 < x1 ? x0 : x1) - 3, maxx = (int)(x0 > x1 ? x0 : x1) + 3;
+    const int miny = (int)(y0 < y1 ? y0 : y1) - 3, maxy = (int)(y0 > y1 ? y0 : y1) + 3;
+    const float dx = x1 - x0, dy = y1 - y0, len2 = dx * dx + dy * dy;
+    int x, y;
+    mark(minx, miny, maxx + 1, maxy + 1);
+    for (y = miny; y <= maxy; y++)
+        for (x = minx; x <= maxx; x++) {
+            float t = ((x - x0) * dx + (y - y0) * dy) / len2, px, py, d, cov;
+            t = t < 0 ? 0 : t > 1 ? 1 : t;
+            px = x0 + t * dx - x;
+            py = y0 + t * dy - y;
+            d = __builtin_sqrtf(px * px + py * py);
+            cov = width / 2 + 0.5f - d;
+            if (cov > 0)
+                blend(x, y, rgb, cov >= 1 ? 255 : (int)(cov * 255));
+        }
+}
+
+/* a small solid triangle pointing left (-1) or right (+1) */
+static void arrow(int cx, int cy, int dir, uint32_t rgb)
+{
+    int x, y;
+    mark(cx - 7, cy - 8, cx + 8, cy + 9);
+    for (y = -6; y <= 6; y++)
+        for (x = -5; x <= 5; x++) {
+            const int along = dir > 0 ? x + 5 : 5 - x; /* 0 at the base, 10 at the tip */
+            const int half = 6 - (along * 6) / 10;
+            if (y >= -half && y <= half)
+                blend(cx + x, cy + y, rgb, 255);
+        }
+}
+
+/* the Vita's button glyphs: circle (red ring), cross (blue), D-pad left/right arrows */
+static int button(int x, int y, char which)
+{
+    if (which == 'o') {
+        circle(x + 10, y + 10, 10, 0, 0x1a1f3a);
+        circle(x + 10, y + 10, 10, 2, 0xd0d8f0);
+        circle(x + 10, y + 10, 5, 2, 0xff6a6a);
+        return 22;
+    }
+    if (which == 'x') {
+        circle(x + 10, y + 10, 10, 0, 0x1a1f3a);
+        circle(x + 10, y + 10, 10, 2, 0xd0d8f0);
+        line_aa((float)x + 6, (float)y + 6, (float)x + 14, (float)y + 14, 2.2f, 0x7ab0ff);
+        line_aa((float)x + 14, (float)y + 6, (float)x + 6, (float)y + 14, 2.2f, 0x7ab0ff);
+        return 22;
+    }
+    arrow(x + 5, y + 10, -1, 0xd0d8f0);
+    arrow(x + 19, y + 10, 1, 0xd0d8f0);
+    return 26;
+}
+
+/* Kingdom Hearts menus: deep blue panels with a light edge, a bright bar for the chosen command. */
+#define PANEL_X 36
+#define PANEL_Y 36
+#define PANEL_W 452
+#define ROW_H 44
+#define GOLD 0xffe08a
+#define WHITE 0xffffff
+#define SOFT 0xb8c6ee
+#define GREY 0x6a7598
+
+static void render_menu(void)
+{
+    const int n = item_count(page);
+    const int rows_h = (page == PAGE_QUIT ? 2 : n) * ROW_H;
+    const int ph = 72 + (page == PAGE_QUIT ? 56 : 0) + rows_h + 14 + 62 + 44;
+    const int px = PANEL_X, py = PANEL_Y;
+    const char *label, *value, *desc;
+    int i, greyed, y, x;
+    /* the page's panel */
+    panel(px + 6, py + 8, PANEL_W, ph, 14, 0x000000, 0x000000, 90, 0, 0); /* shadow */
+    panel(px, py, PANEL_W, ph, 14, 0x15307a, 0x081544, 236, 0x8fb8ff, 255);
+    panel(px + 2, py + 2, PANEL_W - 4, 58, 12, 0x2c58b8, 0x15307a, 200, 0, 0); /* title band */
+    text(&khr_font_small, px + 24, py + 4, page == PAGE_MAIN ? "khReVita" : "Settings", SOFT, 255);
+    text(&khr_font_title, px + 22, py + 21, page_titles[page], WHITE, 255);
+    y = py + 72;
+    if (page == PAGE_QUIT) {
+        text(&khr_font_item, px + 28, y, "Quit Kingdom Hearts Re:coded?", GOLD, 255);
+        text(&khr_font_small, px + 28, y + 28, "Progress since your last save will be lost.", SOFT, 255);
+        y += 56;
+    }
+    for (i = 0; i < n; i++, y += ROW_H) {
+        const int it = page_items[page][i];
+        const int chosen = i == sel[page];
+        item_text(it, &label, &value, &desc, &greyed);
+        if (chosen) {
+            /* the command bar: bright at the left, fading out, with a light edge */
+            panel(px + 14, y + 2, PANEL_W - 28, ROW_H - 4, 8, 0x4f8cff, 0x2a5ad8, 230, 0xdfeaff, 255);
+            panel(px + 16, y + 4, PANEL_W - 32, (ROW_H - 8) / 2, 6, 0x8ab4ff, 0x4f8cff, 90, 0, 0);
+        }
+        x = px + 32;
+        text(&khr_font_item, x, y + 8, label, greyed ? GREY : chosen ? WHITE : SOFT, 255);
+        if (value) {
+            const int vw = text_width(&khr_font_item, value);
+            const int vx = px + PANEL_W - 54 - vw;
+            text(&khr_font_item, vx, y + 8, value, greyed ? GREY : chosen ? GOLD : 0xe6ecff, 255);
+            if (chosen && !greyed) {
+                arrow(vx - 14, y + ROW_H / 2, -1, GOLD);
+                arrow(px + PANEL_W - 38, y + ROW_H / 2, 1, GOLD);
+            }
+        } else if (page == PAGE_MAIN && it != IT_RESUME && it != IT_QUIT) {
+            arrow(px + PANEL_W - 38, y + ROW_H / 2, 1, chosen ? WHITE : SOFT);
+        }
+    }
+    /* the chosen item's description, then the button legend */
+    y += 14;
+    panel(px + 14, y, PANEL_W - 28, 2, 0, 0x8fb8ff, 0x8fb8ff, 120, 0, 0);
+    if (n) {
+        item_text(page_items[page][sel[page]], &label, &value, &desc, &greyed);
+        wrapped(&khr_font_small, px + 24, y + 10, PANEL_W - 48, desc, 0xe6ecff);
+    }
+    y += 62;
+    x = px + 24;
+    x += button(x, y + 4, 'o') + 6;
+    x += text(&khr_font_small, x, y + 4, page == PAGE_MAIN ? "Select" : "Select / change", SOFT, 255) + 18;
+    x += button(x, y + 4, 'x') + 6;
+    x += text(&khr_font_small, x, y + 4, page == PAGE_MAIN ? "Resume" : "Back", SOFT, 255) + 18;
+    if (page != PAGE_MAIN && page != PAGE_QUIT) {
+        x += button(x, y + 4, '<') + 6;
+        text(&khr_font_small, x, y + 4, "Change", SOFT, 255);
+    }
+}
+
+/* moving the minimap: only a bar at the bottom and a frame round the box, so the picture shows */
+static void render_move(void)
+{
+    int bx, by, bw, bh, x;
+    if (khr_layout_overlay_box(&bx, &by, &bw, &bh)) {
+        panel(bx - 4, by - 4, bw + 8, bh + 8, 6, 0, 0, 0, GOLD, 255);
+        panel(bx - 2, by - 2, bw + 4, bh + 4, 4, 0, 0, 0, 0x15307a, 200);
+    }
+    panel(220, CH - 74, 520, 52, 12, 0x15307a, 0x081544, 236, 0x8fb8ff, 255);
+    x = 244;
+    x += text(&khr_font_item, x, CH - 64, "Move minimap", WHITE, 255) + 22;
+    x += button(x, CH - 60, '<') + 4;
+    x += text(&khr_font_small, x, CH - 60, "D-pad", SOFT, 255) + 16;
+    x += button(x, CH - 60, 'o') + 6;
+    text(&khr_font_small, x, CH - 60, "Done", SOFT, 255);
+}
+
+/* --- The fps counter ---------------------------------------------------------------------------------- */
+
+static volatile int fps_drawn, fps_game;
+static volatile unsigned int fps_version;
+
+void khr_menu_set_fps(int drawn, int game)
+{
+    if (drawn != fps_drawn || game != fps_game) {
+        fps_drawn = drawn;
+        fps_game = game;
+        fps_version++;
+    }
+}
+
+static int fps_shown(void)
+{
+    static int on = -1, last_version = -1;
+    if (last_version != (int)version || on < 0) { /* the setting read again after the menu changed it */
+        on = khr_setting_int("fps", 0) != 0;
+        last_version = (int)version;
+    }
+    return on;
+}
+
+static void render_fps(void)
+{
+    char s[48];
+    snprintf(s, sizeof s, "%d fps  (game %d)", fps_drawn, fps_game);
+    panel(8, 8, text_width(&khr_font_small, s) + 20, 28, 8, 0x081544, 0x081544, 170, 0, 0);
+    text(&khr_font_small, 18, 12, s, fps_drawn >= 55 ? 0x9cff9c : fps_drawn >= 40 ? GOLD : 0xff9c9c, 255);
+}
+
+static void render(void)
+{
+    clear_pic();
+    if (active && page == PAGE_MOVE)
+        render_move();
+    else if (active)
+        render_menu();
+    if (fps_shown())
+        render_fps();
+}
+
+/* --- To the screen ---------------------------------------------------------------------------------- */
 
 void khr_menu_draw_gl(unsigned int prog, int u_opacity, int u_tex, const int u_key[4])
 {
     static GLuint tex;
-    static unsigned int drawn;
-    float v[16];
-    const float x0 = (480.0f - PW) / 480.0f, y0 = (float)PH / 272.0f;
+    static unsigned int drawn, drawn_fps;
+    static int empty = 1;
+    static const float v[16] = {-1, 1, 0, 0, 1, 1, 1, 0, -1, -1, 0, 1, 1, -1, 1, 1};
     int k;
-    if (!active)
+    if (!active && !fps_shown())
         return;
     if (!tex) {
         glGenTextures(1, &tex);
         glBindTexture(GL_TEXTURE_2D, tex);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, CW, CH, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
         drawn = 0;
     }
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    if (drawn != version) {
+    if (drawn != version || drawn_fps != fps_version) {
+        int y0, y1;
         drawn = version;
-        render_panel();
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, PW, PH, 0, GL_RGBA, GL_UNSIGNED_BYTE, panel);
+        drawn_fps = fps_version;
+        y0 = pic_y0;
+        y1 = pic_y1;
+        render();
+        /* only the rows that were or are now drawn */
+        y0 = pic_y0 < y0 ? pic_y0 : y0;
+        y1 = pic_y1 > y1 ? pic_y1 : y1;
+        empty = pic_x1 <= pic_x0;
+        if (y1 > y0) {
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, y0, CW, y1 - y0, GL_RGBA, GL_UNSIGNED_BYTE, &pic[y0 * CW * 4]);
+        }
     }
-    /* centred, two of the picture's pixels a panel dot */
-    v[0] = -x0; v[1] = y0; v[2] = 0; v[3] = 0;
-    v[4] = x0; v[5] = y0; v[6] = 1; v[7] = 0;
-    v[8] = -x0; v[9] = -y0; v[10] = 0; v[11] = 1;
-    v[12] = x0; v[13] = -y0; v[14] = 1; v[15] = 1;
+    if (empty)
+        return;
     glUseProgram(prog);
     glUniform1i(u_tex, 0);
     for (k = 0; k < 4; k++)
         glUniform4f(u_key[k], 0, 0, 0, 0);
-    glUniform1f(u_opacity, 0.94f);
+    glUniform1f(u_opacity, 1.0f);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -234,16 +681,16 @@ void khr_menu_draw_gl(unsigned int prog, int u_opacity, int u_tex, const int u_k
     glDisable(GL_BLEND);
 }
 
-/* The software picture (frame dumps without GL): the panel over `out` (960x544, 0x00RRGGBB). */
+/* The software picture (frame dumps without GL): the menu over `out` (960x544, 0x00RRGGBB). */
 void khr_menu_render(uint32_t *out)
 {
-    int x, y;
-    if (!active)
+    int i;
+    if (!active && !fps_shown())
         return;
-    render_panel();
-    for (y = 0; y < PH * 2; y++)
-        for (x = 0; x < PW * 2; x++) {
-            const uint8_t *p = &panel[((y / 2) * PW + x / 2) * 4];
-            out[(272 - PH + y) * 960 + 480 - PW + x] = (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
-        }
+    render();
+    for (i = 0; i < CW * CH; i++) {
+        const uint8_t *p = &pic[i * 4];
+        if (p[3])
+            out[i] = mix(out[i], (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2], p[3] * 256 / 255);
+    }
 }

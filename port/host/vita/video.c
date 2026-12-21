@@ -165,7 +165,7 @@ unsigned int khr_host_poll(void)
             if (t.reportNum > 0 && !back_down)
                 back_corner = t.report[0].x > 1500 && t.report[0].y < 300;
             if (t.reportNum == 0 && back_down && back_corner)
-                khr_layout_set_overlay(!khr_layout_overlay());
+                khr_layout_set_bottom(!khr_layout_bottom());
             if (t.reportNum > 0 && !(t.report[0].x > 1500 && t.report[0].y < 300))
                 back_corner = 0; /* slid out of the corner: not a tap */
             back_down = t.reportNum > 0;

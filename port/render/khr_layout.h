@@ -38,20 +38,34 @@ int khr_layout_read_gl(int upper_engine, uint32_t *out);
  * when a shape of the lower screen shows there (the topmost one). */
 int khr_layout_touch(int x, int y, int *dsx, int *dsy);
 
-/* Cycles the layout override through the layouts the rules name (`dir` +1 or -1; back to the rules
- * after the last). */
+/* The display settings (docs/port/layouts.md "Settings"), each kept in the settings file when set. */
+/* F1 on Linux: the next (`dir` +1) or previous field view. */
 void khr_layout_cycle(int dir);
-
-/* Display modes for the field (the `display` setting, docs/port/layouts.md). */
-enum { KHR_DISPLAY_WIDE, KHR_DISPLAY_43, KHR_DISPLAY_STRETCH, KHR_DISPLAY_COUNT };
-int khr_layout_display(void);
-void khr_layout_set_display(int mode); /* kept in the settings */
-const char *khr_layout_display_title(int mode);
-/* The bottom screen's overlays (shapes marked `overlay`) shown or hidden (kept in the settings). */
-int khr_layout_overlay(void);
-void khr_layout_set_overlay(int on);
-/* The layout locked by hand (KHR_LAYOUT, the menu or khr_layout_cycle), NULL when the rules choose. */
-const char *khr_layout_locked(void);
+/* The field view: the variant the field layout is drawn in. */
+enum { KHR_VIEW_WIDE, KHR_VIEW_43, KHR_VIEW_43SIDE, KHR_VIEW_STRETCH, KHR_VIEW_COUNT };
+int khr_layout_view(void);
+void khr_layout_set_view(int view);
+const char *khr_layout_view_title(int view);
+/* The bottom screen in the field views without a place of its own: an overlay box (1) or hidden (0). */
+int khr_layout_bottom(void);
+void khr_layout_set_bottom(int on);
+/* The minimap overlay (the bottom screen's box) on or off, its place moved or reset (the field view's). */
+int khr_layout_minimap(void);
+void khr_layout_set_minimap(int on);
+int khr_layout_overlay_box(int *x, int *y, int *w, int *h);
+void khr_layout_overlay_move(int dx, int dy);
+void khr_layout_overlay_reset(void);
+/* The screens filtered when scaled: sharp (0, nearest) or smooth (1, linear). */
+int khr_layout_smooth(void);
+void khr_layout_set_smooth(int on);
+/* The two screens swapped. */
+int khr_layout_swap(void);
+void khr_layout_set_swap(int on);
+/* Layout mode: auto (1: the rules pick per scene) or locked (0: the field view everywhere). */
+int khr_layout_auto(void);
+void khr_layout_set_auto(int on);
+/* While on, the field view is shown whatever the scene (the settings menu, moving the overlay box). */
+void khr_layout_preview_field(int on);
 /* 0 where the 3D cannot be widened (headless runs, KHR_WIDE=0): the wide display mode shows as 4:3. */
 extern int khr_layout_can_widen;
 /* The part of a DS screen (`lower` 1: the lower one) the active layout shows, in its dots (with a dot
