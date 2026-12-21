@@ -36,6 +36,12 @@ long long khr_alarm_cycles_left(void);
 /* Seconds until the next sound alarm is due (0 if past), -1 if none. */
 double khr_sound_seconds_left(void);
 
+/* The host clock (host/sdl2/main.c, host/vita/main.c): a free-running counter, its rate
+ * in counts per second, and a sleep. */
+unsigned long long khr_host_counter(void);
+unsigned long long khr_host_counter_hz(void);
+void khr_host_sleep_ms(unsigned int ms);
+
 /* --- VRAM banks (khr_vram.c) ----------------------------------------------- */
 /* Takes up VRAMCNT changes: a bank leaving a BG/OBJ range is copied back into its own storage,
  * one entering a range is copied in. Called at the sync points (VRAMCNT uses, the HAL's copies

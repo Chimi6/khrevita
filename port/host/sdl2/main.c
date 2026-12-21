@@ -22,6 +22,21 @@ void khr_code_tables_init(void); /* runtime/khr_codetables.c */
  * 0x80000000 like every game thread's (host/linux/context_ucontext.c). */
 void khr_watch_init(void); /* host/linux/watch.c: KHR_WATCH */
 
+unsigned long long khr_host_counter(void)
+{
+    return SDL_GetPerformanceCounter();
+}
+
+unsigned long long khr_host_counter_hz(void)
+{
+    return SDL_GetPerformanceFrequency();
+}
+
+void khr_host_sleep_ms(unsigned int ms)
+{
+    SDL_Delay(ms);
+}
+
 static void game_entry(void *arg)
 {
     (void)arg;
