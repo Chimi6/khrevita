@@ -20,6 +20,18 @@ void khr_gx_flush(void);
 void khr_gx_vblank(void);
 int khr_gx_check(void);
 
+/* the frame counters (runtime/khr_prof.c) are linked but off (no KHR_PROF) */
+unsigned long long khr_host_counter(void);
+unsigned long long khr_host_counter_hz(void);
+unsigned long long khr_host_counter(void)
+{
+    return 0;
+}
+unsigned long long khr_host_counter_hz(void)
+{
+    return 1;
+}
+
 static int failures, checks;
 
 #define CHECK(cond, ...)                                                                                       \

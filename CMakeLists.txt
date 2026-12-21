@@ -321,6 +321,7 @@ add_executable(g3d_test
   port/render/khr_glcache.c
   port/render/khr_gx.c
   port/runtime/khr_hw.c
+  port/runtime/khr_prof.c
   port/runtime/khr_vram.c
   port/gpu/vram_map.c
   port/host/linux/gl_offscreen.c)

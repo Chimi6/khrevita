@@ -389,6 +389,17 @@ void khr_display_vblank(void)
     khr_host_context_check();
     if (khr_prof_on() && (frame_no == 1 || frame_no % 600 == 0))
         fprintf(stderr, "khrevita: frame %lu\n", frame_no);
+    {
+        /* KHR_EXIT_FRAME=N: end the run cleanly at frame N (timed device runs) */
+        static long exit_frame = -1;
+        if (exit_frame < 0)
+            exit_frame = getenv("KHR_EXIT_FRAME") ? atol(getenv("KHR_EXIT_FRAME")) : 0;
+        if (exit_frame > 0 && frame_no >= (unsigned long)exit_frame) {
+            fprintf(stderr, "khrevita: exit (frame %lu)\n", frame_no);
+            fflush(stderr);
+            exit(0);
+        }
+    }
     khr_prof_begin(KHR_PROF_SYNC);
     khr_vram_sync();
     khr_gx_vblank();

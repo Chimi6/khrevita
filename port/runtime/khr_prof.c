@@ -3,10 +3,13 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "khr_runtime.h"
 
-static const char *const names[KHR_PROF_N] = {"wait", "3d", "2d", "present", "interp", "sync", "(2d upload", "2d sprites)"};
+static const char *const names[KHR_PROF_N] = {"wait", "3d", "2d", "present", "interp", "sync", "(2d upload", "2d sprites", "compare", "3d textures", "3d vertices", "interp finish)"};
+static const char *const count_names[KHR_COUNT_N] = {"upload_kib", "verts", "banded", "texhash_kib", "compared_kib", "unmarked"};
+static unsigned long long counts[KHR_COUNT_N];
 static int enabled = -1;
 static unsigned long long started[KHR_PROF_N], spent[KHR_PROF_N];
 static unsigned long long window_start;
@@ -39,6 +42,11 @@ void khr_prof_end(int what)
         spent[what] += khr_host_counter() - started[what];
 }
 
+void khr_prof_count(int what, unsigned long n)
+{
+    counts[what] += n;
+}
+
 void khr_prof_ticks(unsigned long count)
 {
     ticks += count;
@@ -56,6 +64,8 @@ void khr_prof_frame(void)
         window_start = now;
         for (i = 0; i < KHR_PROF_N; i++)
             spent[i] = 0;
+        for (i = 0; i < KHR_COUNT_N; i++)
+            counts[i] = 0;
         displayed = ticks = 0;
         return;
     }
@@ -73,7 +83,12 @@ void khr_prof_frame(void)
         if (i < KHR_PROF_NESTED)
             other += spent[i];
     }
-    fprintf(stderr, " logic %.2f\n", (double)(wall - other) * ms);
+    fprintf(stderr, " logic %.2f |", (double)(wall - other) * ms);
+    for (i = 0; i < KHR_COUNT_N; i++) {
+        fprintf(stderr, " %s %lu", count_names[i], (unsigned long)(i == KHR_COUNT_UNMARKED ? counts[i] : counts[i] / displayed / (strstr(count_names[i], "kib") ? 1024 : 1)));
+        counts[i] = 0;
+    }
+    fputc('\n', stderr);
     if (extra)
         extra();
     window_start = now;
