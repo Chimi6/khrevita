@@ -1,0 +1,21 @@
+# wrong-overlay: the panel mode table's third descriptor (mode 2) names ov022's movie rodata at 0x020b7728; the DS relocation is ambiguous (overlays 22 and 25), and mode 2 loads overlay 0x19 (data_ov001_0209df80), whose object descriptor is data_ov025_020b7728 (as InitPanelScene names it). Obj_Construct read a decoder table as a descriptor. Fix candidate for the fork.
+--- a/src/ov001/data/Data_ov001_0209ef24.c
++++ b/src/ov001/data/Data_ov001_0209ef24.c
+@@ -2,7 +2,7 @@
+ 
+ #pragma explicit_zero_data on
+ 
+-extern u8 data_ov022_020b7728[];
++extern u8 data_ov025_020b7728[];
+ extern u8 data_ov023_020b6ec0[];
+ extern u8 data_ov024_020b7480[];
+ extern u8 data_ov026_020b5ac0[];
+@@ -10,7 +10,7 @@
+ void *data_ov001_0209ef24[5] = {
+     (void *)data_ov023_020b6ec0,
+     (void *)data_ov024_020b7480,
+-    (void *)data_ov022_020b7728,
++    (void *)data_ov025_020b7728,
+     (void *)data_ov023_020b6ec0,
+     (void *)data_ov026_020b5ac0,
+ };
