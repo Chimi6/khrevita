@@ -139,6 +139,9 @@ then ask the user what to start.
   `tools/input/traverse.txt` (from that save): Huey, the Shadow and Large Body waves (circling while
   attacking), "Head to the alleyway!", the Alleyway to the far end of its top corridor (~16,200, "Find
   Dewey and Louie!"). Two layouts give the same frames and saves.
+- Play tests and gallery (branch `gallery`, `docs/port/playtest.md`): `python3 tools/playtest.py --rom <rom>` runs the
+  input script chain, dumps the `# shot` checkpoints (85) and writes `docs/generated/playtest/latest/index.html`, a
+  click-through screenshot gallery (OK/Problem marks, diff vs the previous run, optional build A and 3D check).
 - Next: find Dewey and Louie in the Alleyway (trigger `ev_vo3` at (-5, 5, -10), on a raised platform east
   of the walkway); send the decomp fixes in `docs/tech_debt.md` to the fork (the EU InitResultsScene as a
   US unit, the MTX_Transpose43To33 name among them).
