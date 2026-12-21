@@ -193,6 +193,12 @@ list has them), and on the next VBlank the new list itself: the 3D moves every V
 (17 ms) late. Lists that come every VBlank, or further apart, are drawn as they are. The 2D is composed
 every displayed frame from the game's state (it changes at the game's rate).
 
+With a render thread (the Vita, `render/khr_display.c`: docs/port/vita.md "Render thread") the frame is drawn
+from copies taken at the VBlank: the registers, palettes and OAM, the VRAM page table, and the 3D list handed over
+(`khr_g3d_take_shown`); the render thread keeps the last two lists and makes the in-between one itself. What reads
+the game's memory (the 2D sync, the 3D textures: `khr_gl3d_prepare`) runs while the game waits. Headless runs and
+dumps draw on the game's thread, so their frames do not change.
+
 ## Next
 
 - Faster on the Vita (`docs/port/vita.md`, Measurements): the GPU time of the composition and layer

@@ -26,8 +26,13 @@ Options:
   badge, and `a` in the large view shows the other build's picture.
 - `--render2d check|gpu|soft`: set `KHR_RENDER2D`; `check` composes each shot's 2D on the GPU and in software and
   reports per script how many engine frames differ (the page header shows it).
-- Each shot also has the one-screen 960x544 view (`_one.png`, `docs/port/layouts.md`); `v` in the large view shows
-  both, the DS screens or the one-screen view. Frames dumped on the Vita: `tools/vita_gallery.py`.
+- Each shot also has the one-screen 960x544 view (`_one.png`, `docs/port/layouts.md`): headless runs never widen,
+  so fields show as Original 4:3 (the upper screen at its aspect, the lower screen in the bar), never stretched.
+- `--wide`: every script runs a second time with the widened camera (`KHR_WIDE=2`, the 2D on the GPU), each from the
+  4:3 chain's save, and its one-screen view becomes `<script>_<frame>_wide.png`. The widened view tests change how
+  the game plays, so these pictures are not frame-for-frame the 4:3 chain's (the page says "widescreen (own run)").
+- `v` in the large view cycles DS + 4:3 one screen, DS, 4:3 one screen, and widescreen where the run has it.
+  Frames dumped on the Vita: `tools/vita_gallery.py`.
 - `--render3d check|soft`: set `KHR_RENDER3D`; `check` reports how often the GL and software 3D
   differ (a summary in the page header; the game counts 3D frames, so it cannot be tied to one shot).
 - `--jobs N` (scripts at once, default 4), `--timeout`, `--binary`, `--out`.

@@ -1,4 +1,32 @@
-# PS Vita build (spike)
+# PS Vita build
+
+## How to play
+
+Install `build/vita/khrevita.vpk` (or the eboot over an installed copy, below), put your own dump of the US
+cartridge at `ux0:data/khrevita/rom.nds` and start khReVita from the LiveArea. No `env.txt` is needed: the
+default start goes straight to the game, on the real clock, with the render thread, widescreen fields and 60 fps
+interpolation where the frame rate allows. There is no sound yet. The save is `ux0:data/khrevita/recoded.sav`
+(written whole through a temporary file, so quitting at any time keeps the last save the game made).
+
+| Vita | DS / action |
+|---|---|
+| Circle, Cross, Triangle, Square | A, B, X, Y (by position, as the DS has them) |
+| L, R | L (the command deck's shortcut modifier), R (the camera behind Sora) |
+| D-pad or left stick | the D-pad (the stick in eight directions with a dead zone; the game has no analog movement) |
+| Start, Select | Start (the main menu), Select (the map zoom) |
+| Start + Select together | the port's settings menu (the game waits while it is open) |
+| front touch | the DS's touch screen, through the layout (the bottom screen's box or bar, the side-by-side view) |
+| rear touch, top right corner (tap) | the bottom screen's box on or off |
+
+The settings menu (a placeholder until the designed one; docs/port/layouts.md "Settings"): Up/Down to choose,
+Left/Right or Circle to change, Cross or Start to go back. Display (Widescreen, Original 4:3, Stretch), the bottom
+screen box (on/off), Layout (Auto: per scene by layouts/rules.txt, or one locked), Quit game (asks again; Circle
+quits). Choices are kept in `ux0:data/khrevita/settings.txt`. The right stick does nothing yet: the game has no free
+camera on its buttons (L is the shortcut modifier, R puts the camera behind Sora).
+
+Start and Select reach the game three VBlanks (50 ms) late, so that the other button of the chord can join; a short
+press keeps its length.
+
 
 A first Vita build of the same code as the Linux build, to measure real costs early. Branch
 `vita-spike`. Status and measurements at the end.
@@ -294,6 +322,46 @@ Path to 60 fps (16.7 ms per displayed frame, game logic at 30 Hz), as planned be
    outside dumps; the 27 ms at the title is to check: it includes more than the game, e.g. the
    fast clock's catch-up).
 
+### Render thread, and the game's real speed (2026-12-21, branch `vita-play`)
+
+`KHR_PROF` now also counts the 3D lists the game finished (`lists`, its own frames), the interrupt delivery points
+it reached (`polls`), VBlanks not drawn (`skipped`) and frames drawn from an in-between list (`between`). The first
+count showed what the earlier fps figures hid: with the drawing on the game's thread the field ran at 56 fps on the
+screen but the game finished **11 lists in 5 s** (about 2 frames a second: it needs ~10 ms of each VBlank on the
+Vita's CPU, and drawing left it ~1 ms). The "~2 ms a frame" of game logic measured before was the game starved.
+
+Now (`render/khr_display.c`): the drawing, the in-between list and presenting run on a thread of their own on the
+second core (`khr_host_render_thread`; the game's runtime thread is pinned to the first). At each VBlank the game
+copies the registers, palettes and OAM (20 KiB) and the VRAM page table into the frame, hands over the 3D list
+(no copy: `khr_g3d_take_shown`), and waits only while the render thread takes what reads the game's memory: the
+2D memory sync and the 3D textures (`khr_gl3d_prepare`), ~1 ms. A VBlank that finds the thread still drawing (after
+waiting up to 8 ms, `KHR_RENDER_WAIT`) is not drawn; the game never waits longer. `KHR_RENDER_THREAD=0` draws on
+the game's thread as before; `KHR_RENDER_SYNC=1` hands over but waits for the whole frame (measuring). Other cuts:
+polygons inside the view volume skip clipping (the game's lists and the in-between ones: the play tests run ~35 %
+faster headless; frames unchanged), the shown list is handed to the previous one without a copy, a screen with no
+3D is drawn at most every other frame (`KHR_2D_HALF=0` turns it off), and only the part of a screen the layout shows
+is drawn (scissored; a screen not shown at all is not drawn).
+
+Real clock, 444 MHz, render thread, ms per drawn frame on the render thread (3D includes its vertices; present
+includes waiting for the GPU); "game" is the game thread's own work per VBlank; scripted to the scene on the fast
+clock (`KHR_FAST_UNTIL`), then standing still:
+
+| Scene | drawn fps | game fps (lists/s) | 3D (vertices) | interp | inputs | 2D | present | game/VBlank |
+|---|---|---|---|---|---|---|---|---|
+| title | 57.5 | (35, 2D) | 0.1 | 0 | 0.2 | 0.3 | 0.3 | 11.6 |
+| First District, Widescreen | 36.7 | ~47 | 9.5 (5.1) | 2.3-2.4 | 1.05 | 0.8 | 9.9 | 10.0 |
+| First District, Original 4:3 | 39.3 | ~47 | 9.5 (5.1) | 2.7-2.8 | 1.0 | 0.8 | 7.4-7.8 | 10.0 |
+| system sector floor 1, Shadows (battle, 4:3) | 39.4-40.2 | ~49 | 5.9-6.2 (3.6) | 1.8-2.0 | 0.9 | 0.8 | 11-11.7 | 9.5-10 |
+| before (game's thread), First District | 56.3 | **2.2** | 8.8 (4.6) | 0 | - | 0.3 | 5.9 | (starved) |
+
+Interpolation engages (40-55 in-between frames per 5 s in fields) but the drawing does not reach 60: each drawn
+frame costs ~25 ms on the render thread, about half of it waiting for the GPU. Where the GPU goes (glFinish after
+each pass, `KHR_TMP` timing not kept): a 2D composition ~7.4 ms per screen, a text BG pass ~3.3 ms, an affine BG
+pass ~2.6, an OBJ pass ~2 (each with a scene of its own); the lower screen's map changes every frame, so engine B
+was redrawn (2.8 passes and a composition) every frame; not drawing it at all gave 54 fps with interpolation. The
+3D fragment shader costs ~5 ms (`KHR_3D_SIMPLE=1`: 32 -> 39 fps before the 2D cuts). Widescreen costs ~2.6 fps
+against 4:3 in the field (a 338-column 3D target and composition).
+
 ## Status (2026-12-21)
 
 - On the device: the staged runs pass all five stages; the game boots through the logos to the title
@@ -310,7 +378,13 @@ Path to 60 fps (16.7 ms per displayed frame, game logic at 30 Hz), as planned be
   views included).
 - Done since: VRAM write marks and the in-place memory ring, layer and screen caches, the exact quad shader,
   texture hashing on marked writes, shader variants (above). The real-clock boot now works (title at 58 fps).
-- Next, for 60 fps with interpolation in fields (real clock, 54 fps without it now): the CPU's 3D vertex work
+- Since (branch `vita-play`): playable by hand (controls above, touch to the game, settings menu, display modes),
+  the render thread (the game now runs at full speed: ~47 game frames a second in the field, where it ran at ~2),
+  fields and battles at 37-40 drawn fps with interpolation engaging, the title at 57.
+- Next, for 60: the 2D composition's GPU cost (one program per state, as the 3D's variants: no windows, no
+  blending, no master brightness; or composing straight from VRAM without the layer passes), the 3D's vertex
+  CPU (5 ms) and fragment cost, and the render thread's VBlank-locked hand-off (idle 2-3 ms a frame). Sound.
+- Earlier plan, for 60 fps with interpolation in fields (real clock, 54 fps without it then): the CPU's 3D vertex work
   (4-4.5 ms, mostly the ~400 quads a frame of a system-sector-like field), the in-between list (5.5 ms: 3.2 its
   finish, which clips the whole list again; matching only moved polygons, or the GPU, would help), the GPU's
   remaining 3D cost (a cheaper fog, fewer state changes), and moving rendering to a second core (the game's work

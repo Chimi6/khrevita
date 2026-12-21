@@ -198,13 +198,21 @@ then ask the user what to start.
   script attacks to 27,000, walks from the room's east corner and saves at ~33,040; `islands.txt`'s Darkside fight plays
   differently but ends as before (other prizes: 730 munny at its save, was 824). Linux, armhf (qemu) and Vita builds, tool
   tests and g3d_test pass; 219 play-test shots, each with its one-screen view, the same in two layouts with the same saves; `KHR_RENDER2D=check` 0 of 438 engine frames differ.
+- Playable on the Vita (branch `vita-play`; `docs/port/vita.md` "How to play" and "Render thread", `docs/port/layouts.md`
+  "Display modes", "Settings"): the drawing on a render thread on the second core (the game, which needs ~10 ms of
+  each VBlank on the Vita, used to get ~1 ms and ran at ~2 frames a second in fields while the screen showed 56 fps;
+  now ~47 game frames a second, fields and battles drawn at 37-40 fps with interpolation engaging, the title at 57);
+  touch given to the game (the ARM7's auto sampling, PXI tag 6); the settings menu on Start+Select (display mode
+  Widescreen / Original 4:3 / Stretch, the bottom screen box on/off, layout auto/locked, quit) kept in
+  `settings.txt`; the box fades with a blanked lower screen; the play tests' one-screen views are 4:3, and
+  `tools/playtest.py --wide` adds widescreen ones. Polygons inside the view skip clipping (play tests ~35 % faster).
 - Next: the backdoor sector of `traverse7.txt` (group 1 on the first room's y 3 level, the bug baddies, the other rooms of the
   board; save after it), then Louie and the rest of Traverse Town. Send the decomp fixes in `docs/tech_debt.md` to the fork
   (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name
   among them). The Avatar Sector (100 floors): `SetupStageParams_020bdf10` handles stage 0x1a by level (every tenth from the
   stage table, the rest random layouts from session data), likely it; its boards use the ov024 fill fixed here; not reached
-  yet. Also: touch input given to the game, real sound, overlay `.sinit`. Vita: 60 fps with interpolation in
-  fields (the 3D vertex work, the in-between list's CPU cost, a render thread; `docs/port/vita.md` Status).
+  yet. Also: real sound, overlay `.sinit`. Vita: 60 fps in fields (the 2D composition's GPU cost first, then the 3D's
+  vertex CPU and fragment cost; `docs/port/vita.md` Status); the designed settings menu.
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from
