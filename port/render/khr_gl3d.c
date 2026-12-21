@@ -125,10 +125,16 @@ static const char *fragment_body =
     "    vec3 v = clamp(floor(vcol.rgb + 0.5), 0.0, 63.0);\n"
     "    float av6 = six(floor(vcol.a + 0.5));\n"
     "    vec4 tx = texture2D(u_tex, vst);\n"
+    "#if GENERAL\n"
     "    float k_tex = step(0.5, u_textured);\n"
+    "#else\n" /* (an untextured polygon samples a white texel: the same as no texture) */
+    "    float k_tex = 1.0;\n"
+    "#endif\n"
     "    vec3 texel = sel3(vec3(63.0), floor(tx.rgb * 63.0 + 0.5), k_tex);\n"
     "    float at5 = sel1(31.0, floor(tx.a * 31.0 + 0.5), k_tex);\n"
     "    float at6 = six(at5);\n"
+    "    vec3 c_mod = floor(((texel + 1.0) * (v + 1.0) - 1.0) / 64.0);\n"
+    "#if GENERAL\n"
     "    float k_decal = step(0.5, u_mode) * step(u_mode, 1.5) * k_tex;\n"
     "    float k_toon = step(1.5, u_mode) * step(u_mode, 2.5);\n"
     "    vec3 c_decal = floor((texel * at5 + v * (63.0 - at5)) / 64.0);\n"
@@ -137,14 +143,18 @@ static const char *fragment_body =
     /* toon: the texel times the table colour; highlight: the texel times the vertex colour, plus
      * the table colour (as DeSmuME; the Stat Matrix's CPU went black under a dark table colour) */
     "    vec3 tone = floor(texture2D(u_toon, vec2((floor(v.r / 2.0) + 0.5) / 32.0, 0.5)).rgb * 63.0 + 0.5);\n"
-    "    vec3 c_mod = floor(((texel + 1.0) * (v + 1.0) - 1.0) / 64.0);\n"
     "    vec3 c_high = min(c_mod + tone, vec3(63.0));\n"
     "    vec3 c_toon = floor(((texel + 1.0) * (tone + 1.0) - 1.0) / 64.0);\n"
     "    vec3 c = sel3(c_mod, sel3(c_toon, c_high, step(0.5, u_highlight)), k_toon);\n"
     "    c = sel3(c, c_decal, k_decal);\n"
     "    float a6 = sel1(floor(((at6 + 1.0) * (av6 + 1.0) - 1.0) / 64.0), av6, k_decal);\n"
+    "#else\n" /* modulate (and shadow): the program for the other modes is GENERAL */
+    "    vec3 c = c_mod;\n"
+    "    float a6 = floor(((at6 + 1.0) * (av6 + 1.0) - 1.0) / 64.0);\n"
+    "#endif\n"
     "    float a = floor(a6 / 2.0);\n"
     "    if (a <= u_alpharef) discard;\n"
+    "#if FOG\n"
     "    float d = vdepth;\n"
     "    float fy = max(u_fog.y, 1.0);\n"
     "    float n = clamp(floor((d - u_fog.x) / fy) - 1.0, 0.0, 30.0);\n"
@@ -158,6 +168,7 @@ static const char *fragment_body =
     "    float k_fog = step(0.5, u_fog.z);\n"
     "    c = sel3(c, floor((u_fogcolor.rgb * density + c * (128.0 - density)) / 128.0), k_fog * (1.0 - step(0.5, u_fog.w)));\n"
     "    a = sel1(a, floor((u_fogcolor.a * density + a * (128.0 - density)) / 128.0), k_fog);\n"
+    "#endif\n"
     "    gl_FragColor = vec4(c / 63.0 * (a / 31.0), a / 31.0);\n"
     "}\n";
 
@@ -185,7 +196,8 @@ void khr_gl3d_sources(const char **vertex, const char **fragment)
 {
     static char text[16384];
     if (!text[0])
-        snprintf(text, sizeof text, "%s%s%s%s", fragment_head, fragment_helpers, fragment_plain, fragment_body);
+        snprintf(text, sizeof text, "#define GENERAL 1\n#define FOG 1\n%s%s%s%s", fragment_head, fragment_helpers,
+                 fragment_plain, fragment_body);
     *vertex = vertex_source;
     *fragment = text;
 }
@@ -202,14 +214,26 @@ typedef struct Program {
     GLint attr[6];
     int nattr;
 } Program;
-static Program progs[2];
+/* progs[quad * 4 + general * 2 + fog]: GENERAL for decal and toon/highlight (else modulate and shadow),
+ * FOG for fogged polygons; a variant per case, as the Vita's compiler cannot take branches on uniforms
+ * and the full shader cost its GPU more than the rest of the frame (docs/port/vita.md). */
+static Program progs[8];
+static const char *const variant_defines[4] = {"#define GENERAL 0\n#define FOG 0\n", "#define GENERAL 0\n#define FOG 1\n",
+                                               "#define GENERAL 1\n#define FOG 0\n", "#define GENERAL 1\n#define FOG 1\n"};
 static const Program *cur;
 
+static void sampler(GLuint prog, const char *name, int unit)
+{
+    const GLint loc = glGetUniformLocation(prog, name);
+    if (loc >= 0)
+        glUniform1i(loc, unit);
+}
+
 static int make_program(Program *p, const char *what, const char *vs, const char *inputs,
-                        const char *const *attribs)
+                        const char *const *attribs, int variant)
 {
     const char *const vsrc[] = {vs, NULL};
-    const char *const fsrc[] = {fragment_head, fragment_helpers, inputs, fragment_body, NULL};
+    const char *const fsrc[] = {variant_defines[variant], fragment_head, fragment_helpers, inputs, fragment_body, NULL};
     int i;
     p->name = khr_gl_program(what, vsrc, fsrc, attribs);
     if (!p->name)
@@ -226,9 +250,9 @@ static int make_program(Program *p, const char *what, const char *vs, const char
     p->u_alpharef = glGetUniformLocation(p->name, "u_alpharef");
     p->u_fog = glGetUniformLocation(p->name, "u_fog");
     p->u_fogcolor = glGetUniformLocation(p->name, "u_fogcolor");
-    glUniform1i(glGetUniformLocation(p->name, "u_tex"), 0);
-    glUniform1i(glGetUniformLocation(p->name, "u_toon"), 1);
-    glUniform1i(glGetUniformLocation(p->name, "u_fogtab"), 2);
+    sampler(p->name, "u_tex", 0);
+    sampler(p->name, "u_toon", 1);
+    sampler(p->name, "u_fogtab", 2);
     return 1;
 }
 
@@ -309,9 +333,18 @@ static int setup(int scale)
                 pr->u_textured = pr->u_mode = pr->u_highlight = pr->u_alpharef = pr->u_fog = pr->u_fogcolor = -1;
                 glUniform1i(glGetUniformLocation(pr->name, "u_tex"), 0);
             }
-        } else if (!make_program(&progs[0], "3D", vertex_source, fragment_plain, attribs) ||
-                   !make_program(&progs[1], "3D quads", quad_vertex_source, fragment_quad, qattribs))
-            return 0;
+            progs[4] = progs[1];
+            for (i = 1; i < 8; i++)
+                if (i != 4)
+                    progs[i] = progs[i < 4 ? 0 : 4];
+        } else {
+            static const char *const names[8] = {"3D", "3D fog", "3D general", "3D general fog", "3D quads",
+                                                 "3D quads fog", "3D quads general", "3D quads general fog"};
+            for (i = 0; i < 8; i++)
+                if (!make_program(&progs[i], names[i], i < 4 ? vertex_source : quad_vertex_source,
+                                  i < 4 ? fragment_plain : fragment_quad, i < 4 ? attribs : qattribs, i & 3))
+                    return 0;
+        }
     }
     glGenBuffers(1, &vbo);
     glGenBuffers(1, &qvbo);
@@ -1205,7 +1238,9 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
     }
     cur = NULL;
     for (i = 0; i < nb; i++) {
-        const Program *want = &progs[batches[i].quad];
+        const unsigned mode = (batches[i].attr_bits >> 4) & 3;
+        const int general = mode == 1 || mode == 2, fog = (disp3dcnt & 0x80) && (batches[i].attr_bits & 0x8000);
+        const Program *want = &progs[batches[i].quad * 4 + general * 2 + fog];
         if (want != cur) {
             /* the program, its vertices and the frame's uniforms */
             if (cur)
