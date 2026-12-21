@@ -271,6 +271,8 @@ void khr_display_vblank(void)
     frame_no++;
     khr_trace_player();
     khr_trace_triggers();
+    if (khr_prof_on() && (frame_no == 1 || frame_no % 600 == 0))
+        fprintf(stderr, "khrevita: frame %lu\n", frame_no);
     khr_vram_sync();
     khr_gx_vblank();
     khr_gx_check();
