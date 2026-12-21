@@ -48,9 +48,10 @@ Only frame ranges and keys: no game data.
 |---|---|
 | `newgame_to_field.txt` | blank save, NEW GAME, the opening and Disney Castle movies skipped with START, the opening scene's dialogue advanced with A; the first field runs from about frame 8,500 |
 | `first_battle.txt` | a new game through the Station of Awakening's events: the centre, the sword taken (Yes), the shield given up (Yes), the form confirmed (Yes), Disney Castle, the rainbow stair and the Shadows' cutscene, to the battle field at ~21,080; then the first battle: tutorials, 400 frames standing still (two hits taken), attacks through the Shadow waves, a level up and the main menu tutorial (~26,600; the Level Up chip install from the main menu is not scripted) |
-| `awakening.txt` | `first_battle.txt`, then the main menu (START), the Stat Matrix and its tutorials, the Level Up chip installed (LV 2), back to the field, the save point, a save in slot 1 (~30,260: the save file is written), the door opened with the Keyblade, the Destiny Islands title card (~31,800), Sora's lines and the Destiny Islands field (~34,800) |
+| `awakening.txt` | `first_battle.txt`, then the main menu (START), the Stat Matrix and its tutorials, the Level Up chip installed (LV 2), back to the field, the save point (from where the battle leaves Sora, (1.2, 1.4)), a save in slot 1 (~30,260: the save file is written), the door opened with the Keyblade, the Destiny Islands title card (~31,800), Sora's lines and the Destiny Islands field (~34,800) |
 | `continue_awakening.txt` | with a copy of the save `awakening.txt` writes as `KHR_SAVE`: CONTINUE, slot 1, Yes, the save point (~2,350), the door, Destiny Islands (~3,600) and its field (~6,500): the same place |
-| `islands.txt` | with a copy of the same save: `continue_awakening.txt`, then Destiny Islands: Selphie's five bug blox smashed, Wakka's event, the pier and stone blocks to the special block ("Obtained HP +2", ~10,800), the HP +2 chip installed in the Stat Matrix (~13,400, "Learned Scan."), Wakka again ("Track down Tidus!", ~14,950); the shack's deck (the stranger, ~15,750), the portal in its wall (~18,300), the system sector's two floors and rewards (~18,500-32,700), the bridge to the paopu islet, Tidus and his battle (~35,400-38,540), the Secret Place (~41,290: the stranger, the keyhole), the Darkside (~48,300-80,240) and Traverse Town's First District (~89,500). The older walk to the Secret Place (before the stranger is due there) went from Wakka at (-0.8, 1.0) west along z 2.7 to x -20, north up the cliff path over the pier to (-20, -12.5), east along the ridge to (-7, -13) and north-east to (1.7, -25) |
+| `islands.txt` | with a copy of the same save: `continue_awakening.txt`, then Destiny Islands: Selphie's five bug blox smashed, Wakka's event, the pier and stone blocks to the special block ("Obtained HP +2", ~10,800), the HP +2 chip installed in the Stat Matrix (~13,400, "Learned Scan."), Wakka again ("Track down Tidus!", ~14,950); the shack's deck (the stranger, ~15,750), the portal in its wall (~18,300), the system sector's two floors (floor 2 by spawn group, level by level, ending in a corner) and rewards (~18,500-30,000), the bridge to the paopu islet, Tidus and his battle (~32,600-35,890), the Secret Place (~38,590: the stranger, the keyhole), the Darkside (~45,600-80,000, attacking and jumping), Traverse Town's First District (~89,300), the walk to the Second District (~90,560) and a save there in slot 1 (~92,260) |
+| `traverse.txt` | with a copy of the save `islands.txt` writes: CONTINUE at the Second District's save point, north to Huey (~3,700), the Shadows and the Large Body waves (~4,100-10,280), "Head to the alleyway!", the door on the plaza's west wall (~12,364) and the Alleyway to the far end of its top corridor (~16,200, "Find Dewey and Louie!") |
 | `field_walk.txt` | the same to the field, then Sora walks DOWN, LEFT, RIGHT and UP round the Station of Awakening's platform (frames 9,000-9,600), avoiding the centre, whose event starts the story (`first_battle.txt`) |
 
 Regression check (the field's HUD on the bottom screen at frame 14,900):
@@ -68,6 +69,15 @@ title preselects CONTINUE); give `continue_awakening.txt` a copy of that file:
     cp build/run/a.sav build/run/c.sav
     tools/container.sh run env KHR_HEADLESS=1 KHR_SAVE=build/run/c.sav \
         KHR_INPUT=@tools/input/continue_awakening.txt KHR_DUMP_DIR=build/run KHR_DUMP_FRAME=6600 build/linux/khrevita <rom>
+
+Fights: a script that presses A at fixed frames wins only while the fight goes exactly as it did when
+the script was written; any change in the game's state (a fix, as in boot log stop 94) can turn the
+fight. Where practical the scripts now (1) attack in patterns that do not depend on where the enemy is
+(circling with LEFT then UP while attacking beats the Large Body's guarded front; jumping in the Darkside
+fight), (2) keep attacking well past the expected end, and (3) start the walk after a fight by walking
+into a wall or corner, so the walk starts at the same place wherever the fight left Sora (the bridge in
+`islands.txt`, the System Sector's corner). The trade-off: longer scripts and slower runs, and a walk
+that needs a wall nearby; legs that start from where a fight ends still need re-checking after changes.
 
 Two runs of a script give the same frames and the same save file. They did not before the
 random seed's patch (boot log stop 86): if they ever differ again, compare a run under

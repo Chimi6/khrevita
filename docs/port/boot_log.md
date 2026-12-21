@@ -3,6 +3,56 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-20: Traverse Town to the Alleyway (branch traverse, decomp us-abi 8e842b87d)
+
+Run: `awakening.txt` with a blank save, `islands.txt` with a copy of its save (now on to the Second
+District's save point and a save there, ~92,260), then with a copy of that save
+`KHR_INPUT=@tools/input/traverse.txt` (`docs/port/input_scripts.md`).
+
+**Enemies were invisible in Traverse Town** (stop 94). The Shadows and the Large Body in the Second
+District showed only their lock-on reticles and HP bars; `KHR_RENDER3D=check` agreed (the polygons were not
+in the list at all). Grouping a list's polygons by the caller of each BEGIN (`KHR_TRACE_GX_BT=40`) showed
+that in the System Sector the enemies are drawn from `UpdateActorSlotsAndBillboards` through
+`UpdateStageEventTracking`, and in Traverse Town that call never came: the stage actor's slot callback
+(`TryTriggerActorEvent_0209256c`) runs only when the slot passes the view test
+(`IsWithinPlaneSet_0203e958`), and it failed for an enemy in plain view: every one of the four plane
+normals pointed along the view direction. They come from `Camera_UpdateViewAxes_020c0c34`, which takes
+the camera's axes from the view matrix through `MTX_Copy43To33_01ff913c`; that routine's assembly
+transposes (it is NitroSDK's `MTX_Transpose43To33`), and the port's HAL C copied. The planes faced the
+wrong way, so enemies were drawn only where the wrong test happened to pass (the System Sector's small
+rooms) and, since the same callback updates them, behaved differently too.
+
+The fix changes how fights go from the first battle on: `awakening.txt` needed a new walk to the save
+point, `islands.txt` a new floor 2 in the System Sector (by spawn group: ground and y 2 levels, then y 4,
+then y 6, ending in a corner), a walk on the bridge that ends against the deck's wall, and jumps in the
+Darkside fight (A alone lost phase e1b to the dark orbs at ~72,950: Game Over, Continue). Its Traverse
+Town part is unchanged and it now saves in slot 1 at the Second District's save point.
+
+**Traverse Town, from that save** (`traverse.txt`; dumps: top screen; bottom as said):
+- ~2,400: the save point by the door from the First District; north past the fountain, a stack of bug
+  blox smashed (~2,900), the plaza's north wall; east to trigger `find_hu1`, then `find_hu3`: "Huh?";
+- ~4,100-4,600: Huey and three Shadows ("Defeat the Heartless!"), the level-up tree (Medic, Magic
+  Upgrade, ...); 5,960-10,280: three waves (`enemy01`-`enemy03`) with two Large Bodies and Shadows. A
+  alone, jumps or Quick Blitz hit the Large Body's front and Sora falls (~8,100: back at the save point);
+  circling while attacking wins;
+- ~10,300-11,150: Huey's event, "Head to the alleyway!"; 11,400 trigger `rogi_ura` in the alley west of the plaza: "That must be the place." (the
+  door); a Soldier wave;
+- 12,364: through the door on the west wall by the fountain: the Alleyway ("Hallo? Anybody there?",
+  "Find Dewey and Louie!"); bug blox, triggers `ev_vo1`, `ev_vo2` and Shadows down the alley, the top
+  corridor east to its far end (~16,200).
+
+Not found yet: where Dewey and Louie are. The full map shows raised platforms east of the alley's walkway
+and bug blox on them; the one trigger still armed in the room is `ev_vo3`, a box at (-5, 5, -10) on such
+a platform (y 5).
+
+Two layouts (`build/linux`, `build/linux-a`) give the same frames at every dump checked (awakening 34,800,
+islands 93,300, traverse 4,600-16,200) and the same saves. `KHR_RENDER3D=check` in Traverse Town: a few
+hundred pixels differ by more than 4 steps (edges), as before.
+
+| # | Stop | Where | Fix |
+|---|---|---|---|
+| 94 | enemies in Traverse Town not drawn (reticle and HP bar only) and not updated as on the DS | the view-frustum test (`IsWithinPlaneSet_0203e958`) culled them: `Camera_UpdateViewAxes_020c0c34` reads the camera's axes through `MTX_Copy43To33_01ff913c`, whose assembly transposes; the HAL C copied | `port/hal/gx_mtx.c`: transpose; the scripts re-walked for the fights that follow |
+
 ## 2026-12-20: Destiny Islands to Traverse Town (branch islands2, decomp us-abi 8e842b87d)
 
 Run: `awakening.txt` with a blank save, then with a copy of its save `KHR_INPUT=@tools/input/islands.txt`

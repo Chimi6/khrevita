@@ -123,8 +123,17 @@ then ask the user what to start.
   unless their table is all registers (NNS G2D's BG size tables). `python3 -m tools.gen datarelocs` checks
   every data-unit pointer against the ROM's relocations (none bogus left). `KHR_TRACE_ACTORS` adds scene
   objects, enemies and spawn groups. Two layouts give the same frames to 89,500.
-- Next: Traverse Town ("Search the Second District for the triplets!"); send the decomp fixes in
-  `docs/tech_debt.md` to the fork (the EU InitResultsScene as a US unit among them).
+- Traverse Town (branch `traverse`, `docs/port/boot_log.md` stop 94): enemies were invisible and not updated
+  as on the DS wherever the view test ran: `MTX_Copy43To33_01ff913c`'s assembly transposes (NitroSDK's
+  `MTX_Transpose43To33`) and the HAL copied, so the camera's frustum planes faced the wrong way. Fixed; the
+  fights changed, so `awakening.txt` and `islands.txt` were re-walked (System Sector floor 2 by spawn group,
+  jumps against the Darkside); `islands.txt` now goes on to the Second District and saves there (~92,260).
+  `tools/input/traverse.txt` (from that save): Huey, the Shadow and Large Body waves (circling while
+  attacking), "Head to the alleyway!", the Alleyway to the far end of its top corridor (~16,200, "Find
+  Dewey and Louie!"). Two layouts give the same frames and saves.
+- Next: find Dewey and Louie in the Alleyway (trigger `ev_vo3` at (-5, 5, -10), on a raised platform east
+  of the walkway); send the decomp fixes in `docs/tech_debt.md` to the fork (the EU InitResultsScene as a
+  US unit, the MTX_Transpose43To33 name among them).
   Also: touch input (not needed yet), GPU composition of 2D over a scaled 3D, 60 fps interpolation,
   real sound, overlay `.sinit`, the Vita's struct alignment.
 

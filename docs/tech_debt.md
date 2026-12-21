@@ -2,6 +2,25 @@
 
 Shortcuts taken and things left open, newest first.
 
+- Traverse Town (branch traverse, decomp us-abi 8e842b87d, `docs/port/boot_log.md` stop 94):
+  - Decomp fixes to send to the fork and upstream:
+    - `MTX_Copy43To33_01ff913c` (ITCM, original assembly) is NitroSDK's `MTX_Transpose43To33`: it stores
+      the 3x3 part transposed (`stmia {r2, r5, r8}` ...). The name made the port's HAL C a plain copy;
+      its callers (`Camera_UpdateViewAxes_020c0c34`, `IsShapeInViewBounds_0203eab0`,
+      `IsPointInViewBounds_0203ec44`) take the camera's axes from the view matrix through it. A rename
+      (and a C body for the asm stub) would keep the next port from the same mistake.
+    - `TryTriggerActorEvent_0209256c` is the stage actors' slot callback (it draws the enemy through
+      `func_ov001_02093eec`, `UpdateStageEventTracking`), and `ActorSlot.cullBox` in
+      `UpdateActorSlotsAndBillboards_02035dd0` is a collision shape (`{data, bounds[6], kind}`), not a box.
+  - Port debt:
+    - The HAL's hand-written matrix routines (`port/hal/gx_mtx.c`) were checked against their assembly
+      once more after this (the copies, identities and rotations match); the rest of `port/hal/` was
+      not re-audited.
+    - `traverse.txt` beats the Large Body waves by circling (LEFT then UP, 20 frames each, every 40) while
+      attacking; it survives where A alone, jumps or Quick Blitz did not, but its walking legs still start
+      from where fights leave Sora. `islands.txt` now walks into walls before legs where it can (the
+      bridge, the sector's corner), so a fight ending elsewhere matters less.
+
 - Destiny Islands to Traverse Town (branch islands2, decomp us-abi 8e842b87d, `docs/port/boot_log.md`
   stops 92-93):
   - Decomp fixes to send to the fork and upstream:
@@ -31,6 +50,7 @@ Shortcuts taken and things left open, newest first.
       has no fixed addresses, but a gap fill that did would get arm9's symbols.
     - `islands.txt` wins the floor-2 sector fight and the Darkside by mashing A at fixed frames (the last
       Darkside phase restarts twice before it is won): it is deterministic, not robust to timing changes.
+      (Since stop 94 it also jumps every 48 frames in the Darkside fight.)
     - Unverified look: the Storm-tossed Island's opening shot (~48,500) shows green block "glitch" shapes
       over the red sky; likely the game's data-glitch effect, not compared with hardware.
 
