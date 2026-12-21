@@ -453,7 +453,7 @@ static void test_nonplanar_quad(void)
     l = swap_and_show(0);
     CHECK(l->npolys == 1 && l->polys[0].count == 4, "colour quad");
     setup_render(0, 0);
-    draw_both(l, "quad with non-planar colours", 1, 64);
+    draw_both(l, "quad with non-planar colours", 0, 0);
     CHECK((px(out_soft, 70, 140) & 63) < 4 && (px(out_soft, 186, 52) & 63) > 50,
           "red only towards the red corner: %08x %08x", px(out_soft, 70, 140), px(out_soft, 186, 52));
 }

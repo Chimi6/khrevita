@@ -29,6 +29,9 @@
 #include <string.h>
 
 #include "../gpu/texdecode.h"
+#include "../runtime/khr_prof.h"
+#include "../runtime/khr_runtime.h"
+#include "khr_hw.h"
 
 #define W 256
 #define H 192
@@ -63,7 +66,7 @@ static const char *vertex_source =
 /* Without branches on the uniforms: every case is computed and the one wanted picked by sel1/sel3
  * (exact for 0/1 weights). SceShaccCg, the Vita's compiler behind vitaGL, stops with a "fatal
  * internal error" on this shader written with if/else on the texture's values (docs/port/vita.md). */
-static const char *fragment_source =
+static const char *fragment_head =
     "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
     "precision highp float;\n"
     "#else\n"
@@ -78,17 +81,50 @@ static const char *fragment_source =
     "uniform float u_alpharef;\n" /* a pixel of alpha <= this is not drawn */
     "uniform vec4 u_fog;\n" /* offset, step, on, alpha only */
     "uniform vec4 u_fogcolor;\n" /* 0-63 RGB, 0-31 alpha */
-    "varying vec4 v_col;\n"
-    "varying vec2 v_st;\n"
-    "varying float v_depth;\n"
+;
+static const char *fragment_helpers =
     "float sel1(float a, float b, float k) { return a * (1.0 - k) + b * k; }\n"
     "vec3 sel3(vec3 a, vec3 b, float k) { return a * (1.0 - k) + b * k; }\n"
     "float six(float a5) { return (a5 * 2.0 + 1.0) * step(0.5, a5); }\n"
-    "float density_at(float n) { return floor(texture2D(u_fogtab, vec2((n + 0.5) / 32.0, 0.5)).r * 255.0 + 0.5); }\n"
+    "float density_at(float n) { return floor(texture2D(u_fogtab, vec2((n + 0.5) / 32.0, 0.5)).r * 255.0 + 0.5); }\n";
+
+/* The inputs: the vertices' colour, texel and depth interpolated by GL (fans) ... */
+static const char *fragment_plain =
+    "varying vec4 v_col;\n"
+    "varying vec2 v_st;\n"
+    "varying float v_depth;\n"
     "void main() {\n"
-    "    vec3 v = clamp(floor(v_col.rgb + 0.5), 0.0, 63.0);\n"
-    "    float av6 = six(floor(v_col.a + 0.5));\n"
-    "    vec4 tx = texture2D(u_tex, v_st);\n"
+    "    vec4 vcol = v_col;\n"
+    "    vec2 vst = v_st;\n"
+    "    float vdepth = v_depth;\n";
+
+/* ... or, for a polygon whose attributes are not one plane on screen, the DS's own interpolation (quad
+ * program): drawn section by section (between its vertices' rows, where its left and right edges are
+ * single edges), each fragment gets the left and right edges' values at its row (exact: they are linear in
+ * the row, and the section is drawn with w = 1, so GL interpolates them linearly on screen) and
+ * interpolates between them by its x, as gpu3d.c does: over w, then divided by the interpolated 1/w. */
+static const char *fragment_quad =
+    "uniform vec2 u_st_scale;\n"
+    "uniform float u_wbuffer;\n"
+    "varying vec4 v_l0;\n" /* the left edge at this row: x, 1/w, s/w, t/w */
+    "varying vec4 v_l1;\n" /* r/w, g/w, b/w, z */
+    "varying vec4 v_r0;\n" /* the right edge's */
+    "varying vec4 v_r1;\n"
+    "varying vec2 v_xa;\n" /* x, alpha */
+    "void main() {\n"
+    "    float span = v_r0.x - v_l0.x;\n"
+    "    float f = clamp((v_xa.x - v_l0.x) / max(span, 1e-6), 0.0, 1.0) * step(1e-6, span);\n"
+    "    vec4 q0 = v_l0 + (v_r0 - v_l0) * f;\n"
+    "    vec4 q1 = v_l1 + (v_r1 - v_l1) * f;\n"
+    "    float w = 1.0 / q0.y;\n"
+    "    vec4 vcol = vec4(q1.rgb * w, v_xa.y);\n"
+    "    vec2 vst = q0.zw * w * u_st_scale;\n"
+    "    float vdepth = sel1(q1.w * 16384.0 + 16383.0, w, step(0.5, u_wbuffer));\n";
+
+static const char *fragment_body =
+    "    vec3 v = clamp(floor(vcol.rgb + 0.5), 0.0, 63.0);\n"
+    "    float av6 = six(floor(vcol.a + 0.5));\n"
+    "    vec4 tx = texture2D(u_tex, vst);\n"
     "    float k_tex = step(0.5, u_textured);\n"
     "    vec3 texel = sel3(vec3(63.0), floor(tx.rgb * 63.0 + 0.5), k_tex);\n"
     "    float at5 = sel1(31.0, floor(tx.a * 31.0 + 0.5), k_tex);\n"
@@ -109,7 +145,7 @@ static const char *fragment_source =
     "    float a6 = sel1(floor(((at6 + 1.0) * (av6 + 1.0) - 1.0) / 64.0), av6, k_decal);\n"
     "    float a = floor(a6 / 2.0);\n"
     "    if (a <= u_alpharef) discard;\n"
-    "    float d = v_depth;\n"
+    "    float d = vdepth;\n"
     "    float fy = max(u_fog.y, 1.0);\n"
     "    float n = clamp(floor((d - u_fog.x) / fy) - 1.0, 0.0, 30.0);\n"
     "    float d0 = density_at(n);\n"
@@ -125,18 +161,76 @@ static const char *fragment_source =
     "    gl_FragColor = vec4(c / 63.0 * (a / 31.0), a / 31.0);\n"
     "}\n";
 
+static const char *quad_vertex_source =
+    "attribute vec4 a_pos;\n" /* x, y (pixels, y down), z/w, w */
+    "attribute vec4 a_l0;\n"
+    "attribute vec4 a_l1;\n"
+    "attribute vec4 a_r0;\n"
+    "attribute vec4 a_r1;\n"
+    "attribute float a_alpha;\n"
+    "uniform float u_wbuffer;\n"
+    "varying vec4 v_l0;\n"
+    "varying vec4 v_l1;\n"
+    "varying vec4 v_r0;\n"
+    "varying vec4 v_r1;\n"
+    "varying vec2 v_xa;\n"
+    "void main() {\n"
+    "    float z = mix(a_pos.z, clamp(a_pos.w / 16777215.0, 0.0, 1.0) * 2.0 - 1.0, step(0.5, u_wbuffer));\n"
+    "    v_l0 = a_l0; v_l1 = a_l1; v_r0 = a_r0; v_r1 = a_r1;\n"
+    "    v_xa = vec2(a_pos.x, a_alpha);\n"
+    "    gl_Position = vec4(a_pos.x / 128.0 - 1.0, 1.0 - a_pos.y / 96.0, clamp(z, -1.0, 1.0), 1.0);\n"
+    "}\n";
+
 void khr_gl3d_sources(const char **vertex, const char **fragment)
 {
+    static char text[16384];
+    if (!text[0])
+        snprintf(text, sizeof text, "%s%s%s%s", fragment_head, fragment_helpers, fragment_plain, fragment_body);
     *vertex = vertex_source;
-    *fragment = fragment_source;
+    *fragment = text;
 }
 
 static int state; /* 0 not set up, 1 ready, -1 failed */
-static GLuint program, vbo, fbo, color_tex, depth_rb, toon_tex, fog_tex, white_tex;
+static GLuint vbo, qvbo, qibo, fbo, color_tex, depth_rb, toon_tex, fog_tex, white_tex;
 static int has_stencil;
 static int fb_scale, fb_cols, want_cols; /* columns drawn beyond the DS's 256 on each side (widescreen) */
-static GLint u_st_scale, u_wbuffer, u_textured, u_mode, u_highlight, u_alpharef, u_fog, u_fogcolor;
-static GLint a_pos, a_col, a_st;
+
+/* The two programs (fans, and the quad interpolation) and their uniforms. */
+typedef struct Program {
+    GLuint name;
+    GLint u_st_scale, u_wbuffer, u_textured, u_mode, u_highlight, u_alpharef, u_fog, u_fogcolor;
+    GLint attr[6];
+    int nattr;
+} Program;
+static Program progs[2];
+static const Program *cur;
+
+static int make_program(Program *p, const char *what, const char *vs, const char *inputs,
+                        const char *const *attribs)
+{
+    const char *const vsrc[] = {vs, NULL};
+    const char *const fsrc[] = {fragment_head, fragment_helpers, inputs, fragment_body, NULL};
+    int i;
+    p->name = khr_gl_program(what, vsrc, fsrc, attribs);
+    if (!p->name)
+        return 0;
+    glUseProgram(p->name);
+    for (i = 0; attribs[i]; i++)
+        p->attr[i] = glGetAttribLocation(p->name, attribs[i]);
+    p->nattr = i;
+    p->u_st_scale = glGetUniformLocation(p->name, "u_st_scale");
+    p->u_wbuffer = glGetUniformLocation(p->name, "u_wbuffer");
+    p->u_textured = glGetUniformLocation(p->name, "u_textured");
+    p->u_mode = glGetUniformLocation(p->name, "u_mode");
+    p->u_highlight = glGetUniformLocation(p->name, "u_highlight");
+    p->u_alpharef = glGetUniformLocation(p->name, "u_alpharef");
+    p->u_fog = glGetUniformLocation(p->name, "u_fog");
+    p->u_fogcolor = glGetUniformLocation(p->name, "u_fogcolor");
+    glUniform1i(glGetUniformLocation(p->name, "u_tex"), 0);
+    glUniform1i(glGetUniformLocation(p->name, "u_toon"), 1);
+    glUniform1i(glGetUniformLocation(p->name, "u_fogtab"), 2);
+    return 1;
+}
 
 static GLuint small_texture(void)
 {
@@ -188,31 +282,40 @@ static int framebuffer(int scale)
 static int setup(int scale)
 {
     static const uint8_t white[4] = {255, 255, 255, 255};
+    int i;
     state = -1;
     {
-        const char *const vsrc[] = {vertex_source, NULL};
-        const char *const fsrc[] = {fragment_source, NULL};
         static const char *const attribs[] = {"a_pos", "a_col", "a_st", NULL};
-        program = khr_gl_program("3D", vsrc, fsrc, attribs);
+        static const char *const qattribs[] = {"a_pos", "a_l0", "a_l1", "a_r0", "a_r1", "a_alpha", NULL};
+        if (getenv("KHR_3D_SIMPLE") && atoi(getenv("KHR_3D_SIMPLE"))) {
+            /* measuring only: the texel times the colour, nothing else (the GPU's cost of the rest) */
+            static const char *simple_body =
+                "    gl_FragColor = texture2D(u_tex, vst) * vec4(vcol.rgb / 63.0, 1.0) + vec4(0.0 * vdepth);\n}\n";
+            const char *const fs_plain[] = {fragment_head, fragment_helpers, fragment_plain, simple_body, NULL};
+            const char *const fs_quad[] = {fragment_head, fragment_helpers, fragment_quad, simple_body, NULL};
+            const char *const vs_plain[] = {vertex_source, NULL}, *const vs_quad[] = {quad_vertex_source, NULL};
+            progs[0].name = khr_gl_program("3D simple", vs_plain, fs_plain, attribs);
+            progs[1].name = khr_gl_program("3D quads simple", vs_quad, fs_quad, qattribs);
+            if (!progs[0].name || !progs[1].name)
+                return 0;
+            for (i = 0; i < 2; i++) {
+                const char *const *at = i ? qattribs : attribs;
+                Program *pr = &progs[i];
+                glUseProgram(pr->name);
+                for (pr->nattr = 0; at[pr->nattr]; pr->nattr++)
+                    pr->attr[pr->nattr] = glGetAttribLocation(pr->name, at[pr->nattr]);
+                pr->u_st_scale = glGetUniformLocation(pr->name, "u_st_scale");
+                pr->u_wbuffer = glGetUniformLocation(pr->name, "u_wbuffer");
+                pr->u_textured = pr->u_mode = pr->u_highlight = pr->u_alpharef = pr->u_fog = pr->u_fogcolor = -1;
+                glUniform1i(glGetUniformLocation(pr->name, "u_tex"), 0);
+            }
+        } else if (!make_program(&progs[0], "3D", vertex_source, fragment_plain, attribs) ||
+                   !make_program(&progs[1], "3D quads", quad_vertex_source, fragment_quad, qattribs))
+            return 0;
     }
-    if (!program)
-        return 0;
-    glUseProgram(program);
-    a_pos = glGetAttribLocation(program, "a_pos");
-    a_col = glGetAttribLocation(program, "a_col");
-    a_st = glGetAttribLocation(program, "a_st");
-    u_st_scale = glGetUniformLocation(program, "u_st_scale");
-    u_wbuffer = glGetUniformLocation(program, "u_wbuffer");
-    u_textured = glGetUniformLocation(program, "u_textured");
-    u_mode = glGetUniformLocation(program, "u_mode");
-    u_highlight = glGetUniformLocation(program, "u_highlight");
-    u_alpharef = glGetUniformLocation(program, "u_alpharef");
-    u_fog = glGetUniformLocation(program, "u_fog");
-    u_fogcolor = glGetUniformLocation(program, "u_fogcolor");
-    glUniform1i(glGetUniformLocation(program, "u_tex"), 0);
-    glUniform1i(glGetUniformLocation(program, "u_toon"), 1);
-    glUniform1i(glGetUniformLocation(program, "u_fogtab"), 2);
     glGenBuffers(1, &vbo);
+    glGenBuffers(1, &qvbo);
+    glGenBuffers(1, &qibo);
     toon_tex = small_texture();
     fog_tex = small_texture();
     white_tex = small_texture();
@@ -245,6 +348,7 @@ static uint32_t hash_area(const KhrVramPages *vram, int area, uint32_t address, 
         const uint32_t n = length < in_page ? length : in_page;
         const uint8_t *page = vram->page[area][a / KHR_VRAM_PAGE];
         uint32_t i;
+        khr_prof_count(KHR_COUNT_TEXHASH_KIB, n);
         if (page) {
             const uint8_t *p = page + a % KHR_VRAM_PAGE;
             for (i = 0; i < n; i++)
@@ -391,6 +495,7 @@ typedef struct Batch {
     uint32_t tex, pltt;
     uint32_t attr_bits; /* mode, depth-equal, depth write, fog, ID (translucent and shadow) */
     int translucent, wire, textured;
+    int quad; /* drawn by the quad program, from qverts */
     int first, count; /* vertices */
 } Batch;
 
@@ -398,9 +503,14 @@ typedef struct Batch {
 
 static int wide_hud; /* the polygon being added is the HUD's, in widescreen */
 
+static float hud_x(float x)
+{
+    return wide_hud ? (x + (float)fb_cols) * (float)W / (float)(W + 2 * fb_cols) : x;
+}
+
 static void add_vertex(GlVertex *o, const KhrG3dVertex *v, float alpha)
 {
-    o->x = wide_hud ? (v->x + (float)fb_cols) * (float)W / (float)(W + 2 * fb_cols) : v->x;
+    o->x = hud_x(v->x);
     o->y = v->y;
     o->z = v->z;
     o->w = v->w;
@@ -428,30 +538,27 @@ static int affine(const KhrG3dVertex *v, int n)
     /* every attribute over w, and 1/w, on the plane through the first three vertices (screen x, y) */
     const float x1 = v[1].x - v[0].x, y1 = v[1].y - v[0].y, x2 = v[2].x - v[0].x, y2 = v[2].y - v[0].y;
     const float det = x1 * y2 - x2 * y1;
+    float iw[16], q[16], inv;
     int k, j;
-    if (det == 0.0f)
+    if (det == 0.0f || n > 16)
         return 0;
+    inv = 1.0f / det;
+    for (k = 0; k < n; k++)
+        iw[k] = 1.0f / v[k].w;
     for (j = 0; j < 7; j++) {
-        float q[3], tol;
-        for (k = 0; k < 3; k++) {
+        float a, b, tol;
+        for (k = 0; k < n; k++) {
             const KhrG3dVertex *p = &v[k];
-            const float iw = 1.0f / p->w;
-            q[k] = j == 0 ? iw : (j == 1 ? p->s : j == 2 ? p->t : j == 3 ? p->r : j == 4 ? p->g : j == 5 ? p->b : p->a) * iw;
+            q[k] = j == 0 ? iw[k] : (j == 1 ? p->s : j == 2 ? p->t : j == 3 ? p->r : j == 4 ? p->g : j == 5 ? p->b : p->a) * iw[k];
         }
-        {
-            const float a = ((q[1] - q[0]) * y2 - (q[2] - q[0]) * y1) / det;
-            const float b = ((q[2] - q[0]) * x1 - (q[1] - q[0]) * x2) / det;
-            for (k = 3; k < n; k++) {
-                const KhrG3dVertex *p = &v[k];
-                const float iw = 1.0f / p->w;
-                const float val = (j == 0 ? 1.0f : (j == 1 ? p->s : j == 2 ? p->t : j == 3 ? p->r : j == 4 ? p->g
-                                                                                   : j == 5 ? p->b : p->a)) * iw;
-                const float plane = q[0] + a * (p->x - v[0].x) + b * (p->y - v[0].y);
-                /* a 16th of a texel (s, t) or of a colour step, at this vertex's w */
-                tol = (j == 0 ? 1e-4f * iw : (j <= 2 ? 1.0f : j <= 5 ? 1.0f / 16.0f : 1.0f / 512.0f) * iw);
-                if (val - plane > tol || plane - val > tol)
-                    return 0;
-            }
+        a = ((q[1] - q[0]) * y2 - (q[2] - q[0]) * y1) * inv;
+        b = ((q[2] - q[0]) * x1 - (q[1] - q[0]) * x2) * inv;
+        for (k = 3; k < n; k++) {
+            const float plane = q[0] + a * (v[k].x - v[0].x) + b * (v[k].y - v[0].y);
+            /* a 16th of a texel (s, t) or of a colour step, at this vertex's w */
+            tol = (j == 0 ? 1e-4f : j <= 2 ? 1.0f : j <= 5 ? 1.0f / 16.0f : 1.0f / 512.0f) * iw[k];
+            if (q[k] - plane > tol || plane - q[k] > tol)
+                return 0;
         }
     }
     return 1;
@@ -540,14 +647,201 @@ static int band_rows(const KhrG3dVertex *v, int n, float *ys, int max)
 static float band_ys[MAX_BAND_VERTS / 6 + 2];
 
 /* Vertices a polygon needs drawn in bands (0: draw it as a fan). */
+/* KHR_BAND: how polygons whose attributes are not one plane are drawn: 2 (default) by the quad program,
+ * exactly; 1 in bands of BAND_ROWS rows (the earlier approximation); 0 as fans (as GL would) */
+static int banding = -1;
+
+static void band_mode(void)
+{
+    if (banding < 0)
+        banding = getenv("KHR_BAND") ? atoi(getenv("KHR_BAND")) : 2;
+}
+
 static int band_count(const KhrG3dVertex *v, int n, int *rows)
 {
     int c;
-    if (n < 4 || affine(v, n))
+    band_mode();
+    if (n < 4 || banding != 1 || affine(v, n))
         return 0;
     c = band_rows(v, n, band_ys, (int)(sizeof band_ys / sizeof band_ys[0]));
     *rows = c;
     return c < 2 || (c - 1) * 6 > MAX_BAND_VERTS ? 0 : (c - 1) * 6;
+}
+
+/* The quad program's vertices: a section's corner, and the left and right edges' values at its row. */
+typedef struct QuadVertex {
+    float x, y, z, w;
+    float l0[4], l1[4], r0[4], r1[4]; /* x, 1/w, s/w, t/w; r/w, g/w, b/w, z */
+    float alpha;
+} QuadVertex;
+/* Drawn indexed: each row's two corners once, six indices a section. */
+#define MAX_QUAD_VERTS 65536
+static QuadVertex *qverts;
+static uint16_t *qindex;
+static int qvert_capacity, qindex_capacity;
+
+static int grow(void **p, int *capacity, int n, size_t size)
+{
+    if (n > *capacity) {
+        int cap = *capacity ? *capacity : 4096;
+        void *grown;
+        while (cap < n)
+            cap *= 2;
+        grown = realloc(*p, size * (size_t)cap);
+        if (!grown)
+            return 0;
+        *p = grown;
+        *capacity = cap;
+    }
+    return 1;
+}
+
+static int reserve_quads(int verts, int indices)
+{
+    return verts <= MAX_QUAD_VERTS && grow((void **)&qverts, &qvert_capacity, verts, sizeof(QuadVertex)) &&
+           grow((void **)&qindex, &qindex_capacity, indices, sizeof(uint16_t));
+}
+
+static float hud_x(float x);
+
+/* A vertex as the quad program interpolates it: screen x, 1/w and the attributes over w, z and alpha. */
+typedef struct Ow {
+    float x, y, iw, s, t, r, g, b, z, a;
+} Ow;
+
+static void to_ow(const KhrG3dVertex *v, Ow *o)
+{
+    const float iw = 1.0f / v->w;
+    o->x = v->x;
+    o->y = v->y;
+    o->iw = iw;
+    o->s = v->s * iw;
+    o->t = v->t * iw;
+    o->r = v->r * iw;
+    o->g = v->g * iw;
+    o->b = v->b * iw;
+    o->z = v->z;
+    o->a = v->a;
+}
+
+/* Whether every value over w, and 1/w, lies on the plane through the first three vertices (as affine()). */
+static int affine_ow(const Ow *v, int n)
+{
+    const float x1 = v[1].x - v[0].x, y1 = v[1].y - v[0].y, x2 = v[2].x - v[0].x, y2 = v[2].y - v[0].y;
+    const float det = x1 * y2 - x2 * y1;
+    float inv;
+    int k, j;
+    if (det == 0.0f)
+        return 0;
+    inv = 1.0f / det;
+    for (j = 0; j < 7; j++) {
+#define OWQ(p) (j == 0 ? (p).iw : j == 1 ? (p).s : j == 2 ? (p).t : j == 3 ? (p).r : j == 4 ? (p).g : j == 5 ? (p).b \
+                                                                                                    : (p).a * (p).iw)
+        const float q0 = OWQ(v[0]), q1 = OWQ(v[1]), q2 = OWQ(v[2]);
+        const float a = ((q1 - q0) * y2 - (q2 - q0) * y1) * inv;
+        const float b = ((q2 - q0) * x1 - (q1 - q0) * x2) * inv;
+        for (k = 3; k < n; k++) {
+            const float plane = q0 + a * (v[k].x - v[0].x) + b * (v[k].y - v[0].y);
+            const float q = OWQ(v[k]);
+            /* a 16th of a texel (s, t) or of a colour step, at this vertex's w */
+            const float tol = (j == 0 ? 1e-4f : j <= 2 ? 1.0f : j <= 5 ? 1.0f / 16.0f : 1.0f / 512.0f) * v[k].iw;
+            if (q - plane > tol || plane - q > tol)
+                return 0;
+        }
+#undef OWQ
+    }
+    return 1;
+}
+
+static void ow_lerp(const Ow *a, const Ow *b, float f, Ow *o)
+{
+#define L(m) o->m = a->m + (b->m - a->m) * f
+    L(x);
+    L(y);
+    L(iw);
+    L(s);
+    L(t);
+    L(r);
+    L(g);
+    L(b);
+    L(z);
+    L(a);
+#undef L
+}
+
+/* The polygon's left and right ends at row y (as section(), in Ow form: everything linear along the edges). */
+static void section_ow(const Ow *v, int n, float y, Ow *l, Ow *r)
+{
+    int k, found = 0;
+    for (k = 0; k < n; k++) {
+        const Ow *a = &v[k], *b = &v[(k + 1) % n];
+        const float lo = a->y < b->y ? a->y : b->y, hi = a->y < b->y ? b->y : a->y;
+        Ow p;
+        if (y < lo || y > hi)
+            continue;
+        if (lo == hi)
+            p = *a;
+        else
+            ow_lerp(a, b, (y - a->y) / (b->y - a->y), &p);
+        if (!found || p.x < l->x)
+            *l = p;
+        if (!found || p.x > r->x)
+            *r = p;
+        if (lo == hi) {
+            if (b->x < l->x)
+                *l = *b;
+            if (b->x > r->x)
+                *r = *b;
+        }
+        found = 1;
+    }
+}
+
+static void edge_values(float *e0, float *e1, const Ow *p)
+{
+    e0[0] = hud_x(p->x);
+    e0[1] = p->iw;
+    e0[2] = p->s;
+    e0[3] = p->t;
+    e1[0] = p->r;
+    e1[1] = p->g;
+    e1[2] = p->b;
+    e1[3] = p->z;
+}
+
+/* A row's two corners: their places and the left and right edges' values there. */
+static void quad_row(QuadVertex *lc, QuadVertex *rc, const Ow *l, const Ow *r, float alpha)
+{
+    lc->x = hud_x(l->x);
+    lc->y = l->y;
+    lc->z = l->z;
+    lc->w = 1.0f / l->iw;
+    lc->alpha = alpha * l->a;
+    edge_values(lc->l0, lc->l1, l);
+    edge_values(lc->r0, lc->r1, r);
+    memcpy(rc->l0, lc->l0, sizeof lc->l0 * 4);
+    rc->x = hud_x(r->x);
+    rc->y = r->y;
+    rc->z = r->z;
+    rc->w = 1.0f / r->iw;
+    rc->alpha = alpha * r->a;
+}
+
+/* The rows a polygon's sections run between: its vertices' rows, sorted, each once. */
+static int vertex_rows(const Ow *v, int n, float *ys)
+{
+    int m = 0, k, j, c = 0;
+    for (k = 0; k < n && k < 16; k++) {
+        const float y = v[k].y;
+        for (j = m; j > 0 && ys[j - 1] > y; j--)
+            ys[j] = ys[j - 1];
+        ys[j] = y;
+        m++;
+    }
+    for (k = 0; k < m; k++)
+        if (c == 0 || ys[k] != ys[c - 1])
+            ys[c++] = ys[k];
+    return c;
 }
 
 static const uint8_t *cur_io; /* the rendering registers of the list being drawn */
@@ -561,7 +855,10 @@ static void draw_batch(const Batch *b, const KhrVramPages *vram, uint32_t disp3d
         return;
     glActiveTexture(GL_TEXTURE0);
     if (b->textured) {
-        Texture *t = texture_for(vram, b->tex, b->pltt);
+        Texture *t;
+        khr_prof_begin(KHR_PROF_TEXTURES);
+        t = texture_for(vram, b->tex, b->pltt);
+        khr_prof_end(KHR_PROF_TEXTURES);
         glBindTexture(GL_TEXTURE_2D, t->name);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap_mode((b->tex >> 16) & 1, (b->tex >> 18) & 1));
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_mode((b->tex >> 17) & 1, (b->tex >> 19) & 1));
@@ -570,14 +867,14 @@ static void draw_batch(const Batch *b, const KhrVramPages *vram, uint32_t disp3d
     } else {
         glBindTexture(GL_TEXTURE_2D, white_tex);
     }
-    glUniform2f(u_st_scale, sscale, tscale);
-    glUniform1f(u_textured, b->textured ? 1.0f : 0.0f);
-    glUniform1f(u_mode, (float)mode);
-    glUniform4f(u_fog, 0, 0, 0, 0);
+    if (cur->u_st_scale >= 0) glUniform2f(cur->u_st_scale, sscale, tscale);
+    if (cur->u_textured >= 0) glUniform1f(cur->u_textured, b->textured ? 1.0f : 0.0f);
+    if (cur->u_mode >= 0) glUniform1f(cur->u_mode, (float)mode);
+    if (cur->u_fog >= 0) glUniform4f(cur->u_fog, 0, 0, 0, 0);
     if ((disp3dcnt & 0x80) && (b->attr_bits & 0x8000)) {
         const float step = (float)(0x400 >> ((disp3dcnt >> 8) & 15));
         const float offset = (float)((cur_io[0x35c] | cur_io[0x35d] << 8) & 0x7fff);
-        glUniform4f(u_fog, offset, step, 1.0f, (disp3dcnt & 0x40) ? 1.0f : 0.0f);
+        if (cur->u_fog >= 0) glUniform4f(cur->u_fog, offset, step, 1.0f, (disp3dcnt & 0x40) ? 1.0f : 0.0f);
     }
     glDepthFunc((b->attr_bits & 0x4000) ? GL_LEQUAL : GL_LESS);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -622,7 +919,10 @@ static void draw_batch(const Batch *b, const KhrVramPages *vram, uint32_t disp3d
             glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
         }
     }
-    glDrawArrays(b->wire ? GL_LINES : GL_TRIANGLES, b->first, b->count);
+    if (b->quad)
+        glDrawElements(GL_TRIANGLES, b->count, GL_UNSIGNED_SHORT, (void *)(sizeof(uint16_t) * (size_t)b->first));
+    else
+        glDrawArrays(b->wire ? GL_LINES : GL_TRIANGLES, b->first, b->count);
     glDisable(GL_STENCIL_TEST);
 }
 
@@ -668,7 +968,8 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
     const uint32_t clear = (uint32_t)io16(io, 0x350) | (uint32_t)io16(io, 0x352) << 16;
     const uint32_t cd = io16(io, 0x354) & 0x7fff;
     const int textures_on = disp3dcnt & 1;
-    int nb = 0, nv = 0, i, k;
+    int nb = 0, nv = 0, nq = 0, nqi = 0, i, k;
+    Ow ow[16];
     if (scale < 1)
         scale = 1;
     if (state == 0)
@@ -687,18 +988,26 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
         const unsigned alpha = (p->attr >> 16) & 31;
         const int wire = alpha == 0;
         const int textured = textures_on && ((p->tex >> 26) & 7) != 0;
-        int rows = 0, banded, need;
+        int rows = 0, banded, need, quad = 0;
         Batch *b;
         if (p->flags & KHR_G3D_BEYOND_DS)
             continue; /* the DS's RAM would not have held it */
         if (p->count < 3 && !wire)
             continue; /* lines and dots: not drawn (approximated) */
         banded = wire ? 0 : band_count(v, p->count, &rows);
-        need = wire ? 2 * p->count : banded ? banded : 3 * (p->count - 2);
-        if (need <= 0 || !reserve(nv + need))
+        if (!wire && banding == 2 && p->count >= 4 && p->count <= 16) {
+            for (k = 0; k < p->count; k++)
+                to_ow(&v[k], &ow[k]);
+            if (!affine_ow(ow, p->count)) {
+                rows = vertex_rows(ow, p->count, band_ys);
+                quad = rows >= 2;
+            }
+        }
+        need = wire ? 2 * p->count : quad ? 6 * (rows - 1) : banded ? banded : 3 * (p->count - 2);
+        if (need <= 0 || !(quad ? reserve_quads(nq + 2 * rows, nqi + need) : reserve(nv + need)))
             continue;
         b = nb > 0 ? &batches[nb - 1] : NULL;
-        if (!b || b->wire != wire || b->textured != textured || b->translucent != p->translucent ||
+        if (!b || b->quad != quad || b->wire != wire || b->textured != textured || b->translucent != p->translucent ||
             b->attr_bits != BATCH_ATTR(p) || (textured && (b->tex != p->tex || b->pltt != p->pltt))) {
             if (nb == MAX_BATCHES)
                 break;
@@ -709,7 +1018,8 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
             b->translucent = p->translucent;
             b->wire = wire;
             b->textured = textured;
-            b->first = nv;
+            b->quad = quad;
+            b->first = quad ? nqi : nv;
             b->count = 0;
         }
         /* widescreen: a polygon drawn with an orthographic projection (the same w at every vertex, 1.0 or
@@ -719,7 +1029,24 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
         for (k = 1; k < p->count && wide_hud; k++)
             if (v[k].w != v[0].w)
                 wide_hud = 0;
-        if (wire) {
+        if (quad) {
+            Ow l = ow[0], r = ow[0];
+            for (k = 0; k < rows; k++) {
+                section_ow(ow, p->count, band_ys[k], &l, &r);
+                quad_row(&qverts[nq], &qverts[nq + 1], &l, &r, (float)alpha);
+                nq += 2;
+                if (k > 0) { /* the section above this row: top left, top right, bottom right, bottom left */
+                    const uint16_t tl = (uint16_t)(nq - 4), tr = (uint16_t)(nq - 3), bl = (uint16_t)(nq - 2),
+                                   br = (uint16_t)(nq - 1);
+                    qindex[nqi++] = tl;
+                    qindex[nqi++] = tr;
+                    qindex[nqi++] = br;
+                    qindex[nqi++] = tl;
+                    qindex[nqi++] = br;
+                    qindex[nqi++] = bl;
+                }
+            }
+        } else if (wire) {
             for (k = 0; k < p->count; k++) {
                 add_vertex(&verts[nv++], &v[k], 31.0f);
                 add_vertex(&verts[nv++], &v[(k + 1) % p->count], 31.0f);
@@ -745,8 +1072,12 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
                 add_vertex(&verts[nv++], &v[k + 1], (float)alpha);
             }
         }
-        b->count = nv - b->first;
+        b->count = (quad ? nqi : nv) - b->first;
+        if (banded || quad)
+            khr_prof_count(KHR_COUNT_BANDED, 1);
     }
+    khr_prof_count(KHR_COUNT_VERTS, (unsigned long)(nv + nq));
+    khr_prof_end(KHR_PROF_VERTICES);
 
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
     glViewport(0, 0, (W + 2 * fb_cols) * scale, H * scale);
@@ -755,7 +1086,6 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
     glDisable(GL_DITHER);
     glEnable(GL_DEPTH_TEST);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); /* premultiplied */
-    glUseProgram(program);
     tables(io);
 
     /* the rear plane (its bitmap form is not drawn: the plain colour stands for it) */
@@ -774,27 +1104,59 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
     if (nv > 0) {
         glBindBuffer(GL_ARRAY_BUFFER, vbo);
         glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(sizeof(GlVertex) * (size_t)nv), verts, GL_STREAM_DRAW);
-        glEnableVertexAttribArray((GLuint)a_pos);
-        glEnableVertexAttribArray((GLuint)a_col);
-        glEnableVertexAttribArray((GLuint)a_st);
-        glVertexAttribPointer((GLuint)a_pos, 4, GL_FLOAT, GL_FALSE, sizeof(GlVertex), (void *)0);
-        glVertexAttribPointer((GLuint)a_col, 4, GL_FLOAT, GL_FALSE, sizeof(GlVertex), (void *)(4 * sizeof(float)));
-        glVertexAttribPointer((GLuint)a_st, 2, GL_FLOAT, GL_FALSE, sizeof(GlVertex), (void *)(8 * sizeof(float)));
-        glUniform1f(u_wbuffer, (list->swap_params & 2) ? 1.0f : 0.0f);
-        glUniform1f(u_highlight, (disp3dcnt & 2) ? 1.0f : 0.0f);
-        glUniform1f(u_alpharef, (disp3dcnt & 4) ? (float)(io16(io, 0x340) & 31) : 0.0f);
-        {
-            const uint32_t fc = (uint32_t)io16(io, 0x358) | (uint32_t)io16(io, 0x35a) << 16;
-            glUniform4f(u_fogcolor, (float)expand5(fc & 31), (float)expand5((fc >> 5) & 31),
-                        (float)expand5((fc >> 10) & 31), (float)((fc >> 16) & 31));
-        }
-        for (i = 0; i < nb; i++)
-            draw_batch(&batches[i], vram, disp3dcnt);
-        glDisableVertexAttribArray((GLuint)a_pos);
-        glDisableVertexAttribArray((GLuint)a_col);
-        glDisableVertexAttribArray((GLuint)a_st);
-        glBindBuffer(GL_ARRAY_BUFFER, 0);
     }
+    if (nq > 0) {
+        glBindBuffer(GL_ARRAY_BUFFER, qvbo);
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(sizeof(QuadVertex) * (size_t)nq), qverts, GL_STREAM_DRAW);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, qibo);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(sizeof(uint16_t) * (size_t)nqi), qindex, GL_STREAM_DRAW);
+    }
+    cur = NULL;
+    for (i = 0; i < nb; i++) {
+        const Program *want = &progs[batches[i].quad];
+        if (want != cur) {
+            /* the program, its vertices and the frame's uniforms */
+            if (cur)
+                for (k = 0; k < cur->nattr; k++)
+                    glDisableVertexAttribArray((GLuint)cur->attr[k]);
+            cur = want;
+            glUseProgram(cur->name);
+            if (batches[i].quad) {
+                static const int size[6] = {4, 4, 4, 4, 4, 1};
+                size_t off = 0;
+                glBindBuffer(GL_ARRAY_BUFFER, qvbo);
+                for (k = 0; k < 6; k++) {
+                    glEnableVertexAttribArray((GLuint)cur->attr[k]);
+                    glVertexAttribPointer((GLuint)cur->attr[k], size[k], GL_FLOAT, GL_FALSE, sizeof(QuadVertex),
+                                          (void *)off);
+                    off += (size_t)size[k] * sizeof(float);
+                }
+            } else {
+                glBindBuffer(GL_ARRAY_BUFFER, vbo);
+                for (k = 0; k < 3; k++)
+                    glEnableVertexAttribArray((GLuint)cur->attr[k]);
+                glVertexAttribPointer((GLuint)cur->attr[0], 4, GL_FLOAT, GL_FALSE, sizeof(GlVertex), (void *)0);
+                glVertexAttribPointer((GLuint)cur->attr[1], 4, GL_FLOAT, GL_FALSE, sizeof(GlVertex),
+                                      (void *)(4 * sizeof(float)));
+                glVertexAttribPointer((GLuint)cur->attr[2], 2, GL_FLOAT, GL_FALSE, sizeof(GlVertex),
+                                      (void *)(8 * sizeof(float)));
+            }
+            if (cur->u_wbuffer >= 0) glUniform1f(cur->u_wbuffer, (list->swap_params & 2) ? 1.0f : 0.0f);
+            if (cur->u_highlight >= 0) glUniform1f(cur->u_highlight, (disp3dcnt & 2) ? 1.0f : 0.0f);
+            if (cur->u_alpharef >= 0) glUniform1f(cur->u_alpharef, (disp3dcnt & 4) ? (float)(io16(io, 0x340) & 31) : 0.0f);
+            {
+                const uint32_t fc = (uint32_t)io16(io, 0x358) | (uint32_t)io16(io, 0x35a) << 16;
+                if (cur->u_fogcolor >= 0) glUniform4f(cur->u_fogcolor, (float)expand5(fc & 31), (float)expand5((fc >> 5) & 31),
+                            (float)expand5((fc >> 10) & 31), (float)((fc >> 16) & 31));
+            }
+        }
+        draw_batch(&batches[i], vram, disp3dcnt);
+    }
+    if (cur)
+        for (k = 0; k < cur->nattr; k++)
+            glDisableVertexAttribArray((GLuint)cur->attr[k]);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDepthMask(GL_TRUE);
 
