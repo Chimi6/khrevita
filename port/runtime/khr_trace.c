@@ -24,7 +24,7 @@ void khr_trace_script(void *vm, const unsigned char *cmd, void *handler, int has
                        : (handler && dladdr(handler, &info) && info.dli_sname) ? info.dli_sname : "?";
     unsigned int words = *(const unsigned short *)(cmd + 2) & 0x7ff;
     fprintf(stderr, "SCR %lu %p %02x:%02x %s", khr_frame_number(), vm, cmd[0], cmd[1], name);
-    for (unsigned int i = 1; i < words && i < 12; i++)
+    for (unsigned int i = 1; i < words && i < 48; i++)
         fprintf(stderr, " %08x", ((const unsigned int *)cmd)[i]);
     fputc('\n', stderr);
 }
@@ -75,5 +75,39 @@ void khr_trace_player(void)
         if (pos[0] | pos[1] | pos[2])
             fprintf(stderr, "ACT %d %.1f %.1f %.1f %p\n", i, pos[0] / 4096.0, pos[1] / 4096.0,
                     pos[2] / 4096.0, (const void *)pos);
+    }
+}
+
+/* KHR_TRACE_TRIGGERS=1: the field session's event triggers (ov001's queue data_ov001_020a0478,
+ * filled by the field script's 02:06/02:08/02:47 commands, with an event bound by 02:0a), on
+ * stderr whenever one changes:
+ *     TRG <frame> <id> cfg <config> fired <0|1> on <enable bit> set <bit set> <event name>
+ * The enable bit is session bit id * 2 + 0x331f (SetupEventTriggerNode_02069370); a trigger whose
+ * bit is 0 does not run its event. Meant for finding why a story event does not start. */
+void khr_trace_triggers(void)
+{
+    static int on = -1;
+    static unsigned int seen[512];
+    extern unsigned char *g_manager_020a049c, *data_ov001_020a0478;
+    extern unsigned int ReadSessionPackedBits_02064574(int bit, unsigned int count);
+    const unsigned char *queue, *node;
+    if (on < 0)
+        on = getenv("KHR_TRACE_TRIGGERS") != NULL;
+    if (!on || !g_manager_020a049c || !(queue = data_ov001_020a0478))
+        return;
+    for (node = *(unsigned char *const *)(queue + 0x34); node;
+         node = *(unsigned char *const *)(node + 4)) {
+        unsigned int id = *(const unsigned short *)(node + 0x50), sig, bit;
+        if (id >= 512)
+            continue;
+        bit = id * 2 + 0x331f;
+        sig = 0x80000000u | node[0x53] | (unsigned int)node[0x18] << 8 |
+              ReadSessionPackedBits_02064574(bit, 1) << 16 | ReadSessionPackedBits_02064574(bit + 1, 1) << 17;
+        if (sig == seen[id])
+            continue;
+        seen[id] = sig;
+        fprintf(stderr, "TRG %lu %#x cfg %u fired %u on %u set %u %.20s\n", khr_frame_number(), id,
+                node[0x53], node[0x18], (sig >> 16) & 1, (sig >> 17) & 1,
+                (node[0x53] & 2) ? (const char *)node + 0x38 + 0xc : "");
     }
 }

@@ -269,6 +269,7 @@ void khr_display_vblank(void)
         setup();
     frame_no++;
     khr_trace_player();
+    khr_trace_triggers();
     khr_vram_sync();
     khr_gx_vblank();
     khr_gx_check();
