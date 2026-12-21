@@ -47,12 +47,14 @@ stack's return addresses on ARM too. `KHR_WATCH` (perf watchpoints) does not wor
 `qemu-arm -g 1234 ...` and `gdb-multiarch` in the image (breakpoints work; qemu-user has no
 watchpoints).
 
-## Results (2026-12-21)
+## Results (2026-12-21, on main bae137f)
 
-`awakening.txt` (34,800 frames) and `islands.txt` from its save run to the end under qemu with the
-fixes below; the saves are byte-identical to the x86 build's. Frames dumped every 2,000 (awakening)
-and 3,000 (islands) all match the x86 build except one: a 2D text-window cursor's animation frame at
-34,767-34,800 (below, open).
+`awakening.txt` (34,800 frames) and `islands.txt` from its save (to Traverse Town, ~89,500 on x86) run
+to their ends under qemu without a fault; both saves are byte-identical to the x86 build's. Frames
+dumped every 2,000 (awakening) all match the x86 build's except a 2D cursor at 34,800 (open, below);
+`islands.txt` matches to frame 33,000 and parts at 34,166, in Tidus's battle (open, below): from there
+the armhf run fights on longer, and at 89,500 it is still on Destiny Islands ("Track down the
+stranger!") while x86 is in Traverse Town. The fixes below came first.
 
 Found and fixed, in the order they appeared (each a commit on this branch):
 
@@ -104,10 +106,17 @@ the same differences), the OS tick count per frame (equal on both once the alarm
 `char` signedness (`-fsigned-char`), enum size, bit-fields and struct returns (the Vita's earlier DWARF
 comparison), unaligned `ldrd`/`ldm` (qemu enforces their alignment; none faulted).
 
-Open: from frame 34,767 (the Destiny Islands arrival's dialogue) the text window's "next" key cursor
-shows another animation frame (BG3 map entries 0x0fe0/0x10e0 against 0x0be0/0x0ce0, DMA'd from a
-game buffer; 70 pixels). The tick reads per frame are equal; the low-address build shows it too, so it
-is not an address bit. Not found yet.
+Open:
+- From frame 34,767 of `awakening.txt` (the Destiny Islands arrival's dialogue) the text window's "next"
+  key cursor shows another animation frame (BG3 map entries 0x0fe0/0x10e0 against 0x0be0/0x0ce0, DMA'd
+  from a game buffer; 70 pixels). The tick reads per frame are equal; the low-address build shows it
+  too, so it is not an address bit.
+- `islands.txt`, Tidus's battle: the first arena difference that is not a host address or packed id
+  is at frame 34,165: a word at main-arena offset 0xd164c is 0x00000004 on x86 and 0x00010004 on armhf
+  (an actor's flags, bit 16), then that actor's state and the battle's positions (from +0xe0f38) part.
+  The low-address armhf build parts the same way (not an address bit). Next step: `KHR_TRACE_ACTORS`
+  and a gdb breakpoint (`qemu-arm -g`) on the code that sets bit 16 there, around frame 34,160.
+  Until then the armhf comparison of `islands.txt` holds only to frame 33,000.
 
 Stack use measured under qemu (`KHR_STACK_REPORT`): 8 context stacks, 5,184 KiB of the 24 MiB pool,
 the deepest at about 9 KiB of its 1 MiB.

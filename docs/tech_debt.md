@@ -14,8 +14,9 @@ Shortcuts taken and things left open, newest first.
     rely on `khr_is_file_id`'s guess on the Vita (a pointer into host memory at a whole printable
     string is a name). A packed id pointing at such a string would be misread; checking the decoded
     container against the open containers would be exact.
-  - Open: a text-window cursor's animation frame differs between x86 and armhf from frame 34,767 of
-    `awakening.txt` (`docs/port/arm.md`); cause not found.
+  - Open (`docs/port/arm.md`): a text-window cursor's animation frame differs between x86 and armhf
+    from frame 34,767 of `awakening.txt`; `islands.txt` parts in Tidus's battle at 34,166 (an actor
+    flag, bit 16). Causes not found.
   - Float/int calling-convention mismatches through function pointers are not covered by the scan
     that found the Newton solver's (declarations against definitions only).
   - The 64-bit alignment rule rewrites `long long`/`double` in struct bodies by regular expression;
@@ -28,6 +29,11 @@ Shortcuts taken and things left open, newest first.
     game; `host/vita/compat/` stubs `backtrace` and `dladdr` (diagnostics print nothing there).
   - x86 now builds with SSE arithmetic (`-msse2 -mfpmath=sse`): x86 frames differ from earlier builds
     by a few 3D pixels, and the Stat Matrix dial is drawn at its right angle (the patch above).
+    Against main's build (bae137f), this branch's x86 build gives the same saves and the same frames
+    to `awakening.txt`'s end and `islands.txt`'s 51,000 but for those pixels; from 54,000 (the Darkside)
+    to 87,000 the fight plays differently (SSE floats and the Newton solver's now-real roots in the
+    collision code), and the script still reaches Traverse Town (89,500: 158 pixels apart). Scripts
+    walked on main may need a re-check once this branch is merged.
 
 - Traverse Town (branch traverse, decomp us-abi 8e842b87d, `docs/port/boot_log.md` stop 94):
   - Decomp fixes to send to the fork and upstream:

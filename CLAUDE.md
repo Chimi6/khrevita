@@ -139,9 +139,9 @@ then ask the user what to start.
   (`khr_is_file_id`); link aliases kept section-relative. On the device it reaches the game's
   `OS_Init`/`CARD_Init`; no frame shown or measured yet (`KHR_PROF`). armhf Linux under qemu-user
   (`tools/arm.sh`, `docs/port/arm.md`): the Vita's flags, context switch and addresses on the PC;
-  `awakening.txt` and `islands.txt` give the x86 build's saves and frames after fixes (the port's
-  OSAlarm layout, the Newton solver's float calls, five more bit-31 tests, 64-bit division by zero, an
-  x86-only unsequenced argument, x86 now on SSE). Context stacks are checked (red zones, guard,
+  `awakening.txt` gives the x86 build's frames after fixes (the port's OSAlarm layout, the Newton
+  solver's float calls, five more bit-31 tests, 64-bit division by zero, an x86-only unsequenced
+  argument, x86 now on SSE); `islands.txt` parts in Tidus's battle (frame 34,166, open). Context stacks are checked (red zones, guard,
   `khr_host_fatal`) and the Vita's pool comes from the runtime thread's real bounds; the next device
   run is described at the end of `docs/port/vita.md`.
 - Next: find Dewey and Louie in the Alleyway (trigger `ev_vo3` at (-5, 5, -10), on a raised platform east

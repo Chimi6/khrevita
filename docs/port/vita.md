@@ -168,9 +168,9 @@ on the device before it went off the network (below).
   into `CARD_Init`, whose first ROM read faulted on a heap stack; a later run with the main-thread
   `alloca` pool left the Vita off the network (Threads and stacks). Not reached yet: the title
   screen, frame times, memory in play.
-- Since then, without the device: rebased on main; the armhf build under qemu (`docs/port/arm.md`)
-  runs `awakening.txt` and `islands.txt` with the x86 build's saves and frames (one 2D cursor frame
-  open), after fixes that all apply to the Vita (the OS alarm layout, the Newton solver's float calls,
+- Since then, without the device: rebased on main (bae137f); the armhf build under qemu
+  (`docs/port/arm.md`) runs `awakening.txt` with the x86 build's frames (one 2D cursor frame open) and
+  `islands.txt` without a fault (its frames part from x86's in Tidus's battle, frame 34,166: open), after fixes that all apply to the Vita (the OS alarm layout, the Newton solver's float calls,
   five bit-31 tests, 64-bit division by zero); the stack design above.
 - Next device run: `python3 tools/vita_deploy.py put build/vita/eboot.bin ux0:app/KHRV00001/eboot.bin`,
   `launch`, then `log`. Expected in `log.txt`, in order: the clocks, "display up", "placed data in",
