@@ -1,8 +1,9 @@
 # Destiny Islands from the save that awakening.txt writes (slot 1, at the Station of Awakening's
 # save point): continue_awakening.txt, then Selphie's blocks, Wakka's special block, the HP +2 chip,
 # "Track down Tidus!", the stranger at the seaside shack's invisible door, the system sector behind
-# it (two floors, the rewards screen), the bridge it brings back and Tidus on the paopu islet: his
-# battle and "Track down the stranger!" (~40,200). Run with KHR_SAVE naming a copy of that save.
+# it (two floors, the rewards screen), the bridge it brings back, Tidus on the paopu islet and his
+# battle, the stranger in the Secret Place, the keyhole, the Darkside on the Storm-tossed Island and
+# Traverse Town's First District (~89,500). Run with KHR_SAVE naming a copy of that save.
 # World positions in the comments are KHR_TRACE_PLAYER's (x, y, z). Format: docs/port/input_scripts.md.
 1700-1705       A           # title screen: CONTINUE (preselected when a save exists)
 2000-2003       A           # slot 1 ("Station of Awakening", LV 2): "Load the data in Slot 1?"
@@ -94,3 +95,15 @@
 34150-40160/40  A           # into trigger e5 on the islet (z 25-27, ~35,370): Tidus, "All right, you're
 #                           #   on!", the battle ("Defeat Tidus!", the item commands tutorial), won at
 #                           #   ~38,540; the waterfall (e8b); "Track down the stranger!" (~40,200)
+40250-40580     DOWN        # north over the bridge to the shack's deck (16.0, 4.7, -0.4)
+40590-40700     RIGHT       # west along the deck, over its end and down to the beach (6.2, 0, -3)
+40710-40800     DOWN        # north to (6.1, 0, -6.4)
+40810-41050     DOWN+RIGHT  # north-west up onto the ledge and the ridge (-5.2, 2.9, -16.9)
+41060-41280     DOWN+LEFT   # north-east along the path into the Secret Place (~41,290): trigger "end"
+41320-49000/40  A           # the stranger: Disney Castle (Mickey, Donald, Goofy, Jiminy), "There is a road
+#                           #   you must take", the keyhole sealed with the Keyblade, the Storm-tossed
+#                           #   Island and the Darkside: "Defeat the Darkside!" (~48,300)
+49000-89400/12*4 A          # the Darkside battle in three phases (events e0b, e1b, e2b; the last restarts
+#                           #   twice, ~74,700 and ~77,300, and is won at ~80,240), Disney Castle, the
+#                           #   Traverse Town title card and its First District with Cid: "Search the
+#                           #   Second District for the triplets!" (~89,500)
