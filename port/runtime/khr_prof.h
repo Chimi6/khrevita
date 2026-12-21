@@ -1,0 +1,19 @@
+/* Frame cost counters for on-device measurement (KHR_PROF=1): host time spent waiting for
+ * VBlank, drawing the 3D, composing the 2D engines and presenting, per displayed frame, printed
+ * every 5 seconds with the rest ("logic": the game's code and the runtime). */
+#ifndef KHR_PROF_H
+#define KHR_PROF_H
+
+enum { KHR_PROF_WAIT, KHR_PROF_3D, KHR_PROF_2D, KHR_PROF_PRESENT, KHR_PROF_N };
+
+int khr_prof_on(void);
+void khr_prof_begin(int what);
+void khr_prof_end(int what);
+/* VBlank ticks delivered (several at once when the host falls behind). */
+void khr_prof_ticks(unsigned long count);
+/* One displayed frame done; reports when the window is full. */
+void khr_prof_frame(void);
+/* Called after each report (the host adds its memory figures). */
+void khr_prof_report_hook(void (*fn)(void));
+
+#endif

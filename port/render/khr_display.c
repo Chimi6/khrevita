@@ -35,6 +35,7 @@
 #include "../gpu/gpu2d.h"
 #include "khr_render3d.h"
 #include "khr_hw.h"
+#include "../runtime/khr_prof.h"
 
 #define W KHR_SCREEN_W
 #define H KHR_SCREEN_H
@@ -311,12 +312,16 @@ void khr_display_vblank(void)
     for (i = 0; i < 4; i++)
         in.bank[i] = khr_hw_vram + 0x100000 + khr_vram_bank_offset[i];
     if (*(volatile uint32_t *)khr_hw_io & 8) { /* DISPCNT: BG0 is the 3D */
+        khr_prof_begin(KHR_PROF_3D);
         khr_render3d(khr_g3d_shown(), khr_hw_io, &pages, layer3d);
+        khr_prof_end(KHR_PROF_3D);
         in.layer3d = layer3d;
     }
     top_is_a = (*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) != 0;
+    khr_prof_begin(KHR_PROF_2D);
     khr_gpu2d_frame(&in, &state[0], 0, pixels + (top_is_a ? 0 : W * H), NULL);
     khr_gpu2d_frame(&in, &state[1], 1, pixels + (top_is_a ? W * H : 0), NULL);
+    khr_prof_end(KHR_PROF_2D);
 
     for (i = 0; i < dump_count; i++)
         if (dump_frames[i] == frame_no)
@@ -328,5 +333,8 @@ void khr_display_vblank(void)
         }
         return;
     }
+    khr_prof_begin(KHR_PROF_PRESENT);
     khr_host_present(pixels, W, H * 2);
+    khr_prof_end(KHR_PROF_PRESENT);
+    khr_prof_frame();
 }
