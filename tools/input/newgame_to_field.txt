@@ -1,0 +1,7 @@
+# Boot to the first field: a new game from a blank save, movies skipped.
+# Frames are VBlank numbers on the fast clock (KHR_FAST, the default headless),
+# so they repeat exactly from run to run. Format: docs/port/input_scripts.md.
+1700-1705       A           # title screen: NEW GAME
+2600-7300/60    START       # skip the opening movie and the Disney Castle movies
+7400-14000/30   A           # advance the opening scene's dialogue
+# from about frame 8500 the first field runs (field HUD on the bottom screen)

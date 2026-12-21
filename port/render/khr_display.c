@@ -18,7 +18,8 @@
  *
  * Switches: KHR_HEADLESS=1 (no window), KHR_DUMP_FRAME=N[,N...] (write frame N
  * as build/frame_<N>.ppm, or under KHR_DUMP_DIR; headless runs exit after the
- * last one), KHR_INPUT="start-end:KEYS;..." (scripted buttons by frame, KEYS
+ * last one), KHR_INPUT="start-end[/period]:KEYS;..." or KHR_INPUT=@file (scripted
+ * buttons by frame, docs/port/input_scripts.md; KEYS
  * joined by '+': A B X Y L R START SELECT UP DOWN LEFT RIGHT), KHR_RENDER3D=soft|check (the 3D
  * by the software rasteriser, or by both with the differences reported). */
 #include "khr_runtime.h"
@@ -50,9 +51,11 @@ static char dump_dir[256] = "build";
 
 typedef struct {
     unsigned long first, last;
+    unsigned long period, hold; /* period 0: held over the whole range */
     unsigned int keys;
 } ScriptStep;
-static ScriptStep script[64];
+#define SCRIPT_MAX 512
+static ScriptStep script[SCRIPT_MAX];
 static int script_len;
 
 static const struct {
@@ -79,6 +82,70 @@ static unsigned int parse_keys(const char *s, const char *end)
     return keys;
 }
 
+/* One step: "FIRST[-LAST][/PERIOD[*HOLD]] KEYS" (':' or blanks before KEYS).
+ * With a period the keys are pressed for HOLD frames (default 4) at the start
+ * of every PERIOD frames from FIRST to LAST. */
+static void parse_step(const char *s, const char *end)
+{
+    char *q;
+    ScriptStep *st;
+    while (s < end && (*s == ' ' || *s == '\t'))
+        s++;
+    if (s >= end || *s == '#' || script_len >= SCRIPT_MAX)
+        return;
+    st = &script[script_len];
+    memset(st, 0, sizeof *st);
+    st->first = strtoul(s, &q, 10);
+    if (q == s) {
+        fprintf(stderr, "khrevita: input script: no frame number in \"%.*s\"\n", (int)(end - s), s);
+        return;
+    }
+    st->last = *q == '-' ? strtoul(q + 1, &q, 10) : st->first;
+    if (*q == '/') {
+        st->period = strtoul(q + 1, &q, 10);
+        st->hold = *q == '*' ? strtoul(q + 1, &q, 10) : 4;
+    }
+    while (q < end && (*q == ':' || *q == ' ' || *q == '\t'))
+        q++;
+    {
+        const char *kend = q;
+        while (kend < end && *kend != '#' && *kend != ' ' && *kend != '\t' && *kend != '\r')
+            kend++;
+        st->keys = parse_keys(q, kend);
+    }
+    if (st->keys)
+        script_len++;
+}
+
+static void parse_script(const char *s)
+{
+    while (*s) {
+        const char *semi = strchr(s, ';'), *end = semi ? semi : s + strlen(s);
+        parse_step(s, end);
+        s = semi ? semi + 1 : end;
+    }
+}
+
+/* KHR_INPUT=@file: one step per line, '#' starts a comment
+ * (format: docs/port/input_scripts.md). */
+static void load_script_file(const char *path)
+{
+    char line[256];
+    FILE *f = fopen(path, "r");
+    if (!f) {
+        fprintf(stderr, "khrevita: cannot read input script %s: %s\n", path, strerror(errno));
+        exit(2);
+    }
+    while (fgets(line, sizeof line, f)) {
+        char *nl = strchr(line, '\n');
+        if (nl)
+            *nl = 0;
+        parse_step(line, line + strlen(line));
+    }
+    fclose(f);
+    fprintf(stderr, "khrevita: input script %s: %d steps\n", path, script_len);
+}
+
 static void setup(void)
 {
     const char *env;
@@ -93,21 +160,11 @@ static void setup(void)
                 p++;
         }
     }
-    if ((env = getenv("KHR_INPUT"))) {
-        const char *s = env;
-        while (*s && script_len < 64) {
-            const char *semi = strchr(s, ';'), *end = semi ? semi : s + strlen(s), *colon;
-            char *q;
-            ScriptStep *st = &script[script_len];
-            st->first = strtoul(s, &q, 10);
-            st->last = *q == '-' ? strtoul(q + 1, &q, 10) : st->first;
-            colon = memchr(s, ':', (size_t)(end - s));
-            if (colon) {
-                st->keys = parse_keys(colon + 1, end);
-                script_len++;
-            }
-            s = semi ? semi + 1 : end;
-        }
+    if ((env = getenv("KHR_INPUT")) && *env) {
+        if (*env == '@')
+            load_script_file(env + 1);
+        else
+            parse_script(env);
     }
 }
 
@@ -177,7 +234,8 @@ void khr_display_vblank(void)
     host_keys = headless ? 0 : khr_host_poll();
     keys = host_keys;
     for (i = 0; i < script_len; i++)
-        if (frame_no >= script[i].first && frame_no <= script[i].last)
+        if (frame_no >= script[i].first && frame_no <= script[i].last &&
+            (!script[i].period || (frame_no - script[i].first) % script[i].period < script[i].hold))
             keys |= script[i].keys;
     *(volatile uint16_t *)(khr_hw_io + 0x130) = (uint16_t)(~keys & 0x3ff);
     *(volatile uint16_t *)KHR_HW(0x027fffa8u) =
