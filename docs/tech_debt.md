@@ -24,9 +24,18 @@ Shortcuts taken and things left open, newest first.
     `docs/port/vita.md` found none). The port's own copies of game structs are not rewritten: the
     OSAlarm one had a plain u64 (fixed, with a static assertion); write such copies with `khr_u64_a4`.
   - Vita stacks: no MMU guard, so an overrun is detected after the fact (red zones, guard, checks at
-    each switch and VBlank); the pool's design is not yet run on the device.
+    each switch and VBlank); runs on the device since 2026-12-21.
   - Vita bring-up aids left in: `KHR_WATCHDOG` (default on, 30 s), the system-call probe before the
-    game; `host/vita/compat/` stubs `backtrace` and `dladdr` (diagnostics print nothing there).
+    game, the staged start-up (`stage.txt`), the sceIo crumbs (a synced write per start-up step),
+    `KHR_SHADER_CHECK`; `host/vita/compat/` stubs `backtrace` and `dladdr` (diagnostics print nothing).
+  - Vita: why the earlier builds took the whole system down was not proven; the explicit vitaGL budget
+    stopped it (`docs/port/vita.md`, Memory). The budget's sizes are guesses with plenty of room.
+  - Vita: the 2D is composed in software at ~100-115 ms per frame (6.5 fps at the title); GPU
+    composition is needed for 60 fps. The real-clock boot stayed white in one run (fast clock fine).
+  - Vita: the 3D fragment shader avoids branches on uniforms because of a SceShaccCg internal error;
+    keep new shaders branch-free on the Vita or check them with `KHR_SHADER_CHECK=file` first. The
+    `v_depth` scalar varying costs p-buffer space (compiler warning).
+  - Vita: the memory report's image size is wrong (`__executable_start` is not relocated).
   - x86 now builds with SSE arithmetic (`-msse2 -mfpmath=sse`): x86 frames differ from earlier builds
     by a few 3D pixels, and the Stat Matrix dial is drawn at its right angle (the patch above).
     Against main's build (bae137f), this branch's x86 build gives the same saves and the same frames

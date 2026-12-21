@@ -150,8 +150,11 @@ then ask the user what to start.
   `awakening.txt` gives the x86 build's frames after fixes (the port's OSAlarm layout, the Newton
   solver's float calls, five more bit-31 tests, 64-bit division by zero, an x86-only unsequenced
   argument, x86 now on SSE); `islands.txt` parts in Tidus's battle (frame 34,166, open). Context stacks are checked (red zones, guard,
-  `khr_host_fatal`) and the Vita's pool comes from the runtime thread's real bounds; the next device
-  run is described at the end of `docs/port/vita.md`.
+  `khr_host_fatal`) and the Vita's pool comes from the runtime thread's real bounds. On the device (2026-12-21): the Vita no longer
+  goes down (vitaGL now gets an explicit memory budget instead of nearly all memory); staged runs
+  (`stage.txt`, sceIo crumbs, `tools/vita_probe/`) pass and the game reaches the title screen
+  (fast clock: frames match Linux) at 6.5 fps, 2D software composition ~115 ms of ~154 ms per frame;
+  the 3D fragment shader is branch-free for the Vita's shader compiler; GPU 2D composition is next.
 - Next: find Dewey and Louie in the Alleyway (trigger `ev_vo3` at (-5, 5, -10), on a raised platform east
   of the walkway); send the decomp fixes in `docs/tech_debt.md` to the fork (the EU InitResultsScene as a
   US unit, the MTX_Transpose43To33 name among them).
