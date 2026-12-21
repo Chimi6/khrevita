@@ -35,7 +35,8 @@ void khr_trace_script(void *vm, const unsigned char *cmd, void *handler, int has
  * func_ov001_0206dc4c reads it: the actor slot + 0xbc) in world units, and the camera's view
  * direction on the ground (g_cameraManager_020c34e0's vector +0x14 minus +0x20, the two
  * GetParticleDriftDirection subtracts, normalised): UP walks along (dx, dz), RIGHT along (-dz, dx).
- * KHR_TRACE_ACTORS=1 adds the actor registry's slots (people, blocks, objects) as
+ * KHR_TRACE_ACTORS=1 adds PLR <player slot> <its position> (host addresses, for KHR_WATCH) and
+ * the actor registry's slots (people, blocks, objects) as
  *     ACT <index> <x> <y> <z> <host address of the position, for KHR_WATCH>
  * (func_02036240's node, position at +0xa8; slots are not cleared when an object goes). Meant
  * for writing input scripts: where a walk took Sora, where the people stand. */
@@ -66,9 +67,32 @@ void khr_trace_player(void)
             fprintf(stderr, " up %+.2f %+.2f", fx / n, fz / n);
     }
     fputc('\n', stderr);
+    {
+        /* KHR_PROBE_FLOOR=<frame>: at that frame, the floor height under a grid of points round
+         * the player (QueryStageFloor_020983a0: a ray 14 units down from y + 13), as
+         *     FLR <x> <z> <floor y>     (y -1 where the ray finds nothing)
+         * for working out a room's levels when writing a walk. */
+        static long probe = -2;
+        if (probe == -2) {
+            const char *env = getenv("KHR_PROBE_FLOOR");
+            probe = env ? atol(env) : -1;
+        }
+        if (probe >= 0 && khr_frame_number() >= (unsigned long)probe) {
+            extern int QueryStageFloor_020983a0(int *position, int *floorPoint);
+            int px = pos[0] >> 12, pz = pos[2] >> 12, x, z;
+            probe = -1;
+            for (z = pz - 70; z <= pz + 10; z++)
+                for (x = px - 16; x <= px + 20; x++) {
+                    int p[3] = {x << 12, pos[1] + (13 << 12), z << 12}, f[3] = {0, 0, 0};
+                    int ok = QueryStageFloor_020983a0(p, f);
+                    fprintf(stderr, "FLR %d %d %.1f\n", x, z, ok ? f[1] / 4096.0 : -1.0);
+                }
+        }
+    }
     extern unsigned char *g_stageManager_020a0508;
     if (!getenv("KHR_TRACE_ACTORS"))
         return;
+    fprintf(stderr, "PLR %p %p\n", (const void *)slot, (const void *)(slot + 0xbc));
     {
         /* the field's scene objects (func_ov001_0207f08c's list): type (def + 0x7d; 2 is a
          * portal, IsPointNearPortal_02064e2c) and position (+0x40) */

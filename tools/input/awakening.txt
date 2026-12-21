@@ -54,3 +54,19 @@
 31100-32000/40  A
 32300-34700/40  A           # Destiny Islands (title card ~31,800): Sora's lines with the voice, then the field
 #                           #   (~34,800): "Go talk to everybody!"
+#
+# Screenshot checkpoints for tools/playtest.py (docs/port/playtest.md); the game ignores them.
+# shot 21200 First battle: command deck
+# shot 26500 Main menu tutorial
+# shot 26700 Main menu: Stat Matrix selected
+# shot 27100 Stat Matrix: tutorial
+# shot 27600 Level Up chip installed (LV 2)
+# shot 28200 Save point appears
+# shot 28800 Save points tutorial
+# shot 29500 Save menu on the save point
+# shot 30260 Save: create new data in slot 1
+# shot 31150 The door: Hold out the Keyblade
+# shot 31500 The door opens
+# shot 31900 Destiny Islands title card
+# shot 33500 Destiny Islands: Sora
+# shot 34800 Destiny Islands: the map tutorial

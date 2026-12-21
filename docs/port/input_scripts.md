@@ -51,7 +51,8 @@ Only frame ranges and keys: no game data.
 | `awakening.txt` | `first_battle.txt`, then the main menu (START), the Stat Matrix and its tutorials, the Level Up chip installed (LV 2), back to the field, the save point (from where the battle leaves Sora, (1.2, 1.4)), a save in slot 1 (~30,260: the save file is written), the door opened with the Keyblade, the Destiny Islands title card (~31,800), Sora's lines and the Destiny Islands field (~34,800) |
 | `continue_awakening.txt` | with a copy of the save `awakening.txt` writes as `KHR_SAVE`: CONTINUE, slot 1, Yes, the save point (~2,350), the door, Destiny Islands (~3,600) and its field (~6,500): the same place |
 | `islands.txt` | with a copy of the same save: `continue_awakening.txt`, then Destiny Islands: Selphie's five bug blox smashed, Wakka's event, the pier and stone blocks to the special block ("Obtained HP +2", ~10,800), the HP +2 chip installed in the Stat Matrix (~13,400, "Learned Scan."), Wakka again ("Track down Tidus!", ~14,950); the shack's deck (the stranger, ~15,750), the portal in its wall (~18,300), the system sector's two floors (floor 2 by spawn group, level by level, ending in a corner) and rewards (~18,500-30,000), the bridge to the paopu islet, Tidus and his battle (~32,600-35,890), the Secret Place (~38,590: the stranger, the keyhole), the Darkside (~45,600-80,000, attacking and jumping), Traverse Town's First District (~89,300), the walk to the Second District (~90,560) and a save there in slot 1 (~92,260) |
-| `traverse.txt` | with a copy of the save `islands.txt` writes: CONTINUE at the Second District's save point, north to Huey (~3,700), the Shadows and the Large Body waves (~4,100-10,280), "Head to the alleyway!", the door on the plaza's west wall (~12,364) and the Alleyway to the far end of its top corridor (~16,200, "Find Dewey and Louie!") |
+| `traverse.txt` | with a copy of the save `islands.txt` writes: CONTINUE at the Second District's save point, north to Huey (~3,700), the Shadows and the Large Body waves (~4,100-10,280), "Head to the alleyway!", the door on the plaza's west wall (~12,364), the Alleyway ("Find Dewey and Louie!") and a save at its save point in slot 1 (~13,540) |
+| `traverse2.txt` | with a copy of the save `traverse.txt` writes: CONTINUE at the Alleyway's save point, north up the walkway's east side ("I'm right here!"), a bug blox and the ledge (trigger `ev_vo3`, "Hey, over here!", ~3,068), the raised walkway, Dewey's event, "Go after Dewey!" (~4,550) and back down to the walkway (~4,950); no fights |
 | `field_walk.txt` | the same to the field, then Sora walks DOWN, LEFT, RIGHT and UP round the Station of Awakening's platform (frames 9,000-9,600), avoiding the centre, whose event starts the story (`first_battle.txt`) |
 
 Regression check (the field's HUD on the bottom screen at frame 14,900):
@@ -108,13 +109,20 @@ Addresses are those of one build: the static arenas move when the link's layout 
 Sora's world position and the ground direction UP walks (the camera's view; RIGHT walks along
 `(-dz, dx)`). The camera can turn as Sora moves, so a long walk is best written in short legs, each
 checked with a run: that is how `awakening.txt`'s walk to the save point and `islands.txt` were made.
-`KHR_TRACE_ACTORS=1` adds `ACT <index> <x> <y> <z> <address>` for the actor registry's slots (people,
+`KHR_TRACE_ACTORS=1` adds `PLR <slot> <position>` (the player's actor slot and position, host addresses for
+`KHR_WATCH`: watching the position's y found the ladder code), `ACT <index> <x> <y> <z> <address>` for the actor registry's slots (people,
 blox, objects; a slot keeps its last position when its object goes; the address is for `KHR_WATCH`),
 `OBJ <index> type <t> <x> <y> <z>` for the field's scene objects (type 2 is a portal; the system
 sector's terminals are type 1), `STG <id> <x> <y> <z> <link word>` for the stage actors (enemies; a
 nonzero link word marks the live ones) and `SPW <index> state <s> ... at <x> <y> <z> r <spawn>/<reset>`
 for the stage's enemy spawn groups: a group spawns when Sora comes within its radius of its point
 (state 7: done). That is how the system sector's last Shadows were found (a group up on the third level).
+
+`KHR_PROBE_FLOOR=<frame>` (with `KHR_TRACE_PLAYER`) prints once, at the first traced frame from that one,
+`FLR <x> <z> <y>` for a grid round the player (x -16..+20, z -70..+10, whole units): the floor height the game's
+`QueryStageFloor_020983a0` finds under each point (a ray 14 units down from the player's y + 13; -1 for none).
+A text map of it shows a room's levels, ledges and stacked blox: that is how the Alleyway's raised walkway
+and the ledge of trigger `ev_vo3` were found.
 
 ## Event triggers: `KHR_TRACE_TRIGGERS` (debugging)
 

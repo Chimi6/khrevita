@@ -8,3 +8,11 @@
 9150-9299       LEFT        # along the edge
 9300-9449       RIGHT       # back the other way
 9450-9599       UP          # up the right-hand side (the centre starts an event: see first_battle.txt)
+#
+# Screenshot checkpoints for tools/playtest.py (docs/port/playtest.md); the game ignores them.
+# shot 8700 Station of Awakening: standing on the platform
+# shot 9075 Walking DOWN to the platform's edge
+# shot 9225 Walking LEFT along the edge
+# shot 9375 Walking RIGHT back
+# shot 9525 Walking UP the right-hand side
+# shot 9650 At the far side, radar at the top

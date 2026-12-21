@@ -3,6 +3,34 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-21: the Alleyway to Dewey (branch traverse2, decomp us-abi 8e842b87d)
+
+Run: the chain to `traverse.txt`, which now saves at the Alleyway's save point (~13,540), then with a copy
+of that save `KHR_INPUT=@tools/input/traverse2.txt`.
+
+**No new stops.** Furthest point: Dewey found on the Alleyway's raised walkway, his event, "Go after
+Dewey!" (~4,550) and the walk back down (~4,950). Two layouts (`build/linux`, `build/linux-a`) give the
+same pictures at all 98 play-test shots.
+
+What the route needed (game behaviour, not port faults):
+- The Alleyway has a save point (scene object 0, type 2, at (-2.0, 1.1, 28.0)) by its south wall, so the
+  Alleyway's scripts start from a save there (`traverse.txt` ends with it).
+- Trigger `ev_vo3` (02:06 box at (-5, 5, -10), half-extents (2.5, 1.5, 5)) is a ledge at y 4 on the walkway's
+  east side (x -7..-6, z -17..-5), next to a raised walkway at y 5 (x -5..-3, z -31..25) where Dewey stands.
+  Sora jumps 2 units, so the way up is a one-high bug blox at (-8.8, -9.1) (top 2.5), the ledge, then the
+  raised walkway. `traverse.txt` used to smash those blox with its A presses; `traverse2.txt` walks the
+  walkway's east side without attacking. The levels came from the new `KHR_PROBE_FLOOR` (the game's
+  `QueryStageFloor_020983a0` over a grid, `docs/port/input_scripts.md`).
+- Bug blox stacks fall a block when the bottom one is smashed (the five-high stack by the save point).
+- The ladder at the top corridor's east end (9, -36.2) stops at y 8.2: `UpdateWallSlide_020cba24` (the
+  ladder state) climbs only while `IsForwardPathBlocked_020c847c`'s raised probe hits a mesh of kind 7
+  ("ladder") or nothing, and above y 8.2 it hits a plain wall (no named mesh). Jumping off returns to the
+  ground. Taken as the stage's data (checked by a temporary print in the probe, not kept).
+- After "Go after Dewey!" no new range trigger is armed in the Alleyway (`dewey2` fires at once); the event
+  shows Dewey at a large dark double door beside cyan windows and a green statue. Walking into the
+  "Second District" door on the east wall (-5.6, 1, 14.2) and the barred gate at the walkway's north end
+  does not change room. Next: find that door (another exit, or an Examine).
+
 ## 2026-12-20: Traverse Town to the Alleyway (branch traverse, decomp us-abi 8e842b87d)
 
 Run: `awakening.txt` with a blank save, `islands.txt` with a copy of its save (now on to the Second
