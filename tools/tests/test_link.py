@@ -231,6 +231,34 @@ def test_thumb_binding_named_for_the_wrong_overlay_goes_to_the_thumb_function():
     assert res.aliases["func_ov000_02100000"] == "Thumb_02100000"
 
 
+def test_pointers_in_a_data_stub_get_host_addresses_and_a_split_stub_is_merged():
+    # ov001 data with no data unit (a stub filled from the ROM) holding two
+    # pointers: one to an arm9 function, one past a bogus DS symbol at 0x02100086
+    # that splits the table mid-word; both stubs become one, the second an alias
+    mods = modules()
+    ov1 = mods["ov001"]
+    ov1.spans.append(("data", 0x02100080, 0x02100100))
+    ov1.symbols[0x02100080] = DsdSymbol("data_ov001_02100080", "data", 0x02100080, 6)
+    ov1.symbols[0x02100086] = DsdSymbol("data_ov001_02100086", "data", 0x02100086, 0xa)
+    ov1.relocs[0x02100080] = (0x02000040, "main")
+    ov1.relocs[0x02100084] = (0x02000000, "main")
+    units = {"a.c": c_unit("a.c", "arm9", "func_02000000", "First_02000000", 0x02000000),
+             "b.c": c_unit("b.c", "arm9", "func_02000040", "Second_02000040", 0x02000040),
+             "u.c": c_unit("u.c", "ov001", "func_ov001_02100000", "User_02100000", 0x02100000,
+                           {"gTable": 0x02100080, "gSplit": 0x02100086})}
+    objs = {"a.c": obj(["First_02000000"]), "b.c": obj(["Second_02000040"]),
+            "u.c": obj(["User_02100000"], ["gTable", "gSplit"])}
+    res = link.resolve(mods, units, objs, set())
+    assert "data_ov001_02100086" not in res.stubs
+    assert res.aliases["data_ov001_02100086"] == "data_ov001_02100080 + 0x6"
+    assert res.stubs["data_ov001_02100080"].size == 0x10
+    assert res.stub_relocs == [("data_ov001_02100080", 0, "Second_02000040"),
+                               ("data_ov001_02100080", 4, "First_02000000")]
+    text = link.stubs_c(res)
+    assert '{"ov001", 0x02100080u, 16u, data_ov001_02100080},' in text
+    assert '{"ov001", data_ov001_02100080, 4u, (const char *)(const void *)First_02000000},' in text
+
+
 def shared_menu_modules():
     # two menu hosts (ov002, ov003) hold a routine at 0x02100000; ov004, a
     # sub-screen above both, calls it; ov005 lies over ov004 itself
