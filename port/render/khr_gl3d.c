@@ -428,6 +428,144 @@ static void add_vertex(GlVertex *o, const KhrG3dVertex *v, float alpha)
     o->t = v->t;
 }
 
+/* Polygons of four or more vertices whose colours or texture coordinates are not one plane over the
+ * screen (a texture mapped onto a trapezoid, a quad whose vertex colours do not fit a plane): the DS
+ * interpolates along the left and right edges, then across each pixel row (both perspective-correct),
+ * which a fan of triangles does not do; the system sectors' walls showed their texture shifted by up
+ * to 20 texels. Such a polygon is cut into bands between its vertices' rows, and each band into rows
+ * of at most BAND_ROWS pixels, with the cut vertices interpolated along the edges as the DS does: a
+ * band's left and right edges are then single edges, and the fan's remaining error (bilinear against
+ * linear across a band) shrinks with the band's height. Planar polygons (most) stay one fan. */
+#define BAND_ROWS 2.0f
+#define MAX_BAND_VERTS 4096 /* per polygon, beyond which it is drawn as a fan */
+
+static int affine(const KhrG3dVertex *v, int n)
+{
+    /* every attribute over w, and 1/w, on the plane through the first three vertices (screen x, y) */
+    const float x1 = v[1].x - v[0].x, y1 = v[1].y - v[0].y, x2 = v[2].x - v[0].x, y2 = v[2].y - v[0].y;
+    const float det = x1 * y2 - x2 * y1;
+    int k, j;
+    if (det == 0.0f)
+        return 0;
+    for (j = 0; j < 7; j++) {
+        float q[3], tol;
+        for (k = 0; k < 3; k++) {
+            const KhrG3dVertex *p = &v[k];
+            const float iw = 1.0f / p->w;
+            q[k] = j == 0 ? iw : (j == 1 ? p->s : j == 2 ? p->t : j == 3 ? p->r : j == 4 ? p->g : j == 5 ? p->b : p->a) * iw;
+        }
+        {
+            const float a = ((q[1] - q[0]) * y2 - (q[2] - q[0]) * y1) / det;
+            const float b = ((q[2] - q[0]) * x1 - (q[1] - q[0]) * x2) / det;
+            for (k = 3; k < n; k++) {
+                const KhrG3dVertex *p = &v[k];
+                const float iw = 1.0f / p->w;
+                const float val = (j == 0 ? 1.0f : (j == 1 ? p->s : j == 2 ? p->t : j == 3 ? p->r : j == 4 ? p->g
+                                                                                   : j == 5 ? p->b : p->a)) * iw;
+                const float plane = q[0] + a * (p->x - v[0].x) + b * (p->y - v[0].y);
+                /* a 16th of a texel (s, t) or of a colour step, at this vertex's w */
+                tol = (j == 0 ? 1e-4f * iw : (j <= 2 ? 1.0f : j <= 5 ? 1.0f / 16.0f : 1.0f / 512.0f) * iw);
+                if (val - plane > tol || plane - val > tol)
+                    return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+/* The point of edge a-b at row y, interpolated as the DS does: 1/w and attributes over w linearly
+ * in screen y, z linearly. */
+static void edge_at(const KhrG3dVertex *a, const KhrG3dVertex *b, float y, KhrG3dVertex *o)
+{
+    const float f = b->y == a->y ? 0.0f : (y - a->y) / (b->y - a->y);
+    const float ia = 1.0f / a->w, ib = 1.0f / b->w;
+    const float iw = ia + (ib - ia) * f, w = 1.0f / iw;
+#define PC(m) ((a->m * ia + (b->m * ib - a->m * ia) * f) * w)
+    o->x = a->x + (b->x - a->x) * f;
+    o->y = y;
+    o->z = a->z + (b->z - a->z) * f;
+    o->w = w;
+    o->r = PC(r);
+    o->g = PC(g);
+    o->b = PC(b);
+    o->s = PC(s);
+    o->t = PC(t);
+    o->a = PC(a);
+#undef PC
+}
+
+/* The polygon's left and right ends at row y (a convex polygon spans y). */
+static void section(const KhrG3dVertex *v, int n, float y, KhrG3dVertex *l, KhrG3dVertex *r)
+{
+    int k, found = 0;
+    for (k = 0; k < n; k++) {
+        const KhrG3dVertex *a = &v[k], *b = &v[(k + 1) % n];
+        const float lo = a->y < b->y ? a->y : b->y, hi = a->y < b->y ? b->y : a->y;
+        KhrG3dVertex p;
+        if (y < lo || y > hi)
+            continue;
+        if (lo == hi)
+            p = *a;
+        else
+            edge_at(a, b, y, &p);
+        if (!found || p.x < l->x)
+            *l = p;
+        if (!found || p.x > r->x)
+            *r = p;
+        if (lo == hi) {
+            if (b->x < l->x)
+                *l = *b;
+            if (b->x > r->x)
+                *r = *b;
+        }
+        found = 1;
+    }
+}
+
+static int float_less(const void *a, const void *b)
+{
+    const float x = *(const float *)a, y = *(const float *)b;
+    return x < y ? -1 : x > y;
+}
+
+/* The rows to cut at: every vertex's, and steps of BAND_ROWS between them. */
+static int band_rows(const KhrG3dVertex *v, int n, float *ys, int max)
+{
+    float vy[16];
+    int m = 0, k, c = 0;
+    for (k = 0; k < n && k < 16; k++)
+        vy[m++] = v[k].y;
+    qsort(vy, (size_t)m, sizeof(float), float_less);
+    for (k = 0; k < m; k++) {
+        if (c > 0 && vy[k] == ys[c - 1])
+            continue;
+        if (c > 0) {
+            const float from = ys[c - 1];
+            const int steps = (int)((vy[k] - from) / BAND_ROWS);
+            int s;
+            for (s = 1; s <= steps && c < max - 1; s++)
+                if (from + BAND_ROWS * (float)s < vy[k])
+                    ys[c++] = from + BAND_ROWS * (float)s;
+        }
+        if (c < max)
+            ys[c++] = vy[k];
+    }
+    return c;
+}
+
+static float band_ys[MAX_BAND_VERTS / 6 + 2];
+
+/* Vertices a polygon needs drawn in bands (0: draw it as a fan). */
+static int band_count(const KhrG3dVertex *v, int n, int *rows)
+{
+    int c;
+    if (n < 4 || affine(v, n))
+        return 0;
+    c = band_rows(v, n, band_ys, (int)(sizeof band_ys / sizeof band_ys[0]));
+    *rows = c;
+    return c < 2 || (c - 1) * 6 > MAX_BAND_VERTS ? 0 : (c - 1) * 6;
+}
+
 static const uint8_t *cur_io; /* the rendering registers of the list being drawn */
 
 static void draw_batch(const Batch *b, const KhrVramPages *vram, uint32_t disp3dcnt)
@@ -565,12 +703,14 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
         const unsigned alpha = (p->attr >> 16) & 31;
         const int wire = alpha == 0;
         const int textured = textures_on && ((p->tex >> 26) & 7) != 0;
-        const int need = wire ? 2 * p->count : 3 * (p->count - 2);
+        int rows = 0, banded, need;
         Batch *b;
         if (p->flags & KHR_G3D_BEYOND_DS)
             continue; /* the DS's RAM would not have held it */
         if (p->count < 3 && !wire)
             continue; /* lines and dots: not drawn (approximated) */
+        banded = wire ? 0 : band_count(v, p->count, &rows);
+        need = wire ? 2 * p->count : banded ? banded : 3 * (p->count - 2);
         if (need <= 0 || !reserve(nv + need))
             continue;
         b = nb > 0 ? &batches[nb - 1] : NULL;
@@ -592,6 +732,20 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
             for (k = 0; k < p->count; k++) {
                 add_vertex(&verts[nv++], &v[k], 31.0f);
                 add_vertex(&verts[nv++], &v[(k + 1) % p->count], 31.0f);
+            }
+        } else if (banded) {
+            KhrG3dVertex l0, r0, l1, r1;
+            section(v, p->count, band_ys[0], &l0, &r0);
+            for (k = 1; k < rows; k++) {
+                section(v, p->count, band_ys[k], &l1, &r1);
+                add_vertex(&verts[nv++], &l0, (float)alpha);
+                add_vertex(&verts[nv++], &r0, (float)alpha);
+                add_vertex(&verts[nv++], &r1, (float)alpha);
+                add_vertex(&verts[nv++], &l0, (float)alpha);
+                add_vertex(&verts[nv++], &r1, (float)alpha);
+                add_vertex(&verts[nv++], &l1, (float)alpha);
+                l0 = l1;
+                r0 = r1;
             }
         } else {
             for (k = 1; k + 1 < p->count; k++) {
