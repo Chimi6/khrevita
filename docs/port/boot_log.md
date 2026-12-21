@@ -3,6 +3,52 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-21: the stair lane's backdoor and the slider blox (branch traverse8, decomp us-abi 8e842b87d)
+
+Run: the chain to `traverse7.txt`, then with a copy of its save `KHR_INPUT=@tools/input/traverse8.txt` (no save yet; ends on the
+sector's floor 2 at ~13,000).
+
+**The way onto the stair lane.** After `pop_dbg2` ("Find the backdoor!") glitch blocks stand against the plaza's west wall by its
+alcove (x -14..-12, z 0: tops 2 and 3, `KHR_PROBE_FLOOR`); jumping west up them (B every 40 frames while holding west) clears the
+wall's top (3.6) and drops into the alcove (y 2), which opens onto the stair lane; the portal is examined from (-19.3, 3, -13.7).
+The collision mesh (new `KHR_DUMP_MESH`, drawn by `tools/meshmap.py`) shows the lane bounded by the district's west wall (x -20.1)
+and the plaza wall (x -17.1..-16.1); the earlier jump at z -2 was against the wall's full height.
+
+**Stop 96: slider blox fell through every floor.** Floor 1 of the portal's sector ("SLIDER BLOX: you can move the blue blox ...")
+had three slider blox (field objects of mode 9) sinking 0.1 a frame from their first frame, through blox and the mesh, forever
+(y -100 by 10,000), so the room could not be climbed. A write watch on one's y named `MoveFieldObjectWithCollision_020a34fc`
+(ov016); its sweep (`SweepWorldCollision_020364a0` -> `func_020351cc`) found nothing. The collision query reads the mover's
+sweep delta and swept box from the shape it is handed (+0x20, +0x2c: `SweepActorMove_02097dc8` declares them as `SweptShape`);
+the decomp keeps them in separate locals, where mwcc's stack layout happens to place them and GCC does not, so the sweep tested an
+uninitialised box. Patched to one struct (`port/patches/ov016/`; listed for upstream). Mode 9 objects are the only callers here;
+the saves of `awakening.txt` to `traverse7.txt` are byte-identical with the patch.
+
+**Floor 1** (one room, "ENEMIES 0/1"; the bug Soldier is spawn group 0 on the y 12 platform of grey blox, which rests on a 2x2
+pillar of grey blox; spawn group 1 is Shadows on the floor): break the column of bug blox (field mode 0) under the first slider,
+push it (one cell a hit, in the direction Sora faces) west and south against a blox column of top 4.5, jump onto it and ledge-grab
+the column, walk onto the y 5 level, push the second slider east until it stops by a grey column (top 9.5) and north beside it,
+ledge-grab the column (+3 from the slider), jump onto the next (11) and the pillar (12), cross the third slider onto the platform.
+The Soldier falls with attacks in place; "Link established!" turns the room blue and the terminal on the floor under the platform
+becomes the link ("Exit this floor?", ~12,380). Sora reaches LV 2 here.
+
+**Floor 2** (pair blox: a blue and a green star blox that move together; ENEMIES 0/3) is a big room of levels 0-14. The three bug
+Soldiers are spawn group 0 on the y 14 top by the link (-4.5, 14, 1.5) (found by teleporting to each group: groups 1-4 hold
+ordinary Soldiers). A reachability search over the probed levels (jumps up to 2, walls from the mesh) reaches levels 0-7.5 from
+the start (floor 0 -> the east y 2 pocket -> under the y 12 slab's west edge -> the south y 4 level -> the west y 6 level and its
+blox ridge, top 7.5) but not the north-west y 6/8/10/12 side: a wall of grey blox (top 12, x -18..-12 at z 7.5..9) separates them,
+and the ladder (mesh entry `ladder`, face (-12.2, 9.1, 7.6) facing -x) is behind its east end. One wall column (-15.8, 8.2) rests
+on the green pair blox (17) whose blue partner (18) stands at (-15.8, 6, 12.8); hitting 18 from the north moved it to z 14.2 and
+left 17 in place. Not solved yet.
+
+New debug aids (`docs/port/input_scripts.md`): `KHR_DUMP_MESH` (every collision face), `tools/meshmap.py` (the faces from above,
+with `--act` for the actor slots), `KHR_PROBE_Y` with several start heights and `KHR_PROBE_STEP` (fine grids) drawn by
+`tools/levelmap.py`, `KHR_TELEPORT` (put Sora somewhere; a stuck position if inside a solid) and `KHR_FREECAM` (look from
+anywhere: a port patch in `camera_commit_projection_0202a814`). Runs that use the last two are not play-throughs.
+
+**The Avatar Sector**: not reached; the code that fills stage 0x1a's level/floor count/layout was not met on this branch.
+
+Two layouts (`build/linux`, `build/linux-a`) give the same pictures at all 265 play-test shots and the same saves.
+
 ## 2026-12-21: the second backdoor's sector, Cid and the Second District's glitch (branch traverse7, decomp us-abi 8e842b87d)
 
 Run: the chain to `traverse6.txt`, then with a copy of its save `KHR_INPUT=@tools/input/traverse7.txt` (now saves in the First

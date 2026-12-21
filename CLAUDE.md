@@ -213,8 +213,16 @@ then ask the user what to start.
   Widescreen / Original 4:3 / Stretch, the bottom screen box on/off, layout auto/locked, quit) kept in
   `settings.txt`; the box fades with a blanked lower screen; the play tests' one-screen views are 4:3, and
   `tools/playtest.py --wide` adds widescreen ones. Polygons inside the view skip clipping (play tests ~35 % faster).
-- Next: the new backdoor portal at (-20.0, 4.0, -13.5) in the Second District (on the stair lane west of the plaza's west wall:
-  find the way onto it), its sector, then Louie and the rest of Traverse Town. Send the decomp fixes in `docs/tech_debt.md` to the
+- The stair lane's backdoor and the slider blox (branch `traverse8`, `docs/port/boot_log.md` stop 96): slider blox fell through
+  every floor (`MoveFieldObjectWithCollision_020a34fc` kept the sweep's delta and swept box in locals that the collision query
+  reads from the shape; mwcc's stack layout hid it): patched, listed for upstream. `traverse8.txt` now climbs the glitch blocks by
+  the plaza's west wall onto the stair lane, enters the portal and clears its sector's floor 1 (sliders pushed into steps, the bug
+  Soldier, the link) to floor 2's start (~13,000; no save). New debug aids: `KHR_DUMP_MESH` with `tools/meshmap.py`, multi-height
+  and fine floor probes with `tools/levelmap.py`, `KHR_TELEPORT`, `KHR_FREECAM` (`docs/port/input_scripts.md`). 265 play-test
+  shots, the same in two layouts.
+- Next: floor 2 of the stair lane's sector (pair blox; the bug Soldiers and the link on the y 14 top; the north-west half is
+  walled off by grey blox, one column of which rides on a green pair blox: boot log traverse8), its floor 3, then Louie and the
+  rest of Traverse Town. Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name
   among them). The Avatar Sector: find the code that fills the session's level/floorCount/layoutIndex/variant for stage 0x1a.
   Also: real sound, overlay `.sinit`. Vita: 60 fps in fields (the 2D composition's GPU cost first, then the 3D's vertex CPU and

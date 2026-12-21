@@ -58,7 +58,7 @@ Only frame ranges and keys: no game data.
 | `traverse5.txt` | with a copy of the save `traverse4.txt` writes: CONTINUE at the First District's save point, up to the terrace's door (the backdoor, a strange portal, ~3,070), its system sector: floor 1 (Shadows, two bounce blox to the top and its bug baddie, the terminal, ~3,650-6,340), floor 2 (Shadows and a Soldier, the ghost blox staircases timed to their cycle, the top's bug baddie, the terminal, ~6,600-9,290), floor 3 (~9,700-15,720: the south staircase of blox, a high jump, the ghost blox column to the y 12 level, the y 9 platform of blox and two groups on the y 12 level), the terminal, the rewards (redeemed for EXP), the First District ("Search the Third District for Louie!", ~18,000) and a save at its save point in slot 1 (~19,470) |
 | `traverse6.txt` | with a copy of the save `traverse5.txt` writes: CONTINUE at the First District's save point, gate01 to the Second District (glitch blocks), over the walkway's west railing to the plaza, gate03 to the Third District (~5,100), trigger `go_ev600` ("Louie! Are you there?", "Defeat the Heartless!"), the first wave (Soldiers, attacking in place, ~6,300-9,900), the second wave (the Large Body and Red Nocturnes, circling while attacking, ~9,900-12,900), the stranger ("Follow the stranger!"), gate07 to the Second District ("There he is!"), the First District ("Find the backdoor!", ~14,880) and a save at its save point in slot 1 (~15,340) |
 | `traverse7.txt` | with a copy of the save `traverse6.txt` writes: CONTINUE at the First District's save point, south to the strange portal at the plaza's north end (~2,850), Examine and Yes (~3,140), its system sector (stage 6, a board of four rooms; "Defeat all the bug baddies in the room!", "ENEMIES 0/3"): room 1's Shadows (~4,000-5,700) and its y 3 level's bug Large Body (~6,090-9,460, jumping and attacking while circling with rolls; "1/3"), gate01 to room 2 (group 2 by the entrance, ~10,040-10,760), its west door to room 3 (~11,500), the Shadows at its north door (~12,440), the ladder to its y 5 level and the last two bug baddies (~13,660, "3/3", "Terminal open!"), back through room 2 (a jump and a ledge grab onto the entrance platform) to room 1's terminal (~15,540), the rewards (redeemed for EXP), the First District ("Go see Cid!", ~17,250) and a save at its save point in slot 1 (~17,870) |
-| `traverse8.txt` | with a copy of the save `traverse7.txt` writes: CONTINUE, Cid at his counter (~2,660-4,160, "Find Louie!"), the terrace's gate01 to the Second District (~4,815, trigger `pop_dbg1`: glitch blocks), the walkway over its bug blox, south over the glitch blocks to trigger `pop_dbg2` ("Is somebody...", "Find the backdoor!", ~7,600) and west to the plaza's west wall (~8,000); the new portal (-20.0, 4.0, -13.5) is on the stair lane beyond that wall. Not finished: no save |
+| `traverse8.txt` | with a copy of the save `traverse7.txt` writes: CONTINUE, Cid at his counter (~2,660-4,160, "Find Louie!"), the terrace's gate01 to the Second District (~4,815, trigger `pop_dbg1`: glitch blocks), the walkway over its bug blox, south over the glitch blocks to trigger `pop_dbg2` ("Is somebody...", "Find the backdoor!", ~7,600), up the glitch blocks by the plaza's west wall into its alcove and the stair lane, the strange portal (-20.0, 4.0, -13.5) (~8,700), its sector's floor 1 (slider blox: a bug blox column broken, two sliders pushed into steps, ledge grabs to the y 12 platform, the bug Soldier, the link, ~8,900-12,380) and floor 2's start (pair blox, ~12,500-13,000). Not finished: floor 2's climb, no save |
 | `field_walk.txt` | the same to the field, then Sora walks DOWN, LEFT, RIGHT and UP round the Station of Awakening's platform (frames 9,000-9,600), avoiding the centre, whose event starts the story (`first_battle.txt`) |
 
 Regression check (the field's HUD on the bottom screen at frame 14,900):
@@ -133,6 +133,25 @@ and the ledge of trigger `ev_vo3` were found. `KHR_PROBE_BOX=x0,x1,z0,z1` sets t
 more than 14 units below the player: the First District's ground seen from its upper terrace, a system sector's top
 floor seen from the bottom). `KHR_PROBE_REPEAT=1` probes again at every traced frame (`KHR_TRACE_PLAYER=N`); the
 line's last field is the frame. That is how the ghost blox's timing was read (each shows for 180 of 360 frames).
+
+Several start heights in one run: `KHR_PROBE_Y=1,3,5,...` (one grid each) and `KHR_PROBE_STEP=0.5` (a half-unit grid);
+the lines then end with their start height. `python3 tools/levelmap.py <log> <out.png>` draws each cell's top level (and, small,
+the lower ones a start inside a solid found), with the mesh's walls when the same run has `KHR_DUMP_MESH`. The mesh has no
+ceilings: a level "under" another is the inside of a solid, not a tunnel. That is how floor 2 of the stair lane's sector was
+mapped (boot log, traverse8).
+
+## Collision mesh, teleport and free camera (debugging)
+
+- `KHR_DUMP_MESH=<frame>` (with `KHR_TRACE_ACTORS`): once, every face of the stage collision mesh as
+  `MFC <kind> <entry ids> n <normal> v <vertices>`. `python3 tools/meshmap.py <log> <out.png> [x0 x1 z0 z1] [--mark x,z]
+  [--act FRAME]` draws them from above (floors filled by height, walls as lines; `--act` adds the actor slots as squares).
+- `KHR_TELEPORT=<frame>:<x>,<y>,<z>` puts Sora there at that traced frame (`KHR_TRACE_PLAYER` must be on). Inside a solid he
+  is stuck; on a floor he can walk, and the camera follows: a way to look round a place not reached yet.
+- `KHR_FREECAM=<x>,<y>,<z>,<tx>,<ty>,<tz>` with `KHR_FREECAM_FROM=<frame>`: the camera looks from the first point at the
+  second from that frame on (a port patch in `camera_commit_projection_0202a814`). Set it only after the frames you care
+  about: the game's view tests follow the camera, so a run with it from boot plays differently.
+
+Runs with a teleport or a free camera are not play-throughs; the scripts never use them.
 
 ## Doors: the `MSH` and `FCE` lines of `KHR_TRACE_ACTORS`
 

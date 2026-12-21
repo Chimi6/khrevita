@@ -2,6 +2,17 @@
 
 Shortcuts taken and things left open, newest first.
 
+- The stair lane's backdoor and its sector's first floor (branch traverse8, decomp us-abi 8e842b87d, `docs/port/boot_log.md`
+  stop 96):
+  - Decomp fix to send to the fork and upstream: `MoveFieldObjectWithCollision_020a34fc` (ov016) keeps the sweep's delta and
+    swept box in locals (`sweepDelta`, `swept`) apart from the 0x20-byte `CollisionShape`, but `SweepWorldCollision_020364a0`
+    reads them from the shape (+0x20 delta, +0x2c box), as `SweepActorMove_02097dc8`'s `SweptShape` has them. mwcc's stack
+    layout puts the locals right after the shape, so the ROM matches; any other compiler sweeps garbage. The C should use one
+    struct (port patch `ov016/MoveFieldObjectWithCollision_020a34fc`). Worth a search for other units that build a box or
+    sphere shape and a swept box in separate locals.
+  - Port debt: `camera_commit_projection_0202a814` carries a debug hook (`KHR_FREECAM`) as a port patch; it costs one call
+    a frame when unset.
+
 - The Third District and the new backdoor (branch traverse6, decomp us-abi 8e842b87d, `docs/port/boot_log.md` stop 95):
   - Decomp fixes to send to the fork and upstream:
     - Bogus relocations in ov034's stage table (`data_ov034_020bf970`, StageEntry 0x28 bytes, typed as a 2-byte string
