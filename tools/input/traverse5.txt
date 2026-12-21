@@ -1,9 +1,10 @@
 # The backdoor from the save that traverse4.txt writes (slot 1, the First District's save point (-8.0, 0.1, 0.5),
 # "Find the backdoor!"): up to the terrace's door (a strange portal, scene object type 3 at (0.0, 7.4, -18.7)),
 # its system sector: floor 1 (bounce blox, a bug baddie on top), floor 2 (ghost blox staircases, a bug baddie on
-# top), and floor 3 ("0/9", rings at y 6, a platform at y 9 and a level at y 12 with the terminal) as far as its
-# third spawn group (~11,900, "3/9"). Not finished: no save at its end yet. Run with KHR_SAVE naming a copy of the
-# save. Positions are KHR_TRACE_PLAYER's (x, y, z). Format: docs/port/input_scripts.md.
+# top), and floor 3 ("0/9", rings at y 6, a platform of blox at y 9 and a level at y 12 with the terminal: six spawn
+# groups, ~9,700-15,720), the rewards (EXP), back in the First District ("Search the Third District for Louie!",
+# ~18,000) and a save at its save point in slot 1 (~19,470). Run with KHR_SAVE naming a copy of the save. Positions
+# are KHR_TRACE_PLAYER's (x, y, z). Format: docs/port/input_scripts.md.
 1700-1705       A           # title screen: CONTINUE
 2000-2003       A           # slot 1 ("Traverse Town: First District")
 2100-2103       LEFT        #   Yes
@@ -81,6 +82,60 @@
 11545-11590     UP
 11600-11630     RIGHT
 11640-11910/12*4 A          # Shadows (spawn group at (13.5, 6, 9)) (~11,900): "3/9"
+11960-12060     DOWN        # (UP walks -z) south against the ring's edge (14.3, 6.0, 11.4)
+12070-12188     LEFT        # west to x 3.0
+12200-12228     DOWN        # south to (3.0, 6.0, 13.7), beside the south staircase of blox (x 0.8, z 14-17)
+12240-12260     LEFT        # up its first blox (top 7.5)
+12240-12252     B
+12290-12310     DOWN        # the second (top 9)
+12290-12302     B
+12340-12356     DOWN        # the third (top 10.5) (1.2, 10.5, 17.0)
+12340-12352     B
+12400-12470     RIGHT       # east, a high jump over the gap onto the blox at x 5.2 (top 13.5)
+12412-12426     B
+12500-12580     RIGHT       # up onto the y 15 row (z 17.2) and east along it to (10.4, 15.0, 17.0)
+12504-12516     B
+13200-13208     RIGHT       # the ghost blox column north (x 11.2, top 15; solid 240 of 480 frames, from ~13,210):
+13215-13400     UP          #   jump the gap at z 16, climb the blox stack at z 11 (top 16.5), on to z 6.0, where
+13216-13228     B           #   the column vanishes (~13,450) and drops Sora onto the y 12 level (10.7, 12.0, 6.0)
+13260-13272     B
+13510-13592     UP          # north (-z) to z -1.4
+13600-13640     LEFT        # west, down onto the y 9 platform of blox (7.0, 9.0, -1.5)
+13710-14345/12*4 A          # Shadows (spawn group at (6, 9, -2.2)), attacking in place (~14,360); a few more
+#                           #   presses and the last combo carries Sora off the platform's west edge
+14400-14460     RIGHT       # east to (6.6, 9.0, -2.1)
+14470-14530     UP          # north, a jump and a ledge grab up to the y 12 level (6.5, 12.0, -6.7)
+14495-14510     B
+14600-14650     UP          # north to z -11
+14660-15100/12*4 A          # Shadows (spawn group at (7.5, 12, -14)) (~15,060)
+15140-15200     LEFT        # west
+15210-15740/12*4 A          # Shadows (spawn group at (-4.5, 12, -13.5)) (~15,720): "Terminal open!" (9/9)
+15800-15946     RIGHT       # east to (9.9, 12.0, -11.3)
+15956-16040     UP          # north to the terminal (9.9, 12.0, -19.2)
+16060-16120/30  A           # Examine: "Exit this floor?"
+16210-16213     UP          #   Yes
+16230-16233     A
+16650-16714/15*4 DOWN       # the REWARDS screen (678 SP): down to "Redeem for 68 EXP"
+16750-16753     A
+16830-16833     LEFT        #   Redeem
+16870-16873     A
+17950-18100/40  A           # the First District: "It worked! The door's back to normal." (control ~18,000 at
+#                           #   (-1.0, 6.4, -34.6), by gate01; "Search the Third District for Louie!")
+18150-18280     DOWN        # south (+z) along the terrace
+18290-18400     RIGHT       # east to the stairs (9.1, 4.8, -21.0)
+18410-18610     DOWN        # down to the plaza (9.1, 2.4, -2.0)
+18660-18675     UP          # round a townsman
+18685-18760     LEFT        # west across the plaza to (2.1, 2.4, -3.1)
+18810-18858     DOWN        # down the steps
+18868-18992     LEFT        # west on the ground to (-7.6, 0.0, 1.4)
+19000-19008     UP          # onto the save point (-7.6, 0.0, 1.1)
+19110-19190/40  A           # Save Menu, Save
+19350-19353     A           #   slot 1: "Overwrite data in Slot 1?"
+19430-19433     LEFT        #   Yes
+19470-19473     A           #   "Save complete." (slot 1: Traverse Town: First District, "Search the Third District
+19730-19733     B           #   for Louie!"); back to the slots,
+19810-19813     B           #   the save menu
+19890-19893     B           #   and the field (~19,950)
 #
 # Screenshot checkpoints for tools/playtest.py (docs/port/playtest.md); the game ignores them.
 # shot 2400 The First District's save point (continued)
@@ -105,3 +160,13 @@
 # shot 11000 Floor 3: the west ring
 # shot 11750 Floor 3: the south ring
 # shot 11950 Floor 3: 3/9
+# shot 12460 Floor 3: the high jump to the south blox
+# shot 13330 Floor 3: the ghost blox column
+# shot 13700 Floor 3: the y 9 platform
+# shot 14900 Floor 3: Shadows on the y 12 level
+# shot 15800 Floor 3: Terminal open!
+# shot 16200 Floor 3: Exit this floor?
+# shot 16740 Rewards
+# shot 17400 The First District: the door's back to normal
+# shot 18600 Search the Third District for Louie!
+# shot 19600 Save complete
