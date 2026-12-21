@@ -5,6 +5,9 @@
  * FS_UnloadOverlay does nothing. The functions below replace the game's
  * (the port's definitions win at link time over the C units of the same name).
  *
+ * InitOverlayFromPair, LoadAndVerifyOverlay and StartOverlay (loads by hand) are
+ * replaced the same way.
+ *
  * Not done yet: an overlay's static initialisers (its .sinit table) are not
  * run, and nothing tracks which overlays share an address range. */
 #include "khr_runtime.h"
@@ -40,4 +43,34 @@ int func_0200bdb8(unsigned int target, unsigned int id)
     if (getenv("KHR_TRACE_OVERLAYS"))
         fprintf(stderr, "khrevita: unload overlay ov%03u\n", id);
     return 1;
+}
+
+/* The two routines that load an overlay's binary by hand from an FSOverlayInfo
+ * (its id is the first word): InitOverlayFromPair (FS_LoadOverlayImage, used by
+ * ov001's panel scene with a file of its own) and LoadAndVerifyOverlay
+ * (FS_LoadOverlayImageAsync's synchronous half). On the DS they read the code
+ * and data to the overlay's DS address and clear its .bss; natively the code is
+ * linked, so they re-initialise the data image as FS_LoadOverlay does. The
+ * file is initialised (closed), as after a completed read. */
+extern void func_0200b394(void *file); /* FS_InitFile */
+
+int InitOverlayFromPair_0200b9b0(unsigned int *overlay_info, void *file)
+{
+    func_0200b394(file);
+    return khr_overlay_load(overlay_info[0]);
+}
+
+int LoadAndVerifyOverlay_0200ba34(unsigned int *overlay_info)
+{
+    return khr_overlay_load(overlay_info[0]);
+}
+
+/* StartOverlay (FS_StartOverlay), the second half of a load by hand: on the DS it
+ * checks the overlay's digest, decompresses it in place, flushes the caches
+ * and runs its .sinit table (DS addresses). Natively the code is linked and
+ * the data image was set up at load; the .sinit table is not run (as for
+ * FS_LoadOverlay). */
+void StartOverlay_0200bb74(void *overlay_info)
+{
+    (void)overlay_info;
 }
