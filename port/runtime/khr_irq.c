@@ -163,15 +163,25 @@ void khr_irq_wait(void)
  * (data_020569cc). The movie scene's loop (MovieScene_Run) spins on it with no
  * other SDK call, waiting for the count to change; natively nothing delivers
  * VBlank or the movie's frame alarm during such a spin, so reading the counter
- * is a delivery point. */
+ * is a delivery point. On the fast clock a run of reads with nothing changed
+ * is a spin, which waits for the next event. The run must be long: code that
+ * only looks at the count reads it several times a frame (the Stat Matrix
+ * about six), and taking each repeat as a spin made every such frame last six
+ * VBlanks. */
+#define SPIN_READS 256
 extern unsigned int data_020569cc[];
 unsigned int func_01ff80d4(void)
 {
-    static unsigned int last;
+    static unsigned int last, same;
     static unsigned long long last_at = ~0ull;
-    /* fast clock: a second read with nothing changed is a spin, which waits */
-    if (fast && last_at == vcycles && data_020569cc[0] == last)
-        advance_to_next_event();
+    if (fast && last_at == vcycles && data_020569cc[0] == last) {
+        if (++same >= SPIN_READS) {
+            same = 0;
+            advance_to_next_event();
+        }
+    } else {
+        same = 0;
+    }
     khr_irq_poll();
     last = data_020569cc[0];
     last_at = vcycles;
