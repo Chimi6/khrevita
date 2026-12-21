@@ -133,3 +133,14 @@ def test_register_address_names_passed_to_calls():
     assert "SetBgOffsetAt(KHR_HW_U(REG_BG2OFS_ADDR), h, v);" in text
     assert "f(MASK, count);" in text
     assert "#define REG_BG2OFS_ADDR 0x04000018\n" in text
+
+
+def test_bitfield_run_followed_by_a_member_gets_a_zero_width_field():
+    text = ("typedef struct { u32 a : 7;\n    u32 b : 1;\n    u8 pad[4];\n} S;\n"
+            "struct T { u16 x : 3; u16 y : 13; };\n"
+            "int f(int c) { return c ? g : 0; }\n")
+    new, count = redirect.rewrite(text)
+    assert "u32 b : 1; u32 : 0;\n    u8 pad[4];" in new
+    assert "u16 y : 13; }" in new          # nothing follows the run
+    assert "c ? g : 0; }" in new           # not a structure body
+    assert count == 1

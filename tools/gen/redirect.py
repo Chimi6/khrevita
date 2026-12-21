@@ -31,6 +31,13 @@ first argument, so the decomp often declares the same routine as
 of a `T f(...)` pops the hidden pointer and the two forms disagree by 4 bytes of
 stack. With the attribute the caller pops it, as for the out-pointer form.
 
+Also (a layout rule): a run of bit-fields followed by an ordinary member gets an
+unnamed zero-width bit-field of the run's type after it (`u32 :0;`). GCC puts a
+`u8`/`u16` member that follows `u32 a : 7; u32 b : 1;` into the bit-fields'
+unused bytes (offset +1); mwcc starts it after the whole container (+4), as the
+ROM's offsets show (the field session's music state at 0x27f8, after the flags at
+0x214). The zero-width field makes GCC do the same.
+
 `KHR_HW` keeps a pointer type (`void *`), so offset arithmetic written as
 `(T *)(BASE + 8)` still works: the literal became `KHR_HW(BASE)` and char
 arithmetic on it matches the integer arithmetic. `mainram` addresses are left
@@ -138,6 +145,34 @@ def aggregate_return_edits(clean: str) -> list[tuple[int, int, str]]:
                 continue
             start = m.start() + len(m.group(0)) - len(m.group(0).lstrip())
             edits.append((start, start, AGGREGATE_ATTR))
+    return edits
+
+
+# a struct or union body's opening brace
+STRUCT_BODY_RE = re.compile(r"\b(?:struct|union)\b[^;{}()]*\{")
+# a bit-field declaration: `u32 flag : 1;`, `unsigned int : 3;`
+BITFIELD_RE = re.compile(
+    r"(?<![\w,(])((?:(?:const|volatile|signed|unsigned)\s+)*[A-Za-z_]\w*"
+    r"(?:\s+(?:int|short|char|long))?)\s+(?:[A-Za-z_]\w*\s*)?:\s*\d+\s*;")
+
+
+def bitfield_container_edits(clean: str) -> list[tuple[int, int, str]]:
+    """Insertions of a zero-width bit-field after each run of bit-fields that an
+    ordinary member follows (see the module docstring)."""
+    edits = []
+    bodies = []
+    for b in STRUCT_BODY_RE.finditer(clean):
+        end = _matching_brace(clean, b.end() - 1)
+        if end > 0:
+            bodies.append((b.end(), end))
+    for m in BITFIELD_RE.finditer(clean):
+        if not any(lo <= m.start() < hi for lo, hi in bodies):
+            continue   # `c ? x : 0;` in code
+        rest = re.match(r"\s*", clean[m.end():])
+        nxt = m.end() + rest.end()
+        if nxt >= len(clean) or clean[nxt] in "}#" or BITFIELD_RE.match(clean, nxt):
+            continue
+        edits.append((m.end(), m.end(), f" {m.group(1)} : 0;"))
     return edits
 
 
@@ -330,6 +365,7 @@ def rewrite(text: str, literal_macros: dict[str, int] | None = None,
             edits.append((m.start(2), m.end(2), f"KHR_HW_U({m.group(2)})"))
     if hooks:   # function code: the aggregate-return rule (see the module docstring)
         edits += aggregate_return_edits(clean)
+    edits += bitfield_container_edits(clean)
     edits = sorted(set(edits))
     if not edits:
         return text, 0
