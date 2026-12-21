@@ -1,0 +1,12 @@
+# register-args: the script context and operands stay in r0/r1 for func_ov021_020b0374 (resolve operand), which the decomp calls with no arguments. Fix candidate for the fork.
+--- a/src/ov021/leaf_research/func_ov021_020b2024.c
++++ b/src/ov021/leaf_research/func_ov021_020b2024.c
+@@ -7,7 +7,7 @@
+ {
+     s32 resolved;
+ 
+-    resolved = func_ov021_020b0374();
++    resolved = func_ov021_020b0374(self, args);
+     func_ov021_020b0374(self, args + 8);
+     func_ov021_020b0374(self, args + 0x10);
+     func_ov021_020b4aa4(self, *(u32 *)(resolved + 4));

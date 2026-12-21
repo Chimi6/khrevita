@@ -1,0 +1,12 @@
+# register-args: the first argument (the group index, named unused) stays in r0 for func_ov001_0207f028, which the decomp calls with no arguments (as func_ov001_0207f038). Fix candidate for the fork.
+--- a/src/ov001/unclassified_helpers/func_ov001_0207f9fc.c
++++ b/src/ov001/unclassified_helpers/func_ov001_0207f9fc.c
+@@ -5,7 +5,7 @@
+ void
+ func_ov001_0207f9fc(u32 unused, u16 field66, u32 field68, u32 field6c)
+ {
+-    int context = func_ov001_0207f028();
++    int context = func_ov001_0207f028(unused);
+     *(u16 *)(context + 0x66) = field66;
+     *(u32 *)(context + 0x68) = field68;
+     *(u32 *)(context + 0x6c) = field6c;

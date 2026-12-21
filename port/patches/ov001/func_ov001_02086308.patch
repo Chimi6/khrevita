@@ -1,0 +1,12 @@
+# register-args: both arguments stay in r0/r1 for func_ov001_0208635c (the owner's table entry for kind), which the decomp calls with no arguments. Fix candidate for the fork.
+--- a/src/ov001/reviewed_helpers/func_ov001_02086308.c
++++ b/src/ov001/reviewed_helpers/func_ov001_02086308.c
+@@ -8,7 +8,7 @@
+   unsigned int *request;
+   void *work;
+ 
+-  request = (unsigned int *)func_ov001_0208635c();
++  request = (unsigned int *)func_ov001_0208635c(owner, kind);
+   if (*(unsigned short *)(request + 0xc) != 0) {
+     return (unsigned int *)0x0;
+   }
