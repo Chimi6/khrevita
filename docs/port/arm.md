@@ -1,0 +1,113 @@
+# armhf Linux under qemu-user (ARM checks without the Vita)
+
+The same port built for 32-bit ARM Linux (armhf) with the Vita build's ARM flags, its context switch
+and stack pool, its division wraps and, by default, its addresses (bit 31 set), run headless under
+`qemu-arm` on the PC. ARM-only bugs in the game's code (layout, alignment, calling convention, division,
+address bits) show up as a crash or as frames that differ from the x86 build's. Branch `vita-spike`.
+
+## Use
+
+    tools/arm.sh image            # once: localhost/khrevita-armhf (Debian trixie, ~1.3 GB): arm-linux-gnueabihf
+                                  # GCC 14, armhf SDL2 / GLES2 / EGL (multiarch), qemu-user 10, gdb-multiarch
+    tools/arm.sh build            # build/arm/khrevita (+ g3d_test, context_arm_test)
+    tools/arm.sh test             # context_arm_test and g3d_test under qemu-arm
+    tools/arm.sh run <rom> ...    # build/arm/khrevita under qemu-arm; KHR_* variables are passed in
+    tools/arm.sh sh <cmd...>      # any command in the container (cross binutils, gdb-multiarch, qemu-arm)
+
+Headless runs as on x86 (`docs/port/input_scripts.md`): the fast clock makes frame N the same picture
+on both, so dumps compare byte for byte. Use `KHR_RENDER3D=soft` on both sides (the armhf image has
+Mesa's llvmpipe and the offscreen EGL path works under qemu too, but the software rasteriser is the
+reference). Speed: about 600 frames/s under qemu (awakening.txt's 34,800 frames in ~60 s; x86 ~6 s).
+
+    KHR_RENDER3D=soft KHR_HEADLESS=1 KHR_SAVE=build/run/a.sav KHR_INPUT=@tools/input/awakening.txt \
+        KHR_DUMP_DIR=build/run/arm KHR_DUMP_FRAME=34800 tools/arm.sh run <rom>
+
+`image` uses `podman run` + `podman commit` (under `podman build` apt-get stopped without a message,
+exit 100) and drops the Debian base tag afterwards (its layers stay in the image).
+
+## Build
+
+`tools/arm/armhf.cmake` (toolchain file) sets the cross compilers, `qemu-arm` as the emulator and the
+armhf pkg-config directory. `CMakeLists.txt` sets `KHR_ARM` for both ARM builds and `KHR_ARM_LINUX` here:
+
+| | x86 Linux | armhf Linux | Vita |
+|---|---|---|---|
+| Game flags | `-m32 -msse2 -mfpmath=sse` | `-fno-short-enums -fpcc-struct-return -march=armv7-a+simd -mfpu=neon -mfloat-abi=hard -mthumb -mtune=cortex-a9` (the Vita GCC's defaults) | `-fno-short-enums -fpcc-struct-return` |
+| Contexts | ucontext, mmap'd stacks | `host/arm/context_arm.c` + `context_switch.S` on a 24 MiB pool (`host/arm/linux_arm.c`) | the same, pool from the runtime thread's stack |
+| Division | SIGFPE fix-up (`host/linux/div_fixup.c`) | `--wrap` of `__aeabi_{i,ui}div{,mod}` and `__aeabi_{,u}ldivmod` (`host/arm/div_ds.c`, `ldiv_ds.S`) | the same |
+| Addresses | image 0x08048000 | `KHR_ARM_HIGH=ON` (default): image at 0x81000000, pool at 0x90000000, `KHR_HOST_HIGH_POINTERS`; `OFF`: image at 0x08100000, pool at 0x40000000 | image at 0x81000000+, everything above 0x80000000 |
+
+The link tool reads armhf `libc.so.6`, `libm.so.6`, SDL2 and libgcc as host libraries.
+`-DKHR_ARM_HIGH=OFF` in another build directory gives the low-address build: comparing the two tells
+an address-bit problem from any other ARM problem (that is how the shared-record bug below was found).
+
+Switches added for ARM work: `KHR_TRACE_DIV0=1` (each division by zero's caller, once),
+`KHR_STACK_REPORT=1` (the context stacks' use at exit). The crash handler prints pc, lr and the
+stack's return addresses on ARM too. `KHR_WATCH` (perf watchpoints) does not work under qemu; gdb:
+`qemu-arm -g 1234 ...` and `gdb-multiarch` in the image (breakpoints work; qemu-user has no
+watchpoints).
+
+## Results (2026-12-21)
+
+`awakening.txt` (34,800 frames) and `islands.txt` from its save run to the end under qemu with the
+fixes below; the saves are byte-identical to the x86 build's. Frames dumped every 2,000 (awakening)
+and 3,000 (islands) all match the x86 build except one: a 2D text-window cursor's animation frame at
+34,767-34,800 (below, open).
+
+Found and fixed, in the order they appeared (each a commit on this branch):
+
+1. **Crash at ~12,000, a jump to 0x2 in `NewtonSolveFloat_0204c0e0`** (Sora's collision against a rim:
+   `SweepSphereAgainstRim` -> `SolveQuartic` -> `SolveMonicCubic` -> `NthRootFloat`). Float calling
+   convention: `NthRootFloat` passes `(float guess, int n, float value, callbacks)`, the solver declares
+   `(float, float, float, ...)` and calls its callbacks as float functions, and the two callbacks are
+   written on the DS's soft-float words (`u32` arguments, no return value: the result is left in r0).
+   On the DS every float is a core-register word, so they agree. ARM hard-float passes floats in VFP
+   registers: the callback pointer arrived as n = 3. On x86 the arguments agree (all on the stack) but
+   float returns come in st(0), which the callbacks never set (NaN). Patches make the three units agree
+   (float arguments and returns, int n; the soft-float helpers kept for the arithmetic). A scan of every
+   declaration against its definition over the 61 units that use float or double found no other float
+   mismatch (calls through pointers are not covered by it).
+2. **The movie, then everything, a few frames late from frame 1,831 on.** The port's `struct OSAlarm`
+   (`runtime/khr_alarm.c`) has `OSTick fire` after three words: mwcc and i386 put it at +0x0c, the ARM
+   EABI at +0x10, so the port read the wrong words as the due tick, the alarm fired at once, the SDK
+   re-armed it, ~8,750 times a frame (17,505 `OS_GetTick` reads a frame against ~300 on x86): every
+   OS alarm (the movie's frame timer) ran on the wrong schedule. On the Vita too. `khr_u64_a4` and a
+   static assertion. The game's own structs were already right (the redirect pass); this was the port's
+   only copy of a game struct with a 64-bit member.
+3. **Sora's animation out of phase from 7,163 on** (positions equal; the low-address build had no such
+   difference). Bit 31: the shared-record cache (`AcquireSharedRecord_0202c764`,
+   `RetainOrInitializeSharedRecord_0202c80c`, `FindSharedRecordSlot_0202c6cc`) and ov027's file load
+   requests (`QueueFileLoadRequest_020ba114`, `DestroyFileLoadRequest_020ba1e0`) test bit 31 to tell a
+   packed id from a name. With Vita addresses a name pointer was stored as an id, so a name never
+   matched its record and resources were loaded again into other heap blocks (the arena layout parted
+   at 7,147). On the Vita too. The five tests now call `khr_is_file_id`, which takes a word as a name
+   only when it points into host memory at a whole NUL-terminated printable string (was: one printable
+   byte). The decomp's remaining `& 0x80000000` and `>> 31` tests were reviewed: flags, signs and
+   packed-id builders, none on a pointer.
+4. **The Stat Matrix's dial drawn sheared at 45 degrees on x86** (frames from 26,932): in
+   `DrawRotatedImageQuad_020cdbc0` the sine index is assigned inside one argument and read in the next
+   (`f(&rot, t[v = a >> 4], t[(0x400 - v) & 0xfff])`). GCC on x86 evaluated the cosine first, with `v`
+   unset (it used 0: cos 1.0 for every angle); ARM, like mwcc, went left to right. An x86 bug found by
+   the comparison. `-Wsequence-point` over all game units reports no other real case (the rest are
+   `NNS_G2D_UNPACK_OFFSET_PTR`'s harmless double store).
+5. **One-pixel differences in 3D frames** (and the fast clock's double arithmetic): x87 extended
+   precision. The x86 build now uses SSE (`-msse2 -mfpmath=sse`), whose single and double results are
+   the IEEE ones the DS's soft-float and the ARM VFP give; the OS tick and the sound alarms are kept in
+   integer bus cycles (`khr_bus_cycles`), not seconds in a double.
+6. **64-bit division by zero**: libgcc's `__aeabi_ldivmod`/`__aeabi_uldivmod` give a saturated
+   quotient; mwcc's `_ll_div`/`_ll_udiv` give the dividend back (quotient and remainder). Wrapped
+   (`host/arm/ldiv_ds.S`). None happened in these runs (`KHR_TRACE_DIV0`: only 32-bit divisions by zero,
+   in the field HUD's gauges and the menu cycle, handled the same on both).
+
+Checked and not a problem: uninitialised locals (a `-ftrivial-auto-var-init=zero` pair of builds gave
+the same differences), the OS tick count per frame (equal on both once the alarm was fixed),
+`char` signedness (`-fsigned-char`), enum size, bit-fields and struct returns (the Vita's earlier DWARF
+comparison), unaligned `ldrd`/`ldm` (qemu enforces their alignment; none faulted).
+
+Open: from frame 34,767 (the Destiny Islands arrival's dialogue) the text window's "next" key cursor
+shows another animation frame (BG3 map entries 0x0fe0/0x10e0 against 0x0be0/0x0ce0, DMA'd from a
+game buffer; 70 pixels). The tick reads per frame are equal; the low-address build shows it too, so it
+is not an address bit. Not found yet.
+
+Stack use measured under qemu (`KHR_STACK_REPORT`): 8 context stacks, 5,184 KiB of the 24 MiB pool,
+the deepest at about 9 KiB of its 1 MiB.

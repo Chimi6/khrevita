@@ -137,7 +137,13 @@ then ask the user what to start.
   64-bit members 4-aligned by the redirect pass, `-fno-short-enums`, `-fpcc-struct-return`; the
   struct layout matches Linux (DWARF, 13,386 types); bit 31 file-id tests patched
   (`khr_is_file_id`); link aliases kept section-relative. On the device it reaches the game's
-  `OS_Init`/`CARD_Init`; no frame shown or measured yet (`KHR_PROF`).
+  `OS_Init`/`CARD_Init`; no frame shown or measured yet (`KHR_PROF`). armhf Linux under qemu-user
+  (`tools/arm.sh`, `docs/port/arm.md`): the Vita's flags, context switch and addresses on the PC;
+  `awakening.txt` and `islands.txt` give the x86 build's saves and frames after fixes (the port's
+  OSAlarm layout, the Newton solver's float calls, five more bit-31 tests, 64-bit division by zero, an
+  x86-only unsequenced argument, x86 now on SSE). Context stacks are checked (red zones, guard,
+  `khr_host_fatal`) and the Vita's pool comes from the runtime thread's real bounds; the next device
+  run is described at the end of `docs/port/vita.md`.
 - Next: find Dewey and Louie in the Alleyway (trigger `ev_vo3` at (-5, 5, -10), on a raised platform east
   of the walkway); send the decomp fixes in `docs/tech_debt.md` to the fork (the EU InitResultsScene as a
   US unit, the MTX_Transpose43To33 name among them).

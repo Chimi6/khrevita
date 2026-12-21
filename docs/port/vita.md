@@ -21,12 +21,12 @@ CMake: the same `CMakeLists.txt`, with `VITA` (set by VitaSDK's toolchain file) 
 | | Linux | Vita |
 |---|---|---|
 | Game flags | `-m32 ... -fno-pie` | `-fno-short-enums -fpcc-struct-return ...` (below) |
-| Host | `host/sdl2`, `host/linux` | `host/vita`: `main.c`, `video.c`, `context_arm.c` + `context_switch.S`, `stub_vita.c`, `div_ds.c`, `compat/` (empty `execinfo.h`, `dlfcn.h`) |
+| Host | `host/sdl2`, `host/linux` | `host/vita`: `main.c`, `video.c`, `stub_vita.c`, `compat/` (empty `execinfo.h`, `dlfcn.h`); `host/arm` (shared with the armhf build, `docs/port/arm.md`): `context_arm.c` + `context_switch.S`, `div_ds.c`, `ldiv_ds.S` |
 | Host libraries for the link tool | `libc.so.6`, `libm.so.6`, SDL2 | `libc.a`, `libm.a`, `libvitaGL.a`, `libmathneon.a`, `libvitashark.a`, `libgcc.a` (static archives: `elf32.library_symbols`) |
 | Output | `khrevita` | `khrevita` (ELF) -> `eboot.bin` (unsafe) -> `khrevita.vpk`, title id `KHRV00001`, `ATTRIBUTE2=12` (extended memory) |
 
-Link options: `--wrap` for `__aeabi_idiv`, `__aeabi_uidiv`, `__aeabi_idivmod`, `__aeabi_uidivmod`
-(the DS's division by zero, `host/vita/div_ds.c`), `--no-enum-size-warning`, `__sce_headroom=0x10000`
+Link options: `--wrap` for `__aeabi_idiv`, `__aeabi_uidiv`, `__aeabi_idivmod`, `__aeabi_uidivmod`,
+`__aeabi_ldivmod`, `__aeabi_uldivmod` (the DS's division by zero, `host/arm/div_ds.c`, `ldiv_ds.S`), `--no-enum-size-warning`, `__sce_headroom=0x10000`
 (vita-elf-create needs room after the text segment: without it, "Cannot allocate ... SCE data at
 end of segment 0; segment 1 overlaps" and a crash).
 
@@ -43,9 +43,9 @@ The owner's Vita runs vitacompanion: FTP on 1337, commands on 1338. `tools/vita_
 `promote` of a title that is already installed fails (0x80101114): updates replace `eboot.bin` in
 `ux0:app/KHRV00001/` directly. Files on the Vita: `ux0:data/khrevita/` holds `rom.nds` (the
 owner's dump), `recoded.sav`, `log.txt` (stderr) and an optional `env.txt` (`KEY=VALUE` lines set
-as environment variables at start: the runtime's `KHR_*` switches; `KHR_WATCHDOG=<s>` makes a
-thread fault on purpose when no frame was shown for that long, so the core dump shows where the
-game hangs). Nothing else on the Vita is touched (`ur0:tai/config.txt`, plugins, other apps).
+as environment variables at start: the runtime's `KHR_*` switches; `KHR_WATCHDOG=<s>` (default 30, 0
+off) ends the app when no frame was shown for that long, with `KHR_WATCHDOG_CORE=1` by a fault on
+purpose, so the core dump shows where the game hangs). Nothing else on the Vita is touched (`ur0:tai/config.txt`, plugins, other apps).
 
 Crash dumps: the system writes `ux0:data/psp2core-*.psp2dmp` (gzip of an ELF core with notes
 `THREAD_INFO`, `THREAD_REG_INFO`, memory segments). No parser is in the image; a 40-line Python
@@ -81,7 +81,12 @@ offsets and bit-field positions identical; the only differences are the port's o
   never pops anyway.)
 - **Division**: GCC calls libgcc's `__aeabi_*div*` (no divide instruction on the Cortex-A9), which
   return 0 for a zero divisor; the DS returns the dividend. Wrapped at link time
-  (`host/vita/div_ds.c`). 64-bit division (`__aeabi_ldivmod`) is not wrapped.
+  (`host/arm/div_ds.c`); the 64-bit routines too (`ldiv_ds.S`: mwcc gives the dividend back).
+- **Found later with the armhf build under qemu** (`docs/port/arm.md`), all affecting the Vita: the
+  port's own `struct OSAlarm` had a plain u64 (+0x10 on ARM, +0x0c in the game: every OS alarm fired
+  at once and re-armed thousands of times a frame); a float calling-convention mismatch in the Newton
+  solver (`NthRootFloat`: a jump to 0x2 in Sora's rim collision); five more bit-31 tests (the shared
+  records and ov027's file loads) that stored name pointers as ids. Fixed on this branch.
 - **Linker aliases**: `name = image + offset;` outside SECTIONS made an absolute symbol, which
   vita-elf-create does not relocate; the executable is loaded at another base (0x81016000-0x8107b000
   seen, not 0x81000000), so every such alias pointed 0x16000-0x7a000 bytes off (first symptom: a
@@ -92,22 +97,45 @@ offsets and bit-field positions identical; the only differences are the port's o
 **Bit 31 of addresses.** All Vita user memory is at 0x81000000 and up (the executable from
 0x81000000, the heap and thread stacks 0x81xxxxxx-0x9xxxxxxx), so every host pointer has bit 31
 set. On the DS bit 31 tells a packed file id from a file name pointer (`FileLoader_LoadAlloc` and
-three other file routines). Those four tests are patched (`port/patches/arm9/*: file-id-test`) to
-call `khr_is_file_id` (`runtime/khr_fileid.c`): on Linux bit 31 as before; on the Vita a word with
-bit 31 set that points into memory the host owns (the executable's text/rodata and data/bss, the
-contexts' stacks: `khr_host_owns`) and at a printable character is a name. A packed id whose value
-falls in that memory and points at a printable byte would be misread: possible, not seen; a fuller
-answer is to check the id against the container table. 28 other `& 0x80000000` tests in the game's
-C were not reviewed (most are flags and registers). Packed ids themselves are rebuilt relative to
+three other file routines). Those four tests, and five more found under qemu (the shared records and ov027's
+file load requests), are patched (`port/patches/*: file-id-test`) to call `khr_is_file_id`
+(`runtime/khr_fileid.c`): on Linux bit 31 as before; on the Vita a word with bit 31 set that points
+into memory the host owns (the executable's text/rodata and data/bss, the contexts' stacks:
+`khr_host_owns`) and at a whole NUL-terminated printable string is a name. A packed id that points at
+such a string would be misread: possible, not seen; a fuller answer is to check the id against the
+container table. The game's other `& 0x80000000` and `>> 31` tests were reviewed under qemu: flags,
+signs and id builders, none on a pointer. Packed ids themselves are rebuilt relative to
 the main arena (`khr_fileid_container`), which does not depend on the host address.
 
-**Threads.** No ucontext on the Vita: `host/vita/context_arm.c` implements `khr_context.h` with a
-small ARMv7 switch (`context_switch.S`: push r4-r11, lr and d8-d15, swap sp, pop). Its stacks must
-be inside the calling Vita thread's own stack: with stacks from the heap the first system call on
-one (`fseek` -> `fstat` in the first card read) faults in the kernel library. So the runtime runs
-on a thread of its own with a 26 MiB stack, 24 MiB of which (`alloca` in a frame that never
-returns) is the pool the contexts' stacks are carved from (bump allocation, freed stacks reused by
-size).
+**Threads and stacks.** No ucontext on the Vita: `host/arm/context_arm.c` implements `khr_context.h`
+with a small ARMv7 switch (`context_switch.S`: push r4-r11, lr and d8-d15, swap sp, pop). Its stacks
+must be inside the calling Vita thread's own stack: with stacks from the heap the first system call
+on one (`fseek` -> `fstat` in the first card read) faulted in the kernel library. The last device
+run carved them from a 40 MiB `alloca` on the main thread, whose stack is far smaller unless the
+kernel honours a size setting: it wrote past the main thread's stack, and the Vita went off the
+network. The design now (built, tested under qemu, not yet run on the device):
+
+- Everything runs on a runtime thread made with a 25 MiB stack (`RUNTIME_STACK`); `main` checks with
+  `sceKernelGetThreadInfo` that the kernel gave that size, else logs and exits.
+- The pool is taken last, just before the game starts, from that thread's real bounds
+  (`sceKernelGetThreadInfo`: base and size) and its current sp: from the base to 64 KiB below sp. No
+  `alloca`, no assumed size; if the bounds do not hold sp, or less than 16 MiB is left, it logs and
+  exits. The runtime thread's frame never returns while the game runs.
+- `context_arm.c` (shared with the armhf build and tested there: `tools/arm.sh test`): a 64 KiB guard
+  at the bottom of the pool; every stack filled with a pattern when made, its lowest 16 KiB a red zone;
+  every context switch checks the context it leaves (sp inside its stack and above the red zone, the
+  red zone and the guard intact) and the one it enters (saved sp inside its stack); every VBlank checks
+  the running one (`khr_host_context_check`). A stack the pool has no room for, or a failed check,
+  calls `khr_host_fatal`: log and `sceKernelExitProcess`, never a fault, never running on. The Vita
+  has no MMU guard for user stacks, so an overrun is caught after the fact; it stays inside the
+  runtime thread's own stack as long as it goes no further than a red zone plus the stack (or guard)
+  below it.
+- Before the game, a 64 KiB probe context makes one system call (`stat` of `ux0:data/khrevita`) and
+  logs "system call on a context stack: ok"; if the kernel still faults there, the log says where.
+- The watchdog is on by default (30 s without a frame: log and exit; `KHR_WATCHDOG=0` turns it off,
+  `KHR_WATCHDOG_CORE=1` faults for a core dump as before), so a hang never keeps the Vita busy.
+- The memory report (at start, and every 5 s with `KHR_PROF`) includes the stacks' use: count, pool
+  use, deepest use (from the fill). Under qemu: 8 stacks, 5.1 MiB of the pool, the deepest ~9 KiB.
 
 **Other Vita details met.** `freopen(..., stderr)` kept only the first write in the log (now a
 plain `fopen` assigned to `stderr`, unbuffered). `vglInitExtended` returns whether the resolution
@@ -134,19 +162,24 @@ both 2D engines in software, presenting (upload + one quad + `vglSwapBuffers`, n
 the rest ("logic": the game's code and the runtime). **Not measured yet**: no frame was shown
 on the device before it went off the network (below).
 
-## Status (2026-12-20)
+## Status (2026-12-21)
 
-- On the device: the app installs (`KHRV00001`), starts at 444 MHz, brings vitaGL up
-  (`SGX543MP4+ / OpenGL ES 2.0 VitaGL`), fills the module images, opens the ROM and calls the
-  game's `main` on a game context: `OS_Init` runs (PXI, arenas, locks, the protection-region table
-  after the alias fix) into `CARD_Init`, whose first ROM read faulted because the context's stack
-  came from the heap. The fix (the runtime thread and its stack pool) is built but was not run:
-  after a run with an earlier attempt (contexts' stacks carved from a 40 MiB `alloca` on the main
-  thread, whose stack setting may not have been honoured), the Vita dropped off the network and did
-  not come back within 45 minutes (asleep, off or crashed; it needs someone at it).
-- Not reached on the device: the title screen, frame times, memory in play.
-- Next: wake the Vita, run `build/vita/eboot.bin` (`KHR_WATCHDOG=15` in `env.txt`), and read
-  `log.txt` (`khrevita: frame N` heartbeats, `prof` lines every 5 s, memory). Then: the title
-  screen; frame costs at 444 MHz; whether the 3D's read-back (`glReadPixels` per frame) needs the
-  GPU composition planned for milestone 5; an armhf Linux build under qemu-user to shake out ARM
-  issues in the game's code without the device.
+- On the device (last run 2026-12-20): installs, starts at 444 MHz, vitaGL up, the game's `OS_Init`
+  into `CARD_Init`, whose first ROM read faulted on a heap stack; a later run with the main-thread
+  `alloca` pool left the Vita off the network (Threads and stacks). Not reached yet: the title
+  screen, frame times, memory in play.
+- Since then, without the device: rebased on main; the armhf build under qemu (`docs/port/arm.md`)
+  runs `awakening.txt` and `islands.txt` with the x86 build's saves and frames (one 2D cursor frame
+  open), after fixes that all apply to the Vita (the OS alarm layout, the Newton solver's float calls,
+  five bit-31 tests, 64-bit division by zero); the stack design above.
+- Next device run: `python3 tools/vita_deploy.py put build/vita/eboot.bin ux0:app/KHRV00001/eboot.bin`,
+  `launch`, then `log`. Expected in `log.txt`, in order: the clocks, "display up", "placed data in",
+  "runtime thread stack ... sp ...", "context stacks from ... (guard 64 KiB, red zones 16 KiB)",
+  "probing a system call on a context stack", "... ok", the memory report with the stacks' line,
+  "calling the game's main", then `khrevita: frame N` every 600 frames and `prof` lines every 5 s.
+  If it stops: "context stack check failed" or "stopping (fatal runtime error)" names the cause and the
+  app has exited by itself; "watchdog: no frame for 30 s" is a hang (rerun with `KHR_WATCHDOG_CORE=1`
+  in `env.txt` for a core dump); nothing after "probing" means the kernel still faults on a stack
+  inside the thread's own (the next design would be one Vita thread per game thread). Then: the title
+  screen, frame costs at 444 MHz, and whether the 3D's read-back (`glReadPixels` per frame) needs the
+  GPU composition planned for milestone 5.

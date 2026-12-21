@@ -2,20 +2,32 @@
 
 Shortcuts taken and things left open, newest first.
 
-- The Vita spike (branch vita-spike, `docs/port/vita.md`):
-  - (The layout dependence this branch first saw, a run that changed with 4 KiB of padding, was the
-    redirect's table words: boot log stop 89, fixed on main.)
-  - Packed file ids versus names on the Vita: `khr_is_file_id` takes a word with bit 31 set as a
-    name when it points into host-owned memory at a printable byte. An id whose value lands there
-    would be misread. Better: check the decoded container against the open container list. 28 other
-    `& 0x80000000` tests in the game's C are not reviewed.
-  - 64-bit division by zero (`__aeabi_ldivmod`, `__aeabi_uldivmod`) is not given the DS result on
-    the Vita (only the 32-bit routines are wrapped).
+- The Vita spike and the armhf build under qemu (branch vita-spike, `docs/port/vita.md`, `docs/port/arm.md`):
+  - Decomp fixes to send to the fork and upstream (port patches until then):
+    - `src/arm9/math/NewtonSolveFloat_0204c0e0.c`, `PowThenAddFloat_02049e30.c`,
+      `PowDerivativeTimesN_02049e6c.c`: the solver is declared `(float, float, float, ...)` but called
+      with `(float, int n, float, ...)` by `NthRootFloat_0204a03c`, and the callbacks are written on
+      soft-float words (u32 arguments, no return). Only the DS's soft-float ABI makes them agree.
+    - `src/ov075/unclassified_helpers/DrawRotatedImageQuad_020cdbc0.c`: `value` assigned in one argument
+      and read in the next (unsequenced; x86 GCC read it first). Assign it before the call.
+  - The five bit-31 tests patched under qemu (shared records, ov027 file loads) and the four before
+    rely on `khr_is_file_id`'s guess on the Vita (a pointer into host memory at a whole printable
+    string is a name). A packed id pointing at such a string would be misread; checking the decoded
+    container against the open containers would be exact.
+  - Open: a text-window cursor's animation frame differs between x86 and armhf from frame 34,767 of
+    `awakening.txt` (`docs/port/arm.md`); cause not found.
+  - Float/int calling-convention mismatches through function pointers are not covered by the scan
+    that found the Newton solver's (declarations against definitions only).
   - The 64-bit alignment rule rewrites `long long`/`double` in struct bodies by regular expression;
     a macro that expands to `long long` inside a struct would escape it (the DWARF comparison in
-    `docs/port/vita.md` found none).
-  - Vita bring-up aids left in: `KHR_WATCHDOG` faults on purpose; `host/vita/compat/` stubs
-    `backtrace` and `dladdr` (diagnostics print nothing there).
+    `docs/port/vita.md` found none). The port's own copies of game structs are not rewritten: the
+    OSAlarm one had a plain u64 (fixed, with a static assertion); write such copies with `khr_u64_a4`.
+  - Vita stacks: no MMU guard, so an overrun is detected after the fact (red zones, guard, checks at
+    each switch and VBlank); the pool's design is not yet run on the device.
+  - Vita bring-up aids left in: `KHR_WATCHDOG` (default on, 30 s), the system-call probe before the
+    game; `host/vita/compat/` stubs `backtrace` and `dladdr` (diagnostics print nothing there).
+  - x86 now builds with SSE arithmetic (`-msse2 -mfpmath=sse`): x86 frames differ from earlier builds
+    by a few 3D pixels, and the Stat Matrix dial is drawn at its right angle (the patch above).
 
 - Traverse Town (branch traverse, decomp us-abi 8e842b87d, `docs/port/boot_log.md` stop 94):
   - Decomp fixes to send to the fork and upstream:
