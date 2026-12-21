@@ -1,0 +1,12 @@
+# register-args: the first MTX_Identity33 (func_01ff90ec) gets the caller's matrix, left in r0; the decomp calls it with no arguments, so natively the matrix was never set to identity and the rotations were concatenated onto stack garbage (Sora's parts rotated by RotationTweenStep blew up while walking). Fix candidate for the fork.
+--- a/src/ov001/reviewed_helpers/func_ov001_02089584.c
++++ b/src/ov001/reviewed_helpers/func_ov001_02089584.c
+@@ -10,7 +10,7 @@
+ void func_ov001_02089584(void *matrix,int xAngle,int yAngle,int zAngle) {
+   u8 rotation [36];
+ 
+-  func_01ff90ec();
++  func_01ff90ec(matrix);
+   func_01ff90ec(rotation);
+   MTX_RotX33_01ff9220
+             (rotation,(int)*(short *)(&data_0205356c + (xAngle >> 4) * 2),
