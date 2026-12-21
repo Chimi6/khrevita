@@ -3,6 +3,54 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-20: the opening movies and New Game into the field (branch movie-newgame, decomp 2600b3c70)
+
+Run as before. Headless, a new game from the title with the opening movie skipped:
+`KHR_HEADLESS=1 KHR_DUMP_FRAME=2400,6600 KHR_INPUT="1700-1705:A;2200-2205:START" build/linux/khrevita <rom>`
+(add START presses to skip later movies; playback and the field run in real time, so a run
+to the field takes several minutes).
+
+**The movies play, decoded natively.** A on the title loads ov003 and ov022 and plays the
+opening movie (MobiClip "MODSN3", 256x160 on the top screen, with its subtitles): the
+game's own player (the five `.cpp` units now compile with g++) calls the portable frame
+decoder from khdays-decomp (`port/movie/`) where it called the ARM payload, with the
+decoder's coefficient tables read from the ROM's ov022 image (`khr_romfill.c`), and
+`MobiClip_BlitRows` in C. Frames are timed by the movie's OS alarm (timer 1 modelled on
+the host clock, `khr_alarm.c`). START skips a movie as on the DS. Sound is decoded by the
+game, not played.
+
+**New Game.** After the opening movie the game loads ov001 (the field session) and runs
+its script: the Disney Castle scenes are movies (Jiminy's journal, Mickey and Jiminy in
+the study, Sora), played the same way, and the session goes on to switch field mode
+(ov021, ov028, ov016, ov027 loaded: the field manager, the HUD). 3D is drawn by the
+render-3d pipeline merged from main.
+
+**Furthest point / current stop (48):** the field mode switch after the Disney Castle
+movies (the last dumped frame, ~6600, is the movie of Sora asleep). `InitFieldMenu` draws
+the party gauge frames from a menu whose entry lists are empty (counts 0 in
+`CycleMenuEntry`), so the entry it gets is the one before the array; on the DS that read
+is junk but harmless, natively the junk label index faults. The real question is why the
+lists are empty at this point (the new game's starting deck/party records, or a missed
+initialisation earlier in the session); next step is to trace who fills `primaryCount`
+(menu +0xd0).
+
+| # | Stop | Where | Fix |
+|---|---|---|---|
+| 37 | stub `func_ov022_020a91a0` (createMovieStream, a `.cpp` unit) | `OpenMoviePlayback` | compile the ov022 `.cpp` units with g++ |
+| 38 | jump into the decoder payload (zeroed data stub) | `DecodeMovieFrameIntoRing` | portable MobiClip decoder as the payload entry (`getCachedMovieDecoderCode` replaced); tables from the ROM; `MobiClip_BlitRows` in C |
+| 39 | fault 0x04000106 (`(vu16 *)((u32)REG_TM0CNT_H_ADDR + id * 4)`) | `OSi_SetTimer` | macro behind an integer cast redirected; OS alarms on the host clock |
+| 40 | stub `func_ov003_02064c10` (MeasureMovieSubtitleWidth) | subtitles | gap fill from EU |
+| 41 | hang: the movie loop spins on the VBlank counter | `MovieScene_Run` | the counter read (`func_01ff80d4`) is a delivery point |
+| - | **opening movie plays**; START skips it | | |
+| 42 | NULL fault: stage manager read before the call that creates it | `CreateStageManagerTask` | patch (evaluation order) |
+| 43 | NULL object: group index dropped | `func_ov001_0207f038` | patch (register pass-through) |
+| 44 | stack off by 4: `div_t` returned through a callee-popped hidden pointer | `func_02022674` (mktime) | patch (struct return) |
+| 45 | jump into ov004's data: ov001's callback bound to ov004 at the same address | `ScriptVm_ResolveOperand` (from ov022) | link: a module-named or Thumb-address binding goes to that module's function |
+| 46 | stub `func_ov022_020a8ce0` (ov022's MeasureMovieSubtitleWidth) | in-field movie captions | gap fill from EU; patch `func_ov022_020a8ed8` (register pass-through) |
+| - | **field session: Disney Castle movies** | | |
+| 47 | SIGFPE: division by zero (the DS's runtime returns 0) | `RedrawGaugeCells` (HUD) | x86 `div`/`idiv` traps are given the DS result (`div_fixup.c`) |
+| 48 | fault reading a garbage entry: the party/command list is empty (`primaryCount` 0), `(0 + 0 - 1) % 0` gives -1 as the DS runtime does, and `entries[-1]` holds junk that the DS reads harmlessly | `DrawFieldEntryRow` <- `DrawPartyGaugeFrames` <- `InitFieldMenu` (field mode switch, ov001/ov027) | open |
+
 ## 2026-12-20: to the title screen and past it (branch title-screen, decomp 2600b3c70)
 
 Run: `build/linux/khrevita <rom.nds>` opens a 512x768 window with both screens
@@ -53,7 +101,7 @@ Stops on the way, in order (continuing the table below):
 | 34 | fault: packed id 0xfff499d0 (a name on the host stack has bit 31 set) | `PackNamedRecordEntry` (after A) | game stacks below 0x80000000, game main on such a stack |
 | 35 | wait: title state 7 waits for stream 1 to end | `TryEnterPanelState` | sound alarms fire on the host clock |
 | 36 | fault in `Obj_Construct` (descriptor bound to ov002's function at that address) | `UpdateTitleOverlayLoad` | shared-address references bound by symbol kind |
-| 37 | stub `func_ov022_020a91a0` | `OpenMoviePlayback` | open |
+| 37 | stub `func_ov022_020a91a0` | `OpenMoviePlayback` | see the newer section |
 
 With a blank save two waits also needed fixes: each backup request waited a
 VBlank (a halted CPU now wakes at once for a pending IRQ), and the format notice

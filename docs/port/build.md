@@ -28,9 +28,9 @@ All other names resolved unchanged on the image. The SDL2 package is the
 
 As of 2026-12-20 the container has `gcc-c++` and `libstdc++-devel.i686`. For
 `g++ -m32` add `-isystem /usr/include/c++/16/i686-redhat-linux` (otherwise
-`bits/c++config.h` is not found); with it `g++ -m32` builds and runs. The five
-ov022 `.cpp` units are still not compiled (`tools.gen cmake --cxx` and
-`enable_language(CXX)` with that flag are the remaining step).
+`bits/c++config.h` is not found); with it `g++ -m32` builds and runs. The build
+compiles the five ov022 `.cpp` units and the port's movie decoder with it
+(`KHR_CXX_TARGET_INCLUDE` in `CMakeLists.txt`, from the g++ major version).
 
 ## Disk use
 

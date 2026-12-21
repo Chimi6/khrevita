@@ -2,6 +2,38 @@
 
 Shortcuts taken and things left open, newest first.
 
+- Movie and New Game (branch movie-newgame, `docs/port/boot_log.md`):
+  - Decomp fixes to send to the fork (port patches until then):
+    `port/patches/ov001/CreateStageManagerTask_02099ad0.patch` (evaluation order: the
+    global is read before the call that sets it under GCC; mwcc reads it after),
+    `port/patches/ov001/func_ov001_0207f038.patch` and
+    `port/patches/ov022/func_ov022_020a8ed8.patch` (register pass-through: an argument left
+    in r0 for a callee declared `(void)`), `port/patches/arm9/func_02022674.patch` (struct
+    return: FloorDiv's `div_t` called as `void f(int *out, ...)`; on i386 the callee pops the
+    hidden pointer). Each class will turn up again; the struct-return one is i386-only (the
+    Vita's ARM EABI passes the hidden pointer as mwcc does), the other two hit every target.
+  - Gap fills from EU sources (`port/gapfill.json`): `MeasureMovieSubtitleWidth` in ov003 and
+    ov022 (US C units would replace them).
+  - The MobiClip decoder is khdays-decomp's portable reconstruction, checked against Days'
+    payload, not against Re:coded's (the same MobiClip version and state layout; not
+    frame-compared here). The payload (ov022 `data_ov022_020b0ba0`) is filled from the ROM but
+    never run. The deblocking filter (`func_ov022_020b713c`, render mode 1/2) and the audio
+    decoders of kinds 1 and 2 have no C (every Re:coded movie is MODSN3 with kind-3 sound and
+    render mode 0). Movie sound is decoded by the game but not played (no audio output).
+  - Data stubs are filled from the ROM's overlay image when an overlay loads
+    (`khr_romfill.c`); the ARM9 static module's stubs are not (they stay zero).
+  - OS alarms fire at the delivery points (VBlank, halts, IRQ unmask, the frame counter
+    read), so one fires up to a VBlank late; timer 1's count register is not modelled.
+  - Reading the VBlank frame counter (`func_01ff80d4`) polls interrupts; a loop spinning
+    on anything else still never sees them.
+  - x86 `div`/`idiv` traps are fixed up in the SIGFPE handler (`div_fixup.c`, i386 only):
+    a decode per trap, and a division GCC folds into other instructions is not covered.
+  - Link: a binding named `func_ovNNN_...`/`data_ovNNN_...` now goes to that overlay
+    when it has a symbol there, and a Thumb address binds as code; other references to
+    addresses several overlays share still go by relocation hints and symbol kind.
+  - Movie playback runs at the host's real time headless too, so a scripted run through
+    the opening needs START presses to skip each movie.
+
 - 3D (branch render-3d, `docs/port/render.md`):
   - GL ES 2 renderer approximations (the table in `docs/port/render.md`): W-buffer depth linear in
     screen space, depth "equal" as less-or-equal, alpha of blended pixels a + d(1 - a) instead of the
@@ -33,7 +65,7 @@ Shortcuts taken and things left open, newest first.
   - Sound: no audio. Only the driver's alarms run (on the host clock) and command
     lists are marked done; channel and player status in the shared work stay
     as the ARM9 leaves them.
-  - OS tick from the host clock (`khr_tick.c`); OS alarms (timer 1) do not fire.
+  - OS tick from the host clock (`khr_tick.c`); OS alarms: see the movie section.
   - Backup memory: EEPROM/flash in memory, the whole file rewritten after each
     write request; erase requests are refused (the game makes none so far).
   - Packed file ids only for containers in the main arena (`khr_fileid.c`).
@@ -100,9 +132,8 @@ Shortcuts taken and things left open, newest first.
   images; see above).
 - Game units build with `-w`; warnings are visible only by rebuilding a unit
   without it. `-fcommon` merges tentative definitions as mwcc does.
-- The `.cpp` units are still skipped (no `gcc-c++` in the container; no `sudo` to
-  install it): `tools.gen cmake --cxx` compiles them once a C++ compiler exists,
-  and `CMakeLists.txt` would then need `CXX` enabled.
+- The five ov022 `.cpp` units compile with g++ since branch movie-newgame
+  (`-fno-exceptions -fno-rtti`, Fedora's i686 target header directory added by hand).
 - The 15 CodeWarrior-syntax patches (`port/patches/`) are port-side; they could go
   to the fork if mwcc still matches with them.
 - The native flags need `-fpermissive` (or `-Wno-error=int-conversion` and friends):
@@ -110,9 +141,7 @@ Shortcuts taken and things left open, newest first.
   `docs/port/compile_survey.md`.
 - 15 game units use mwcc-only constructs (address of a returned struct, cast as
   lvalue, `static` after `extern`) and need port patches.
-- The build container has no C++ compiler, so the five ov022 movie `.cpp` units are
-  not surveyed. `tools/container.sh` now lists `gcc-c++ libstdc++-devel.i686`, but the
-  existing container was made before that: install them in it (or recreate it) and
-  rerun the survey.
+- The compile survey still skips the five `.cpp` units (it runs gcc only); the
+  build compiles them.
 - The compile survey runs gcc with `TMPDIR` set to its object directory under
   `build/gen/`, because the host's `/tmp` tmpfs filled up mid-survey.

@@ -50,10 +50,19 @@ then ask the user what to start.
   context and presentation; headless: offscreen EGL (surfaceless), else the software
   reference rasteriser (`port/gpu/gpu3d.c`). `KHR_RENDER3D=soft|check`. Tests:
   `build/linux/g3d_test`. The last two lists are kept for 60 fps interpolation.
-- Next: the movie (compile the ov022 `.cpp` units with g++, then the decoder or a
-  skip), then New Game into the first field (where the 3D gets its real test),
-  GPU composition of 2D over a scaled 3D, 60 fps interpolation, real sound, touch,
-  OS alarms, overlay `.sinit`.
+- Movie and New Game (branch `movie-newgame`, `docs/port/boot_log.md` stops 37-48):
+  the five ov022 `.cpp` units compile with g++; MobiClip movies are decoded natively
+  (khdays-decomp's portable decoder, `port/movie/`, tables from the ROM through
+  `khr_romfill.c`, which fills every overlay's data stubs from its ROM image); OS
+  alarms fire on the host clock (`khr_alarm.c`); x86 division by zero gives the DS
+  result (`port/host/linux/div_fixup.c`). The opening movie plays with subtitles
+  (START skips it), New Game loads the field session (ov001) and its Disney Castle
+  movies play; the field mode switch builds the field HUD and stops in its menu. Decomp ABI fixes
+  as named patches are listed for upstream in `docs/tech_debt.md`.
+  Headless: `KHR_INPUT="1700-1705:A;2200-2205:START"` skips the opening movie.
+- Next: stop 48, the field menu built from empty entry lists (`InitFieldMenu`); then the first field proper, GPU composition of 2D over a
+  scaled 3D, 60 fps interpolation, real sound (movie sound is decoded, not played),
+  touch, overlay `.sinit`.
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from

@@ -66,8 +66,12 @@ only if mwcc emits the same code; untested).
 
 ## Skipped units
 
-The five ov022 movie-decoder `.cpp` units: the container has no C++ compiler
-(`sudo` is not available to install `gcc-c++`). Their functions become stubs.
+None since 2026-12-20 (branch movie-newgame): the five ov022 movie `.cpp` units
+compile with g++ (`--cxx`; flags in `CMakeLists.txt`). Data stubs at DS addresses are
+listed in `stubs.c` (`khr_data_stubs`) and filled from the ROM's overlay image when the
+overlay loads (`port/runtime/khr_romfill.c`). A binding named for a module
+(`func_ov001_02064574`) or a Thumb address goes to that module's function even when the
+unit only takes its address.
 
 ## Symbol resolution
 
