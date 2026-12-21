@@ -229,3 +229,44 @@ def test_thumb_binding_named_for_the_wrong_overlay_goes_to_the_thumb_function():
             "m.c": obj(["Caller_02000040"], ["func_ov000_02100000"])}
     res = link.resolve(mods, units, objs, set())
     assert res.aliases["func_ov000_02100000"] == "Thumb_02100000"
+
+
+def shared_menu_modules():
+    # two menu hosts (ov002, ov003) hold a routine at 0x02100000; ov004, a
+    # sub-screen above both, calls it; ov005 lies over ov004 itself
+    mods = modules()
+    for n in ("ov002", "ov003"):
+        m = Module(n, spans=[("code", 0x02100000, 0x02100100)])
+        m.symbols[0x02100000] = DsdSymbol(f"func_{n}_02100000", "function", 0x02100000, 0x40)
+        mods[n] = m
+    mods["ov004"] = Module("ov004", spans=[("code", 0x02200000, 0x02200100)])
+    m = Module("ov005", spans=[("code", 0x02200080, 0x02200200)])
+    m.symbols[0x02100000] = DsdSymbol("func_ov005_02100000", "function", 0x02100000, 0x40)
+    mods["ov005"] = m
+    units = {f"{n}.c": c_unit(f"{n}.c", n, f"func_{n}_02100000", f"R{n}_02100000", 0x02100000)
+             for n in ("ov002", "ov003")}
+    objs = {f"{n}.c": obj([f"R{n}_02100000"]) for n in ("ov002", "ov003")}
+    return mods, units, objs
+
+
+def test_relocation_and_overlap_overrule_the_overlay_a_name_gives():
+    # ov004 names ov005's routine, but ov005 lies over ov004 (never loaded with
+    # it) and the relocation names ov003
+    mods, units, objs = shared_menu_modules()
+    mods["ov004"].relocs[0x02200010] = (0x02100000, "overlay(3)")
+    units["c.c"] = c_unit("c.c", "ov004", "func_ov004_02200000", "Caller_02200000", 0x02200000,
+                          {"func_ov005_02100000": 0x02100000})
+    objs["c.c"] = obj(["Caller_02200000"], ["func_ov005_02100000"], ["func_ov005_02100000"])
+    res = link.resolve(mods, units, objs, set())
+    assert res.aliases["func_ov005_02100000"] == "Rov003_02100000"
+
+
+def test_relocation_overrules_a_bound_name_another_overlay_defines():
+    # ov004 calls 0x02100000 by ov002's unit name; the relocation names ov003
+    mods, units, objs = shared_menu_modules()
+    mods["ov004"].relocs[0x02200010] = (0x02100000, "overlay(3)")
+    units["c.c"] = c_unit("c.c", "ov004", "func_ov004_02200000", "Caller_02200000", 0x02200000,
+                          {"Rov002_02100000": 0x02100000})
+    objs["c.c"] = obj(["Caller_02200000"], ["Rov002_02100000"], ["Rov002_02100000"])
+    res = link.resolve(mods, units, objs, set())
+    assert res.renames["c.c"] == {"Rov002_02100000": "Rov003_02100000"}

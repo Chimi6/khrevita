@@ -131,6 +131,7 @@ class Resolution:
     # (data stub, offset, target expression): pointers in ROM-filled stubs (khr_romfill.c)
 
 
+
 def host_storage(address: int) -> str | None:
     """The runtime's storage behind a fixed DS address (as KHR_HW in
     port/include/khr_hw.h maps it), as a linker expression; None outside the
@@ -423,6 +424,15 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
                     found += [f"ov{int(n):03d}" for n in nums if text.startswith("overlay")]
         return [m for m in dict.fromkeys(found) if m in modules]
 
+    def coresident(here: str, m: str) -> bool:
+        # two overlays whose address ranges overlap are never loaded together:
+        # a reference from one cannot mean the other (ov073 calls 0x020bde84,
+        # which ov034 and ov039 both hold; ov034 lies over ov073 itself)
+        if m == here or not (here.startswith("ov") and m.startswith("ov")):
+            return True
+        (a, b), (c, d) = ranges[here], ranges[m]
+        return b <= c or d <= a
+
     def mode_fits(m: str, address: int) -> bool:
         # a Thumb address (bit 0) names a Thumb function; an even address of
         # code an ARM one. A name can carry the wrong overlay (ov001 calling
@@ -449,6 +459,7 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
             sym = next((modules[m].symbols[c] for c in candidates if c in modules[m].symbols), None)
             return sym is not None and not sym.ambiguous
         if hints:
+            hints = [m for m in hints if coresident(u.module, m)] or hints
             good = [m for m in hints if known(m)]
             fitting = [m for m in good if kind_fits(m)]
             sure = [m for m in fitting if definite(m)]
@@ -485,6 +496,7 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
                 named = NAMED_MODULE_RE.match(name)
                 owner = None
                 if named and named.group(1) in modules and \
+                        coresident(u.module, named.group(1)) and \
                         any(c in modules[named.group(1)].symbols for c in (address, address & ~1)) and \
                         (mode_fits(named.group(1), address) or
                          not any(mode_fits(m, address) and (address & ~1) in modules[m].symbols
@@ -495,8 +507,17 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
                     # the bound name is a unit's own definition at that address
                     # (an ARM callback taken by name, Camera_CanTrackTarget_020c1ba8,
                     # where other overlays have data): that unit's module
+                    # Unless the DS relocations at the call site name another
+                    # module: ov073 calls ov039's routine at 0x020bc55c by
+                    # ov040's name there (StartCurrentAreaEvents_020bc55c).
                     mods = {units[d].module for d in definers[name]
                             if units[d].address is not None and units[d].address == address & ~1}
+                    cands = (address, address & ~1) if address & 1 else (address,)
+                    hinted = [m for m in reloc_hints(u, cands)
+                              if any(c in modules[m].symbols for c in cands)]
+                    mods = {m for m in mods if coresident(u.module, m)}
+                    if hinted and not mods & set(hinted):
+                        mods = set()
                     if len(mods) == 1:
                         owner = mods.pop()
                         kind = True if units[next(d for d in definers[name]
