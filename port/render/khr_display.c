@@ -410,7 +410,7 @@ typedef struct Frame {
     int top_is_a, cols, want_pixels, between, dump;
     int threaded; /* drawn on the render thread */
     int present_only; /* the picture presented again as it is (the settings menu over it) */
-    int dump_menu;    /* with present_only: the picture written as a menu dump (KHR_MENU_DUMP) */
+    unsigned long dump_menu; /* with present_only: the picture written as a menu dump at this host poll (KHR_MENU_DUMP) */
     int view; /* only the parts of the screens the layout shows are drawn (with a window; not for dumps or checks) */
     int half_2d; /* a 2D-only screen drawn at most every other frame (KHR_2D_HALF, on with the render thread) */
 } Frame;
@@ -468,6 +468,25 @@ static const KhrG3dList *list_to_draw(const Frame *f)
     khr_prof_end(KHR_PROF_INTERP);
     khr_prof_count(KHR_COUNT_BETWEEN, 1);
     return &between;
+}
+
+/* The fps counter (the settings menu's): frames presented and the game's lists, each second of host time. */
+static volatile unsigned int game_lists;
+static void count_fps(void)
+{
+    static unsigned long long t0;
+    static unsigned int drawn, lists0;
+    const unsigned long long now = khr_host_counter();
+    drawn++;
+    if (!t0) {
+        t0 = now;
+        lists0 = game_lists;
+    } else if (now - t0 >= khr_host_counter_hz()) {
+        khr_menu_set_fps((int)drawn, (int)(game_lists - lists0));
+        t0 = now;
+        drawn = 0;
+        lists0 = game_lists;
+    }
 }
 
 /* the frame drawn and presented (from its own copies of the registers) */
@@ -557,10 +576,11 @@ static void frame_draw(Frame *f)
     if (!(khr_host_gl_current() && khr_host_present_gl(f->top_is_a ? 0 : 1, NULL)))
         khr_host_present(pixels, W, H * 2);
     khr_prof_end(KHR_PROF_PRESENT);
+    count_fps();
     khr_prof_frame();
 }
 
-static void menu_dump_write(const uint32_t *one);
+static void menu_dump_write(const uint32_t *one, unsigned long step);
 
 static void render_thread(void)
 {
@@ -573,7 +593,7 @@ static void render_thread(void)
             if (fr.dump_menu) {
                 static uint32_t one[KHR_LAYOUT_W * KHR_LAYOUT_H];
                 if (khr_layout_read_gl(fr.top_is_a ? 0 : 1, one))
-                    menu_dump_write(one);
+                    menu_dump_write(one, fr.dump_menu);
             }
             khr_host_present_gl(fr.top_is_a ? 0 : 1, NULL);
             khr_host_sem_post(sem_free);
@@ -598,8 +618,8 @@ static void gpu_vblank(int last_dump)
     int changed = 0, i, cols = 0;
     KhrGpuInput in;
     const int top_is_a = (*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) != 0;
-    if (interp_on < 0)
-        interp_on = getenv("KHR_INTERP") ? atoi(getenv("KHR_INTERP")) != 0 : !headless;
+    /* KHR_INTERP overrides the setting (the settings menu's 60 fps interpolation; headless runs: off) */
+    interp_on = getenv("KHR_INTERP") ? atoi(getenv("KHR_INTERP")) != 0 : !headless && khr_menu_interp();
     if (threaded < 0) {
         const char *env = getenv("KHR_RENDER_THREAD");
         threaded = 0;
@@ -626,6 +646,7 @@ static void gpu_vblank(int last_dump)
         last_change = frame_no;
         last_serial = shown->serial;
         changed = 1;
+        game_lists++;
         khr_prof_count(KHR_COUNT_LISTS, 1);
     }
     memset(&in, 0, sizeof in);
@@ -743,11 +764,11 @@ static unsigned long menu_dumps[32];
 static int menu_dump_count = -1;
 static void write_ppm(const char *path, const uint32_t *px, int w, int h);
 
-static void menu_dump_write(const uint32_t *one)
+static void menu_dump_write(const uint32_t *one, unsigned long step)
 {
     char path[320];
     mkdir(dump_dir, 0755);
-    snprintf(path, sizeof path, "%s/menu_%05lu.ppm", dump_dir, host_step);
+    snprintf(path, sizeof path, "%s/menu_%05lu.ppm", dump_dir, step);
     write_ppm(path, one, KHR_LAYOUT_W, KHR_LAYOUT_H);
     fprintf(stderr, "khrevita: wrote %s\n", path);
 }
@@ -777,7 +798,7 @@ static void menu_dump_soft(void)
     static uint32_t one[KHR_LAYOUT_W * KHR_LAYOUT_H];
     khr_layout_render(pixels, pixels + W * H, one);
     khr_menu_render(one);
-    menu_dump_write(one);
+    menu_dump_write(one, host_step);
 }
 
 /* The settings menu (render/khr_menu.h): the game waits (its clock held) while the picture it left is
@@ -799,13 +820,13 @@ static void menu_loop(void)
                 if (menu_dump_due()) {
                     static uint32_t one[KHR_LAYOUT_W * KHR_LAYOUT_H];
                     if (khr_layout_read_gl(top_is_a ? 0 : 1, one))
-                        menu_dump_write(one);
+                        menu_dump_write(one, host_step);
                 }
                 khr_host_present_gl(top_is_a ? 0 : 1, NULL);
             }
         } else if (khr_host_sem_wait(sem_free, 100000) == 0) {
             fr.present_only = 1;
-            fr.dump_menu = menu_dump_due();
+            fr.dump_menu = menu_dump_due() ? host_step : 0;
             khr_host_sem_post(sem_go);
             khr_host_sem_wait(sem_taken, 0);
         }
