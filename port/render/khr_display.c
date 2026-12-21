@@ -423,6 +423,7 @@ static void *sem_go, *sem_taken, *sem_free;
 static unsigned int render_wait_us = 8000;
 static int render_sync;
 static int half_2d;
+static int overlay_every = 4; /* KHR_2D_OVERLAY_EVERY: a screen shown only in an overlay box is drawn every Nth frame */
 
 /* the frame's inputs (the game's memory is read: the game waits) */
 static void frame_inputs(Frame *f)
@@ -494,7 +495,7 @@ static void frame_draw(Frame *f)
 {
     KhrGpuInput in;
     KhrGpu2dState st[2];
-    static int drew_last[2];
+    static int drew_last[2], skipped[2];
     unsigned int tex3d = 0;
     int w3d = 0, h3d = 0, e, i;
     memset(&in, 0, sizeof in);
@@ -542,10 +543,13 @@ static void frame_draw(Frame *f)
             khr_gl2d_set_view(e, vx, vy, vw, vh);
         }
         if (f->half_2d && !(e == 0 && (rd32_io(f->io) & 8)) && drew_last[e]) {
-            /* an engine without the 3D drawn again at most every other frame (its picture kept between) */
-            drew_last[e] = 0;
-            continue;
+            /* an engine without the 3D drawn again at most every other frame (its picture kept between), and
+             * one shown only in an overlay box (the minimap) at most every OVERLAY_EVERY-th */
+            if (++skipped[e] < (f->view && khr_layout_screen_overlay_only((e == 0) != (f->top_is_a != 0))
+                                    ? overlay_every : 2))
+                continue;
         }
+        skipped[e] = 0;
         ok = !needs_3d && khr_gl2d_frame(&in, &st[e], e, tex3d, w3d, h3d, gl_scale, e == 0 ? f->cols : 0);
         drew_last[e] = ok && khr_gl2d_drew(e);
         if (!ok) {
@@ -635,6 +639,8 @@ static void gpu_vblank(int last_dump)
         }
         khr_prof_threaded(threaded);
         half_2d = threaded && (!getenv("KHR_2D_HALF") || atoi(getenv("KHR_2D_HALF")) != 0);
+        if (getenv("KHR_2D_OVERLAY_EVERY") && atoi(getenv("KHR_2D_OVERLAY_EVERY")) > 0)
+            overlay_every = atoi(getenv("KHR_2D_OVERLAY_EVERY"));
     }
     /* widescreen (a layout's `wide` shape): with a window only, so that headless runs stay the DS's */
     if (khr_layout_can_widen && top_is_a && render2d != R2D_CHECK)

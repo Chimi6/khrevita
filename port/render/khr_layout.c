@@ -353,7 +353,7 @@ int khr_layout_screen_view(int lower, int *x, int *y, int *w, int *h)
     l = cur();
     for (i = 0; i < l->nshapes; i++) {
         Shape s;
-        if (l->shape[i].lower != lower || !shape_drawn(l, &l->shape[i], &s))
+        if (!shape_drawn(l, &l->shape[i], &s) || s.lower != lower)
             continue;
         if (s.wide)
             return *x = 0, *y = 0, *w = DS_W, *h = DS_H, 1;
@@ -370,6 +370,24 @@ int khr_layout_screen_view(int lower, int *x, int *y, int *w, int *h)
     *w = ((int)(x1 + 1.999f) > DS_W ? DS_W : (int)(x1 + 1.999f)) - *x;
     *h = ((int)(y1 + 1.999f) > DS_H ? DS_H : (int)(y1 + 1.999f)) - *y;
     return 1;
+}
+
+int khr_layout_screen_overlay_only(int lower)
+{
+    const Layout *l;
+    int i, any = 0;
+    if (!loaded)
+        load();
+    l = cur();
+    for (i = 0; i < l->nshapes; i++) {
+        Shape s;
+        if (!shape_drawn(l, &l->shape[i], &s) || s.lower != lower)
+            continue;
+        if (!s.overlay)
+            return 0;
+        any = 1;
+    }
+    return any;
 }
 
 static const char *const builtin_stacked = "shape upper to 299 0 362 272\nshape lower to 299 272 362 272\n";
