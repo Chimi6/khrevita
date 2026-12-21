@@ -36,7 +36,7 @@ void khr_trace_script(void *vm, const unsigned char *cmd, void *handler, int has
  * direction on the ground (g_cameraManager_020c34e0's vector +0x14 minus +0x20, the two
  * GetParticleDriftDirection subtracts, normalised): UP walks along (dx, dz), RIGHT along (-dz, dx).
  * KHR_TRACE_ACTORS=1 adds the actor registry's slots (people, blocks, objects) as
- *     ACT <index> <x> <y> <z>
+ *     ACT <index> <x> <y> <z> <host address of the position, for KHR_WATCH>
  * (func_02036240's node, position at +0xa8; slots are not cleared when an object goes). Meant
  * for writing input scripts: where a walk took Sora, where the people stand. */
 void khr_trace_player(void)
@@ -73,7 +73,7 @@ void khr_trace_player(void)
             continue;
         pos = (const int *)(slot + 0x10 + 0xa8);
         if (pos[0] | pos[1] | pos[2])
-            fprintf(stderr, "ACT %d %.1f %.1f %.1f\n", i, pos[0] / 4096.0, pos[1] / 4096.0,
-                    pos[2] / 4096.0);
+            fprintf(stderr, "ACT %d %.1f %.1f %.1f %p\n", i, pos[0] / 4096.0, pos[1] / 4096.0,
+                    pos[2] / 4096.0, (const void *)pos);
     }
 }

@@ -2,7 +2,9 @@
  * address, 4 bytes) gets a hardware write watchpoint (perf_event_open, user
  * space only, up to 4); every write prints the new value and a backtrace of the
  * writer. Game memory is at fixed host addresses on the fast clock (static
- * arenas, no PIE), so an address from one run is good for the next. */
+ * arenas, no PIE), so an address from one run is good for the next (of the same
+ * build: the arenas move with the link's layout). KHR_WATCH_FROM=<frame> prints
+ * only the writes from that VBlank on. */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -18,7 +20,9 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
-static unsigned long watched[4];
+unsigned long khr_frame_number(void);
+
+static unsigned long watched[4], from_frame;
 static int fds[4], count;
 
 static void on_write(int sig, siginfo_t *si, void *ctx)
@@ -32,16 +36,20 @@ static void on_write(int sig, siginfo_t *si, void *ctx)
             break;
     if (i == count)
         return;
-    fprintf(stderr, "khrevita: watch %#lx now %#x, written by:\n", watched[i],
-            *(volatile unsigned int *)watched[i]);
-    n = backtrace(frames, 16);
-    backtrace_symbols_fd(frames + 1, n - 1, 2);
+    if (khr_frame_number() >= from_frame) {
+        fprintf(stderr, "khrevita: watch %#lx now %#x at frame %lu, written by:\n", watched[i],
+                *(volatile unsigned int *)watched[i], khr_frame_number());
+        n = backtrace(frames, 16);
+        backtrace_symbols_fd(frames + 1, n - 1, 2);
+    }
     ioctl(fds[i], PERF_EVENT_IOC_ENABLE, 0);
 }
 
 void khr_watch_init(void)
 {
     const char *env = getenv("KHR_WATCH");
+    if (getenv("KHR_WATCH_FROM"))
+        from_frame = strtoul(getenv("KHR_WATCH_FROM"), NULL, 0);
     struct sigaction sa;
     char *p;
     if (!env || !*env)

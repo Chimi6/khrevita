@@ -243,6 +243,11 @@ static void dump(void)
     fprintf(stderr, "khrevita: wrote %s\n", path);
     if (getenv("KHR_DUMP_POLYS"))
         dump_polys();
+    if (getenv("KHR_DUMP_ARENA")) {
+        extern void khr_arena_dump(const char *path);
+        snprintf(path, sizeof path, "%s/arena_%05lu.bin", dump_dir, frame_no);
+        khr_arena_dump(path);
+    }
     if (getenv("KHR_DUMP_STATE")) { /* registers, palettes, OAM and VRAM as they are (debugging) */
         snprintf(path, sizeof path, "%s/state_%05lu.bin", dump_dir, frame_no);
         if ((f = fopen(path, "wb"))) {
