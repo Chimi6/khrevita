@@ -148,6 +148,8 @@ void OS_ReleaseLockID_020023f8(int id)
 }
 
 u32 OS_CountZeroBits_02004b64(u32 value) { return clz(value); }
+/* MATH_CountLeadingZeros (`clz r0, r0`), the effect slot allocator's free-bit search. */
+u32 func_0200d5a0_0200d58c(u32 value) { return clz(value); }
 
 /* `swp`: one host thread runs the game, so a plain exchange is atomic. */
 u32 MI_SwapWord_020056cc(u32 value, volatile u32 *destination)
