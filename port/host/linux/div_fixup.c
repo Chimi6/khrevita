@@ -1,7 +1,7 @@
 /* Integer division as the DS does it, for the x86 build. The game's C divides
  * with `/` and `%`, which mwcc turns into calls to the CodeWarrior runtime
- * (_s32_div_f, _u32_div_f): by zero they give quotient 0 and the dividend as the
- * remainder, and INT_MIN / -1 gives INT_MIN remainder 0 (port/hal/msl_rt.c).
+ * (_s32_div_f, _u32_div_f): by zero they return at once with the dividend as the
+ * quotient and 0 as the remainder (r0 and r1 as they came in), and INT_MIN / -1 gives INT_MIN remainder 0 (port/hal/msl_rt.c).
  * GCC emits the x86 `div`/`idiv` instruction instead, which traps (SIGFPE, #DE)
  * on both. khr_div_fixup is called from the SIGFPE handler: it decodes the
  * faulting instruction (F7 /6 div, F7 /7 idiv, 32-bit; F6 /6, /7 8-bit), writes
@@ -86,18 +86,17 @@ int khr_div_fixup(void *ctx)
         return 0;
     if (byte) {
         uint32_t ax = *eax & 0xffff;
-        /* zero: quotient 0, remainder the dividend's low byte; overflow: as wrapped */
-        uint32_t q = 0, r = ax & 0xff;
+        /* zero: quotient the dividend's low byte, remainder 0; overflow: as wrapped */
+        uint32_t q = ax & 0xff, r = 0;
         if (divisor != 0) {
             q = sign ? (uint32_t)((int16_t)ax / (int8_t)divisor) : ax / divisor;
             r = sign ? (uint32_t)((int16_t)ax % (int8_t)divisor) : ax % divisor;
         }
         *eax = (*eax & ~0xffffu) | (q & 0xff) | (r & 0xff) << 8;
     } else if (divisor == 0) {
-        /* the DS's runtime divides the low word (the C operand): quotient 0,
-         * remainder the dividend */
-        *edx = *eax;
-        *eax = 0;
+        /* the DS's runtime divides the low word (the C operand): quotient the
+         * dividend, remainder 0 */
+        *edx = 0;
     } else if (sign) {
         /* only INT_MIN / -1 (or a 64-bit dividend too large) gets here */
         int64_t n = (int64_t)((uint64_t)*edx << 32 | *eax);

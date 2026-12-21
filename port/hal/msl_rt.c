@@ -7,8 +7,9 @@
  *
  * _u32_div_f returns the quotient in r0 and the remainder in r1; callers
  * declare it u64 (remainder in the high word) or u32 (quotient only), which is
- * edx:eax natively. Division by zero gives quotient 0, remainder the dividend
- * (the DS routine's result is not relied on). */
+ * edx:eax natively. Division by zero gives what the DS routines give: they
+ * return at once, so the quotient is the dividend and the remainder 0 (the
+ * game relies on it: x % 0 must be 0, as in CycleMenuEntry with an empty list). */
 #include <math.h>
 #include <string.h>
 
@@ -23,7 +24,7 @@ static u32 bits_of(float f) { u32 b; memcpy(&b, &f, 4); return b; }
 u64 func_02023fc8(u32 a, u32 b) /* _u32_div_f */
 {
     if (b == 0)
-        return (u64)a << 32;
+        return a; /* quotient a, remainder 0 */
     return ((u64)(a % b) << 32) | (a / b);
 }
 
@@ -31,8 +32,8 @@ u64 func_02023dbc(s32 a, s32 b) /* _s32_div_f: quotient r0, remainder r1 */
 {
     s32 q, r;
     if (b == 0) {
-        q = 0;
-        r = a;
+        q = a;
+        r = 0;
     } else if (b == -1) {
         q = (s32)(0u - (u32)a);
         r = 0;
