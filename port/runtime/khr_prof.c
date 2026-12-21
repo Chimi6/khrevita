@@ -6,7 +6,7 @@
 
 #include "khr_runtime.h"
 
-static const char *const names[KHR_PROF_N] = {"wait", "3d", "2d", "present", "interp"};
+static const char *const names[KHR_PROF_N] = {"wait", "3d", "2d", "present", "interp", "sync", "(2d upload", "2d sprites)"};
 static int enabled = -1;
 static unsigned long long started[KHR_PROF_N], spent[KHR_PROF_N];
 static unsigned long long window_start;
@@ -70,7 +70,8 @@ void khr_prof_frame(void)
             ticks, (double)wall / hz, (double)displayed * hz / (double)wall, (double)wall * ms);
     for (i = 0; i < KHR_PROF_N; i++) {
         fprintf(stderr, " %s %.2f", names[i], (double)spent[i] * ms);
-        other += spent[i];
+        if (i < KHR_PROF_NESTED)
+            other += spent[i];
     }
     fprintf(stderr, " logic %.2f\n", (double)(wall - other) * ms);
     if (extra)

@@ -45,6 +45,7 @@
 #include "khr_gl2d.h"
 #include "khr_layout.h"
 #include "khr_gl3d.h"
+#include <GLES2/gl2.h>
 
 extern unsigned int khr_projection_aspect; /* render/khr_layout.c */
 #include "khr_hw.h"
@@ -69,6 +70,7 @@ static unsigned long check_period;
 static int gl_failed2d;
 static int last_gpu_frame; /* the frame being dumped was composed on the GPU */
 static int interp_on = -1;  /* KHR_INTERP: 3D between the game's frames (60 fps) */
+static int gpu_timing;      /* KHR_PROF_GPU=1: wait for the GPU after the 3D and after the 2D (measuring) */
 
 /* The 3D list to draw this VBlank. The game sends a list every other VBlank (30 a second); on the VBlank
  * a new one comes, the picture halfway between it and the one before is drawn, on the next the new one
@@ -224,6 +226,7 @@ static void setup(void)
         gl_scale = atoi(env);
     if (render2d == R2D_CHECK)
         gl_scale = 1;
+    gpu_timing = getenv("KHR_PROF_GPU") && atoi(getenv("KHR_PROF_GPU"));
     if ((env = getenv("KHR_CHECK_PERIOD")))
         check_period = strtoul(env, NULL, 10);
     if ((env = getenv("KHR_INPUT")) && *env) {
@@ -386,9 +389,11 @@ void khr_display_vblank(void)
     khr_host_context_check();
     if (khr_prof_on() && (frame_no == 1 || frame_no % 600 == 0))
         fprintf(stderr, "khrevita: frame %lu\n", frame_no);
+    khr_prof_begin(KHR_PROF_SYNC);
     khr_vram_sync();
     khr_gx_vblank();
     khr_gx_check();
+    khr_prof_end(KHR_PROF_SYNC);
 
     /* input for the frame that starts now */
     host_keys = headless ? 0 : khr_host_poll();
@@ -453,6 +458,8 @@ void khr_display_vblank(void)
                     khr_render3d(khr_g3d_shown(), khr_hw_io, &pages, layer3d);
                 in.layer3d = layer3d;
             }
+            if (gpu_timing)
+                glFinish(); /* KHR_PROF_GPU: the GPU's time counted where its work is sent */
             khr_prof_end(KHR_PROF_3D);
         }
         khr_prof_begin(KHR_PROF_2D);
@@ -475,6 +482,8 @@ void khr_display_vblank(void)
                 khr_gl2d_read(e, dst);
             }
         }
+        if (gpu_timing)
+            glFinish();
         khr_prof_end(KHR_PROF_2D);
     } else {
         if (*(volatile uint32_t *)khr_hw_io & 8) { /* DISPCNT: BG0 is the 3D */

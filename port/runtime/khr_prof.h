@@ -5,7 +5,14 @@
 #ifndef KHR_PROF_H
 #define KHR_PROF_H
 
-enum { KHR_PROF_WAIT, KHR_PROF_3D, KHR_PROF_2D, KHR_PROF_PRESENT, KHR_PROF_INTERP, KHR_PROF_N };
+enum {
+    KHR_PROF_WAIT, KHR_PROF_3D, KHR_PROF_2D, KHR_PROF_PRESENT, KHR_PROF_INTERP,
+    KHR_PROF_SYNC, /* the VBlank's VRAM and GX bookkeeping */
+    KHR_PROF_NESTED, /* from here: parts of the ones above, not added to them again */
+    KHR_PROF_UPLOAD = KHR_PROF_NESTED, /* of the 2D: VRAM and palettes compared and sent to the GPU */
+    KHR_PROF_SPRITES, /* of the 2D: the OBJ list built and drawn */
+    KHR_PROF_N
+};
 
 int khr_prof_on(void);
 void khr_prof_begin(int what);
