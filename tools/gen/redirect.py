@@ -15,6 +15,9 @@ What is rewritten (the same sites `hwaddr.py` counts):
   cast, `(vu16 *)((u32)NAME + id * 4)`;
 - in generated leaf units, `u32 valueN = 0x04001000U;` (any modelled region)
   becomes `KHR_HW_U(...)`;
+- an I/O register address given to a call as a plain integer argument
+  (`G2x_SetBlendAlpha_(0x04001050, ...)`) or listed in an initialiser (a table of
+  register addresses) becomes `KHR_HW_U(...)` (single-bit values are masks: kept);
 - a bare shared-work-area or DTCM address used as a number (also in a
   `#define`) becomes `KHR_HW_U(0x02fffc40)` (the host address as an integer);
 - headers under `include/` that do either get a rewritten copy in an overlay
@@ -38,7 +41,8 @@ from pathlib import Path
 from .hwaddr import CAST, DEFINE_RE, defines, region, strip_comments
 
 REDIRECTED = {"io", "shared", "palette", "vram", "oam", "itcm", "dtcm"}
-CAST_LITERAL_RE = re.compile(CAST + r"[\s(]*(0[xX][0-9a-fA-F]+)([uUlL]*)")
+# hex, or a decimal of 8 digits or more (`(*(Actor **)34417696)`, ov053-057)
+CAST_LITERAL_RE = re.compile(CAST + r"[\s(]*(0[xX][0-9a-fA-F]+|[1-9][0-9]{7,9}(?![0-9xX]))([uUlL]*)")
 # also through an integer cast in the pointer's parentheses:
 # `(vu16 *)((u32)REG_TM0CNT_H_ADDR + id * 4)` (the SDK's timer inlines)
 CAST_NAME_RE = re.compile(CAST + r"[\s(]*?(?:\(\s*(?:u32|s32|int|unsigned(?:\s+int|\s+long)?)\s*\)\s*)?"
@@ -57,6 +61,11 @@ EXPR_OK_RE = re.compile(r"^[\sA-Za-z0-9_()+\-*|&<>]+$")
 NUMBER_RE = re.compile(r"\b(0[xX][0-9a-fA-F]+|\d+)[uUlL]*\b")
 
 
+# an I/O register's address handed to a routine as a plain integer argument
+# (`G2x_SetBlendAlpha_(0x04001050, ...)`), or listed in an initialiser
+# (`const u32 data_020530d4[8] = {0x04000008, ...}`, NNS G2D's BGnCNT table):
+# the code stores through it
+REG_ARG_RE = re.compile(r"(?<=[({,])(\s*)(0[xX]0?400[01][0-9a-fA-F]{3})([uUlL]*)(?=\s*[,)}])")
 def expression_defines(text: str, known: dict[str, int]) -> dict[str, int]:
     """Object-like macros whose body is integer arithmetic over literals and macros
     already known, e.g. `#define HW_X (HW_MAIN_MEM + 0x007ffc30)`: name -> value."""
@@ -148,7 +157,7 @@ def rewrite(text: str, literal_macros: dict[str, int] | None = None,
         return None
 
     for m in CAST_LITERAL_RE.finditer(clean):
-        address = int(m.group(1), 16)
+        address = int(m.group(1), 0)
         sym = symbol_at(address)
         if sym:
             edits.append((m.start(1), m.end(2), sym))
@@ -205,6 +214,14 @@ def rewrite(text: str, literal_macros: dict[str, int] | None = None,
                 continue
             used[name] = f"khr_sym_{name}"
             edits.append((m.start(1), m.end(2), f"((unsigned int)khr_sym_{name})"))
+    if True:   # register addresses passed as call arguments or listed in initialisers
+        for m in REG_ARG_RE.finditer(clean):
+            address = int(m.group(2), 16)
+            if address & (address - 1) == 0 or _in_directive(clean, m.start()):
+                continue   # a single bit is a mask, not an address
+            if any(a <= m.start(2) < b for a, b, _ in edits):
+                continue
+            edits.append((m.start(2), m.end(3), f"KHR_HW_U({m.group(2)})"))
     edits = sorted(set(edits))
     if not edits:
         return text, 0
@@ -277,8 +294,10 @@ def module_of(source: str) -> str:
 
 def symbol_table(all_symbols: dict[str, dict[int, str]], module: str) -> dict[int, str]:
     """Data symbols a unit of `module` can name by address: its module's, then
-    arm9's and the ITCM's (always loaded)."""
-    table = dict(all_symbols.get("itcm", {}))
+    arm9's and the ITCM's (always loaded); last, data another overlay alone
+    defines at that address (the "_definite" table)."""
+    table = dict(all_symbols.get("_definite", {}))   # another module's, defined for sure
+    table.update(all_symbols.get("itcm", {}))
     table.update(all_symbols.get("arm9", {}))
     if module != "arm9":
         table.update(all_symbols.get(module, {}))

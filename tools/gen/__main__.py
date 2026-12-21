@@ -120,13 +120,19 @@ def cmd_cmake(args) -> None:
     # bit set for Thumb code (their addresses are taken as numbers: the VBlank
     # handler at 0x01ff8000, card tasks such as 0x020099a5)
     all_symbols = {}
+    definite: dict[int, list[str]] = {}
     for name, mod in link.load_modules(inv.root).items():
         table = all_symbols[name] = {}
         for a, s in mod.symbols.items():
             if s.kind in ("data", "bss"):
                 table[a] = s.name
+                if not s.ambiguous:
+                    definite.setdefault(a, []).append(s.name)
             elif s.kind == "function":
                 table[a | 1 if s.thumb else a] = s.name
+    # another overlay's data a unit names by address (ov047 reading ov046's
+    # camera manager, 0x020c34e0): only where one module defines it for sure
+    all_symbols["_definite"] = {a: n[0] for a, n in definite.items() if len(n) == 1}
     redirect._write(redirect_dir / "symbols.json", json.dumps(
         {m: {f"{a:08x}": n for a, n in sorted(t.items())} for m, t in all_symbols.items()},
         indent=0))
