@@ -3,6 +3,41 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-21: the Alleyway's door to "Take Dewey back to Cid's place!" (branch traverse3, decomp us-abi 8e842b87d)
+
+Run: the chain to `traverse2.txt`, which now goes on through the Second District and saves at its save point
+(~12,150), then with a copy of that save `KHR_INPUT=@tools/input/traverse3.txt` (`docs/port/input_scripts.md`).
+
+**No new stops; the missing door was a wrong place, not a port bug.** Room exits are faces of the stage collision
+mesh, not script triggers: a face links to the mesh's named entries, and one whose kind list holds 1 is a door
+(`UpdateTriggerWallContact_0206ce78`: push against it for a moment, then ov028 changes room). Door entries are
+`gateNN`, opened and closed by `SyncDoorMeshState_020671e0`. Traced with the new `MSH`/`FCE` lines of
+`KHR_TRACE_ACTORS` and a temporary print in the wall-contact code (not kept): the Alleyway has one door, `gate06`,
+a face at (-4.0, 2.0, 19.7) facing -x beside the spawn point (record: to room 2, the Second District); it is open
+the whole time. The earlier tries pushed at (-5.6, 1, 14.2) and the north gate, which are not doors. The door Dewey
+runs to in his event is not in the Alleyway: "Go after Dewey!" leads back to the Second District.
+
+Furthest point (`traverse2.txt`, then `traverse3.txt`):
+- the Second District (~5,384): Dewey's event in a separate event room (0x28), "Defeat the Heartless!": four
+  spawn groups and enemy12 (Shadows and a Soldier), won by circling and attacking (~9,146); Dewey's events (dc_st1):
+  a grey block shown dropping in, "Find the backdoor!" (~10,565); the walk up the stairs and the y 3 walkway to the
+  north terrace and a save at the save point (-5.1, 3.0, 30.3).
+- `traverse3.txt`: down to the ground, the strange portal by the west building (scene object type 3 at
+  (-14.4, 0, -3.8)), its system sector: one floor, one bug baddie, a tower of eight blox ("Core Blox", actor slots
+  5-12) that forms ~4,400 and walks the floor; attacks score but its HP bar moves only late, and circling and
+  attacking clears it at ~14,800 (about 10,000 frames). "Terminal open!", a ledge grab onto the terminal's
+  platform, the rewards (1,141 SP, redeemed for 115 EXP), back in the Second District: Dewey's event, "Take Dewey
+  back to Cid's place!" (~19,070) and a save at the same save point (~20,640).
+- The Second District's `gate03` (at (13.9, 1.3, 25.3)) stays closed and triggers `3rd_str`/`3rd_str2` are armed
+  in front of it (the Third District); `gate02` (upper level, by the save point) leads to the First District, where
+  Cid's shop is: the next leg.
+
+Input-script note: a press's hold ends at its range's last frame (`3290-3350/30` makes the last press one frame long,
+and the Examine missed); give the range room for the hold.
+
+Two layouts (`build/linux`, `build/linux-a`) give the same pictures at all 135 play-test shots; the 98 older shots are
+unchanged. The Avatar Sector (100 floors) has not come up; system sectors so far are single portals in the story.
+
 ## 2026-12-21: the Alleyway to Dewey (branch traverse2, decomp us-abi 8e842b87d)
 
 Run: the chain to `traverse.txt`, which now saves at the Alleyway's save point (~13,540), then with a copy

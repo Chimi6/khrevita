@@ -148,11 +148,17 @@ then ask the user what to start.
   blox and the ledge of trigger `ev_vo3` ("Hey, over here!"), the raised walkway (y 5), Dewey's event and "Go after
   Dewey!" (~4,550), back down (~4,950). Room levels from `KHR_PROBE_FLOOR` (floor heights over a grid); `PLR` in
   `KHR_TRACE_ACTORS` gives the player's address for `KHR_WATCH`. 98 play-test shots, the same in two layouts.
-- Next: "Go after Dewey!": Dewey runs to a large dark double door (cyan windows, a green statue); no new trigger is
-  armed in the Alleyway, and its "Second District" door and the north gate do not change room: find that door; then
-  Louie and the rest of Traverse Town. Send the decomp fixes in `docs/tech_debt.md` to the fork (the EU
-  InitResultsScene as a US unit, the MTX_Transpose43To33 name among them). The Avatar Sector (100 floors) has not
-  come up yet in play; nothing learned about its unlock.
+- Traverse Town's Second District (branch `traverse3`, `docs/port/boot_log.md`): no new stops. The Alleyway's only
+  exit is a collision-mesh door (`gate06`, beside the spawn point); doors are mesh faces linked to named entries,
+  traced by the new `MSH`/`FCE` lines of `KHR_TRACE_ACTORS` (`KHR_PROBE_BOX` sets the floor-probe grid).
+  `traverse2.txt` now goes on through that door to the Second District: Dewey, a fight, "Find the backdoor!" and a
+  save at its save point (~12,150); `tools/input/traverse3.txt` (from it): the strange portal, its system sector (a
+  walking tower of blox, cleared by circling and attacking), the rewards, "Take Dewey back to Cid's place!" and a
+  save at the same save point (~20,640). 135 play-test shots, the same in two layouts.
+- Next: through `gate02` (upper level by the save point) to the First District and Cid's shop; then Louie, the
+  Third District (`gate03`, closed so far) and the rest of Traverse Town. Send the decomp fixes in
+  `docs/tech_debt.md` to the fork (the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name among them).
+  The Avatar Sector (100 floors) has not come up yet in play; nothing learned about its unlock.
   Also: touch input (not needed yet), GPU composition of 2D over a scaled 3D, 60 fps interpolation,
   real sound, overlay `.sinit`, the Vita's struct alignment.
 
