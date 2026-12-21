@@ -163,6 +163,19 @@ unsigned int khr_host_poll(void)
         }
         if (ev.type == SDL_KEYDOWN && ev.key.keysym.scancode == SDL_SCANCODE_F1)
             khr_layout_cycle(1); /* F1: the next layout (after the last: by the rules again) */
+        if ((ev.type == SDL_MOUSEBUTTONDOWN || ev.type == SDL_MOUSEMOTION || ev.type == SDL_MOUSEBUTTONUP) && gl) {
+            /* the mouse as the touch pen, through the active layout (the window shows the 960x544 picture
+             * as large as fits, centred) */
+            int ww, wh, mx, my;
+            const Uint32 b = SDL_GetMouseState(&mx, &my);
+            SDL_GetWindowSize(window, &ww, &wh);
+            khr_touch.down = 0;
+            if ((b & SDL_BUTTON_LMASK) && ww > 0 && wh > 0) {
+                const float s = (float)ww / 960 < (float)wh / 544 ? (float)ww / 960 : (float)wh / 544;
+                const int px = (int)((mx - (ww - 960 * s) / 2) / s), py = (int)((my - (wh - 544 * s) / 2) / s);
+                khr_touch.down = khr_layout_touch(px, py, &khr_touch.x, &khr_touch.y);
+            }
+        }
         if (ev.type == SDL_CONTROLLERDEVICEADDED)
             open_pad(ev.cdevice.which);
         if (ev.type == SDL_CONTROLLERDEVICEREMOVED) {

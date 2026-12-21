@@ -133,7 +133,7 @@ void khr_gl3d_sources(const char **vertex, const char **fragment)
 static int state; /* 0 not set up, 1 ready, -1 failed */
 static GLuint program, vbo, fbo, color_tex, depth_rb, toon_tex, fog_tex, white_tex;
 static int has_stencil;
-static int fb_scale;
+static int fb_scale, fb_cols, want_cols; /* columns drawn beyond the DS's 256 on each side (widescreen) */
 static GLint u_st_scale, u_wbuffer, u_textured, u_mode, u_highlight, u_alpharef, u_fog, u_fogcolor;
 static GLint a_pos, a_col, a_st;
 
@@ -171,7 +171,7 @@ static GLuint small_texture(void)
 static int framebuffer(int scale)
 {
     const char *ext = (const char *)glGetString(GL_EXTENSIONS);
-    const int w = W * scale, h = H * scale;
+    const int w = (W + 2 * want_cols) * scale, h = H * scale;
     if (fbo) {
         glDeleteFramebuffers(1, &fbo);
         glDeleteTextures(1, &color_tex);
@@ -199,6 +199,7 @@ static int framebuffer(int scale)
         return 0;
     }
     fb_scale = scale;
+    fb_cols = want_cols;
     return 1;
 }
 
@@ -422,9 +423,11 @@ typedef struct Batch {
 
 #define BATCH_ATTR(p) ((p)->attr & (0x30u | 0x4000u | 0x800u | 0x8000u | ((p)->translucent || (((p)->attr >> 4) & 3) == 3 ? 0x3f000000u : 0)))
 
+static int wide_hud; /* the polygon being added is the HUD's, in widescreen */
+
 static void add_vertex(GlVertex *o, const KhrG3dVertex *v, float alpha)
 {
-    o->x = v->x;
+    o->x = wide_hud ? (v->x + (float)fb_cols) * (float)W / (float)(W + 2 * fb_cols) : v->x;
     o->y = v->y;
     o->z = v->z;
     o->w = v->w;
@@ -564,7 +567,7 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
         setup(scale);
     if (state != 1)
         return 0;
-    if (scale != fb_scale && !framebuffer(scale))
+    if ((scale != fb_scale || want_cols != fb_cols) && !framebuffer(scale))
         return 0;
     frame++;
     cur_io = io;
@@ -599,6 +602,13 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
             b->first = nv;
             b->count = 0;
         }
+        /* widescreen: a polygon drawn with an orthographic projection (the same w at every vertex, 1.0 or
+         * the 1024.0 the game's HUD uses: its screen-space 3D, e.g. the command deck's backings) stays at
+         * its DS place in the middle, unstretched */
+        wide_hud = fb_cols != 0 && (v[0].w == 4096.0f || v[0].w == 4194304.0f);
+        for (k = 1; k < p->count && wide_hud; k++)
+            if (v[k].w != v[0].w)
+                wide_hud = 0;
         if (wire) {
             for (k = 0; k < p->count; k++) {
                 add_vertex(&verts[nv++], &v[k], 31.0f);
@@ -615,7 +625,7 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
     }
 
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-    glViewport(0, 0, W * scale, H * scale);
+    glViewport(0, 0, (W + 2 * fb_cols) * scale, H * scale);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_CULL_FACE);
     glDisable(GL_DITHER);
@@ -664,7 +674,7 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDepthMask(GL_TRUE);
 
-    if (out) {
+    if (out && fb_cols == 0) {
         static uint8_t *readback;
         static int readback_size;
         const int rw = W * scale, rh = H * scale;
@@ -704,10 +714,15 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
     return 1;
 }
 
+void khr_gl3d_set_columns(int columns)
+{
+    want_cols = columns < 0 ? 0 : columns;
+}
+
 unsigned int khr_gl3d_texture(int *width, int *height)
 {
     if (width)
-        *width = W * fb_scale;
+        *width = (W + 2 * fb_cols) * fb_scale;
     if (height)
         *height = H * fb_scale;
     return state == 1 ? color_tex : 0;

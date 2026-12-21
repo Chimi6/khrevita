@@ -135,6 +135,14 @@ int khr_host_video_init(void);
 unsigned int khr_host_poll(void);
 /* The host: shows a w x h picture of 0x00RRGGBB pixels. */
 void khr_host_present(const unsigned int *pixels, int w, int h);
+/* The DS's touch panel as the host last saw it, in lower-screen dots (a touch on the one-screen picture
+ * mapped through the active layout, render/khr_layout.h). Not handed to the game yet (the ARM7's touch
+ * panel sampling is not modelled, runtime/khr_pxi.c). */
+typedef struct {
+    int x, y, down;
+} KhrTouch;
+extern KhrTouch khr_touch;
+
 /* The host: shows the frame through the one-screen layout with GL (render/khr_layout.h) from the GPU
  * compositor's screen textures; `pixels` (both screens stacked, the upper first) when the frame was
  * made in software. 0 when the host has no GL presentation (then khr_host_present is used). */

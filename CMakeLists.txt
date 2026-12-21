@@ -254,7 +254,7 @@ if(VITA)
     # room after the text segment for the SCE module data vita-elf-create appends
     -Wl,--defsym=__sce_headroom=0x10000)
   target_link_libraries(khrevita PRIVATE vitaGL vitashark SceShaccCgExt mathneon taihen_stub SceShaccCg_stub
-    SceKernelDmacMgr_stub SceGxm_stub SceDisplay_stub SceCtrl_stub SceAppMgr_stub SceAppUtil_stub
+    SceKernelDmacMgr_stub SceGxm_stub SceDisplay_stub SceCtrl_stub SceTouch_stub SceAppMgr_stub SceAppUtil_stub
     SceCommonDialog_stub SceSysmodule_stub SceIme_stub ScePower_stub SceKernelThreadMgr_stub m c)
   set(KHR_VITA_TITLEID KHRV00001 CACHE STRING "Vita title id")
   set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")

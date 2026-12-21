@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include <psp2/ctrl.h>
+#include <psp2/touch.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/power.h>
 #include <vitaGL.h>
@@ -53,6 +54,8 @@ int khr_host_video_init(void)
     glClear(GL_COLOR_BUFFER_BIT);
     vglSwapBuffers(GL_FALSE);
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
+    sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
+    sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START);
     fprintf(stderr, "khrevita: vitaGL up: %s / %s\n", (const char *)glGetString(GL_RENDERER),
             (const char *)glGetString(GL_VERSION));
     return 0;
@@ -137,6 +140,21 @@ unsigned int khr_host_poll(void)
     for (i = 0; i < sizeof map / sizeof map[0]; i++)
         if (pad.buttons & map[i].button)
             keys |= map[i].key;
+    {
+        /* the rear touch pad: a tap cycles the one-screen layouts (render/khr_layout.h). The front one
+         * (1920x1088 for the 960x544 picture) goes through the active layout to the DS's lower screen:
+         * kept in khr_touch for the touch panel, which the runtime does not hand to the game yet. */
+        static int back_down;
+        SceTouchData t;
+        if (sceTouchPeek(SCE_TOUCH_PORT_BACK, &t, 1) >= 0) {
+            if (t.reportNum > 0 && !back_down)
+                khr_layout_cycle(1);
+            back_down = t.reportNum > 0;
+        }
+        khr_touch.down = 0;
+        if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) >= 0 && t.reportNum > 0)
+            khr_touch.down = khr_layout_touch(t.report[0].x / 2, t.report[0].y / 2, &khr_touch.x, &khr_touch.y);
+    }
     if (pad.lx < 64) keys |= KHR_KEY_LEFT;
     if (pad.lx > 192) keys |= KHR_KEY_RIGHT;
     if (pad.ly < 64) keys |= KHR_KEY_UP;

@@ -25,7 +25,9 @@
  * 2D engines composed on the GPU, render/khr_gl2d.c, the default with a window; in software,
  * gpu/gpu2d.c, the default headless; or both, the GPU's picture used and the differing pixels
  * reported, docs/port/render.md), KHR_SCALE=N (the 3D, and the GPU composition, at N x 256x192; 1 in
- * check mode), KHR_CHECK_PERIOD=N (headless: also compose, and check, every Nth frame). */
+ * check mode), KHR_CHECK_PERIOD=N (headless: also compose, and check, every Nth frame), KHR_WIDE=0 (no
+ * widescreen 3D even where a layout asks for it; headless runs never widen it, so that they stay the
+ * DS's: the game's view tests follow the projection; KHR_WIDE=2 forces it, also headless). */
 #include "khr_runtime.h"
 #include "khr_context.h"
 
@@ -41,6 +43,9 @@
 #include "khr_render3d.h"
 #include "khr_gl2d.h"
 #include "khr_layout.h"
+#include "khr_gl3d.h"
+
+extern unsigned int khr_projection_aspect; /* render/khr_layout.c */
 #include "khr_hw.h"
 #include "../runtime/khr_prof.h"
 
@@ -61,6 +66,7 @@ static int render2d = R2D_SOFT;
 static int gl_scale = 1;
 static unsigned long check_period;
 static int gl_failed2d;
+static int last_gpu_frame; /* the frame being dumped was composed on the GPU */
 
 typedef struct {
     unsigned long first, last;
@@ -270,7 +276,9 @@ static void dump(void)
         /* the one-screen view (layouts/), as the host presents it */
         static uint32_t one[KHR_LAYOUT_W * KHR_LAYOUT_H];
         const unsigned int top_is_a = (*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) != 0;
-        khr_layout_render(pixels, pixels + W * H, one);
+        /* by GL when the frame was composed on the GPU (widescreen and filtering as shown), else in software */
+        if (!(last_gpu_frame && khr_layout_read_gl(top_is_a ? 0 : 1, one)))
+            khr_layout_render(pixels, pixels + W * H, one);
         snprintf(path, sizeof path, "%s/frame_%05lu_one.ppm", dump_dir, frame_no);
         if ((f = fopen(path, "wb"))) {
             fprintf(f, "P6\n%d %d\n255\n", KHR_LAYOUT_W, KHR_LAYOUT_H);
@@ -281,7 +289,6 @@ static void dump(void)
             }
             fclose(f);
         }
-        (void)top_is_a;
     }
     if (getenv("KHR_DUMP_POLYS"))
         dump_polys();
@@ -359,6 +366,7 @@ void khr_display_vblank(void)
     *(volatile uint16_t *)KHR_HW(0x027fffa8u) =
         (uint16_t)(0x2c00 & ~((keys & KHR_KEY_X ? 0x0400 : 0) | (keys & KHR_KEY_Y ? 0x0800 : 0)));
 
+    khr_layout_update(); /* every frame: its choice waits for a scene to hold */
     for (i = 0; i < dump_count; i++)
         if (dump_frames[i] > frame_no)
             last_dump = 0;
@@ -387,11 +395,17 @@ void khr_display_vblank(void)
     for (i = 0; i < 4; i++)
         in.bank[i] = khr_hw_vram + 0x100000 + khr_vram_bank_offset[i];
     top_is_a = (*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) != 0;
-    khr_layout_update();
     gpu_frame = render2d != R2D_SOFT && !gl_failed2d && khr_host_gl_current();
     if (gpu_frame) {
         unsigned int tex3d = 0;
-        int w3d = 0, h3d = 0, e, want_pixels = render2d == R2D_CHECK;
+        int w3d = 0, h3d = 0, e, want_pixels = render2d == R2D_CHECK, cols = 0;
+        /* widescreen (a layout's `wide` shape): with a window only, so that headless runs stay the DS's */
+        if (!headless && render2d == R2D_GPU && top_is_a && (!getenv("KHR_WIDE") || atoi(getenv("KHR_WIDE"))))
+            cols = khr_layout_wide_columns();
+        if (getenv("KHR_WIDE") && atoi(getenv("KHR_WIDE")) == 2 && top_is_a)
+            cols = khr_layout_wide_columns(); /* forced, also headless (pictures to look at; the run differs) */
+        khr_gl3d_set_columns(cols);
+        khr_projection_aspect = (unsigned int)(0x1555 * (KHR_SCREEN_W + 2 * cols) / KHR_SCREEN_W);
         for (i = 0; i < dump_count; i++)
             want_pixels |= dump_frames[i] == frame_no;
         if (*(volatile uint32_t *)khr_hw_io & 8) { /* DISPCNT: BG0 is the 3D */
@@ -410,7 +424,7 @@ void khr_display_vblank(void)
             uint32_t *dst = pixels + ((e == 0) == (top_is_a != 0) ? 0 : W * H);
             const KhrGpu2dState before = state[e];
             const int needs_3d = e == 0 && (*(volatile uint32_t *)khr_hw_io & 8) && !tex3d;
-            const int ok = !needs_3d && khr_gl2d_frame(&in, &state[e], e, tex3d, w3d, h3d, gl_scale);
+            const int ok = !needs_3d && khr_gl2d_frame(&in, &state[e], e, tex3d, w3d, h3d, gl_scale, e == 0 ? cols : 0);
             if (!ok) {
                 state[e] = before;
                 khr_gpu2d_frame(&in, &state[e], e, dst, NULL);
@@ -439,6 +453,7 @@ void khr_display_vblank(void)
         khr_prof_end(KHR_PROF_2D);
     }
 
+    last_gpu_frame = gpu_frame;
     for (i = 0; i < dump_count; i++)
         if (dump_frames[i] == frame_no)
             dump();

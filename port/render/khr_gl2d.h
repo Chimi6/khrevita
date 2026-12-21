@@ -16,9 +16,15 @@
  * DS's dots, the 3D sampled at the finer grid). `tex3d`: the 3D layer (khr_gl3d_texture, rows bottom
  * up, premultiplied alpha, `w3d` x `h3d`), 0 for none. Moves `state` on as khr_gpu2d_frame does.
  * Returns 1 when composed on the GPU; 0 when the frame needs the software engine (the VRAM display
- * mode, the main-memory display, or GL failed), and then nothing was drawn and `state` is as it was. */
+ * mode, the main-memory display, or GL failed), and then nothing was drawn and `state` is as it was.
+ * `columns` > 0 (widescreen): the picture is that many DS columns wider on each side, the 3D stretched
+ * over all of it (drawn with a widened projection, khr_gl3d_set_columns) and the 2D at the DS's 256 in
+ * the middle. */
 int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *state, int engine, unsigned int tex3d, int w3d, int h3d,
-                   int scale);
+                   int scale, int columns);
+
+/* The extra columns on each side of engine `engine`'s screen texture (0: the DS's 256). */
+int khr_gl2d_columns(int engine);
 
 /* Puts a picture the software engine made (256x192, 0x00RRGGBB) in engine `engine`'s screen texture. */
 void khr_gl2d_set_pixels(int engine, const uint32_t *pixels);

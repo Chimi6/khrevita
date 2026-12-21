@@ -53,7 +53,7 @@ static GLuint mem_tex, lines_tex, quad_vbo;
 static GLuint obj_prog;
 static GLuint obj_fbo[2], obj_tex[2];
 static GLuint scr_fbo[2], scr_tex[2], soft_tex[2];
-static int scr_scale[2];
+static int scr_scale[2], scr_cols[2];
 static int showing_soft[2];
 static uint8_t lines[2][W][4];
 
@@ -173,9 +173,10 @@ static const char *obj_fs =
     "}\n";
 
 static const char *compose_vs = "attribute vec2 a_pos;\n"
+                                "uniform vec4 u_span;\n" /* the first DS column, the columns (wider than 256: widescreen) */
                                 "varying vec2 v_ds;\n"
                                 "void main() {\n"
-                                "    v_ds = a_pos * vec2(256.0, 192.0);\n"
+                                "    v_ds = vec2(u_span.x + a_pos.x * u_span.y, a_pos.y * 192.0);\n"
                                 "    gl_Position = vec4(a_pos * 2.0 - 1.0, 0.0, 1.0);\n"
                                 "}\n";
 
@@ -196,7 +197,7 @@ static const char *compose_head =
     "uniform vec4 u_eff;\n"   /* EVA, EVB, EVY, effect */
     "uniform vec4 u_misc;\n"  /* 3D on BG0, BLDCNT bit 0, master factor, master mode */
     "uniform vec4 u_back;\n"  /* backdrop */
-    "uniform vec4 u_3dp;\n"   /* BG0's horizontal scroll */
+    "uniform vec4 u_3dp;\n"   /* BG0's horizontal scroll, the columns beyond the DS's on each side, the 3D's columns */
     "varying vec2 v_ds;\n"
     "float bit(float v, float d) { return mod(floor(v / d), 2.0); }\n"
     "float sel(float k, float t) { return 1.0 - step(0.5, abs(k - t)); }\n"
@@ -261,11 +262,11 @@ static const char *compose_head =
      * 5) and 5-bit alpha as khr_gl3d.c's read-back makes them (the 0.001: the GPU's division is not
      * exact, and a true quotient is never that close above an integer) */
     "vec4 bg_3d(vec2 f, out float a5) {\n"
-    "    float sx = mod(f.x + u_3dp.x, 512.0);\n"
-    "    vec4 t = floor(texture2D(u_3d, vec2(sx / 256.0, 1.0 - f.y / 192.0)) * 255.0 + 0.5);\n"
+    "    float sx = mod(f.x + u_3dp.x + u_3dp.y, 512.0);\n"
+    "    vec4 t = floor(texture2D(u_3d, vec2(sx / u_3dp.z, 1.0 - f.y / 192.0)) * 255.0 + 0.5);\n"
     "    float a = floor((t.a * 31.0 + 127.0) / 255.0 + 0.001);\n"
     "    vec3 c6 = min(vec3(63.0), floor((t.rgb * 63.0 + floor(t.a / 2.0)) / max(t.a, 1.0) + 0.001));\n"
-    "    float op = step(0.5, a) * (1.0 - step(256.0, sx));\n"
+    "    float op = step(0.5, a) * (1.0 - step(u_3dp.z, sx));\n"
     "    a5 = mix(31.0, a, op);\n"
     "    return vec4(floor(c6 / 2.0), op);\n"
     "}\n";
@@ -331,15 +332,17 @@ static char *compose_source(unsigned kinds)
     ADD("void main() {\n"
         "    vec2 f = v_ds; vec2 p = floor(f);\n"
         "    vec4 wl = texture2D(u_lines, vec2((p.y + 0.5) / 256.0, u_winf.y));\n"
-        "    float in0 = u_win0.w * step(0.5, wl.r) * winx(p.x, u_win0);\n"
-        "    float in1 = u_win1.w * step(0.5, wl.g) * winx(p.x, u_win1);\n"
+        "    float in2d = step(0.0, p.x) * (1.0 - step(256.0, p.x));\n" /* widescreen: no 2D, no windows beyond the DS's columns */
+        "    float in0 = u_win0.w * step(0.5, wl.r) * winx(p.x, u_win0) * in2d;\n"
+        "    float in1 = u_win1.w * step(0.5, wl.g) * winx(p.x, u_win1) * in2d;\n"
         "    vec4 o = floor(texture2D(u_obj, (p + 0.5) / vec2(256.0, 192.0)) * 255.0 + 0.5);\n"
         "    float oop = step(4.0, mod(o.b, 8.0));\n"
         "    float m = u_winm.x;\n"
-        "    m = mix(m, u_winm.y, u_winf.x * step(128.0, o.a));\n"
+        "    m = mix(m, u_winm.y, u_winf.x * step(128.0, o.a) * in2d);\n"
         "    m = mix(m, u_winm.z, in1);\n"
         "    m = mix(m, u_winm.w, in0);\n"
         "    vec2 pm = p - mod(p, u_mos.xy);\n"
+        "    oop *= in2d;\n"
         "    float a3 = 31.0;\n");
     for (b = 0; b < 4; b++) {
         const unsigned k = (kinds >> (4 * b)) & 15;
@@ -375,8 +378,8 @@ static char *compose_source(unsigned kinds)
         if (k == K_NONE)
             ADD("    float k%d = 99.0;\n", b);
         else
-            ADD("    float k%d = mix(99.0, u_prio.%s * 8.0 + %d.0, c%d.a * bit(m, %.1f));\n", b, comp[b], 1 + b, b,
-                mask_bit[b]);
+            ADD("    float k%d = mix(99.0, u_prio.%s * 8.0 + %d.0, c%d.a * bit(m, %.1f)%s);\n", b, comp[b], 1 + b, b,
+                mask_bit[b], k == K_3D ? "" : " * in2d");
     }
 #undef ADD
     {
@@ -443,12 +446,13 @@ static GLuint link(const char *vs1, const char *vs2, const char *fs1, const char
 /* The composition programs made so far. */
 enum {
     U_WIN0, U_WIN1, U_WINM, U_WINF, U_PRIO, U_MOS, U_MOSBG, U_T1A, U_T1B, U_T2A, U_T2B, U_EFF, U_MISC, U_BACK, U_3DP,
+    U_SPAN,
     U_BG0, /* 4 per BG */
     U_COUNT = U_BG0 + 16
 };
 static const char *const uniform_names[U_BG0] = {"u_win0", "u_win1", "u_winm", "u_winf", "u_prio",
                                                  "u_mos",  "u_mosbg", "u_t1a", "u_t1b", "u_t2a",
-                                                 "u_t2b",  "u_eff",  "u_misc", "u_back", "u_3dp"};
+                                                 "u_t2b",  "u_eff",  "u_misc", "u_back", "u_3dp", "u_span"};
 typedef struct {
     unsigned kinds;
     GLuint prog;
@@ -579,16 +583,17 @@ static int setup(void)
     return 1;
 }
 
-static int screen_target(int engine, int scale)
+static int screen_target(int engine, int scale, int cols)
 {
-    if (scr_fbo[engine] && scr_scale[engine] == scale)
+    if (scr_fbo[engine] && scr_scale[engine] == scale && scr_cols[engine] == cols)
         return 1;
     if (scr_fbo[engine]) {
         glDeleteFramebuffers(1, &scr_fbo[engine]);
         glDeleteTextures(1, &scr_tex[engine]);
     }
-    scr_fbo[engine] = target(&scr_tex[engine], W * scale, H * scale);
+    scr_fbo[engine] = target(&scr_tex[engine], (W + 2 * cols) * scale, H * scale);
     scr_scale[engine] = scale;
+    scr_cols[engine] = cols;
     return scr_fbo[engine] != 0;
 }
 
@@ -885,7 +890,7 @@ static void window_uniform(GLint loc, uint16_t winh, int on)
 }
 
 int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigned int tex3d, int w3d, int h3d,
-                   int scale)
+                   int scale, int cols)
 {
     const uint8_t *io = in->io + (engine ? 0x1000 : 0);
     const uint32_t dispcnt = rd32(io);
@@ -909,7 +914,9 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
         kinds |= bg_kind(io, engine, b, tex3d != 0) << (4 * b);
     if (display == 1 && !(dispcnt & 0x80) && !(p = program_for(kinds)))
         return 0;
-    if (!screen_target(engine, scale))
+    if (cols < 0)
+        cols = 0;
+    if (!screen_target(engine, scale, cols))
         return 0;
 
     /* memory: this engine's areas and the palettes */
@@ -928,7 +935,7 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
     showing_soft[engine] = 0;
     if (display == 0 || (dispcnt & 0x80)) { /* display off, or forced blank: white */
         glBindFramebuffer(GL_FRAMEBUFFER, scr_fbo[engine]);
-        glViewport(0, 0, W * scale, H * scale);
+        glViewport(0, 0, (W + 2 * cols) * scale, H * scale);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glClearColor(1, 1, 1, 1);
         glClear(GL_COLOR_BUFFER_BIT);
@@ -954,7 +961,7 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
 
     /* the composition */
     glBindFramebuffer(GL_FRAMEBUFFER, scr_fbo[engine]);
-    glViewport(0, 0, W * scale, H * scale);
+    glViewport(0, 0, (W + 2 * cols) * scale, H * scale);
     glUseProgram(p->prog);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, obj_tex[engine]);
@@ -998,7 +1005,8 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
                     (float)coefficient(master), (float)(master >> 14));
         glUniform4f(p->u[U_BACK], (float)(backdrop & 31), (float)((backdrop >> 5) & 31),
                     (float)((backdrop >> 10) & 31), 0);
-        glUniform4f(p->u[U_3DP], (float)(rd16(io + 0x10) & 0x1ff), 0, 0, 0);
+        glUniform4f(p->u[U_3DP], (float)(rd16(io + 0x10) & 0x1ff), (float)cols, (float)(W + 2 * cols), 0);
+        glUniform4f(p->u[U_SPAN], (float)-cols, (float)(W + 2 * cols), 0, 0);
         for (b = 0; b < 4; b++) {
             const unsigned k = (kinds >> (4 * b)) & 15;
             if (k != K_NONE && k != K_3D)
@@ -1036,6 +1044,11 @@ void khr_gl2d_set_pixels(int engine, const uint32_t *pixels)
     showing_soft[engine] = 1;
 }
 
+int khr_gl2d_columns(int engine)
+{
+    return showing_soft[engine] ? 0 : scr_cols[engine];
+}
+
 unsigned int khr_gl2d_screen(int engine, int *w, int *h)
 {
     if (state != 1)
@@ -1048,7 +1061,7 @@ unsigned int khr_gl2d_screen(int engine, int *w, int *h)
         return soft_tex[engine];
     }
     if (w)
-        *w = W * scr_scale[engine];
+        *w = (W + 2 * scr_cols[engine]) * scr_scale[engine];
     if (h)
         *h = H * scr_scale[engine];
     return scr_tex[engine];
@@ -1060,7 +1073,8 @@ void khr_gl2d_read(int engine, uint32_t *out)
     static size_t buf_size;
     GLuint fbo = scr_fbo[engine];
     const int s = showing_soft[engine] ? 1 : scr_scale[engine];
-    const int rw = W * s, rh = H * s;
+    const int c = showing_soft[engine] ? 0 : scr_cols[engine];
+    const int rw = (W + 2 * c) * s, rh = H * s;
     int x, y;
     if (showing_soft[engine] || !fbo) {
         memset(out, 0, W * H * 4);
@@ -1079,7 +1093,7 @@ void khr_gl2d_read(int engine, uint32_t *out)
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     for (y = 0; y < H; y++)
         for (x = 0; x < W; x++) {
-            const uint8_t *px = buf + ((size_t)(y * s) * rw + (size_t)(x * s)) * 4;
+            const uint8_t *px = buf + ((size_t)(y * s) * rw + (size_t)((x + c) * s)) * 4;
             out[y * W + x] = (uint32_t)px[0] << 16 | (uint32_t)px[1] << 8 | px[2];
         }
 }

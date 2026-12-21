@@ -30,6 +30,10 @@ void khr_layout_render(const uint32_t *upper, const uint32_t *lower, uint32_t *o
  * the engine the DS shows on its upper screen. Returns 0 when GL could not be set up. */
 int khr_layout_present_gl(int upper_engine, const uint32_t *pixels, int dw, int dh);
 
+/* The same drawn into a 960x544 target of its own and read back into `out` (0x00RRGGBB, rows top down):
+ * the one-screen view as the host shows it, for frame dumps. 0 when GL could not be set up. */
+int khr_layout_read_gl(int upper_engine, uint32_t *out);
+
 /* A touch at (x, y) of the 960x544 picture to the DS's lower screen: 1 and the dot in (*dsx, *dsy)
  * when a shape of the lower screen shows there (the topmost one). */
 int khr_layout_touch(int x, int y, int *dsx, int *dsy);

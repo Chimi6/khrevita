@@ -12,7 +12,8 @@
  * layouts/rules.txt holds `rule <layout> [if <condition> ...]` lines, the first whose conditions all
  * hold choosing the layout. Conditions (`!` before one negates it): 3d-upper, 3d-lower (engine A shows
  * the 3D on that screen), playable, menu, world-select (the game's area state, KH Melon Mix's
- * 0x0205a8c0), cutscene (0x02056e90), pause (0x020569d0), always. docs/port/layouts.md has the details.
+ * 0x0205a8c0), cutscene (0x02056e90), pause (0x020569d0), always, never (a layout only chosen by hand:
+ * F1 on Linux, a tap on the Vita's rear touch pad, or KHR_LAYOUT=<name>). docs/port/layouts.md has the details.
  * A new choice is taken once it has held for 8 frames, so that a frame or two of a transition does
  * not swap the picture. Files are looked for in $KHR_LAYOUTS, ux0:data/khrevita/layouts (the Vita, for
  * mods), app0:layouts (the Vita's package), then ./layouts; without any, both screens stacked. */
@@ -50,9 +51,9 @@ typedef struct {
     int nshapes;
 } Layout;
 
-enum { C_ALWAYS, C_3D_UPPER, C_3D_LOWER, C_PLAYABLE, C_MENU, C_WORLD, C_CUTSCENE, C_PAUSE, C_COUNT };
+enum { C_ALWAYS, C_3D_UPPER, C_3D_LOWER, C_PLAYABLE, C_MENU, C_WORLD, C_CUTSCENE, C_PAUSE, C_NEVER, C_COUNT };
 static const char *const cond_names[C_COUNT] = {"always", "3d-upper", "3d-lower", "playable",
-                                                "menu",   "world-select", "cutscene", "pause"};
+                                                "menu",   "world-select", "cutscene", "pause", "never"};
 
 #define MAX_LAYOUTS 16
 #define MAX_RULES 32
@@ -69,6 +70,12 @@ static int nrules;
 static int loaded;
 static int active, candidate, candidate_frames, forced = -1;
 static char dir[256];
+
+/* the game's camera aspect (fx32), which LoadDefaultProjectionValues_0202a7b4 takes (a port patch):
+ * the DS's 4:3 unless the display widens the 3D (render/khr_display.c) */
+unsigned int khr_projection_aspect = 0x1555;
+
+KhrTouch khr_touch;
 
 static const char *const builtin_stacked = "shape upper to 299 0 362 272\nshape lower to 299 272 362 272\n";
 
@@ -321,6 +328,7 @@ static int cond_holds(int c)
     case C_WORLD: return data_0205a8c0[0] == 3;
     case C_CUTSCENE: return data_02056e90[0] == 3;
     case C_PAUSE: return ((const unsigned char *)data_020569cc)[4] == 1;
+    case C_NEVER: return 0;
     default: return 1;
     }
 }
@@ -378,7 +386,10 @@ void khr_layout_cycle(int dir_)
 {
     if (!loaded)
         load();
+    /* the files' layouts (1 ..), then back to the rules (-1); the built-in one only without files */
     forced += dir_;
+    if (forced == 0)
+        forced = dir_ > 0 ? (nlayouts > 1 ? 1 : 0) : -1;
     if (forced >= nlayouts)
         forced = -1;
     if (forced < -1)
@@ -545,10 +556,10 @@ static int gl_setup(void)
     return 1;
 }
 
+static void draw(int upper_engine, GLuint fb, int dw, int dh);
+
 int khr_layout_present_gl(int upper_engine, const uint32_t *pixels, int dw, int dh)
 {
-    const Layout *l;
-    int vw, vh, vx, vy, i;
     if (!loaded)
         load();
     if (gl_state == 0)
@@ -559,6 +570,48 @@ int khr_layout_present_gl(int upper_engine, const uint32_t *pixels, int dw, int 
         khr_gl2d_set_pixels(upper_engine, pixels);
         khr_gl2d_set_pixels(1 - upper_engine, pixels + DS_W * DS_H);
     }
+    draw(upper_engine, 0, dw, dh);
+    return 1;
+}
+
+int khr_layout_read_gl(int upper_engine, uint32_t *out)
+{
+    static GLuint fb, tex;
+    static uint8_t buf[CW * CH * 4];
+    int x, y;
+    if (!loaded)
+        load();
+    if (gl_state == 0)
+        gl_setup();
+    if (gl_state != 1)
+        return 0;
+    if (!fb) {
+        glGenTextures(1, &tex);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, CW, CH, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glGenFramebuffers(1, &fb);
+        glBindFramebuffer(GL_FRAMEBUFFER, fb);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+    }
+    draw(upper_engine, fb, CW, CH);
+    glBindFramebuffer(GL_FRAMEBUFFER, fb);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, CW, CH, GL_RGBA, GL_UNSIGNED_BYTE, buf);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    for (y = 0; y < CH; y++)
+        for (x = 0; x < CW; x++) {
+            const uint8_t *p = buf + ((size_t)(CH - 1 - y) * CW + (size_t)x) * 4;
+            out[y * CW + x] = (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
+        }
+    return 1;
+}
+
+static void draw(int upper_engine, GLuint fb, int dw, int dh)
+{
+    const Layout *l;
+    int vw, vh, vx, vy, i;
     l = &layouts[active];
     /* the 960x544 picture, as large as fits, its aspect kept */
     if ((long)dw * CH > (long)dh * CW) {
@@ -570,7 +623,7 @@ int khr_layout_present_gl(int upper_engine, const uint32_t *pixels, int dw, int 
     }
     vx = (dw - vw) / 2;
     vy = (dh - vh) / 2;
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, fb);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_STENCIL_TEST);
     glDisable(GL_CULL_FACE);
@@ -601,7 +654,10 @@ int khr_layout_present_gl(int upper_engine, const uint32_t *pixels, int dw, int 
         float v[16];
         const float x0 = s->dx / CW * 2 - 1, x1 = (s->dx + s->dw) / CW * 2 - 1;
         const float y0 = 1 - s->dy / CH * 2, y1 = 1 - (s->dy + s->dh) / CH * 2;
-        const float u0 = s->sx / DS_W, u1 = (s->sx + s->sw) / DS_W;
+        const int cols = khr_gl2d_columns(engine);
+        const float span = (float)(DS_W + 2 * cols);
+        const float u0 = s->wide ? 0.0f : (s->sx + (float)cols) / span;
+        const float u1 = s->wide ? 1.0f : (s->sx + s->sw + (float)cols) / span;
         const float t0 = s->sy / DS_H, t1 = (s->sy + s->sh) / DS_H;
         if (!tex)
             continue;
@@ -627,5 +683,4 @@ int khr_layout_present_gl(int upper_engine, const uint32_t *pixels, int dw, int 
     }
     glDisableVertexAttribArray(0);
     glDisable(GL_BLEND);
-    return 1;
 }
