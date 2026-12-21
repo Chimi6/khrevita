@@ -236,6 +236,7 @@ if(VITA)
     port/host/vita/video.c
     port/host/vita/stub_vita.c
     port/host/arm/div_ds.c
+    port/host/arm/ldiv_ds.S
     $<TARGET_OBJECTS:port>
     ${KHR_LINK}/stubs.c)
   target_compile_options(khrevita PRIVATE -O1 -g -Wall)
@@ -244,6 +245,7 @@ if(VITA)
   # with the Vita's libraries only where no enum crosses
   target_link_options(khrevita PRIVATE "@${KHR_LINK}/objects.rsp" "${KHR_LINK}/aliases.ld"
     -Wl,--wrap=__aeabi_idiv -Wl,--wrap=__aeabi_uidiv -Wl,--wrap=__aeabi_idivmod -Wl,--wrap=__aeabi_uidivmod
+    -Wl,--wrap=__aeabi_ldivmod -Wl,--wrap=__aeabi_uldivmod
     -Wl,--no-enum-size-warning
     # room after the text segment for the SCE module data vita-elf-create appends
     -Wl,--defsym=__sce_headroom=0x10000)
@@ -263,6 +265,7 @@ add_executable(khrevita
   port/host/sdl2/video.c
   port/runtime/stub_support.c
   $<$<BOOL:${KHR_ARM_LINUX}>:port/host/arm/div_ds.c>
+  $<$<BOOL:${KHR_ARM_LINUX}>:port/host/arm/ldiv_ds.S>
   $<TARGET_OBJECTS:port>
   ${KHR_LINK}/stubs.c)
 target_compile_options(khrevita PRIVATE ${KHR_ARCH_FLAGS} -fno-pie -O1 -g -Wall)
@@ -272,7 +275,8 @@ target_link_options(khrevita PRIVATE ${KHR_ARCH_FLAGS} -no-pie -rdynamic
 if(KHR_ARM_LINUX)
   # the Vita's division wraps (host/arm/div_ds.c) and its image address
   target_link_options(khrevita PRIVATE
-    -Wl,--wrap=__aeabi_idiv -Wl,--wrap=__aeabi_uidiv -Wl,--wrap=__aeabi_idivmod -Wl,--wrap=__aeabi_uidivmod)
+    -Wl,--wrap=__aeabi_idiv -Wl,--wrap=__aeabi_uidiv -Wl,--wrap=__aeabi_idivmod -Wl,--wrap=__aeabi_uidivmod
+    -Wl,--wrap=__aeabi_ldivmod -Wl,--wrap=__aeabi_uldivmod)
   if(KHR_ARM_HIGH)
     target_link_options(khrevita PRIVATE -Wl,-Ttext-segment=0x81000000)
   else()
