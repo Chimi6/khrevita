@@ -27,6 +27,14 @@ double khr_seconds(void);
 /* Sound alarms that fell due go to the ARM9 (khr_pxi.c); called at delivery points. */
 void khr_sound_alarms(void);
 void khr_alarm_poll(void); /* khr_alarm.c: OS alarms (timer 1) */
+/* The fast clock (KHR_FAST, default on headless): whether it is on, and moving it
+ * on by `cycles` ARM9 bus cycles (no-op on the host clock). */
+int khr_fast_clock(void);
+void khr_clock_advance(unsigned long long cycles);
+/* Bus cycles until the armed OS alarm is due (0 if past), -1 if none. */
+long long khr_alarm_cycles_left(void);
+/* Seconds until the next sound alarm is due (0 if past), -1 if none. */
+double khr_sound_seconds_left(void);
 
 /* --- threads (khr_threads.c) ------------------------------------------------ */
 /* OS_InitContext: give the OSContext a fresh host context that will call

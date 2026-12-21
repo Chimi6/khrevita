@@ -1,12 +1,22 @@
 /* Interrupts and time. VBlank runs at the DS's 59.8261 Hz on the host clock:
  * the ticks due are worked out from the elapsed time at each delivery point, so
- * there is no timer thread and nothing runs behind the game's back. A tick
+ * there is no timer thread and nothing runs behind the game's back.
+ *
+ * Fast clock (KHR_FAST=1, the default when headless; KHR_FAST=0 turns it off):
+ * time is a virtual count of ARM9 bus cycles (33.513982 MHz) that moves only
+ * when the game waits. A halt or BIOS wait jumps to the next event (the next
+ * VBlank, OS alarm or sound alarm), a spin on the VBlank counter does the same,
+ * and each OS_GetTick read moves it one tick (so loops timed by the tick end).
+ * Nothing depends on the host's speed, so a scripted run sees the same frames
+ * every time and goes as fast as the CPU allows. A tick
  * raises VBlank (IF bit 0, when DISPSTAT enables it), advances the vblank
  * counter the ARM7 keeps at 0x027ffc3c, and refreshes the ARM7's button word.
  * The IRQ is then taken if IME, IE and the CPSR allow (hal/os_irq.c). */
 #include "khr_runtime.h"
 
 #include <SDL.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 #include "khr_hw.h"
 
@@ -18,25 +28,68 @@
 
 int khr_irq_take(void); /* hal/os_irq.c */
 
+#define BUS_HZ 33513982.0
+#define CYCLES_PER_VBLANK (263ull * 2130ull * 2ull) /* ARM9 bus cycles: 1,120,380 */
+
 static Uint64 start_count, frequency;
 static unsigned long long ticks_done;
+static int fast;
+static unsigned long long vcycles; /* fast clock: bus cycles since start */
 
 void khr_time_start(void)
 {
+    const char *env = getenv("KHR_FAST");
+    fast = env && *env ? atoi(env) != 0 : khr_headless();
     frequency = SDL_GetPerformanceFrequency();
     start_count = SDL_GetPerformanceCounter();
     ticks_done = 0;
+    vcycles = 0;
+    if (fast)
+        fprintf(stderr, "khrevita: fast clock (time moves only when the game waits)\n");
+}
+
+int khr_fast_clock(void)
+{
+    return fast;
+}
+
+void khr_clock_advance(unsigned long long cycles)
+{
+    if (fast)
+        vcycles += cycles;
 }
 
 static unsigned long long ticks_due(void)
 {
+    if (fast)
+        return vcycles / CYCLES_PER_VBLANK;
     Uint64 elapsed = SDL_GetPerformanceCounter() - start_count;
     return (unsigned long long)((double)elapsed / (double)frequency * VBLANK_HZ);
 }
 
 double khr_seconds(void)
 {
+    if (fast)
+        return (double)vcycles / BUS_HZ;
     return (double)(SDL_GetPerformanceCounter() - start_count) / (double)frequency;
+}
+
+/* fast clock: move to the next thing that would wake a halted CPU */
+static void advance_to_next_event(void)
+{
+    unsigned long long next = (vcycles / CYCLES_PER_VBLANK + 1) * CYCLES_PER_VBLANK;
+    double s;
+    long long t;
+    if ((t = khr_alarm_cycles_left()) >= 0 && vcycles + (unsigned long long)t < next)
+        next = vcycles + (unsigned long long)t;
+    if ((s = khr_sound_seconds_left()) >= 0) {
+        unsigned long long c = (unsigned long long)(s * BUS_HZ) + 1;
+        if (vcycles + c < next)
+            next = vcycles + c;
+    }
+    if (next <= vcycles)
+        next = vcycles + 1;
+    vcycles = next;
 }
 
 unsigned int khr_vblank_ticks(void)
@@ -87,7 +140,10 @@ void khr_irq_wait(void)
     /* an interrupt already pending (a PXI reply queued while the thread went
      * to sleep) wakes the CPU at once */
     int pending = IO32(0x208) && (IO32(0x210) & IO32(0x214));
-    if (due <= ticks_done && !pending) {
+    if (fast) {
+        if (due <= ticks_done && !pending)
+            advance_to_next_event();
+    } else if (due <= ticks_done && !pending) {
         /* sleep to the next tick */
         Uint64 next = start_count + (Uint64)((double)(ticks_done + 1) / VBLANK_HZ *
                                              (double)frequency) + 1;
@@ -111,6 +167,13 @@ void khr_irq_wait(void)
 extern unsigned int data_020569cc[];
 unsigned int func_01ff80d4(void)
 {
+    static unsigned int last;
+    static unsigned long long last_at = ~0ull;
+    /* fast clock: a second read with nothing changed is a spin, which waits */
+    if (fast && last_at == vcycles && data_020569cc[0] == last)
+        advance_to_next_event();
     khr_irq_poll();
-    return data_020569cc[0];
+    last = data_020569cc[0];
+    last_at = vcycles;
+    return last;
 }

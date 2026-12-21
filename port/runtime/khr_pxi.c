@@ -133,6 +133,19 @@ static void sound(uint32_t data)
         snd_shared_work[0]++; /* finishCommandTag */
 }
 
+double khr_sound_seconds_left(void)
+{
+    double now = now_seconds(), best = -1;
+    unsigned int i;
+    for (i = 0; i < SND_ALARMS; i++)
+        if (alarms[i].active) {
+            double left = alarms[i].due > now ? alarms[i].due - now : 0;
+            if (best < 0 || left < best)
+                best = left;
+        }
+    return best;
+}
+
 void khr_sound_alarms(void)
 {
     double now = now_seconds();

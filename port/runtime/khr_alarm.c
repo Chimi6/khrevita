@@ -17,10 +17,11 @@ struct OSAlarm {
     void (*handler)(void *);
     void *arg;
     unsigned int tag;
-    OSTick fire; /* +0x10: 8-aligned, as on the DS (-malign-double) */
+    OSTick fire; /* +0x0c: 4-aligned, as mwcc (ATPCS) and i386 lay it out */
 };
 
 extern OSTick OS_GetTick_02003fd4(void);
+extern OSTick OS_GetTick_raw(void); /* khr_tick.c: without moving the fast clock */
 extern void OSi_EnterTimerCallback_02001eec(unsigned int timer, void (*callback)(void *), void *arg);
 extern unsigned int OS_EnableIrqMask_02001f5c(unsigned int mask);
 extern void OSi_AlarmHandler_0200442c(void);
@@ -53,4 +54,13 @@ void khr_alarm_poll(void)
         armed = 0;
         khr_irq_raise(IRQ_TIMER1);
     }
+}
+
+long long khr_alarm_cycles_left(void)
+{
+    long long left;
+    if (!armed || !(IO16(TM1CNT_H) & 0x0080))
+        return -1;
+    left = (long long)(due - OS_GetTick_raw());
+    return left > 0 ? left * 64 : 0;
 }

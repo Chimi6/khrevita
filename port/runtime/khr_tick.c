@@ -5,7 +5,7 @@
  * C units of the same names (OS_SetTick also stored to IF directly, which in
  * the plain register model cleared every other pending interrupt).
  *
- * Not modelled: OS alarms (timer 1 and its interrupt). */
+ * On the fast clock (khr_irq.c) the tick is virtual too. */
 #include "khr_runtime.h"
 
 #define TICK_HZ (33513982.0 / 64.0)
@@ -17,9 +17,17 @@ static unsigned long long clock_ticks(void)
     return (unsigned long long)(khr_seconds() * TICK_HZ);
 }
 
-unsigned long long OS_GetTick_02003fd4(void)
+unsigned long long OS_GetTick_raw(void)
 {
     return (clock_ticks() + offset) & 0xffffffffffffull;
+}
+
+/* On the fast clock each read moves time on one tick, so a loop that waits
+ * for the tick to reach a value ends (deterministically). */
+unsigned long long OS_GetTick_02003fd4(void)
+{
+    khr_clock_advance(64);
+    return OS_GetTick_raw();
 }
 
 void OS_SetTick_02004084(unsigned long long count)
