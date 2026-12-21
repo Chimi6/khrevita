@@ -29,6 +29,7 @@ import vita_deploy  # noqa: E402
 REPO = Path(__file__).resolve().parent.parent
 OUT_ROOT = REPO / "docs" / "generated" / "vita"
 FRAME_RE = re.compile(r"^frame_(\d+)(_one)?\.ppm$")
+MENU_RE = re.compile(r"^menu_(\d+)\.ppm$")  # the settings menu's pages (KHR_MENU_DUMP): 960x544
 
 
 def fetch(remote, into):
@@ -39,7 +40,7 @@ def fetch(remote, into):
     got = 0
     for n in names:
         n = n.split("/")[-1]
-        if FRAME_RE.match(n):
+        if FRAME_RE.match(n) or MENU_RE.match(n):
             with open(into / n, "wb") as fh:
                 f.retrbinary("RETR %s/%s" % (remote, n), fh.write)
             got += 1
@@ -47,8 +48,8 @@ def fetch(remote, into):
     return got
 
 
-def build(src, outdir, label):
-    """PNGs and the gallery page in outdir from the dumps in src. Returns the number of frames."""
+def build(src, outdir, label, menu_labels=None):
+    """PNGs and the gallery page in outdir from the dumps in src. Returns the number of pictures."""
     frames = sorted({int(m.group(1)) for m in (FRAME_RE.match(p.name) for p in src.iterdir()) if m})
     outdir.mkdir(parents=True, exist_ok=True)
     shots = []
@@ -63,10 +64,17 @@ def build(src, outdir, label):
                 (outdir / fn).write_bytes(playtest.write_png(w, h, rgb))
                 s[key] = fn
         shots.append(s)
+    menus = sorted(int(m.group(1)) for m in (MENU_RE.match(p.name) for p in src.iterdir()) if m)
+    for n in menus:
+        w, h, rgb = playtest.read_ppm((src / ("menu_%05d.ppm" % n)).read_bytes())
+        fn = "menu_%05d.png" % n
+        (outdir / fn).write_bytes(playtest.write_png(w, h, rgb))
+        name = (menu_labels or {}).get(n, "poll %d" % n)
+        shots.append({"script": "vita", "frame": n, "label": "settings menu: %s" % name, "png": fn, "png_one": fn})
     manifest = {"meta": {"title": "khReVita on the Vita", "run": outdir.name, "previous": None, "scripts": ["vita"]},
                 "shots": shots}
     (outdir / "gallery.html").write_text(playtest.render_gallery(playtest.embed_images(manifest, outdir)))
-    return len(frames)
+    return len(frames) + len(menus)
 
 
 def main(argv=None):
@@ -74,11 +82,13 @@ def main(argv=None):
     ap.add_argument("--remote", default=vita_deploy.DATA + "/dumps", help="the Vita folder with the dumps")
     ap.add_argument("--local", help="a local folder with the dumps instead of the Vita")
     ap.add_argument("--label", default="", help="a caption for the shots")
+    ap.add_argument("--menu-labels", default="", help="names for menu dumps: 1512=Main,1524=Display")
     ap.add_argument("--out", default=str(OUT_ROOT))
     args = ap.parse_args(argv)
+    labels = {int(k): v for k, v in (x.split("=", 1) for x in args.menu_labels.split(",") if "=" in x)}
     outdir = Path(args.out) / datetime.datetime.now().strftime("%Y-%m-%d_%H%M")
     if args.local:
-        n = build(Path(args.local), outdir, args.label)
+        n = build(Path(args.local), outdir, args.label, labels)
     else:
         with tempfile.TemporaryDirectory() as tmp:
             try:
@@ -86,8 +96,8 @@ def main(argv=None):
             except (OSError, ftplib.Error) as e:
                 sys.exit("cannot fetch from the Vita: %s" % e)
             print("fetched %d dumps from %s" % (got, args.remote))
-            n = build(Path(tmp), outdir, args.label)
-    print("%d frames: %s" % (n, outdir / "gallery.html"))
+            n = build(Path(tmp), outdir, args.label, labels)
+    print("%d pictures: %s" % (n, outdir / "gallery.html"))
     return 0 if n else 1
 
 
