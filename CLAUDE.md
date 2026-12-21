@@ -162,12 +162,20 @@ then ask the user what to start.
   system sector's floors 1 (bounce blox) and 2 (ghost blox, timed with the new `KHR_PROBE_REPEAT`) and floor 3 to "3/9"
   (~11,950; no save yet). Attacking in place beats system-sector Shadow groups faster than circling. 175 play-test
   shots, the same in two layouts.
-- Next: floor 3 of the backdoor sector (groups at (6, 9, -2.2) on the y 9 platform and (7.5, 12, -14), (-4.5, 12, -13.5)
-  on the y 12 level; the terminal at (10.5, 12, -19.5)), the rewards, then Louie in the Third District and the rest of
-  Traverse Town. Send the decomp fixes in `docs/tech_debt.md` to the fork (the EU InitResultsScene as a US unit, the
-  MTX_Transpose43To33 name among them). The Avatar Sector (100 floors) has not come up yet in play; nothing learned
-  about its unlock. Also: touch input (not needed yet), GPU composition of 2D over a scaled 3D, 60 fps interpolation,
-  real sound, overlay `.sinit`, the Vita's struct alignment.
+- The backdoor sector's end and the Third District (branch `traverse5`, `docs/port/boot_log.md`): no new stops.
+  `traverse5.txt` now finishes floor 3 (a ghost blox column to the y 12 level, a platform of blox), the rewards and saves in
+  the First District ("Search the Third District for Louie!", ~19,470); `tools/input/traverse6.txt` (from it): gate01 to the
+  Second District, gate03 to the Third District, "Louie! Are you there?" and the first wave of its fight (~9,900; no save).
+  GL 3D fix: non-planar polygons of four or more vertices are drawn in two-row bands interpolated along their edges, as the
+  DS and the software reference do (a triangle fan shifted the system sectors' wall textures by up to 20 texels; far pixels
+  in `traverse5` 10,300 -> 3,373). 197 play-test shots, the same in two layouts.
+- Next: the Third District fight's second wave (a Large Body and four groups of four) kills Sora, who is LV 2 (64 HP): get
+  him stronger first (buy Strength +1 / HP +2 in a sector's rewards and install them in the Stat Matrix, or more EXP), or a
+  better pattern (guard, dodge); then Louie and the rest of Traverse Town. Send the decomp fixes in `docs/tech_debt.md` to
+  the fork (the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name among them). The Avatar Sector (100 floors)
+  has not come up in play; the decomp's "avatar" names are the tag mode's profile card avatars. Also: touch input (not
+  needed yet), GPU composition of 2D over a scaled 3D, 60 fps interpolation, real sound, overlay `.sinit`, the Vita's
+  struct alignment.
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from

@@ -3,6 +3,49 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-21: the backdoor sector's floor 3, the Third District and the GL quad interpolation (branch traverse5, decomp us-abi 8e842b87d)
+
+Run: the chain to `traverse4.txt`, then with a copy of its save `KHR_INPUT=@tools/input/traverse5.txt` (now saves in the
+First District, ~19,470), then with a copy of that save `KHR_INPUT=@tools/input/traverse6.txt`.
+
+**No new stops.** One renderer fix (below); the rest is game behaviour found with the traces.
+
+Furthest point (`traverse5.txt`, then `traverse6.txt`):
+- Floor 3 of the backdoor sector, from "3/9": the ring's south staircase of blox (x 0.8, tops 7.5, 9, 10.5), a high jump
+  (a long B press rises ~4.6) to the blox at x 5.2 (top 13.5), the y 15 row at z 17.2, then a column of ghost blox at
+  x 11.2 (solid 240 of 480 frames) north over a stack at z 11 (top 16.5) to the y 12 level; Sora climbs a 1.5-unit step
+  by himself when walking into it. The y 9 "platform" is a 5x6 grid of blox at (0.8-8.2, 7.5, -5.2..0.8): dropping onto
+  it spawns its group; a jump and ledge grab north at x 6.6 lead back up. Groups at (7.5, 12, -14) and (-4.5, 12, -13.5),
+  "Terminal open!" (9/9, ~15,720), the terminal (10.5, 12, -19.5), the rewards (678 SP: Wizard's Armlet, Strength +1,
+  HP +2, Heat Dash, Quick Blitz; redeemed for 68 EXP), the First District ("It worked! The door's back to normal.",
+  "Search the Third District for Louie!") and a save at its save point (~19,470).
+- `traverse6.txt`: gate01 back to the Second District, trigger `pop_blo1` (glitch blocks), the y 3 walkway's east
+  railing is a wall (the way down is over its west railing and along its top to the plaza), gate03 (13.9, 1.3, 25.3),
+  open now, to the Third District (room 3, ~5,100); trigger `go_ev600` (a box at (2, 0, -7) on the plaza): "Louie! Are you
+  there?", "Defeat the Heartless!". The first wave (spawn groups 0 and 1, Soldiers with four lives each) falls to
+  attacking in place (~9,900). The second wave (`enemy2`: a Large Body and four groups of four) kills Sora at ~11,300-
+  11,700 with attacking in place, circling, or circling with Quick Blitz: he is LV 2 (64 HP, 1,298 EXP, next level at
+  1,479). Game over restarts at the Third District's entrance. The script stops at the first wave's end, without a save.
+- A brief black bottom screen in fights (e.g. `traverse5` 14,900) is MASTER_BRIGHT B at 0x8010 while the bottom screen
+  turns to the Keyblade's level tree: the game's fade.
+
+**3D: GL against the software reference in system sectors.** The reference (`gpu/gpu3d.c`) is right: it interpolates
+along a polygon's left and right edges, then across each row, as the DS does; the GL renderer drew each polygon as one
+triangle fan. For a quad whose texture coordinates or colours over w are not one plane on screen (the sectors' circuit
+walls and floors are textured trapezoids: one wall quad's s/w missed the plane of the other three vertices by 2.8%, 20
+texels at s ~ -740) the fan puts the texture up to 20 texels off along the diagonal. Fixed in `render/khr_gl3d.c`: such a
+polygon (four or more vertices, attributes not planar to a 16th of a texel or colour step) is cut into bands of at most
+two pixel rows between its vertices' rows, the cut points interpolated along its edges as the DS does; planar polygons stay
+one fan (about 40% of the polygons in a sector frame are cut; 2,600 fan vertices become ~10,000). With the play tests'
+shots: `traverse5` far pixels (more than 4 steps) 10,300 -> 3,373 at worst, `traverse3` 52,821 -> 12,037 in total,
+`islands` 36,238 -> 8,345, `awakening` 5,667 -> 3,927. What remains: single texels at minified distances and polygon
+edges (rasterisation rules), 1-2 step colour rounding, and the bilinear-against-linear error inside a band (1 row gives
+little more). New `g3d_test` case: a quad with one red corner (9,594 pixels off as a fan, within tolerance banded).
+
+Two layouts (`build/linux`, `build/linux-a`) give the same pictures at all 197 play-test shots and the same saves; the
+changed older shots differ only in their 3D (the banding). The Avatar Sector (100 floors) has not come up; the decomp's
+"avatar" names are the tag mode's profile card avatars, not the sector.
+
 ## 2026-12-21: the First District, Cid and the backdoor's system sector (branch traverse4, decomp us-abi 8e842b87d)
 
 Run: the chain to `traverse3.txt`, then with a copy of its save `KHR_INPUT=@tools/input/traverse4.txt` (saves at the
