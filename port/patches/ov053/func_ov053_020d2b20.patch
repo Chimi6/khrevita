@@ -1,0 +1,24 @@
+# wrong-overlay: the callees are named for ov059, but at these addresses the DS runs the routines of the overlays loaded with this one (its own, and ov052 at 0x020ccae8; ov059 is not loaded with the party overlays), and the native link follows the name. Named for the overlay that is loaded. Fix candidate for the fork.
+--- a/src/ov053/constant_variants/func_ov053_020d2b20.c
++++ b/src/ov053/constant_variants/func_ov053_020d2b20.c
+@@ -3,8 +3,8 @@
+ typedef struct Actor Actor;
+ 
+ extern void *NNSi_FndAllocFromDefaultHeap_0202a178(u32 size);
+-extern void func_ov059_020d21f4(Actor *actor, void *param);
+-extern void func_ov059_020ccae8(Actor *actor);
++extern void func_ov053_020d21f4(Actor *actor, void *param);
++extern void func_ov052_020ccae8(Actor *actor);
+ 
+ #define g_actorInstance (*(Actor **)34417696)
+ 
+@@ -12,7 +12,7 @@
+ {
+     Actor *actor = NNSi_FndAllocFromDefaultHeap_0202a178(4704);
+     g_actorInstance = actor;
+-    func_ov059_020d21f4(actor, param);
+-    func_ov059_020ccae8(actor);
++    func_ov053_020d21f4(actor, param);
++    func_ov052_020ccae8(actor);
+     return actor;
+ }
