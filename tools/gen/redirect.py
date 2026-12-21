@@ -23,6 +23,14 @@ What is rewritten (the same sites `hwaddr.py` counts):
 - headers under `include/` that do either get a rewritten copy in an overlay
   include directory searched before the decomp's.
 
+Also (an ABI rule, not an address): a function declared or defined to return a
+struct or union by value gets `__attribute__((callee_pop_aggregate_return(0)))`.
+mwcc returns such values through a hidden pointer in r0 that is simply the
+first argument, so the decomp often declares the same routine as
+`void f(T *out, ...)` in one unit and `T f(...)` in another; on i386 the callee
+of a `T f(...)` pops the hidden pointer and the two forms disagree by 4 bytes of
+stack. With the attribute the caller pops it, as for the out-pointer form.
+
 `KHR_HW` keeps a pointer type (`void *`), so offset arithmetic written as
 `(T *)(BASE + 8)` still works: the literal became `KHR_HW(BASE)` and char
 arithmetic on it matches the integer arithmetic. `mainram` addresses are left
@@ -66,6 +74,71 @@ NUMBER_RE = re.compile(r"\b(0[xX][0-9a-fA-F]+|\d+)[uUlL]*\b")
 # (`const u32 data_020530d4[8] = {0x04000008, ...}`, NNS G2D's BGnCNT table):
 # the code stores through it
 REG_ARG_RE = re.compile(r"(?<=[({,])(\s*)(0[xX]0?400[01][0-9a-fA-F]{3})([uUlL]*)(?=\s*[,)}])")
+AGGREGATE_ATTR = "__attribute__((callee_pop_aggregate_return(0))) "
+# `typedef struct [tag] { ... } Name[, *PName];` and `typedef struct tag Name;`
+TYPEDEF_BODY_RE = re.compile(r"typedef\s+(?:struct|union)\b[^;{]*\{", re.S)
+TYPEDEF_TAG_RE = re.compile(r"typedef\s+(?:struct|union)\s+\w+\s+(\w+)\s*;")
+# a declaration or definition of a function returning a named type, at a line start
+FUNC_DECL_RE = re.compile(
+    r"(?m)^[ \t]*(?:(?:static|extern|inline|__inline|__inline__|const|volatile)\s+)*"
+    r"(?:(struct|union)\s+)?([A-Za-z_]\w*)\s+([A-Za-z_]\w*)\s*\(")
+_header_aggregates: set[str] | None = None
+
+
+def aggregate_types(text: str) -> set[str]:
+    """Typedef names of struct and union types defined in `text`."""
+    names: set[str] = set(TYPEDEF_TAG_RE.findall(text))
+    for m in TYPEDEF_BODY_RE.finditer(text):
+        end = _matching_brace(text, m.end() - 1)
+        if end < 0:
+            continue
+        tail = re.match(r"\s*([^;]*);", text[end + 1:])
+        if tail:
+            for part in tail.group(1).split(","):
+                part = part.strip()
+                if re.fullmatch(r"[A-Za-z_]\w*", part):
+                    names.add(part)
+    return names
+
+
+def _matching_brace(text: str, start: int) -> int:
+    depth = 0
+    for i in range(start, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+    return -1
+
+
+def header_aggregates() -> set[str]:
+    """Struct typedef names from the decomp's include/ (read once)."""
+    global _header_aggregates
+    if _header_aggregates is None:
+        root = Path(__file__).resolve().parents[2] / "external" / "kh-recoded-decomp" / "include"
+        found: set[str] = set()
+        for path in sorted(root.rglob("*.h")) if root.is_dir() else []:
+            found |= aggregate_types(strip_comments(path.read_text(encoding="utf-8", errors="replace")))
+        _header_aggregates = found
+    return _header_aggregates
+
+
+def aggregate_return_edits(clean: str) -> list[tuple[int, int, str]]:
+    """Insertions of AGGREGATE_ATTR before each function declaration or definition
+    returning a struct or union by value."""
+    types = aggregate_types(clean) | header_aggregates()
+    edits = []
+    for m in FUNC_DECL_RE.finditer(clean):
+        if m.group(1) or m.group(2) in types:
+            if m.group(2) in ("return", "else", "typedef", "case", "goto", "sizeof"):
+                continue
+            start = m.start() + len(m.group(0)) - len(m.group(0).lstrip())
+            edits.append((start, start, AGGREGATE_ATTR))
+    return edits
+
+
 def expression_defines(text: str, known: dict[str, int]) -> dict[str, int]:
     """Object-like macros whose body is integer arithmetic over literals and macros
     already known, e.g. `#define HW_X (HW_MAIN_MEM + 0x007ffc30)`: name -> value."""
@@ -222,6 +295,8 @@ def rewrite(text: str, literal_macros: dict[str, int] | None = None,
             if any(a <= m.start(2) < b for a, b, _ in edits):
                 continue
             edits.append((m.start(2), m.end(3), f"KHR_HW_U({m.group(2)})"))
+    if hooks:   # function code: the aggregate-return rule (see the module docstring)
+        edits += aggregate_return_edits(clean)
     edits = sorted(set(edits))
     if not edits:
         return text, 0
