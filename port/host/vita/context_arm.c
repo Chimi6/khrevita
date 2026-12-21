@@ -3,7 +3,7 @@
  * other context's sp and pops. A new context's stack is laid out as if it had switched away just
  * before its trampoline.
  *
- * The stacks are carved from the main thread's own stack (host/vita/main.c hands a block of it
+ * The stacks are carved from the runtime thread's own stack (host/vita/main.c hands a block of it
  * over): the Vita's system calls fault when sp is outside the calling thread's stack, so a stack
  * from the heap fails at the first file read. Our own code. */
 #include "khr_context.h"

@@ -25,9 +25,10 @@
 /* newlib's heap (the game's contexts' stacks, the runtime's buffers); the game's own arenas are
  * static. vitaGL takes its pools from the rest of user memory (extended: ATTRIBUTE2=12). */
 unsigned int _newlib_heap_size_user = 160 * 1024 * 1024;
-/* the game's contexts' stacks are carved from the main thread's (host/vita/context_arm.c) */
-#define CONTEXT_POOL (40u * 1024 * 1024)
-unsigned int sceUserMainThreadStackSize = CONTEXT_POOL + 1024 * 1024;
+/* Everything runs on one thread of our own, whose stack the game's contexts' stacks are carved
+ * from (host/vita/context_arm.c); main only starts it and waits. */
+#define CONTEXT_POOL (24u * 1024 * 1024)
+#define RUNTIME_STACK (CONTEXT_POOL + 2u * 1024 * 1024)
 
 int khr_game_main(void);
 void khr_placed_init(void);
@@ -127,22 +128,13 @@ static void game_entry(void *arg)
     sceKernelExitProcess(0);
 }
 
-int main(int argc, char **argv)
+static int runtime_thread(SceSize len, void *argp)
 {
     const char *rom;
-    (void)argc;
-    (void)argv;
-    /* main never returns (the game runs on contexts), so this frame's block outlives them */
+    (void)len;
+    (void)argp;
+    /* this function never returns (the game runs on contexts), so its frame outlives them */
     khr_vita_stack_pool(alloca(CONTEXT_POOL), CONTEXT_POOL);
-    mkdir(DIR, 0777);
-    {
-        /* stderr to the log; freopen on stderr kept only the first write */
-        FILE *log = fopen(DIR "/log.txt", "w");
-        if (!log)
-            return 1;
-        setvbuf(log, 0, _IONBF, 0);
-        stderr = log;
-    }
     scePowerSetArmClockFrequency(444);
     scePowerSetBusClockFrequency(222);
     scePowerSetGpuClockFrequency(222);
@@ -177,5 +169,29 @@ int main(int argc, char **argv)
     }
     fprintf(stderr, "khrevita: calling the game's main\n");
     khr_host_context_switch(khr_host_context_current(), khr_host_context_create(game_entry, 0, 1024 * 1024));
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    SceUID t;
+    (void)argc;
+    (void)argv;
+    mkdir(DIR, 0777);
+    {
+        /* stderr to the log; freopen on stderr kept only the first write */
+        FILE *log = fopen(DIR "/log.txt", "w");
+        if (!log)
+            return 1;
+        setvbuf(log, 0, _IONBF, 0);
+        stderr = log;
+    }
+    t = sceKernelCreateThread("khrevita", runtime_thread, 0x10000100, RUNTIME_STACK, 0, 0, NULL);
+    if (t < 0) {
+        fprintf(stderr, "khrevita: no runtime thread (0x%08x)\n", (unsigned int)t);
+        return 1;
+    }
+    sceKernelStartThread(t, 0, NULL);
+    sceKernelWaitThreadEnd(t, NULL, NULL);
     return 0;
 }
