@@ -2,6 +2,39 @@
 
 Shortcuts taken and things left open, newest first.
 
+- Layout independence and Destiny Islands (branch islands, decomp us-abi 8e842b87d, `docs/port/boot_log.md`
+  stops 89-91):
+  - Decomp fixes to send to the fork and upstream (port patches until then):
+    - Table words named as symbols because they look like addresses (the sine table and byte tables):
+      `src/arm9/data/Rodata_arm9_02053468.c` (`data_ov015_02080202` in `data_0205356c`, the sine table:
+      the s16 pair 0x0202 0x0208), `src/arm9/data/Rodata_arm9_02053b2c.c` (`data_ov015_0208020e`),
+      `src/ov002/data/Rodata_ov002_0206af0c.c` (`data_ov015_02080000`, `data_0206005a`),
+      `src/ov034/data/Data_ov034_020be960.c` (`data_ov001_020a0101`), `src/ov034/data/Data_ov034_020c054c.c`
+      (`data_ov001_020a0303`, `_020a0404`, `data_ov015_02080404`, `_02080606`; 0x020a0303 is also the bogus
+      dsd symbol of stop 78). Each should be the literal word; the bogus dsd labels could go. Matching
+      builds do not see it (the label's address is the word). Patches under `port/patches/`.
+    - The sine table (0x0205356c-0x0205556c, 4096 s16) is split over eight data units typed as `u32` or
+      `void *` arrays; one `const s16 [4096]` unit (with the name `gSinFx12Table`, already an alias) would
+      stop tools reading its pairs as addresses.
+    - `NNSi_G3dAnmBlendJnt_01ffda04`: when a blended animation has no data for a node
+      (`HandleJointAnimationStreamCommand` returns flag 7 early), `r.scaleEx0`/`scaleEx1` are never set and
+      the blend adds stack garbage into `pResult` (the result's flag then says not to use them, so it does
+      not show; it made arena comparisons noisy). The SDK does the same.
+  - Port debt:
+    - The redirect now leaves every `(void *)0x...` element of a data unit's brace initialiser as a
+      number. No data unit holds a real hardware address in that form today; one that did would need a
+      named exception. Function code keeps the rule.
+    - Other words the decomp may have turned into symbols in tables not yet reached: found by a scan of
+      `(void *)` tables (8 files, 5 bogus); `u32` tables with `(u32)symbol` words were not scanned.
+    - `KHR_TRACE_PLAYER`'s camera direction and `KHR_TRACE_ACTORS` read structures through offsets from
+      the decomp (g_manager_020a049c + 0x7c/+8, slot + 0xbc; g_cameraManager_020c34e0 + 0x14/+0x20; the
+      actor registry + 0x20, node + 0xa8): debug only, outside a field they print nothing.
+    - Input scripts are positional and break when a fix changes the game's outcome (a battle that ends
+      elsewhere): `awakening.txt`'s save point walk was redone twice on this branch. Scripts could
+      check a position (`KHR_TRACE_PLAYER`) and report where they lost the way.
+    - Touch input is still not modelled; no screen so far needed it.
+  - Fixed here: the Stat Matrix's black CPU (highlight shading, stop 90).
+
 - The Station of Awakening to Destiny Islands (branch awakening, decomp us-abi 8e842b87d,
   `docs/port/boot_log.md` stops 81-88):
   - Decomp fixes to send to the fork and upstream (port patches or link rules until then):
@@ -39,8 +72,8 @@ Shortcuts taken and things left open, newest first.
     - Touch input is not modelled (the touch panel reads as untouched; the menus so far all take
       buttons). Needed later for touch-only screens: the ARM7's TP sample in the shared area
       (0x027fffaa, raw ADC values by the NVRAM calibration) from the mouse and a script syntax.
-    - The Stat Matrix's CPU sprite blinks to a black square on some frames (OBJ blending or an
-      affine/alpha OBJ mode in the 2D engine); cosmetic, not looked into.
+    - The Stat Matrix's CPU sprite blinks to a black square on some frames: fixed on branch islands
+      (it was the 3D, highlight shading; boot log stop 90).
 
 - The first battle (branch abi-battle, decomp us-abi 8e842b87d, `docs/port/boot_log.md` stops 75-80):
   - The fork's `us-abi` branch fixes the register pass-through sites listed in the sections below; their

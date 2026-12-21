@@ -3,6 +3,53 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-20: layout-independent runs and Destiny Islands to "Track down Tidus!" (branch islands, decomp us-abi 8e842b87d)
+
+Run: `awakening.txt` with a blank save as before, then with a copy of its save
+`KHR_INPUT=@tools/input/islands.txt` (`docs/port/input_scripts.md`). New switches: `KHR_TRACE_PLAYER`,
+`KHR_TRACE_ACTORS` (positions for walking scripts), `KHR_DUMP_ARENA`, `KHR_WATCH_FROM`.
+
+**Runs no longer depend on the link's layout.** A fresh build of main (same commit, another worktree)
+did not follow `awakening.txt`: the first battle left Sora elsewhere, the save point walk missed and the
+run was still in the save menu at 34,800; a build with `-falign-functions=32` parted from the plain one
+at frame 9,798, and the Vita spike saw the same with 4 KiB of unrelated data. Comparing two layouts'
+main arenas (`KHR_DUMP_ARENA`) found the first differing word (the sound listener of the field camera),
+and a print in `InterpolateFieldCamera` showed `EvaluateInterpolationCurve`'s case 5 reading
+`data_0205356c`, the 4096-entry sine table, and getting different values (-20783 vs 3793, outside
+the table's range) in the two builds. Stop 89 below; after it the two layouts and a build with
+`-ftrivial-auto-var-init=zero` give the same frames all through `awakening.txt`, and `awakening.txt`
+was walked again (the battle ends elsewhere with right sines).
+
+**Destiny Islands, from the save** (`islands.txt`, dumps: top screen; bottom as said):
+- ~6,500: the field; "The map" tutorial. Its bottom screen is black on purpose: the event script holds
+  engine B's master brightness at 0x8010 (`ScriptCmd_UpdateScreenBrightnessFades` writes it every frame,
+  `KHR_WATCH` on 0x0400106c) until the event ends; dismissing the tutorial ends it and
+  `UpdatePanelScene` fades the map in within ~30 frames (as in the Station of Awakening, where the
+  tutorials came during field play). Not a bug, not a fade in progress;
+- 7,000-8,240: Selphie ("Sora, where have you been!?", "could you do something about these blocks?"),
+  the blox tutorial; 8,390-8,600 the five red-black bug blox east of her smashed (gone from the map).
+  Talking to her again asks "You got rid of the blocks?" (Yes: "you haven't even made a dent! No prize
+  for you": optional, more blox wanted);
+- 8,920-10,130: Wakka's event (the special block up on the stone blocks), the auto-jump tutorial;
+  "Investigate the special block!";
+- 10,190-10,840: a ledge grab onto the pier, auto-jumps along the stone blocks (y 4.5), three hits on
+  the prize block: "Obtained HP +2", the blox types and rare prize blox tutorials;
+- 11,320-12,400: back to Wakka; "Install your new chip in the Stat Matrix!"; 12,640-13,660 the Stat
+  Matrix (the CPU pulses bright: stop 90), HP +2 installed in the slot after Dodge Roll (HP 62 -> 64),
+  "Learned Scan.";
+- 14,040-14,950: Wakka: "Track down Tidus!"; 15,100-16,030 the cliff path north (ledges, the pier, a
+  prize block on the way) to the Secret Place, Sora walks in (~16,100: the cave, its door).
+
+Not found yet: where Tidus is. The full map (SELECT) shows a separate area south of the beach (blox
+in it, at about x 8-25, z 24-30) with no visible way there from the beach's shore (z 14.7 is the edge);
+the Secret Place and the dead end with a special block at (-39, -1) were tried. Touch was not needed.
+
+| # | Stop | Where | Fix |
+|---|---|---|---|
+| 89 | runs part with the link's layout (Sora's battle, the field camera at 9,798) | (1) the redirect rewrote words of data-unit tables written as `(void *)0x...` that only look like hardware addresses: 89 entries of the sine table (`Rodata_arm9_02053b2c.c`, s16 pairs such as 0x07FE 0x0804), the bit-count table `data_02052c08` (0x06060606), 131 words of an ov002 table and 4 of an ov034 one became `KHR_HW(...)` host addresses; (2) the decomp names five such words as symbols (`data_ov015_02080202` in the sine table at 0x0205356c, `data_ov015_0208020e`, two in ov002's 0x0206af0c, five in ov034), which the link turns into host addresses | redirect: a data unit's table element `(void *)0x...` stays a number (`tools/gen/redirect.py`, test); patches `arm9/Rodata_arm9_02053468.patch`, `Rodata_arm9_02053b2c.patch`, `ov002/Rodata_ov002_0206af0c.patch`, `ov034/Data_ov034_020be960.patch`, `Data_ov034_020c054c.patch` (the literal words) |
+| 90 | the Stat Matrix's CPU (and the installed chips) pulse to black | highlight-shaded polygons (DISP3DCNT bit 1, polygon mode 2) multiplied the texel by the toon colour; highlight multiplies by the vertex colour and adds the toon colour (DeSmuME's rasteriser); the matrix animates a dark toon table | `port/gpu/gpu3d.c`, `port/render/khr_gl3d.c` |
+| 91 | after the Secret Place the top screen's 3D shows only the sky or nothing on most frames (3-12 polygons of ~500) | the ov046/ov047 follow camera's tracking target diverged (eye x 7065 -> 194 million, back to small every ~36 frames): the camera code reads the sine table at the corrupted entries | stop 89 (the lists hold ~517 polygons every frame after it) |
+
 ## 2026-12-20: the Station of Awakening to Destiny Islands, a save and a reload (branch awakening, decomp us-abi 8e842b87d)
 
 Run: `KHR_HEADLESS=1 KHR_SAVE=build/run/t.sav KHR_INPUT=@tools/input/awakening.txt KHR_DUMP_FRAME=N build/linux/khrevita <rom>`

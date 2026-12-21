@@ -50,6 +50,7 @@ Only frame ranges and keys: no game data.
 | `first_battle.txt` | a new game through the Station of Awakening's events: the centre, the sword taken (Yes), the shield given up (Yes), the form confirmed (Yes), Disney Castle, the rainbow stair and the Shadows' cutscene, to the battle field at ~21,080; then the first battle: tutorials, 400 frames standing still (two hits taken), attacks through the Shadow waves, a level up and the main menu tutorial (~26,600; the Level Up chip install from the main menu is not scripted) |
 | `awakening.txt` | `first_battle.txt`, then the main menu (START), the Stat Matrix and its tutorials, the Level Up chip installed (LV 2), back to the field, the save point, a save in slot 1 (~30,260: the save file is written), the door opened with the Keyblade, the Destiny Islands title card (~31,800), Sora's lines and the Destiny Islands field (~34,800) |
 | `continue_awakening.txt` | with a copy of the save `awakening.txt` writes as `KHR_SAVE`: CONTINUE, slot 1, Yes, the save point (~2,350), the door, Destiny Islands (~3,600) and its field (~6,500): the same place |
+| `islands.txt` | with a copy of the same save: `continue_awakening.txt`, then Destiny Islands: Selphie's five bug blox smashed, Wakka's event, the pier and stone blocks to the special block ("Obtained HP +2", ~10,800), the HP +2 chip installed in the Stat Matrix (~13,400, "Learned Scan."), Wakka again ("Track down Tidus!", ~14,950) and the cliff path to the Secret Place (~16,020) |
 | `field_walk.txt` | the same to the field, then Sora walks DOWN, LEFT, RIGHT and UP round the Station of Awakening's platform (frames 9,000-9,600), avoiding the centre, whose event starts the story (`first_battle.txt`) |
 
 Regression check (the field's HUD on the bottom screen at frame 14,900):
@@ -87,6 +88,27 @@ write watchpoints (`perf_event_open`, `port/host/linux/watch.c`): every write pr
 new value and the writer's backtrace. On the fast clock with the static arenas a heap
 address is the same in every run of a build, so an address printed by one run can be
 watched in the next.
+
+`KHR_WATCH_FROM=<frame>` prints only the writes from that VBlank on; each line names the frame.
+Addresses are those of one build: the static arenas move when the link's layout changes.
+
+## Positions for walking scripts: `KHR_TRACE_PLAYER`, `KHR_TRACE_ACTORS`
+
+`KHR_TRACE_PLAYER=N` prints, every N frames in a field, `POS <frame> <x> <y> <z> up <dx> <dz>`:
+Sora's world position and the ground direction UP walks (the camera's view; RIGHT walks along
+`(-dz, dx)`). The camera can turn as Sora moves, so a long walk is best written in short legs, each
+checked with a run: that is how `awakening.txt`'s walk to the save point and `islands.txt` were made.
+`KHR_TRACE_ACTORS=1` adds `ACT <index> <x> <y> <z> <address>` for the actor registry's slots (people,
+blox, objects; a slot keeps its last position when its object goes; the address is for `KHR_WATCH`).
+
+## Comparing builds: `KHR_DUMP_ARENA` (debugging)
+
+`KHR_DUMP_ARENA=1` writes, beside each dumped frame, `arena_<N>.bin`: the main arena's host address
+and contents (game data: keep under `build/`). Two builds with different layouts (for example one
+configured with `-DCMAKE_C_FLAGS=-falign-functions=32` in another build directory) should give the
+same game state frame for frame; comparing their arenas word by word, with pointers into the arena
+taken off its base and other host pointers set aside, finds the first frame and word where they part
+(boot log stop 89). A run's picture must not depend on the layout.
 
 ## `KHR_TRACE_SCRIPT` (debugging)
 

@@ -102,10 +102,20 @@ then ask the user what to start.
   differed with ASLR; now deterministic); the fast clock's VBlank-counter spin needs 256 reads (the
   Stat Matrix ran at a sixth of its speed); qsort (EU gap fill) and SHA-1 (HAL C) for the save; two
   wrong-overlay table patches in ov039.
-- Next: go on in Destiny Islands (talk to everybody, its first bug blocks and battles); send the
-  decomp fixes in `docs/tech_debt.md` to the fork. Also: touch input (not needed yet), GPU composition
-  of 2D over a scaled 3D, 60 fps interpolation, real sound, overlay `.sinit`, the Vita's struct
-  alignment.
+- Destiny Islands (branch `islands`, `docs/port/boot_log.md` stops 89-91): runs no longer depend on
+  the link's layout (a new worktree's build, `-falign-functions` or 4 KiB of padding used to change the
+  first battle): the redirect had turned data-table words that look like hardware addresses (89 sine
+  table entries, the bit-count table) into host addresses, and five data units name such words as
+  symbols (patches; listed for upstream). Two layouts and a zero-initialised-locals build now give the
+  same frames and save. The Stat Matrix's black CPU was highlight shading. `tools/input/islands.txt`
+  (from the awakening save): Selphie's blox, Wakka's special block (HP +2 chip installed, Scan), "Track
+  down Tidus!" and the Secret Place (~16,100). "The map" tutorial's black bottom screen is the event
+  script's brightness hold (not a bug). Walking scripts: `KHR_TRACE_PLAYER`, `KHR_TRACE_ACTORS`;
+  layout checks: `KHR_DUMP_ARENA` (`docs/port/input_scripts.md`).
+- Next: find Tidus (likely the south area: no way there found from the beach yet) and go on with the
+  island's story (Riku, Kairi, battles); send the decomp fixes in `docs/tech_debt.md` to the fork.
+  Also: touch input (not needed yet), GPU composition of 2D over a scaled 3D, 60 fps interpolation,
+  real sound, overlay `.sinit`, the Vita's struct alignment.
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from

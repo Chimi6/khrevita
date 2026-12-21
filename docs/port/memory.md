@@ -51,7 +51,11 @@ decomp's other spelling of the same routine, `void f(T *out, ...)`, agree on i38
 do under mwcc.
 
 Plain integers elsewhere stay (masks such as 0x04000000 must). Main-RAM literals
-that match no symbol (e.g. byte patterns like 0x02020202 in data) are left alone.
+that match no symbol (e.g. byte patterns like 0x02020202 in data) are left alone. In a
+data unit, a `(void *)0x...` element of a brace initialiser stays a number even when it
+falls in a hardware range: the decomp writes every word of a dumped table that way, and
+the sine table's pairs (0x07FE0804) and byte tables (0x06060606) are not addresses (they
+became host addresses and made runs depend on the layout: boot log stop 89).
 
 ## Module data images (`tools/gen/link.py`)
 

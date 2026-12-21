@@ -81,7 +81,7 @@ state, one vertex buffer upload per frame.
 | Translucent depth write (bit 11) | glDepthMask |
 | Texture formats (all seven), colour 0 transparent, palettes | Decoded on the CPU (`gpu/texdecode.h`) from the VRAM texture and palette slots as VRAMCNT maps them; cached by parameters and a hash of the bytes read, uploaded again only when they change |
 | Repeat, flip, clamp | GL_REPEAT, GL_MIRRORED_REPEAT, GL_CLAMP_TO_EDGE (DS textures are powers of two) |
-| Modulate, decal, toon, highlight, shadow colour | The DS's integer formulas on 6-bit values in the fragment shader; toon table as a 32x1 texture. Highlight follows the reference (toon colour in place of the vertex colour, then added): to check against hardware |
+| Modulate, decal, toon, highlight, shadow colour | The DS's integer formulas on 6-bit values in the fragment shader; toon table as a 32x1 texture. Toon: texel times the toon colour; highlight: texel times the vertex colour, plus the toon colour (DeSmuME's rasteriser; the earlier form, toon colour in place of the vertex colour, turned the Stat Matrix's CPU black: boot log stop 90). Both renderers |
 | Alpha test (DISP3DCNT bit 2) | discard at alpha <= ALPHA_TEST_REF (alpha 0 always) |
 | Alpha blending (bit 3) | Premultiplied alpha: a translucent pixel over the transparent rear plane keeps its colour (the DS's rule), over opaque pixels blends by its alpha. The DS keeps the larger alpha; here alphas combine as a + d(1 - a): approximated (differs only over translucent pixels) |
 | Translucent polygon IDs (no blending twice over the same ID) | Stencil bits 0-6 |
