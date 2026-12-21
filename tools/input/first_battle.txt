@@ -1,0 +1,24 @@
+# From a blank save through the Station of Awakening's events to the first battle.
+# Format: docs/port/input_scripts.md. Frames are on the fast clock and shift when a fix
+# changes how the game waits; re-check the choices' frames after such changes.
+1700-1705       A           # title screen: NEW GAME
+2600-7300/60    START       # skip the opening movie and the Disney Castle movies
+7400-8990/30    A           # the opening scene's dialogue; the field from ~8,500
+9000-9300       UP          # walk to the platform's centre: its event starts
+9400-10600/40   A           # the centre event's dialogue
+10700-11000     UP          # walk to the sword's pedestal
+11000-11120/40  A           # the sword's text
+11150-11153     UP          # the question: move to Yes
+11170-11173     A           #   and take the sword
+11200-11900/40  A           # the rest of the sword event
+12000-12150     UP+RIGHT    # walk to the shield's pedestal
+12150-12300     UP
+12320-12480/40  A           # the shield's text
+12510-12513     UP          # the question: move to Yes
+12530-12533     A           #   and give up the shield
+12560-13080/40  A           # the rest of the shield event
+13105-13108     UP          # the confirmation: move to Yes
+13125-13128     A
+13160-18900/40  A           # Disney Castle scene; back on a platform with a rainbow stair (~18,500)
+19000-19800     UP          # climb the stair: the Shadows' cutscene, the Keyblade (~20,900)
+19900-22000/40  A           # the battle field (~21,080): its first event stops (boot log stop 75)

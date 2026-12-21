@@ -46,7 +46,8 @@ Only frame ranges and keys: no game data.
 | Script | What it does |
 |---|---|
 | `newgame_to_field.txt` | blank save, NEW GAME, the opening and Disney Castle movies skipped with START, the opening scene's dialogue advanced with A; the first field runs from about frame 8,500 |
-| `field_walk.txt` | the same to the field, then Sora walks DOWN, LEFT, RIGHT and UP round the Station of Awakening's platform (frames 9,000-9,600), avoiding the centre, whose event hangs (boot log stop 69) |
+| `first_battle.txt` | a new game through the Station of Awakening's events: the centre, the sword taken (Yes), the shield given up (Yes), the form confirmed (Yes), Disney Castle, the rainbow stair and the Shadows' cutscene, to the battle field at ~21,080 (stops there: boot log stop 75) |
+| `field_walk.txt` | the same to the field, then Sora walks DOWN, LEFT, RIGHT and UP round the Station of Awakening's platform (frames 9,000-9,600), avoiding the centre, whose event starts the story (`first_battle.txt`) |
 
 Regression check (the field's HUD on the bottom screen at frame 14,900):
 
@@ -65,6 +66,14 @@ write watchpoints (`perf_event_open`, `port/host/linux/watch.c`): every write pr
 new value and the writer's backtrace. On the fast clock with the static arenas a heap
 address is the same in every run of a build, so an address printed by one run can be
 watched in the next.
+
+## `KHR_TRACE_SCRIPT` (debugging)
+
+`KHR_TRACE_SCRIPT=1` prints every command the script VM runs (event, field-session and battle
+scripts) on stderr, as `SCR <frame> <vm> <group>:<index> <handler> <operand words>`; a command
+whose group has no handler table shows `(no table)` (the VM skips it). Event scripts are the
+entries of `ev/EV_<world>.p2` (`KHR_TRACE_FILES` shows which entry is opened). Wait commands
+repeat every frame, so filter them (`grep -v thumbStep`).
 
 ## 3D and display dumps (debugging)
 
