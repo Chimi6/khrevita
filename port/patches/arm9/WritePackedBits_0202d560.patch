@@ -1,0 +1,13 @@
+# arm-shift: a field wider than 32 bits shifts the value right by the bits still to write, often 32 or more (the results screen clears 0x660 bits); ARM's LSR by a register shifts by its low byte and gives 0 from 32 on, x86 by its low five bits. Harmless for the zero the game writes today, but not the same for other values. Fix candidate for the fork.
+--- a/src/arm9/packed_bits/WritePackedBits_0202d560.c
++++ b/src/arm9/packed_bits/WritePackedBits_0202d560.c
+@@ -10,7 +10,8 @@
+             n = 0x20 - bitOffset;
+             mask = (n == 0x20) ? 0xffffffff : (1u << n) - 1;
+             bitCount -= n;
+-            *base = (*base & ~mask) | (mask & (value >> bitCount));
++            /* As the DS's LSR by a register: by its low byte, 0 from 32 on. */
++            *base = (*base & ~mask) | (mask & ((bitCount & 0xff) < 0x20 ? value >> (bitCount & 0xff) : 0));
+             base++;
+             bitOffset = 0;
+         } while ((int)bitCount > 0x20);

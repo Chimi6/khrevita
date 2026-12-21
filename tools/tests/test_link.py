@@ -259,6 +259,31 @@ def test_pointers_in_a_data_stub_get_host_addresses_and_a_split_stub_is_merged()
     assert '{"ov001", data_ov001_02100080, 4u, (const char *)(const void *)First_02000000},' in text
 
 
+def test_a_data_stub_runs_past_an_unreferenced_ds_symbol_inside_a_pointer_word():
+    # the same kind of table with no size in symbols.txt: the bogus symbol at
+    # 0x02100086 is not referenced, so it is no stub to merge, but the table's
+    # size must not stop at it (the pointer at +8 would be lost)
+    mods = modules()
+    ov1 = mods["ov001"]
+    ov1.spans.append(("data", 0x02100080, 0x02100100))
+    ov1.symbols[0x02100080] = DsdSymbol("data_ov001_02100080", "data", 0x02100080, 0)
+    ov1.symbols[0x02100086] = DsdSymbol("data_ov001_02100086", "data", 0x02100086, 0)
+    ov1.symbols[0x0210008c] = DsdSymbol("data_ov001_0210008c", "data", 0x0210008c, 0)
+    for site, to in ((0x02100080, 0x02000040), (0x02100084, 0x02000000), (0x02100088, 0x02000040)):
+        ov1.relocs[site] = (to, "main")
+    units = {"a.c": c_unit("a.c", "arm9", "func_02000000", "First_02000000", 0x02000000),
+             "b.c": c_unit("b.c", "arm9", "func_02000040", "Second_02000040", 0x02000040),
+             "u.c": c_unit("u.c", "ov001", "func_ov001_02100000", "User_02100000", 0x02100000,
+                           {"gTable": 0x02100080})}
+    objs = {"a.c": obj(["First_02000000"]), "b.c": obj(["Second_02000040"]),
+            "u.c": obj(["User_02100000"], ["gTable"])}
+    res = link.resolve(mods, units, objs, set())
+    assert res.stubs["data_ov001_02100080"].size == 0xc
+    assert res.stub_relocs == [("data_ov001_02100080", 0, "Second_02000040"),
+                               ("data_ov001_02100080", 4, "First_02000000"),
+                               ("data_ov001_02100080", 8, "Second_02000040")]
+
+
 def shared_menu_modules():
     # two menu hosts (ov002, ov003) hold a routine at 0x02100000; ov004, a
     # sub-screen above both, calls it; ov005 lies over ov004 itself

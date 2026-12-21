@@ -1,0 +1,30 @@
+# The First District's new backdoor, from the save that traverse6.txt writes (slot 1, the First District's save point,
+# "Find the backdoor!"): the strange portal at the plaza's north end (scene object type 3 at (0.9, 0.9, 35.4)), its
+# system sector (stage 6: one floor, a random board of rooms from the stage table; boot log 2026-12-21 traverse6),
+# "Defeat all the bug baddies in the room!" ("ENEMIES 0/3"), and the first room's Shadows (spawn group 0 at
+# (-1.5, 1, -1.5), radius 10; ~4,000-5,700), won by attacking in place. Not finished: spawn group 1 (6, 3, 3) on the
+# room's y 3 level, the bug baddies and the other rooms. No save. Run with KHR_SAVE naming a copy of the save.
+# Positions are KHR_TRACE_PLAYER's (x, y, z). Format: docs/port/input_scripts.md.
+1700-1705       A           # title screen: CONTINUE
+2000-2003       A           # slot 1 ("Traverse Town: First District")
+2100-2103       LEFT        #   Yes
+2140-2143       A           # the save point (-7.7, 0.0, 0.8); DOWN walks +z
+2400-2476       DOWN        # south (+z) to z 7.9
+2486-2568       RIGHT       # east (+x) to x 0.0
+2578-2840       DOWN        # south to the portal (0.0, 0.0, 33.5)
+2900-3080/30    A           # an attack, then Examine (the portal's glitch shards, "Enter this strange portal to
+#                           #   investigate?" from ~3,070; the presses while it opens do nothing)
+3120-3123       UP          #   Yes
+3140-3143       A
+3600-5800/12*4  A           # the system sector (~3,330, dropping to (-1.5, 0.0, 1.5); UP walks -z): Shadows (spawn
+#                           #   group 0), attacking in place (~5,700)
+#
+# Screenshot checkpoints for tools/playtest.py (docs/port/playtest.md); the game ignores them.
+# shot 2350 The First District's save point (continued)
+# shot 2850 The strange portal
+# shot 2985 Examine: glitch shards
+# shot 3100 Enter this strange portal to investigate?
+# shot 3500 System sector: the first room
+# shot 4300 Shadows
+# shot 5100 Shadows: the last two
+# shot 5800 The first group's end

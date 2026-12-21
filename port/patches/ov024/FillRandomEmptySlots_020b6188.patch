@@ -1,0 +1,15 @@
+# arm-shift: when the board's random fill asks for more tiles than free kinds, PickRandomSetBit returns -1 and the mask is xored with 1 << -1; ARM's LSL by a register shifts by its low byte (255: the result is 0, the slot stays empty), x86 by its low five bits (1 << 31), so the next pick took kind 31 and the board loaded a file that does not exist (a crash in the LZ decoder). The oversized fill itself came from the stage table's bogus relocations (patches Data_ov034_020bf972, Data_ov034_020bfc80); this keeps the DS's result for any fill. Fix candidate for the fork.
+--- a/src/ov024/unclassified_helpers/FillRandomEmptySlots_020b6188.c
++++ b/src/ov024/unclassified_helpers/FillRandomEmptySlots_020b6188.c
+@@ -22,7 +22,10 @@
+             int slotIndex = (int)(DivModS32_02023dbc(start + offset, 6) >> 32);
+             if (board->slotValues[slotIndex] < 0) {
+                 board->slotValues[slotIndex] = PickRandomSetBit_020b6554(freeMask);
+-                freeMask ^= 1 << board->slotValues[slotIndex];
++                /* The DS shifts by the register's low byte: by -1 (no bit left) the mask stays as it is. */
++                if ((u32)board->slotValues[slotIndex] < 32) {
++                    freeMask ^= 1 << board->slotValues[slotIndex];
++                }
+                 break;
+             }
+         }
