@@ -125,3 +125,11 @@ def test_region_base_in_an_integer_addition():
     text, n = redirect.rewrite("void f(u32 o) { g(o + 0x5000000, 2); h(0x06200000 + o); }")
     assert "g(o + KHR_HW_U(0x5000000), 2);" in text and "h(KHR_HW_U(0x06200000) + o);" in text and n == 2
     assert redirect.rewrite("x = y & 0x06000000;") == ("x = y & 0x06000000;", 0)
+
+
+def test_register_address_names_passed_to_calls():
+    text, _ = redirect.rewrite("#define REG_BG2OFS_ADDR 0x04000018\n#define MASK 0x04000000\n"
+                               "SetBgOffsetAt(REG_BG2OFS_ADDR, h, v);\nf(MASK, count);\n")
+    assert "SetBgOffsetAt(KHR_HW_U(REG_BG2OFS_ADDR), h, v);" in text
+    assert "f(MASK, count);" in text
+    assert "#define REG_BG2OFS_ADDR 0x04000018\n" in text

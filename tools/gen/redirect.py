@@ -74,6 +74,8 @@ NUMBER_RE = re.compile(r"\b(0[xX][0-9a-fA-F]+|\d+)[uUlL]*\b")
 # (`const u32 data_020530d4[8] = {0x04000008, ...}`, NNS G2D's BGnCNT table):
 # the code stores through it
 REG_ARG_RE = re.compile(r"(?<=[({,])(\s*)(0[xX]0?400[01][0-9a-fA-F]{3})([uUlL]*)(?=\s*[,)}])")
+# the same with a `#define` name for the address (`SetBgOffsetAt(REG_BG2OFS_ADDR, h, v)`)
+REG_ARG_NAME_RE = re.compile(r"(?<=[({,])(\s*)([A-Za-z_]\w*)(?=\s*[,)}])")
 AGGREGATE_ATTR = "__attribute__((callee_pop_aggregate_return(0))) "
 # `typedef struct [tag] { ... } Name[, *PName];` and `typedef struct tag Name;`
 TYPEDEF_BODY_RE = re.compile(r"typedef\s+(?:struct|union)\b[^;{]*\{", re.S)
@@ -318,6 +320,14 @@ def rewrite(text: str, literal_macros: dict[str, int] | None = None,
             if any(a <= m.start(2) < b for a, b, _ in edits):
                 continue
             edits.append((m.start(2), m.end(3), f"KHR_HW_U({m.group(2)})"))
+        for m in REG_ARG_NAME_RE.finditer(clean):
+            address = literal.get(m.group(2))
+            if (address is None or address & (address - 1) == 0 or region(address) != "io"
+                    or _in_directive(clean, m.start())):
+                continue
+            if any(a <= m.start(2) < b for a, b, _ in edits):
+                continue
+            edits.append((m.start(2), m.end(2), f"KHR_HW_U({m.group(2)})"))
     if hooks:   # function code: the aggregate-return rule (see the module docstring)
         edits += aggregate_return_edits(clean)
     edits = sorted(set(edits))
