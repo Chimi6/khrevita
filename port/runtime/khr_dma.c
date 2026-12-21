@@ -40,6 +40,10 @@ static void run(unsigned int n)
             khr_irq_raise(1u << (8 + n));
         return;
     }
+    if (dstep >= 0)
+        khr_vram_written(d, dstep ? count * unit : unit);
+    else
+        khr_vram_written(d - (count - 1) * unit, count * unit);
     for (i = 0; i < count; i++) {
         if (unit == 4)
             *(volatile uint32_t *)d = *(volatile uint32_t *)s;

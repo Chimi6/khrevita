@@ -1,0 +1,19 @@
+# vram-write: the screen copy stores into VRAM through its own pointer; the renderers' copy of VRAM learns of it (khr_vram_written).
+--- a/src/arm9/library_nitro_nns/func_020163fc.c
++++ b/src/arm9/library_nitro_nns/func_020163fc.c
+@@ -15,6 +15,8 @@
+     u32 rawData[1];
+ } NNSG2dScreenData;
+ 
++void khr_vram_written(const volatile void *dst, unsigned long size); /* port */
++
+ static inline int CalcTextScreenOffset(int x, int y, int w, int h)
+ {
+     const int x_blk = x / PLANE_WIDTH;
+@@ -59,5 +61,6 @@
+                 *pDst = *pSrc;
+             }
+         }
++        khr_vram_written(pScreenDst, sizeof(GXScrFmtText) * (u32)dstW * (u32)dstH); /* port */
+     }
+ }

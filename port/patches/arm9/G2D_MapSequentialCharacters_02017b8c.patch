@@ -1,0 +1,19 @@
+# vram-write: the screen fill stores into VRAM through its own pointer; the renderers' copy of VRAM learns of it (khr_vram_written).
+--- a/src/arm9/library_nns_g2d/func_02017b8c.c
++++ b/src/arm9/library_nns_g2d/func_02017b8c.c
+@@ -93,6 +93,8 @@
+     const NNSiG2dCharCanvasVTable * vtable;
+ } NNSG2dCharCanvas;
+ 
++void khr_vram_written(const volatile void *dst, unsigned long size); /* port */
++
+ void G2D_MapSequentialCharacters_02017b8c (void * areaBase, int areaWidth, int areaHeight, NNSG2d256x16PlttBGWidth scnWidth, int charNo, int cplt)
+ {
+     u16 * pScrBase;
+@@ -108,4 +110,6 @@
+         }
+         pScrBase += scnWidth;
+     }
++    if (areaHeight > 0 && areaWidth > 0) /* port */
++        khr_vram_written(areaBase, ((unsigned long)(areaHeight - 1) * (unsigned long)scnWidth + (unsigned long)areaWidth) * 2u);
+ }
