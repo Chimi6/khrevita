@@ -154,3 +154,16 @@ def test_table_words_in_data_units_stay_numbers():
     # function code keeps the rule
     text, _ = redirect.rewrite("void *t[1] = {(void *)0x05000200};\n")
     assert "KHR_HW(0x05000200)" in text
+
+
+def test_register_looking_words_in_data_unit_tables():
+    # a table of register addresses (the BG control registers) stays redirected
+    text, _ = redirect.rewrite("const u32 t[4] = {\n    0x04000008, 0x0400000A, 0x0400000C, 0x0400000E,\n};\n",
+                               hooks=False)
+    assert text.count("KHR_HW_U(") == 4
+    # a word among plain numbers is halfwords (NNS G2D's BG size table)
+    text, n = redirect.rewrite("const u32 t[6] = {\n    0x00800080, 0x01000000, 0x00010100, 0x02000200,\n"
+                               "    0x04000002, 0x00030400,\n};\n", hooks=False)
+    assert "KHR_HW" not in text and n == 0
+    # function code keeps the call-argument rule
+    assert "KHR_HW_U(0x04000002)" in redirect.rewrite("f(0x04000002, 0x00800080);\n")[0]

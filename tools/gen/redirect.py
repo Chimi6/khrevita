@@ -232,6 +232,39 @@ def _initialiser_element(text: str, start: int, end: int) -> bool:
     return before.endswith(("{", ",")) and after.startswith((",", "}"))
 
 
+def _register_table(text: str, pos: int) -> bool:
+    """In a data unit, a register-looking word at `pos` is a register address only when
+    its brace initialiser lists nothing else: `{0x04000008, 0x0400000A, ...}` (the BG
+    control registers, data_020530d4) is a register table, while 0x04000002 among
+    0x00800080, 0x01000000, ... (NNS G2D's BG size table, data_02053034) is two
+    halfwords. Outside a brace list the word stays a register."""
+    depth, start = 0, -1
+    for i in range(pos - 1, -1, -1):
+        c = text[i]
+        if c == "}":
+            depth += 1
+        elif c == "{":
+            if depth == 0:
+                start = i
+                break
+            depth -= 1
+    if start < 0:
+        return True
+    end = start + 1
+    depth = 0
+    while end < len(text):
+        c = text[end]
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            if depth == 0:
+                break
+            depth -= 1
+        end += 1
+    words = re.findall(r"\b0[xX][0-9a-fA-F]+|\b\d+\b", text[start + 1:end])
+    return all(int(w, 0) == 0 or region(int(w, 0)) == "io" for w in words)
+
+
 def _in_directive(text: str, pos: int) -> bool:
     """On a preprocessor conditional line (#if, #elif), where no cast can go."""
     line = text.rfind("\n", 0, pos) + 1
@@ -365,6 +398,8 @@ def rewrite(text: str, literal_macros: dict[str, int] | None = None,
             address = int(m.group(2), 16)
             if address & (address - 1) == 0 or _in_directive(clean, m.start()):
                 continue   # a single bit is a mask, not an address
+            if not hooks and not _register_table(clean, m.start(2)):
+                continue   # a data unit's number that only looks like a register
             if any(a <= m.start(2) < b for a, b, _ in edits):
                 continue
             edits.append((m.start(2), m.end(3), f"KHR_HW_U({m.group(2)})"))
