@@ -2,6 +2,46 @@
 
 Shortcuts taken and things left open, newest first.
 
+- Station of Awakening's events to the first battle (branch event-combat, `docs/port/boot_log.md`
+  stops 69-75):
+  - Decomp fixes to send to the fork and upstream (port patches until then), register
+    pass-through (an argument, or a value just loaded for a test, left in r0/r1 for a callee the
+    decomp declares and calls with no arguments), all under `port/patches/`:
+    - field objects and records: `ov001/func_ov001_0207f0b8.patch` and
+      `ov001/func_ov001_0207f0a8.patch` (the resource index for ObjectManager_GetFirst/SecondEntryParam;
+      stop 69), `ov001/func_ov001_0207f824.patch`, `_0207f84c`, `_0207f884` (the object for
+      func_ov001_0207f7a4), `ov001/func_ov001_0207f998.patch`, `_0207f9fc` (the group index for
+      func_ov001_0207f028), `ov001/func_ov001_020664f0.patch`, `ov001/func_ov001_02086308.patch`,
+      `ov001/func_ov001_02078cf8.patch`, `_02078d7c`, `ov001/func_ov001_02091ac0.patch`,
+      `ov001/func_ov001_0208877c.patch` (ActorChannel_SelectBuffer's result),
+      `ov001/func_ov001_020688d4.patch` (LookupPairValue's key, stop 73),
+      `ov001/func_ov001_0207b3e4.patch`, `_0207b408` (the active panel, stop 74);
+    - frees and destroys that drop the pointer they test: `ov001/func_ov001_0207ef78.patch`
+      (ReleaseResourceAndDetach, stop 70), `ov001/func_ov001_0207ae58.patch`, `_020646b8`,
+      `_02074cc0`, `_0207f244` (heap frees), `ov001/func_ov001_02063c54.patch`, `_0206fbec`
+      (func_0202a638, named PXI_Init in the decomp but a tail call to DestroyRegisteredObject;
+      stop 72's double free);
+    - ov016 and ov021: `ov016/func_ov016_020a6dc4.patch`, `_020a6dd8` (func_ov001_02087224's two
+      arguments); `ov021/func_ov021_020b2024.patch`, `_020b22ec`, `_020b2380` (also given its
+      second parameter), `_020b2860`, `_020b2fcc`, `_020b364c`, `_020b3730`, `_020b37a0`,
+      `_020b38d4` (the context and operands for func_ov021_020b0374).
+  - More of the same are known and not patched (not reached yet). The search: every call with no
+    arguments to a routine whose decomp definition takes some (120 sites), checked against the
+    original instructions for r0-r3 left untouched or loaded just before the call. That check missed
+    the stop 70, 72 and 74 sites (the value is loaded into r0 for a test), so the 120 need reading
+    one by one; left: `ov059/func_ov059_020cf394` (r1 too), `ov021/func_ov021_020adfb8` (r1 too),
+    `ov010/func_ov010_020a0af0`, `_020a0b90`, `ov013` (2), `ov017/func_ov017_020a29f4`,
+    `ov018/func_ov018_020a3484`, the ov087/ov089/ov091/ov093/ov103 menu callers of ov039, and the
+    PXI_Init callers in ov029, ov032, ov035, ov037 that do pass it (fine). Name-level cause upstream:
+    routines declared `f()` whose real signature takes arguments.
+  - `PXI_Init_0202a638` (`void *PXI_Init_0202a638() { return PXI_InitFifo(); }`) forwards its
+    argument natively only because gcc turns the call into a sibling call that reuses the incoming
+    stack slot; at -O0 it would drop it. Its decomp declaration should take the handle.
+  - Stop 75 is open: the battle field's first event shows actor slots 5 and 6, which nothing
+    registers in the port (see the boot log). Not worked round.
+  - `KHR_TRACE_SCRIPT` hooks `ScriptVm_RunFrame` through a port patch (a getenv test cached once;
+    a call per script command).
+
 - First field drawn right (branch field-fix, `docs/port/boot_log.md`):
   - Decomp fixes to send to the fork and upstream (port patches until then), register
     pass-through (an argument left in r0 for a callee declared and called with none):

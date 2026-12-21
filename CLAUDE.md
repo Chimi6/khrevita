@@ -77,10 +77,19 @@ then ask the user what to start.
   redirect maps `(base + offset)` inside a cast as one address (NNS G3D's skinning matrices); VRAM
   banks keep their contents when VRAMCNT moves them (`runtime/khr_vram.c`); two more register
   pass-through patches. Debug dumps: `KHR_TRACE_GX`, `KHR_DUMP_POLYS`, `KHR_DUMP_STATE`.
-- Next: stop 69, narrowed: the platform-centre event attaches an animation object twice (motion 1
-  asked of one-entry animation sets; find which archive the DS loads for those objects); then
-  combat, GPU composition of 2D over a scaled 3D, 60 fps interpolation, real sound,
-  touch, overlay `.sinit`, the Vita's struct alignment.
+- Station of Awakening to the first battle (branch `event-combat`, `docs/port/boot_log.md` stops
+  69-75): stop 69 was a register pass-through (the field objects' resource index never reached
+  the object manager, so they all loaded one wrong model); 34 patches for such calls in ov001, ov016,
+  ov021 (several were heap frees and destroys of a stale pointer: a double free broke the object
+  heap), a redirect rule for register addresses named by a define. `tools/input/first_battle.txt`
+  plays the centre event, the sword/shield/form choices, Disney Castle, the rainbow stair and the
+  Shadows' Keyblade cutscene to the battle field (~21,080). New switch: `KHR_TRACE_SCRIPT`.
+- Next: stop 75: the battle field's first event shows actor slots 5 and 6, which nothing
+  registers natively (find what spawns them on the DS: likely the Shadows); then combat (with
+  the two slots skipped by hand the battle HUD shows and Sora attacks, but no enemies). Also:
+  read the remaining no-argument-call candidates (`docs/tech_debt.md`), GPU composition of 2D
+  over a scaled 3D, 60 fps interpolation, real sound, touch, overlay `.sinit`, the Vita's struct
+  alignment.
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from

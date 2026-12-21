@@ -3,6 +3,62 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-20: the Station of Awakening's events to the first battle (branch event-combat, decomp 2600b3c70)
+
+Run: `KHR_HEADLESS=1 KHR_SAVE=build/run/t.sav KHR_INPUT=@tools/input/first_battle.txt KHR_DUMP_FRAME=N build/linux/khrevita <rom>`
+(`tools/input/first_battle.txt`: a new game through the platform's events, the choices answered
+Yes, to the battle field). New switch: `KHR_TRACE_SCRIPT=1` prints every script command run
+(`docs/port/input_scripts.md`).
+
+**Stop 69's cause: a field object got another object's model.** The objects the centre event
+animates (groups 1 and 2 of the map's objects, the pedestals and the floating weapons) are
+activated by `FieldObject_Activate`, whose `onActivate` acquires the object's two files through
+`AcquireEffectRecordPair` -> `func_ov001_0207f0b8(resource, &record, 3)` and `func_ov001_0207f0a8`.
+On the DS those leave `resource` in r0 for `ObjectManager_GetFirstEntryParam(index)` /
+`GetSecondEntryParam` (the packed id of entry `paramTable[index]` of `/mo/mo`); the decomp declares
+both `f()` and calls them with no argument, so natively the index was a stack word and every object
+loaded `/mo/mo` entry 91 (a model with one animation per layer) instead of entries 101-114 (its
+own, with two). The script's motion 1 then indexed past the one-entry set. With the index passed
+(two patches) the objects load their own pairs and the event runs to its end (the voice's first line)
+and the three pedestals can be visited.
+
+Dumps from `first_battle.txt` (top screen; bottom: the field HUD and radar):
+- 9,600: the centre event, a red emblem over the sky and the voice's first line;
+- 11,140: at the sword's pedestal, Sora holding the sword, the question with a Yes/No
+  window (No preselected: the script moves to Yes);
+- 12,500: at the shield's pedestal, the give-up question (Yes/No);
+- 13,110: the confirmation question (Yes and a second answer preselected);
+- 15,000: the Disney Castle scene (Mickey, Donald, Goofy, Chip and Dale at Jiminy's journal, speech
+  balloons), bottom screen off;
+- ~18,500-20,000: back in the Station of Awakening on a new platform, a rainbow stair of bug blocks;
+  climbing it starts the battle cutscene: Sora with three Shadows on a pink-and-white stained-glass
+  floor, speech balloons, the Keyblade appearing (20,900);
+- 21,050: fade to black; the battle field loads at 21,080.
+
+| # | Stop | Where | Fix |
+|---|---|---|---|
+| 69 | hang in `NNS_G3dDraw` (animation object attached twice) | the centre event | above: `func_ov001_0207f0b8`, `func_ov001_0207f0a8` patched (register pass-through) |
+| - | twenty more no-argument calls patched where the original leaves arguments in r0/r1 | ov001, ov016, ov021 | found by a scan (`docs/tech_debt.md`) |
+| 70 | fault at 0xe0 in `func_0202eaf4` when the field shuts down after the form choice | `func_ov001_0207ef78` calls ReleaseResourceAndDetach with no argument (the resource it tests) | patch; and five other frees that drop the pointer they test |
+| 71 | fault at 0x04000018 | `PlaceTextWindowFrame` (Disney Castle's text windows) passes `REG_BG2OFS_ADDR`, a define, to an inline store | redirect: a define naming an I/O register address passed to a call |
+| 72 | the object heap ran out when the field restarted after Disney Castle (`Obj_Construct` on NULL) | `func_ov001_02063c54` destroys the handle it tests through func_0202a638 with no argument: a stale stack word destroyed again, a double free that broke the heap's lists (found with a free check: a block freed with signature `FR`) | patch (and `func_ov001_0206fbec`'s two) |
+| 73 | (no fault yet) the stage show command's key | `func_ov001_020688d4` calls LookupPairValue with no argument | patch |
+| 74 | fault reading +0x30 of a small number | `func_ov001_0207b3e4`/`0207b408` call the panel readiness check with no argument | patch |
+| 75 | fault at 0x0000000b in `func_02036828` (frame ~21,097) | the battle field's first event (EV_W01 entry 7, opened by the field script at once) shows actor slots 6 and 5 (`func_ov001_02065388`: decrement a hidden count in the slot's actor); nothing registered slots 5 and 6 on this field | **open** |
+
+**Current stop (75).** At 21,080 the field script switches to the battle field: it loads object set
+0, places the spawn, queues event pairs 0-10 -> events 5-15, activates objects 9 and 16 (actor slots
+3 and 4), defines field tasks 0xb-0x11, 0x3c, 0x3d (disabled), and at 21,093 opens event index 2
+(event 7). Event 7 begins with `func_ov001_02065388(6, 0, 1)` and `(5, 0, 1)`; the actor table has
+only slots 0, 3 and 4 (Sora and the two objects). On the DS address 0xb is outside every
+protection region, so these slots must exist there. No stage actors (`CreateStageActor`) and no
+field units (`DispatchOverlayLoadByKind`) were created anywhere in the run, and no script command
+was skipped for a missing table: what fills slots 5 and 6 (two of the three Shadows, most likely) is
+the next thing to find. Skipping the two slots by hand (a diagnostic build, not committed) shows the
+rest: event 7's three messages, then the battle field proper with the battle HUD (COMMANDS:
+Attack, Sora's portrait and HP gauge), Sora running and swinging the Keyblade with A, and no
+enemies. Combat (hits, damage) is not reached.
+
 ## 2026-12-20: the first field drawn right, walking (branch field-fix, decomp 2600b3c70)
 
 Run: `KHR_HEADLESS=1 KHR_SAVE=build/run/t.sav KHR_INPUT=@tools/input/field_walk.txt KHR_DUMP_FRAME=9300 build/linux/khrevita <rom>`
