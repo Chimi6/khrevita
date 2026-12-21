@@ -101,6 +101,7 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_shared.c
   port/runtime/khr_threads.c
   port/runtime/khr_tick.c
+  port/runtime/khr_vram.c
   port/host/linux/context_ucontext.c
   port/host/linux/div_fixup.c
   port/host/linux/gl_offscreen.c
@@ -163,6 +164,8 @@ add_executable(g3d_test
   port/render/khr_gl3d.c
   port/render/khr_gx.c
   port/runtime/khr_hw.c
+  port/runtime/khr_vram.c
+  port/gpu/vram_map.c
   port/host/linux/gl_offscreen.c)
 target_compile_options(g3d_test PRIVATE ${KHR_ARCH_FLAGS} -fno-pie -O1 -g -Wall)
 target_include_directories(g3d_test PRIVATE port/include port/runtime)

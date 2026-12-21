@@ -1,6 +1,7 @@
 /* Host storage for the DS's fixed addresses (port/include/khr_hw.h) and the
  * register model's read hooks. */
 #include "khr_hw.h"
+#include "khr_runtime.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -19,6 +20,7 @@ unsigned char khr_hw_vram[KHR_VRAM_SIZE] __attribute__((aligned(32)));
 
 void *khr_hw_ptr(unsigned int address)
 {
+    khr_vram_sync();
     return KHR_HW(address);
 }
 

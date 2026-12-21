@@ -15,7 +15,8 @@
  *   ITCM       0x01ff8000-0x01ffffff (arena bounds)
  *   palette    0x05000000-0x050007ff (mirrored every 2 KiB)
  *   VRAM       0x06000000 BG-A 512K, 0x06200000 BG-B 128K, 0x06400000 OBJ-A 256K,
- *              0x06600000 OBJ-B 128K, 0x06800000 LCDC 656K (no bank mapping yet)
+ *              0x06600000 OBJ-B 128K, 0x06800000 LCDC 656K = the banks' own storage
+ *              (a bank's contents follow it between places: runtime/khr_vram.c)
  *   OAM        0x07000000-0x070007ff (mirrored every 2 KiB)
  */
 #ifndef KHR_HW_H
@@ -44,6 +45,11 @@ extern unsigned char khr_hw_vram[KHR_VRAM_SIZE];
  * (KHR_HW folds to a constant only for other addresses). */
 void *khr_gx_reg(unsigned int address);
 
+/* VRAMCNT, 0x04000240-0x04000249 (runtime/khr_vram.c): a use first takes up the bank changes
+ * stored so far (banks keep their contents from one place to the next). Never in a static
+ * initialiser either. */
+void *khr_vram_reg(unsigned int address);
+
 #define KHR_U(a) ((unsigned int)(a))
 #define KHR_IN(a, lo, hi) (KHR_U(a) >= (lo) && KHR_U(a) <= (hi))
 
@@ -63,6 +69,7 @@ void *khr_gx_reg(unsigned int address);
 
 #define KHR_HW(a)                                                                  \
     (KHR_IN(a, 0x04000400u, 0x040006a3u)   ? khr_gx_reg(KHR_U(a))                     \
+     : KHR_IN(a, 0x04000240u, 0x04000249u) ? khr_vram_reg(KHR_U(a))                   \
      : KHR_IN(a, 0x04000000u, 0x04ffffffu) ? (void *)(khr_hw_io + KHR_IO_OFF(a))      \
      : KHR_IN(a, 0x027ff000u, 0x027fffffu) ? (void *)(khr_hw_shared + (KHR_U(a) & 0xfffu)) \
      : KHR_IN(a, 0x02fff000u, 0x02ffffffu) ? (void *)(khr_hw_shared + (KHR_U(a) & 0xfffu)) \

@@ -63,6 +63,7 @@ void khr_dma_start(unsigned int n)
     ctrl = REG(n, 2);
     if (!(ctrl & 0x80000000u))
         return;
+    khr_vram_sync();
     switch ((ctrl >> 27) & 7) {
     case 1: /* VBlank: at the next VBlank */
         return;

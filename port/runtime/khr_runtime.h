@@ -36,6 +36,12 @@ long long khr_alarm_cycles_left(void);
 /* Seconds until the next sound alarm is due (0 if past), -1 if none. */
 double khr_sound_seconds_left(void);
 
+/* --- VRAM banks (khr_vram.c) ----------------------------------------------- */
+/* Takes up VRAMCNT changes: a bank leaving a BG/OBJ range is copied back into its own storage,
+ * one entering a range is copied in. Called at the sync points (VRAMCNT uses, the HAL's copies
+ * and clears, DMA, VBlank). */
+void khr_vram_sync(void);
+
 /* --- threads (khr_threads.c) ------------------------------------------------ */
 /* OS_InitContext: give the OSContext a fresh host context that will call
  * its pc with r0 and then its lr when first switched to. */

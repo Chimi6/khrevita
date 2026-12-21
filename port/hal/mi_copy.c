@@ -9,6 +9,7 @@
 
 void MIi_CpuClear16_01ff8684(u16 value, void *dst, u32 size)
 {
+    khr_vram_sync();
     volatile u16 *d = dst;
     u32 i;
     for (i = 0; i < size / 2; i++)
@@ -17,6 +18,7 @@ void MIi_CpuClear16_01ff8684(u16 value, void *dst, u32 size)
 
 void MIi_CpuCopy16_01ff869c(const void *src, void *dst, u32 size)
 {
+    khr_vram_sync();
     const volatile u16 *s = src;
     volatile u16 *d = dst;
     u32 i;
@@ -26,6 +28,7 @@ void MIi_CpuCopy16_01ff869c(const void *src, void *dst, u32 size)
 
 void MIi_CpuCopy16Backward_01ff86b8(const void *src, void *dst, u32 size)
 {
+    khr_vram_sync();
     const volatile u16 *s = src;
     volatile u16 *d = dst;
     u32 i = size / 2;
@@ -35,6 +38,7 @@ void MIi_CpuCopy16Backward_01ff86b8(const void *src, void *dst, u32 size)
 
 void MIi_CpuClear32_01ff86fc(u32 value, void *dst, u32 size)
 {
+    khr_vram_sync();
     volatile u32 *d = dst;
     u32 i;
     for (i = 0; i < size / 4; i++)
@@ -43,6 +47,7 @@ void MIi_CpuClear32_01ff86fc(u32 value, void *dst, u32 size)
 
 void MIi_CpuCopy32_01ff8710(const void *src, void *dst, u32 size)
 {
+    khr_vram_sync();
     if (khr_gx_block(dst, src, size / 4, 0))
         return; /* to the geometry engine's ports (render/khr_gx.c) */
     const volatile u32 *s = src;
@@ -55,6 +60,7 @@ void MIi_CpuCopy32_01ff8710(const void *src, void *dst, u32 size)
 /* every word to the same destination: a FIFO port */
 void MIi_CpuSend32_01ff8728(const void *src, volatile void *dst, u32 size)
 {
+    khr_vram_sync();
     if (khr_gx_block(dst, src, size / 4, 1))
         return; /* GXFIFO or a command port (render/khr_gx.c) */
     const volatile u32 *s = src;
@@ -66,22 +72,25 @@ void MIi_CpuSend32_01ff8728(const void *src, volatile void *dst, u32 size)
 
 void MIi_CpuClearFast_01ff8740(u32 value, void *dst, u32 size)
 {
+    khr_vram_sync();
     MIi_CpuClear32_01ff86fc(value, dst, size);
 }
 
 void MIi_CpuCopyFast_01ff878c(const void *src, void *dst, u32 size)
 {
+    khr_vram_sync();
     MIi_CpuCopy32_01ff8710(src, dst, size);
 }
 
 /* (the geometry commands' matrices go to GXFIFO this way: render/khr_gx.c) */
-void MI_Copy36B_01ff87c4(void *src, void *dst) { if (!khr_gx_block(dst, src, 9, 0)) memmove(dst, src, 36); }
-void MI_Copy48B_01ff87e0(void *src, void *dst) { if (!khr_gx_block(dst, src, 12, 0)) memmove(dst, src, 48); }
-void MI_Copy64B_01ff8804(void *src, void *dst) { if (!khr_gx_block(dst, src, 16, 0)) memmove(dst, src, 64); }
-void MI_Zero36B_01ff90dc(void *dst) { memset(dst, 0, 36); }
+void MI_Copy36B_01ff87c4(void *src, void *dst) { khr_vram_sync(); if (!khr_gx_block(dst, src, 9, 0)) memmove(dst, src, 36); }
+void MI_Copy48B_01ff87e0(void *src, void *dst) { khr_vram_sync(); if (!khr_gx_block(dst, src, 12, 0)) memmove(dst, src, 48); }
+void MI_Copy64B_01ff8804(void *src, void *dst) { khr_vram_sync(); if (!khr_gx_block(dst, src, 16, 0)) memmove(dst, src, 64); }
+void MI_Zero36B_01ff90dc(void *dst) { khr_vram_sync(); memset(dst, 0, 36); }
 
 void MI_CpuFill8_01ff8830(void *dst, u32 value, u32 size)
 {
+    khr_vram_sync();
     volatile u8 *d = dst;
     u32 i;
     for (i = 0; i < size; i++)
@@ -90,6 +99,7 @@ void MI_CpuFill8_01ff8830(void *dst, u32 value, u32 size)
 
 void MI_CpuCopy8_01ff89a8(const void *src, void *dst, u32 size)
 {
+    khr_vram_sync();
     const volatile u8 *s = src;
     volatile u8 *d = dst;
     u32 i;
@@ -105,14 +115,14 @@ static void clear_words(u32 value, void *dst, u32 size)
     while (d < end)
         *d++ = value;
 }
-void func_01ff840c_01ff840c(u32 value, void *dst, u32 size) { clear_words(value, dst, size); }
-void func_0200093c_0200093c(u32 value, void *dst, u32 size) { clear_words(value, dst, size); }
+void func_01ff840c_01ff840c(u32 value, void *dst, u32 size) { khr_vram_sync(); clear_words(value, dst, size); }
+void func_0200093c_0200093c(u32 value, void *dst, u32 size) { khr_vram_sync(); clear_words(value, dst, size); }
 
 /* MSL's ITCM memset (dst, byte, n), forward copy (src r0 to dst r1, n) and
  * overlap-safe copy (same order). */
-void func_01ff88c4(void *dst, int value, u32 size) { memset(dst, value, size); }
-void func_01ff8ad8(const void *src, void *dst, u32 size) { memcpy(dst, src, size); }
-void func_01ff8dc8(const void *src, void *dst, u32 size) { memmove(dst, src, size); }
+void func_01ff88c4(void *dst, int value, u32 size) { khr_vram_sync(); memset(dst, value, size); }
+void func_01ff8ad8(const void *src, void *dst, u32 size) { khr_vram_sync(); memcpy(dst, src, size); }
+void func_01ff8dc8(const void *src, void *dst, u32 size) { khr_vram_sync(); memmove(dst, src, size); }
 
 /* MI_ReadUncompLZ8: the streaming LZ77 decompressor (8-bit writes), resumable
  * at any input byte. A line-by-line translation of the assembly's register

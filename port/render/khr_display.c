@@ -253,6 +253,7 @@ void khr_display_vblank(void)
     if (headless < 0)
         setup();
     frame_no++;
+    khr_vram_sync();
     khr_gx_vblank();
     khr_gx_check();
 
