@@ -184,21 +184,32 @@ static int watchdog_thread(SceSize len, void *argp)
 {
     unsigned int seconds = (unsigned int)atoi(getenv("KHR_WATCHDOG"));
     int core = getenv("KHR_WATCHDOG_CORE") && atoi(getenv("KHR_WATCHDOG_CORE")) != 0;
-    unsigned long last = ~0ul;
+    unsigned long last = khr_frame_number();
+    unsigned int still = 0, tick = 0;
     (void)len;
     (void)argp;
+    /* checked every second; a frame shown resets the count. Every 30 s a line goes to crumbs.txt (synced
+     * to the card), so a run that ends without a log line (the system closing or suspending the app)
+     * still says until when it ran and how far it got. */
     for (;;) {
-        sceKernelDelayThread(seconds * 1000000u);
-        sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
-        if (khr_frame_number() == last) {
-            crumb("watchdog: no frame for %u s (frame %lu)", seconds, last);
-            fprintf(stderr, "khrevita: watchdog: no frame for %u s (frame %lu): %s\n", seconds, last,
-                    core ? "faulting for a core dump" : "exiting");
-            if (core)
-                *(volatile int *)0 = 0;
-            sceKernelExitProcess(2);
+        sceKernelDelayThread(1000000u);
+        sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
+        if (++tick % 30 == 0)
+            crumb("alive: frame %lu", khr_frame_number());
+        if (khr_frame_number() != last) {
+            last = khr_frame_number();
+            still = 0;
+            continue;
         }
-        last = khr_frame_number();
+        if (++still < seconds)
+            continue;
+        crumb("watchdog: no frame for %u s (frame %lu)", seconds, last);
+        fprintf(stderr, "khrevita: watchdog: no frame for %u s (frame %lu): %s\n", seconds, last,
+                core ? "faulting for a core dump" : "exiting");
+        if (core)
+            *(volatile int *)0 = 0;
+        fprintf(stderr, "khrevita: exit (watchdog)\n");
+        sceKernelExitProcess(2);
     }
     return 0;
 }

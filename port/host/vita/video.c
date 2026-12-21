@@ -124,11 +124,13 @@ unsigned int khr_host_poll(void)
     const unsigned int quit = SCE_CTRL_LTRIGGER | SCE_CTRL_RTRIGGER | SCE_CTRL_START | SCE_CTRL_SELECT;
     SceCtrlData pad;
     unsigned int keys = 0, i;
-    sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
+    /* every idle timer (screen dimming and off, suspend), as a button press would: the game is played
+     * with the buttons the system sees, but scripted and demo runs press none */
+    sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
     if (sceCtrlPeekBufferPositive(0, &pad, 1) < 0)
         return 0;
     if ((pad.buttons & quit) == quit) {
-        fprintf(stderr, "khrevita: quit by buttons\n");
+        fprintf(stderr, "khrevita: quit by buttons\nkhrevita: exit (buttons)\n");
         sceKernelExitProcess(0);
     }
     for (i = 0; i < sizeof map / sizeof map[0]; i++)
