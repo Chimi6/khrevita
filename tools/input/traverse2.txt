@@ -1,0 +1,40 @@
+# Traverse Town's Alleyway from the save that traverse.txt writes (slot 1, at the Alleyway's save point
+# (-2.6, 1.0, 27.9) by its south wall): north up the walkway ("I'm right here!"), up a bug blox and onto
+# the ledge on the walkway's east side (trigger ev_vo3: "Hey, over here!"), onto the raised walkway east of
+# it (y 5), Dewey ("Gee, I musta..."), "Go after Dewey!", and back down to the walkway (~4,950). No fights.
+# Run with KHR_SAVE naming a copy of that save. World positions are KHR_TRACE_PLAYER's (x, y, z); the
+# room's levels came from KHR_PROBE_FLOOR. Format: docs/port/input_scripts.md.
+1700-1705       A           # title screen: CONTINUE
+2000-2003       A           # slot 1 ("Traverse Town: Alleyway", LV 2): "Load the data in Slot 1?"
+2100-2103       LEFT        #   Yes
+2140-2143       A           # the save point (-2.6, 1.0, 27.9), UP walks -z
+2400-2450       LEFT        # west to the walkway (-7.1, 1.0, 27.9)
+2460-2850       UP          # north along its east side, past the bug blox (trigger ev_vo1 at z -1: "I'm
+#                           #   right here!"), to the ledge's south face (-6.4, 1.0, -4.3)
+2860-2895       LEFT        # west to (-9.0, 1.0, -4.0)
+2900-2940       UP          # north against the one-high bug blox at (-8.8, -9.1) (top y 2.5)
+2960-2980       B           # jump onto it (-9.0, 2.5, -9.3)
+2960-2990       UP
+3040-3060       B           # jump east onto the ledge (y 4, x -7..-6, z -17..-5): trigger ev_vo3 (~3,068),
+3040-3080       RIGHT       #   "Hey, over here!" (-6.4, 3.9, -9.6)
+3150-3165       B           # jump east onto the raised walkway (y 5, x -5..-3) (-3.9, 4.8, -9.6)
+3150-3175       RIGHT
+3200-3300       DOWN        # south along it to Dewey (scene object 1 at (-4.0, 5.1, -2.5)): Talk
+3320-4800/30    A           # Dewey's event ("So, you'll never believe what I found...", "Gee, I musta...");
+#                           #   he runs off (~4,400), trigger dewey2, "Go after Dewey!" (control ~4,550 at
+#                           #   (-5.5, 5.1, -1.2); the camera has turned: UP walks +z, RIGHT -x)
+4820-4900       RIGHT       # west over the railing and down to the walkway's west strip (-10.7, 1.0, -1.8)
+#
+# Screenshot checkpoints for tools/playtest.py (docs/port/playtest.md); the game ignores them.
+# shot 2400 The Alleyway's save point (continued)
+# shot 2600 The Alleyway: walking north
+# shot 2800 I'm right here!
+# shot 3000 On a bug blox
+# shot 3120 Hey, over here! (the ledge)
+# shot 3270 The raised walkway
+# shot 3400 Dewey
+# shot 3600 Dewey and Sora
+# shot 4100 Dewey: Gee, I musta...
+# shot 4430 Dewey runs off
+# shot 4700 Go after Dewey!
+# shot 4950 Back on the walkway

@@ -20,6 +20,7 @@ def test_all_checked_in_scripts_have_shots_within_limit():
 
 def test_resolve_scripts_adds_save_sources_in_chain_order():
     assert P.resolve_scripts(["traverse"]) == ["awakening", "islands", "traverse"]
+    assert P.resolve_scripts(["traverse2"]) == ["awakening", "islands", "traverse", "traverse2"]
     assert P.resolve_scripts(["field_walk"]) == ["field_walk"]
 
 

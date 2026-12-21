@@ -1,7 +1,8 @@
 # Traverse Town from the save that islands.txt writes (slot 1, at the Second District's save point,
 # just inside the door from the First District): Huey and the Heartless at the north end, the waves
-# with the Large Bodies, "Head to the alleyway!", the door to the Alleyway and its corridor to the
-# far end (~16,200, "Find Dewey and Louie!"). Run with KHR_SAVE naming a copy of that save.
+# with the Large Bodies, "Head to the alleyway!", the door to the Alleyway, "Find Dewey and Louie!" and
+# a save at the Alleyway's save point in slot 1 (~13,540; traverse2.txt continues from it). Run with
+# KHR_SAVE naming a copy of that save.
 # World positions in the comments are KHR_TRACE_PLAYER's (x, y, z). Format: docs/port/input_scripts.md.
 1700-1705       A           # title screen: CONTINUE
 2000-2003       A           # slot 1 ("Traverse Town: Second District", LV 2): "Load the data in Slot 1?"
@@ -22,13 +23,18 @@
 11460-12100/30  A           #   a Soldier wave on the way (beaten by ~12,050)
 12120-12250     UP          # (UP walks (-0.73, +0.68) now) to the west wall by the door (-15.5, 0, 20.9)
 12300-12360     RIGHT       #   south along the wall into the door (~12,364): the Alleyway (-7.5, 1.0, 19.1)
-12400-15000/30  A           # "Hallo? Anybody there?", "Find Dewey and Louie!"; down the alley (UP walks -z),
-#                           #   the bug blox smashed; trigger ev_vo1 (~13,530), ev_vo2 (~14,720) and a fight;
-#                           #   Sora drops off the walkway (y 1) into the lower strip west of it (-10.8, 0, -23)
-15010-15050     RIGHT       # east back up onto the walkway (-8.6, 1.0, -23.2)
-15060-15200     UP          # north to its end (-8.9, 1.0, -34.4)
-15210-15500     RIGHT       # east along the top corridor to its far end (12.4, 1.0, -35.2)
-15510-16200/12*4 A          # the Shadows that follow, beaten by ~16,200 at (11.7, 1.0, -36.1)
+12400-12780/30  A           # "Hallo? Anybody there?", "Find Dewey and Louie!" (control at (-7.5, 1.0, 17.8);
+#                           #   UP walks -z)
+12800-12950     DOWN        # south to the Alleyway's south wall (-7.5, 1.0, 30.4)
+12960-13013     RIGHT       # east to (-2.6, 1.0, 30.4)
+13020-13035     UP          #   onto the save point (-2.6, 1.0, 27.9) (scene object 0, type 2, at (-2.0, 1.1, 28.0))
+13060-13380/40  A           # Save Menu, Save, slot 1
+13460-13463     A           #   "Overwrite data in Slot 1?"
+13500-13503     LEFT        #   Yes
+13540-13543     A           #   "Save complete." (slot 1: Traverse Town: Alleyway; traverse2.txt starts here)
+13800-13803     B           # back to the slots,
+13880-13883     B           #   the save menu
+13960-13963     B           #   and the field (~14,000)
 #
 # Screenshot checkpoints for tools/playtest.py (docs/port/playtest.md); the game ignores them.
 # shot 1500 Title: CONTINUE
@@ -40,7 +46,8 @@
 # shot 10280 The last wave beaten
 # shot 11000 Huey's event
 # shot 11400 Head to the alleyway
-# shot 12800 The Alleyway
-# shot 13530 I'm right here!
-# shot 15500 The Alleyway: Shadows
-# shot 16200 Find Dewey and Louie
+# shot 12500 The Alleyway: Hallo? Anybody there?
+# shot 12900 The Alleyway: Find Dewey and Louie
+# shot 13400 The Alleyway's save point
+# shot 13600 Save complete
+# shot 14100 The Alleyway's save point, back in the field
