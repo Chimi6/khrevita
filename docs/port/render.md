@@ -75,7 +75,7 @@ state, one vertex buffer upload per frame.
 | DS feature | Here |
 |---|---|
 | Perspective-correct colours and texture coordinates | Exact in kind (GL interpolates over 1/w): vertices are multiplied back by w in the vertex shader |
-| Edge-then-row interpolation of polygons with four or more vertices | A polygon whose attributes over w are not one plane on screen (a texture on a trapezoid, non-planar vertex colours) is cut into bands of at most 2 pixel rows between its vertices' rows, the cut points interpolated along its edges as the DS does; planar polygons stay one fan. Approximated (bilinear across a band against the DS's per-row linear): a fan put the system sectors' wall textures up to 20 texels off |
+| Edge-then-row interpolation of polygons with four or more vertices | A polygon whose attributes over w are not one plane on screen (a texture on a trapezoid, non-planar vertex colours) is drawn by a second program section by section (between its vertices' rows, where its left and right edges are single edges; indexed, two corners a row): each corner carries the left and right edges' values at its row (x, 1/w, attributes over w, z), drawn with w = 1 so GL interpolates them linearly by row, and the fragment interpolates between them by its x and divides by 1/w, as the reference does. Exact (`g3d_test`: 0 pixels differ at tolerance 0; two-row bands 1,487, a fan 11,240); planar polygons stay one fan. `KHR_BAND=1` bands, `0` fans (measuring) |
 | Z-buffer (z/w) | GL depth, 24 bits; the rear plane's clear depth mapped the same way |
 | W-buffer (SwapBuffers bit 1) | Depth from w, interpolated linearly in screen space (the DS interpolates it per pixel): approximated |
 | Depth test less / equal (POLYGON_ATTR bit 14) | GL_LESS; "equal" (the DS's +-0x200 window) as GL_LEQUAL: approximated |
@@ -139,9 +139,18 @@ from the same register, palette, OAM and VRAM model, following the reference's r
 - Memory: every 2D VRAM area as the engines see it through VRAMCNT's page tables, the extended palettes and
   the standard palettes, end to end in one LUMINANCE_ALPHA texture of 512 x 1122 (two bytes a texel, 1 KiB
   a row; the OBJ extended palettes take a 16 KiB page as in `vram_map.c`). Each frame only the 16 KiB pages
-  whose bytes changed are sent (`glTexSubImage2D` of their rows); the comparison runs word by word.
-- One render target (an atlas, 1280x384) holds each engine's four BG layers and its OBJ layer, so a frame
-  switches targets few times (each switch is a GPU scene on the Vita). The BG layers are drawn by one small
+  whose bytes changed are sent. Which bytes may have changed comes from the write paths (`khr_vram_written`: the
+  HAL's copies, clears and decompressors, DMA, VRAMCNT bank moves, the movie blit, the SDK's BG pointer getters
+  and two NNS screen writers, as patches): only those 1 KiB granules, pages whose storage moved, and a sixteenth
+  of the rest each frame (stores the game's C makes through pointers of its own; a granule found that way is
+  then looked at every frame for 600 frames) are compared. `KHR_RENDER2D=check` (and `KHR_DIRTY=0`) compares
+  everything and reports changes no write announced (none left in the scripts). On the Vita the texture is a
+  ring of four written in place (`vglGetTexDataPointer`, checked at start): vitaGL copies a whole texture the
+  GPU may still read at every `glTexSubImage2D` (7 ms a frame for 1.1 MiB).
+- Each engine's four BG layers and its OBJ layer have targets of their own, kept between frames: a layer is
+  drawn again only when its uniforms or the memory it reads (rows of the texture, the palette's quarters, OAM)
+  changed, and a screen composed again only when a layer, its uniforms or the window lines changed or the 3D is
+  in it (`KHR_2D_CACHE=0` draws everything; the profile counts passes and compositions). The BG layers are drawn by one small
   program per kind (text 16/256 colours, affine, extended affine, 256-colour and large bitmaps, direct
   bitmaps), with mosaic; each texel holds the 5-bit colour times 8 and whether it is opaque. The OBJs are
   quads in reverse DS priority order (attribute 2's priority, then the OAM index), so that the one the DS

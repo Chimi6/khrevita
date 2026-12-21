@@ -251,6 +251,39 @@ N` to crumbs.txt every 30 s and a last line `khrevita: exit (watchdog|buttons)` 
 A later run did fire it at frame 1736 while a new shader variant compiled for over 30 s: the variants are
 gone (a fixed set of programs, cached) and compiling no longer counts.
 
+### Cheaper 2D, 3D and upload (2026-12-21, later)
+
+`KHR_PROF` now also gives the 2D compare, 3D textures and vertices, the in-between list's finish, and per frame
+the KiB sent and compared, 3D vertices, polygons interpolated as quads, unannounced 2D writes, 2D passes and
+compositions; `KHR_PROF_GPU=1` waits for the GPU after the 3D and the 2D (it serialises CPU and GPU, so its fps
+are far lower: the ~12 fps logs are such runs); `KHR_EXIT_FRAME=N` ends a timed run; `KHR_BAND`, `KHR_2D_CACHE`
+and `KHR_3D_SIMPLE` switch parts off to measure them. Scripted runs: `traverse5.txt` from the `traverse4.txt` save,
+`KHR_WIDE=0`, 444 MHz; ms per displayed frame (field = the First District, frames ~2,400-3,380):
+
+| Run | fps | wall | 3D (vertices, textures) | 2D (upload/compare) | interp (finish) | present | logic |
+|---|---|---|---|---|---|---|---|
+| fast clock, field, before | 18 | 55 | 13.5 (8.9, 2.5) | 19.3 (17.7: compare 10.9, texture copy 6.8) | 6.9 | 0.3 | 13 |
+| fast clock, field, after | 36 | 27.5 | 7.2 (4.1, 0.5) | 1.5 (0.7) | 5.5 (3.2) | 0.3 | 12.3 |
+| fast clock, title, before / after | 29 / 50 | 34 / 20 | 0.2 / 0.2 | 9.1 / 0.5 | 0 | 0.3 | 24.5 / 19 |
+| real clock, title, after | 58 (VBlank) | 17.1 | 0.2 | 0.5 | 0 | 0.3 | 2-12 (+ wait for VBlank 2-15) |
+| real clock, field, after (before the shader variants) | 54 (34) | 18.6 (29.4) | 9.3 (9.6) | 0.4 | 0 | 7.3 (17.8) | 1.6 |
+
+What did it, in order: the write marks and in-place ring took the 2D upload from 17.7 to 0.2 ms (the 6.8 ms was
+vitaGL copying the whole 1.1 MiB texture at each sub-image, the rest comparing ~1 MiB of pages a frame, most of
+them unmapped); hashing a texture only after a marked write cut 3D textures from 2.5-3.5 to 0.5 ms; the
+exact quad shader replaced the bands (bands cost 8.7 ms of CPU and 4x the vertices: KHR_BAND=0 gave 3D 5 ms);
+layer and screen caching cut the 2D's GPU time from ~32 to ~15 ms (`KHR_PROF_GPU`) and the passes to ~0.5 a
+frame in the field; the fragment shader in variants (modulate or general, fog or not) took the field's GPU-bound
+present wait from 18 to 7 ms with the real clock (`KHR_3D_SIMPLE=1`, a trivial shader, gave 57 fps: the full
+shader was the GPU's largest cost). Why the earlier GPU-composition build looked faster in parts: its 2D CPU
+figure hid the texture copies, and with the bands the 3D CPU time grew; the CPU then blocked on the GPU inside
+whichever call came first, so 2D and 3D times moved between parts from run to run.
+
+The title's ~25 ms of "logic" is the fast clock: time moves only when the game waits, and the title's waits are
+spins on the clock (the tick and the VBlank counter), so the spin runs at the CPU's speed; with the real clock
+the title holds 58 fps with 2-12 ms of game work and the rest waiting for VBlank. The field's 12 ms of fast-clock
+logic is likewise mostly spin: 1.6 ms a frame with the real clock.
+
 Path to 60 fps (16.7 ms per displayed frame, game logic at 30 Hz), as planned before the GPU composition:
 1. Compose the 2D on the GPU (milestone 5's plan): BG and OBJ layers as textures/tiles drawn with
    the DS's priority and blending in shaders, from the records `khr_gpu2d_frame_ex` already makes;
@@ -275,7 +308,10 @@ Path to 60 fps (16.7 ms per displayed frame, game logic at 30 Hz), as planned be
   input and frame dumps on the device (`KHR_INPUT=@ux0:data/khrevita/<script>.txt`, `KHR_SAVE` to a test
   save, `KHR_DUMP_DIR`), `tools/vita_gallery.py` (a self-contained gallery of the device's dumps, one-screen
   views included).
-- Next: the GPU cost of the 2D (fewer passes: skip layers no window or priority can show, cache layer
-  pictures whose registers and pages did not change, a cheaper composition), dirty tracking of VRAM pages from
-  the write paths and a double-buffered memory texture, the interpolation's CPU cost, the real-clock boot,
-  `KHR_SCALE=2` for a sharper 3D once there is GPU time.
+- Done since: VRAM write marks and the in-place memory ring, layer and screen caches, the exact quad shader,
+  texture hashing on marked writes, shader variants (above). The real-clock boot now works (title at 58 fps).
+- Next, for 60 fps with interpolation in fields (real clock, 54 fps without it now): the CPU's 3D vertex work
+  (4-4.5 ms, mostly the ~400 quads a frame of a system-sector-like field), the in-between list (5.5 ms: 3.2 its
+  finish, which clips the whole list again; matching only moved polygons, or the GPU, would help), the GPU's
+  remaining 3D cost (a cheaper fog, fewer state changes), and moving rendering to a second core (the game's work
+  is ~2 ms a frame with the real clock). Interpolation only engages at a steady 60 (lists two VBlanks apart).

@@ -191,7 +191,8 @@ then ask the user what to start.
   one-screen 960x544 presentation from `layouts/` chosen per scene (field: the upper screen widescreen through the game's
   camera aspect, never in headless runs; menus side by side), touch mapped through the layout (not yet given to the game);
   3D at 60 fps by interpolating the last two lists (`KHR_INTERP`, `gfx/g3d_interp.c`); compiled programs cached on the card.
-  On the device: logos and title at 27-40 fps, fields ~18 fps (Measurements in `docs/port/vita.md`).
+  On the device: logos and title at 27-40 fps, fields ~18 fps; since the 2D upload, caching and 3D shader work
+  (real clock, 444 MHz) the title holds 58 fps and the First District field 54 fps (Measurements in `docs/port/vita.md`).
 - One codebase (branch `unify`): main and `vita-spike` merged; the SSE x86 build changed the fights, and every script still
   reaches its end and saves except where re-walked: `traverse3.txt`'s blox tower now falls at ~23,500 (was ~14,800), so the
   script attacks to 27,000, walks from the room's east corner and saves at ~33,040; `islands.txt`'s Darkside fight plays
@@ -202,8 +203,8 @@ then ask the user what to start.
   (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name
   among them). The Avatar Sector (100 floors): `SetupStageParams_020bdf10` handles stage 0x1a by level (every tenth from the
   stage table, the rest random layouts from session data), likely it; its boards use the ov024 fill fixed here; not reached
-  yet. Also: touch input given to the game, real sound, overlay `.sinit`. Vita: the GPU cost of the 2D,
-  VRAM page tracking, the interpolation's CPU cost, the real-clock boot (`docs/port/vita.md` Status).
+  yet. Also: touch input given to the game, real sound, overlay `.sinit`. Vita: 60 fps with interpolation in
+  fields (the 3D vertex work, the in-between list's CPU cost, a render thread; `docs/port/vita.md` Status).
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from
