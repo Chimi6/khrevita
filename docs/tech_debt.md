@@ -2,6 +2,21 @@
 
 Shortcuts taken and things left open, newest first.
 
+- The Vita spike (branch vita-spike, `docs/port/vita.md`):
+  - (The layout dependence this branch first saw, a run that changed with 4 KiB of padding, was the
+    redirect's table words: boot log stop 89, fixed on main.)
+  - Packed file ids versus names on the Vita: `khr_is_file_id` takes a word with bit 31 set as a
+    name when it points into host-owned memory at a printable byte. An id whose value lands there
+    would be misread. Better: check the decoded container against the open container list. 28 other
+    `& 0x80000000` tests in the game's C are not reviewed.
+  - 64-bit division by zero (`__aeabi_ldivmod`, `__aeabi_uldivmod`) is not given the DS result on
+    the Vita (only the 32-bit routines are wrapped).
+  - The 64-bit alignment rule rewrites `long long`/`double` in struct bodies by regular expression;
+    a macro that expands to `long long` inside a struct would escape it (the DWARF comparison in
+    `docs/port/vita.md` found none).
+  - Vita bring-up aids left in: `KHR_WATCHDOG` faults on purpose; `host/vita/compat/` stubs
+    `backtrace` and `dladdr` (diagnostics print nothing there).
+
 - Traverse Town (branch traverse, decomp us-abi 8e842b87d, `docs/port/boot_log.md` stop 94):
   - Decomp fixes to send to the fork and upstream:
     - `MTX_Copy43To33_01ff913c` (ITCM, original assembly) is NitroSDK's `MTX_Transpose43To33`: it stores

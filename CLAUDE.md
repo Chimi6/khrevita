@@ -131,6 +131,13 @@ then ask the user what to start.
   `tools/input/traverse.txt` (from that save): Huey, the Shadow and Large Body waves (circling while
   attacking), "Head to the alleyway!", the Alleyway to the far end of its top corridor (~16,200, "Find
   Dewey and Louie!"). Two layouts give the same frames and saves.
+- Vita spike (branch `vita-spike`, `docs/port/vita.md`): `tools/vita.sh build` makes
+  `build/vita/khrevita.vpk` with VitaSDK in podman (vitaGL, ARMv7 context switch, DS division by
+  zero); `tools/vita_deploy.py` installs, launches and fetches the log over vitacompanion. ARM:
+  64-bit members 4-aligned by the redirect pass, `-fno-short-enums`, `-fpcc-struct-return`; the
+  struct layout matches Linux (DWARF, 13,386 types); bit 31 file-id tests patched
+  (`khr_is_file_id`); link aliases kept section-relative. On the device it reaches the game's
+  `OS_Init`/`CARD_Init`; no frame shown or measured yet (`KHR_PROF`).
 - Next: find Dewey and Louie in the Alleyway (trigger `ev_vo3` at (-5, 5, -10), on a raised platform east
   of the walkway); send the decomp fixes in `docs/tech_debt.md` to the fork (the EU InitResultsScene as a
   US unit, the MTX_Transpose43To33 name among them).
