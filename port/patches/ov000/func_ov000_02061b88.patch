@@ -1,0 +1,16 @@
+# register-args: SetBrightnessAndSyncMain (func_02029e7c) gets the brightness, value, left in r0; the decomp declares and calls it with no arguments, so natively the main screen's brightness came from whatever the stack held (the title stayed white). Fix candidate for the fork.
+--- a/src/ov000/unclassified_helpers/func_ov000_02061b88.c
++++ b/src/ov000/unclassified_helpers/func_ov000_02061b88.c
+@@ -1,10 +1,10 @@
+-extern void func_02029e7c(void);
++extern void func_02029e7c(int value);
+ extern void func_02029ed0(int value);
+ extern void OS_WaitVBlankIntr_020049d0(void);
+ 
+ void func_ov000_02061b88(int value, int waitVBlank)
+ {
+-    func_02029e7c();
++    func_02029e7c(value);
+     func_02029ed0(value);
+     if (waitVBlank == 0) {
+         return;
