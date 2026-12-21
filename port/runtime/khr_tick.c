@@ -21,10 +21,12 @@ unsigned long long OS_GetTick_raw(void)
 }
 
 /* On the fast clock each read moves time on one tick, so a loop that waits
- * for the tick to reach a value ends (deterministically). */
+ * for the tick to reach a value ends (deterministically); on the host clock a
+ * read is a delivery point when an interrupt is due (khr_irq_async). */
 unsigned long long OS_GetTick_02003fd4(void)
 {
     khr_clock_advance(64);
+    khr_irq_async();
     return OS_GetTick_raw();
 }
 
