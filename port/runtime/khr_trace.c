@@ -66,7 +66,52 @@ void khr_trace_player(void)
             fprintf(stderr, " up %+.2f %+.2f", fx / n, fz / n);
     }
     fputc('\n', stderr);
-    if (!getenv("KHR_TRACE_ACTORS") || !(reg = g_actorRegistry_0206083c))
+    extern unsigned char *g_stageManager_020a0508;
+    if (!getenv("KHR_TRACE_ACTORS"))
+        return;
+    {
+        /* the field's scene objects (func_ov001_0207f08c's list): type (def + 0x7d; 2 is a
+         * portal, IsPointNearPortal_02064e2c) and position (+0x40) */
+        extern unsigned char *data_ov001_020a04d8;
+        const unsigned char *obj = data_ov001_020a04d8 ? *(unsigned char *const *)(data_ov001_020a04d8 + 8) : NULL;
+        for (i = 0; obj && i < 256; obj = *(unsigned char *const *)(obj + 4), i++) {
+            const unsigned char *def = *(unsigned char *const *)(obj + 8);
+            pos = (const int *)(obj + 0x40);
+            fprintf(stderr, "OBJ %d type %d %.1f %.1f %.1f %p\n", i, def ? def[0x7d] : -1,
+                    pos[0] / 4096.0, pos[1] / 4096.0, pos[2] / 4096.0, (const void *)obj);
+        }
+    }
+    {
+        /* the stage actors (enemies and other battle actors, GetStageActor_0209c040: 64 of
+         * 0x3c8 bytes from g_stageManager_020a0508 + 0x4b14), position at +0x2c0 */
+        for (i = 0; g_stageManager_020a0508 && i < 64; i++) {
+            const unsigned char *a = g_stageManager_020a0508 + 0x4b14 + i * 0x3c8;
+            pos = (const int *)(a + 0x2c0);
+            if (pos[0] | pos[1] | pos[2])
+                fprintf(stderr, "STG %d %.1f %.1f %.1f %08x %p\n", i + 1, pos[0] / 4096.0,
+                        pos[1] / 4096.0, pos[2] / 4096.0, *(const unsigned int *)a, (const void *)a);
+        }
+    }
+    if (g_stageManager_020a0508) {
+        /* the stage's spawn events (UpdateStageEventSpawns_02099c28): enemies spawn when the
+         * player comes within the event's radius of its position (state 2: waiting or live;
+         * 7: done) */
+        extern unsigned char *GetLargeTableEntry_0209c30c(unsigned int index);
+        const unsigned char *events = *(unsigned char *const *)(g_stageManager_020a0508 + 0x208);
+        unsigned int n = *(const unsigned short *)(g_stageManager_020a0508 + 0x18de8);
+        for (i = 0; events && i < (int)n && i < 64; i++) {
+            const unsigned char *ev = events + i * 0x28;
+            const unsigned char *par = GetLargeTableEntry_0209c30c(*(const unsigned short *)ev);
+            if (!par)
+                continue;
+            pos = (const int *)(par + 0x18);
+            fprintf(stderr, "SPW %d state %u flags %02x lives %d live %u at %.1f %.1f %.1f r %.1f/%.1f\n",
+                    i, *(const unsigned short *)(ev + 2), ev[9], (signed char)ev[8],
+                    *(const unsigned short *)(ev + 6), pos[0] / 4096.0, pos[1] / 4096.0,
+                    pos[2] / 4096.0, pos[3] / 4096.0, pos[4] / 4096.0);
+        }
+    }
+    if (!(reg = g_actorRegistry_0206083c))
         return;
     for (i = 0; i < 96; i++) {
         if (!(slot = *(unsigned char *const *)(reg + 0x20 + i * 4)))
