@@ -43,7 +43,8 @@ caller must pass the pair index, not the floor). Group 0x15 has 13 floors with l
 floorCount, layoutIndex and variant for stage 0x1a is not in the identified C (`data_0206085c` is a scene-argument block that each
 scene reads with its own struct).
 
-Two layouts (`build/linux`, `build/linux-a`) give the same pictures at all 250 play-test shots and the same saves.
+Two layouts (`build/linux`, `build/linux-a`) give the same pictures at all 250 play-test shots and the same saves; the shift-trapping
+build runs `traverse7.txt` and `traverse8.txt` clean (the same save).
 
 ## 2026-12-21: one codebase, main and the Vita spike merged (branch unify, decomp us-abi 8e842b87d)
 
