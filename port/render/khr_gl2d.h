@@ -20,6 +20,13 @@
  * `columns` > 0 (widescreen): the picture is that many DS columns wider on each side, the 3D stretched
  * over all of it (drawn with a widened projection, khr_gl3d_set_columns) and the 2D at the DS's 256 in
  * the middle. */
+/* Brings the GPU's copy of VRAM and the palettes up to date for this frame (before khr_gl2d_frame of either
+ * engine): what the write paths marked, pages VRAMCNT moved, and a slice of the rest each frame (`check`: all
+ * of it, as KHR_RENDER2D=check wants). */
+void khr_gl2d_sync(const KhrGpuInput *in, int check);
+/* Granules found changed that no write path had marked (khr_vram_written), so far. */
+unsigned long khr_gl2d_unmarked(void);
+
 int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *state, int engine, unsigned int tex3d, int w3d, int h3d,
                    int scale, int columns);
 

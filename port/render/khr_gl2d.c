@@ -24,8 +24,15 @@
 #include "khr_gl2d.h"
 #include "khr_glcache.h"
 #include "../runtime/khr_prof.h"
+#include "../runtime/khr_runtime.h"
+#include "khr_hw.h"
+
+unsigned long khr_frame_number(void); /* render/khr_display.c */
 
 #include <GLES2/gl2.h>
+#ifdef __vita__
+void *vglGetTexDataPointer(GLenum target); /* vitaGL.h (which does not mix with GLES2/gl2.h) */
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -48,30 +55,94 @@ static const uint32_t area_offset[8] = {0x000000, 0x080000, 0x0c0000, 0x0e0000,
 
 static uint8_t mem[MEM_BYTES] __attribute__((aligned(16))); /* what the texture holds */
 static uint8_t zero_page[KHR_VRAM_PAGE] __attribute__((aligned(16)));
-static uint8_t row_dirty[MEM_ROWS];
+static uint32_t row_changed[MEM_ROWS]; /* the sync (sync_count) that last changed each row */
+static uint32_t sync_count;
+
+/* The memory texture is a ring of textures on the Vita, written in place (vglGetTexDataPointer): vitaGL
+ * copies a whole texture the GPU may still read at every glTexSubImage2D (~7 ms a frame for 1.1 MiB), and
+ * a ring member is written only when the GPU is done with it (RING frames later). Each member is brought
+ * up to date with the rows changed since its own last frame. Elsewhere one texture and glTexSubImage2D. */
+#ifdef __vita__
+#define RING 4
+#else
+#define RING 1
+#endif
+static GLuint mem_ring[RING];
+static uint8_t *ring_data[RING]; /* the texture's own storage (Vita), or NULL: glTexSubImage2D */
+static uint32_t ring_synced[RING]; /* the sync each member is up to date with */
+static int ring_at;
 
 static int state; /* 0 not set up, 1 ready, -1 failed */
 static GLuint mem_tex, lines_tex, quad_vbo;
 static GLuint obj_prog;
-/* one target for the OBJ and BG layers of both engines (fewer target switches: each costs the Vita's
- * GPU a scene): engine e's layer b at (b * 256, e * 192), its OBJ at (4 * 256, e * 192) */
-#define ATLAS_W (5 * W)
-#define ATLAS_H (2 * H)
-static GLuint atlas_fbo, atlas_tex;
+/* A target for each engine's four BG layers and its OBJ layer (layer 4), kept from frame to frame: a
+ * layer is drawn again only when what it shows changed (its uniforms, or the memory it reads), and a
+ * screen composed again only when a layer or its own uniforms changed (each target drawn costs the
+ * Vita's GPU a scene, and the passes are its largest cost). */
+static GLuint layer_fbo[2][5], layer_tex[2][5];
 static GLuint scr_fbo[2], scr_tex[2], soft_tex[2];
 static int scr_scale[2], scr_cols[2];
 static int showing_soft[2];
 static uint8_t lines[2][W][4];
 
+/* Uniform values recorded before they are set, so that a pass can be compared with the last one. */
+typedef struct Rec {
+    int n;
+    GLint loc[24];
+    float v[24][4];
+} Rec;
+static Rec rec;
+
+static void put4(GLint loc, float a, float b, float c, float d)
+{
+    if (rec.n < 24) {
+        rec.loc[rec.n] = loc;
+        rec.v[rec.n][0] = a;
+        rec.v[rec.n][1] = b;
+        rec.v[rec.n][2] = c;
+        rec.v[rec.n][3] = d;
+        rec.n++;
+    }
+}
+
+static int rec_same(const Rec *old)
+{
+    return old->n == rec.n && memcmp(old->loc, rec.loc, sizeof(GLint) * (size_t)rec.n) == 0 &&
+           memcmp(old->v, rec.v, sizeof(float) * 4 * (size_t)rec.n) == 0;
+}
+
+static void rec_apply(void)
+{
+    int i;
+    for (i = 0; i < rec.n; i++)
+        glUniform4fv(rec.loc[i], 1, rec.v[i]);
+}
+
+typedef struct LayerCache {
+    int valid, prog;
+    Rec rec;
+    uint32_t drawn;          /* sync_count when drawn */
+    uint8_t oam[0x400];      /* (OBJ) */
+    uint32_t obj_bits;       /* (OBJ) DISPCNT's OBJ bits, on */
+} LayerCache;
+static LayerCache layer_cache[2][5];
+static struct {
+    int valid, scale, cols, blank, soft;
+    Rec rec;
+    uint8_t lines[W][2];
+} compose_cache[2];
+static int caching = -1; /* KHR_2D_CACHE=0: every pass every frame (to measure) */
+static uint32_t pal_changed[4]; /* the sync that last changed each 512-byte quarter of the palettes */
+
 static void mark(uint32_t offset, uint32_t length)
 {
     uint32_t r;
     for (r = offset / ROW_BYTES; r < (offset + length + ROW_BYTES - 1) / ROW_BYTES && r < MEM_ROWS; r++)
-        row_dirty[r] = 1;
+        row_changed[r] = sync_count;
 }
 
 /* Whether n bytes (a multiple of 32, both 4-aligned) differ: words, eight at a time (newlib's memcmp on the
- * Vita goes byte by byte; this runs over ~1 MiB a frame). */
+ * Vita goes byte by byte). */
 static int differs(const uint8_t *a, const uint8_t *b, uint32_t n)
 {
     const uint32_t *x = (const uint32_t *)(const void *)a, *y = (const uint32_t *)(const void *)b;
@@ -83,41 +154,117 @@ static int differs(const uint8_t *a, const uint8_t *b, uint32_t n)
     return 0;
 }
 
-static void sync_area(const KhrVramPages *vram, int area)
+/* Which VRAM is looked at each sync. The write paths mark the storage they write (khr_vram_written): a
+ * page whose storage moved (VRAMCNT) is compared whole, a marked granule (1 KiB) is compared, and every
+ * frame a slice of the rest (all of it in KHR_RENDER2D=check, or with KHR_DIRTY=0) catches the stores
+ * the game's C makes through VRAM pointers of its own; what that finds is counted and its first cases
+ * reported. */
+#define GRAIN (1u << KHR_VRAM_GRAIN_SHIFT)
+#define SCAN_SLICES 16
+static const uint8_t *page_src[8][KHR_AREA_MAX_PAGES]; /* each page's storage at the last sync */
+static uint32_t grain_seen[KHR_VRAM_GRAINS];          /* the write number each granule was synced at */
+#define HOT_SYNCS 600
+static uint16_t hot[KHR_VRAM_GRAINS];                 /* syncs left to look at a granule found written unseen */
+static int scan_all = -1;
+static unsigned scan_at;
+static unsigned long unmarked, unmarked_reported;
+
+static int grain_of(const uint8_t *p)
+{
+    const uintptr_t at = (uintptr_t)p - (uintptr_t)khr_hw_vram;
+    return at < KHR_VRAM_SIZE && at % GRAIN == 0 ? (int)(at >> KHR_VRAM_GRAIN_SHIFT) : -1;
+}
+
+/* Granule-sized pieces of a page: copied in (and their rows marked) where they differ. */
+static void sync_piece(int area, uint32_t off, const uint8_t *src, uint32_t n, int expected)
+{
+    uint8_t *dst = mem + area_offset[area] + off;
+    const int g = grain_of(src);
+    khr_prof_count(KHR_COUNT_COMPARED_KIB, n);
+    uint32_t first = 0;
+    if (!differs(dst, src, n))
+        return;
+    while (first < n && dst[first] == src[first])
+        first++;
+    memcpy(dst, src, n);
+    mark(area_offset[area] + off, n);
+    if (!expected) {
+        if (g >= 0)
+            hot[g] = HOT_SYNCS; /* written by a path not marked: looked at every frame for a while */
+        unmarked++;
+        khr_prof_count(KHR_COUNT_UNMARKED, 1);
+        if (unmarked_reported < 8) {
+            unmarked_reported++;
+            fprintf(stderr, "khrevita: 2D memory: area %d offset 0x%05x changed with no write seen (frame %lu)\n", area,
+                    (unsigned)(off + first), khr_frame_number());
+        }
+    }
+}
+
+static void sync_area(const KhrVramPages *vram, int area, unsigned slice)
 {
     const uint32_t size = khr_vram_area_size[area];
     uint32_t off;
     for (off = 0; off < size; off += KHR_VRAM_PAGE) {
         const uint32_t n = size - off < KHR_VRAM_PAGE ? size - off : KHR_VRAM_PAGE;
-        const uint8_t *src = vram->page[area][off / KHR_VRAM_PAGE];
-        uint8_t *dst = mem + area_offset[area] + off;
+        const unsigned p = off / KHR_VRAM_PAGE;
+        const uint8_t *src = vram->page[area][p];
+        const int g0 = src ? grain_of(src) : -1;
+        uint32_t k;
         if (!src)
             src = zero_page;
-        if (differs(dst, src, n)) {
-            memcpy(dst, src, n);
-            mark(area_offset[area] + off, n);
+        if (src == zero_page && page_src[area][p] == zero_page)
+            continue; /* unmapped, and its zeroes are in already */
+        if (src != page_src[area][p] || g0 < 0 || scan_all) {
+            /* moved, unmapped or not in granules: the whole page */
+            for (k = 0; k < n; k += GRAIN)
+                sync_piece(area, off + k, src + k, n - k < GRAIN ? n - k : GRAIN,
+                           src != page_src[area][p] || g0 < 0 || (g0 >= 0 && grain_seen[g0 + k / GRAIN] != khr_vram_grain_write[g0 + k / GRAIN]));
+            page_src[area][p] = src;
+            if (g0 >= 0)
+                for (k = 0; k < n; k += GRAIN)
+                    grain_seen[g0 + k / GRAIN] = khr_vram_grain_write[g0 + k / GRAIN];
+            continue;
+        }
+        for (k = 0; k < n; k += GRAIN) {
+            const int g = g0 + (int)(k / GRAIN);
+            const int written = grain_seen[g] != khr_vram_grain_write[g];
+            if (hot[g])
+                hot[g]--;
+            if (written || hot[g] || (unsigned)g % SCAN_SLICES == slice) {
+                sync_piece(area, off + k, src + k, n - k < GRAIN ? n - k : GRAIN, written);
+                grain_seen[g] = khr_vram_grain_write[g];
+            }
         }
     }
 }
 
+/* The ring member for this frame, brought up to date. */
 static void upload_rows(void)
 {
+    const int k = ring_at;
     int r = 0;
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, mem_tex);
+    glBindTexture(GL_TEXTURE_2D, mem_ring[k]);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     while (r < (int)MEM_ROWS) {
         int end;
-        if (!row_dirty[r]) {
+        if (row_changed[r] <= ring_synced[k]) {
             r++;
             continue;
         }
-        for (end = r; end < (int)MEM_ROWS && row_dirty[end]; end++)
-            row_dirty[end] = 0;
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, r, MEM_W, end - r, GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE,
-                        mem + (size_t)r * ROW_BYTES);
+        for (end = r; end < (int)MEM_ROWS && row_changed[end] > ring_synced[k]; end++)
+            ;
+        if (ring_data[k])
+            memcpy(ring_data[k] + (size_t)r * ROW_BYTES, mem + (size_t)r * ROW_BYTES, (size_t)(end - r) * ROW_BYTES);
+        else
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, r, MEM_W, end - r, GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE,
+                            mem + (size_t)r * ROW_BYTES);
+        khr_prof_count(KHR_COUNT_UPLOAD_KIB, (unsigned long)(end - r) * ROW_BYTES);
         r = end;
     }
+    ring_synced[k] = sync_count;
+    mem_tex = mem_ring[k];
 }
 
 /* --- Shaders ------------------------------------------------------------------- */
@@ -258,7 +405,7 @@ static const char *bg_functions =
     "}\n";
 
 static const char *compose_head =
-    "uniform sampler2D u_atlas;\n" /* the OBJ and BG layers (atlas_tex) */
+    "uniform sampler2D u_bg0, u_bg1, u_bg2, u_bg3, u_obj;\n" /* the layers (layer_tex) */
     "uniform sampler2D u_lines;\n"
     "uniform sampler2D u_3d;\n"
     "uniform vec4 u_on;\n"   /* which BG layers are drawn */
@@ -341,17 +488,17 @@ static const char *compose_main =
     "    float in0 = u_win0.w * step(0.5, wl.r) * winx(p.x, u_win0) * in2d;\n"
     "    float in1 = u_win1.w * step(0.5, wl.g) * winx(p.x, u_win1) * in2d;\n"
     "    vec2 lt = clamp(p, vec2(0.0), vec2(255.0, 191.0)) + 0.5;\n"
-    "    float ly = (u_winf.z + lt.y) / 384.0;\n" /* this engine's row of the atlas */
-    "    vec4 o = floor(texture2D(u_atlas, vec2((1024.0 + lt.x) / 1280.0, ly)) * 255.0 + 0.5);\n"
+    "    vec2 lc = lt / vec2(256.0, 192.0);\n"
+    "    vec4 o = floor(texture2D(u_obj, lc) * 255.0 + 0.5);\n"
     "    float oop = step(4.0, mod(o.b, 8.0)) * in2d;\n"
     "    float m = u_winm.x;\n"
     "    m = mix(m, u_winm.y, u_winf.x * step(128.0, o.a) * in2d);\n"
     "    m = mix(m, u_winm.z, in1);\n"
     "    m = mix(m, u_winm.w, in0);\n"
-    "    vec4 c0 = layer(texture2D(u_atlas, vec2(lt.x / 1280.0, ly)), u_on.x);\n"
-    "    vec4 c1 = layer(texture2D(u_atlas, vec2((256.0 + lt.x) / 1280.0, ly)), u_on.y);\n"
-    "    vec4 c2 = layer(texture2D(u_atlas, vec2((512.0 + lt.x) / 1280.0, ly)), u_on.z);\n"
-    "    vec4 c3 = layer(texture2D(u_atlas, vec2((768.0 + lt.x) / 1280.0, ly)), u_on.w);\n"
+    "    vec4 c0 = layer(texture2D(u_bg0, lc), u_on.x);\n"
+    "    vec4 c1 = layer(texture2D(u_bg1, lc), u_on.y);\n"
+    "    vec4 c2 = layer(texture2D(u_bg2, lc), u_on.z);\n"
+    "    vec4 c3 = layer(texture2D(u_bg3, lc), u_on.w);\n"
     "    float a3t;\n"
     "    vec4 d3 = bg_3d(f, a3t);\n"
     "    c0 = mix(c0, d3, u_3d0.x);\n"
@@ -406,9 +553,13 @@ static int make_programs(void)
         cu[i] = glGetUniformLocation(compose_prog, uniform_names[i]);
     glUseProgram(compose_prog);
     glUniform1i(glGetUniformLocation(compose_prog, "u_mem"), 0);
-    glUniform1i(glGetUniformLocation(compose_prog, "u_atlas"), 1);
-    glUniform1i(glGetUniformLocation(compose_prog, "u_lines"), 2);
-    glUniform1i(glGetUniformLocation(compose_prog, "u_3d"), 3);
+    glUniform1i(glGetUniformLocation(compose_prog, "u_bg0"), 1);
+    glUniform1i(glGetUniformLocation(compose_prog, "u_bg1"), 2);
+    glUniform1i(glGetUniformLocation(compose_prog, "u_bg2"), 3);
+    glUniform1i(glGetUniformLocation(compose_prog, "u_bg3"), 4);
+    glUniform1i(glGetUniformLocation(compose_prog, "u_obj"), 5);
+    glUniform1i(glGetUniformLocation(compose_prog, "u_lines"), 6);
+    glUniform1i(glGetUniformLocation(compose_prog, "u_3d"), 7);
     for (k = 0; k < L_COUNT; k++) {
         static const char *const names[6] = {"u_a", "u_b", "u_c", "u_d", "u_lmos", "u_span"};
         static const char *const what[L_COUNT] = {"2D text BG", "2D affine BG", "2D extended affine BG",
@@ -467,6 +618,77 @@ static void plain_texture(GLuint *tex)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 }
 
+/* The memory texture's ring (above). On the Vita each member's storage is written directly, once it is
+ * checked to hold the texels as GL_LUMINANCE_ALPHA rows of 1 KiB (else glTexSubImage2D, said in the log). */
+static int make_ring(void)
+{
+    int k;
+    for (k = 0; k < RING; k++) {
+        plain_texture(&mem_ring[k]);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE_ALPHA, MEM_W, MEM_ROWS, 0, GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE,
+                     mem);
+        ring_data[k] = NULL;
+#ifdef __vita__
+        {
+            static uint8_t probe[2 * ROW_BYTES];
+            uint8_t *data = vglGetTexDataPointer(GL_TEXTURE_2D);
+            uint32_t i;
+            for (i = 0; i < sizeof probe; i++)
+                probe[i] = (uint8_t)(i * 7 + 3);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, MEM_ROWS - 2, MEM_W, 2, GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE, probe);
+            data = vglGetTexDataPointer(GL_TEXTURE_2D); /* (the sub-image may have moved it) */
+            if (data && memcmp(data + (size_t)(MEM_ROWS - 2) * ROW_BYTES, probe, sizeof probe) == 0) {
+                memset(data + (size_t)(MEM_ROWS - 2) * ROW_BYTES, 0, sizeof probe);
+                ring_data[k] = data;
+            } else {
+                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, MEM_ROWS - 2, MEM_W, 2, GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE,
+                                mem + (size_t)(MEM_ROWS - 2) * ROW_BYTES);
+                if (k == 0)
+                    fprintf(stderr, "khrevita: 2D memory texture not written in place (layout differs): glTexSubImage2D\n");
+            }
+        }
+#endif
+    }
+    mem_tex = mem_ring[0];
+    return 1;
+}
+
+static int setup(void);
+
+void khr_gl2d_sync(const KhrGpuInput *in, int check)
+{
+    int a;
+    unsigned slice;
+    if (state == 0 && !setup())
+        return;
+    if (state != 1)
+        return;
+    if (scan_all < 0)
+        scan_all = check || (getenv("KHR_DIRTY") && atoi(getenv("KHR_DIRTY")) == 0);
+    khr_prof_begin(KHR_PROF_UPLOAD);
+    khr_prof_begin(KHR_PROF_COMPARE);
+    sync_count++;
+    slice = scan_at++ % SCAN_SLICES;
+    for (a = 0; a < 8; a++)
+        sync_area(in->vram, a, slice);
+    for (a = 0; a < 4; a++)
+        if (differs(mem + PAL_OFFSET + 0x200 * a, in->palette + 0x200 * a, 0x200)) {
+            memcpy(mem + PAL_OFFSET + 0x200 * a, in->palette + 0x200 * a, 0x200);
+            mark(PAL_OFFSET + 0x200 * a, 0x200);
+            pal_changed[a] = sync_count;
+        }
+    khr_prof_end(KHR_PROF_COMPARE);
+    ring_at = (ring_at + 1) % RING;
+    upload_rows();
+    khr_prof_end(KHR_PROF_UPLOAD);
+}
+
+unsigned long khr_gl2d_unmarked(void)
+{
+    return unmarked;
+}
+
 static const char *const obj_attribs[] = {"a_pos", "a_shape", "a_aff", "a_mem", "a_fl", NULL};
 
 static int setup(void)
@@ -492,14 +714,16 @@ static int setup(void)
         return 0;
     glUseProgram(obj_prog);
     glUniform1i(glGetUniformLocation(obj_prog, "u_mem"), 0);
-    plain_texture(&mem_tex);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE_ALPHA, MEM_W, MEM_ROWS, 0, GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE,
-                 mem);
+    if (!make_ring())
+        return 0;
     plain_texture(&lines_tex);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, W, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-    if (!(atlas_fbo = target(&atlas_tex, ATLAS_W, ATLAS_H)))
-        return 0;
+    for (e = 0; e < 2; e++) {
+        int l;
+        for (l = 0; l < 5; l++)
+            if (!(layer_fbo[e][l] = target(&layer_tex[e][l], W, H)))
+                return 0;
+    }
     for (e = 0; e < 2; e++) {
         plain_texture(&soft_tex[e]);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, W, H, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
@@ -688,14 +912,11 @@ static int build_sprites(const uint8_t *oam, uint32_t dispcnt, int engine, uint3
 static void draw_sprites(int engine, int n, int nwin, uint32_t area, uint32_t area_size, int on)
 {
     int i;
-    glBindFramebuffer(GL_FRAMEBUFFER, atlas_fbo);
-    glViewport(4 * W, engine * H, W, H);
+    glBindFramebuffer(GL_FRAMEBUFFER, layer_fbo[engine][4]);
+    glViewport(0, 0, W, H);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glEnable(GL_SCISSOR_TEST);
-    glScissor(4 * W, engine * H, W, H);
     glClearColor(0, 0, 0, 0);
     glClear(GL_COLOR_BUFFER_BIT);
-    glDisable(GL_SCISSOR_TEST);
     if (!on || n == 0)
         return;
     glUseProgram(obj_prog);
@@ -763,7 +984,7 @@ static int32_t reference(const uint8_t *p)
     return (int32_t)(rd32(p) << 4) >> 4;
 }
 
-static void bg_uniforms(const GLint *u, const uint8_t *io, int engine, int bg, unsigned kind)
+static void bg_uniforms(const GLint *u, const uint8_t *io, int engine, int bg, unsigned kind) /* (recorded: put4) */
 {
     const uint32_t dispcnt = rd32(io);
     const uint16_t cnt = rd16(io + 0x08 + 2 * bg);
@@ -778,12 +999,12 @@ static void bg_uniforms(const GLint *u, const uint8_t *io, int engine, int bg, u
     const unsigned size = cnt >> 14;
     if (kind == K_TEXT4 || kind == K_TEXT8) {
         const int slot = kind == K_TEXT8 ? ext_slot(dispcnt, bg, cnt) : -1;
-        glUniform4f(u[0], (float)screen, (float)chars, (float)(rd16(io + 0x10 + 4 * bg) & 0x1ff),
+        put4(u[0], (float)screen, (float)chars, (float)(rd16(io + 0x10 + 4 * bg) & 0x1ff),
                     (float)(rd16(io + 0x12 + 4 * bg) & 0x1ff));
-        glUniform4f(u[1], (size & 1) ? 512.0f : 256.0f, (size & 2) ? 512.0f : 256.0f, (size & 1) ? 2.0f : 1.0f,
+        put4(u[1], (size & 1) ? 512.0f : 256.0f, (size & 2) ? 512.0f : 256.0f, (size & 1) ? 2.0f : 1.0f,
                     slot >= 0 ? (float)(ext + (uint32_t)slot * 0x2000u) : 0.0f);
-        glUniform4f(u[2], (float)abase, (float)asize, (float)pal, slot >= 0 ? 1.0f : 0.0f);
-        glUniform4f(u[3], kind == K_TEXT8 ? 1.0f : 0.0f, 0, 0, 0);
+        put4(u[2], (float)abase, (float)asize, (float)pal, slot >= 0 ? 1.0f : 0.0f);
+        put4(u[3], kind == K_TEXT8 ? 1.0f : 0.0f, 0, 0, 0);
     } else {
         static const uint16_t bitmap_w[4] = {128, 256, 512, 512};
         static const uint16_t bitmap_h[4] = {128, 256, 256, 512};
@@ -800,11 +1021,11 @@ static void bg_uniforms(const GLint *u, const uint8_t *io, int engine, int bg, u
             w = bitmap_w[size];
             h = bitmap_h[size];
         }
-        glUniform4f(u[0], (float)reference(io + 0x28 + 0x10 * n), (float)reference(io + 0x2c + 0x10 * n),
+        put4(u[0], (float)reference(io + 0x28 + 0x10 * n), (float)reference(io + 0x2c + 0x10 * n),
                     (float)(int16_t)rd16(regs + 0), (float)(int16_t)rd16(regs + 4));
-        glUniform4f(u[1], (float)(int16_t)rd16(regs + 2), (float)(int16_t)rd16(regs + 6), w, h);
-        glUniform4f(u[2], (float)abase, (float)asize, (float)pal, (cnt & 0x2000) ? 1.0f : 0.0f);
-        glUniform4f(u[3], (float)screen, (float)chars,
+        put4(u[1], (float)(int16_t)rd16(regs + 2), (float)(int16_t)rd16(regs + 6), w, h);
+        put4(u[2], (float)abase, (float)asize, (float)pal, (cnt & 0x2000) ? 1.0f : 0.0f);
+        put4(u[3], (float)screen, (float)chars,
                     kind == K_LARGE ? 0.0f : (float)(((cnt >> 8) & 31) * 0x4000u),
                     slot >= 0 ? (float)(ext + (uint32_t)slot * 0x2000u) : -1.0f);
     }
@@ -818,7 +1039,61 @@ static void window_uniform(GLint loc, uint16_t winh, int on)
         on = 0;
     if (x2 == 0)
         x2 = 256;
-    glUniform4f(loc, (float)x1, (float)x2, x1 > x2 ? 1.0f : 0.0f, on ? 1.0f : 0.0f);
+    put4(loc, (float)x1, (float)x2, x1 > x2 ? 1.0f : 0.0f, on ? 1.0f : 0.0f);
+}
+
+/* Whether mem rows from `off` (`len` bytes, wrapping at `size` inside the region at `base`) changed after
+ * sync `since`; the palettes by their quarters. */
+static int region_changed(uint32_t base, uint32_t size, uint32_t off, uint32_t len, uint32_t since)
+{
+    uint32_t r, done = 0;
+    if (base >= PAL_OFFSET) {
+        uint32_t q;
+        for (q = (base + off - PAL_OFFSET) / 0x200; q <= (base + off + len - 1 - PAL_OFFSET) / 0x200 && q < 4; q++)
+            if (pal_changed[q] > since)
+                return 1;
+        return 0;
+    }
+    if (len > size)
+        len = size;
+    off %= size;
+    while (done < len) {
+        const uint32_t n = len - done < size - off ? len - done : size - off;
+        for (r = (base + off) / ROW_BYTES; r <= (base + off + n - 1) / ROW_BYTES; r++)
+            if (row_changed[r] > since)
+                return 1;
+        done += n;
+        off = 0;
+    }
+    return 0;
+}
+
+/* Whether the memory a BG layer pass reads (its uniforms in `r`, program `l`) changed after sync `since`. */
+static int layer_memory_changed(const Rec *r, int l, uint32_t since)
+{
+    const float *a = r->v[0], *b = r->v[1], *c = r->v[2], *d = r->v[3];
+    const uint32_t area = (uint32_t)c[0], size = (uint32_t)c[1], pal = (uint32_t)c[2];
+    const uint32_t w = (uint32_t)b[2], h = (uint32_t)b[3];
+    if (l == L_TEXT) {
+        const int bpp8 = d[0] > 0.5f;
+        if (region_changed(area, size, (uint32_t)a[0], (uint32_t)(b[0] / 256.0f * b[1] / 256.0f) * 2048u, since) ||
+            region_changed(area, size, (uint32_t)a[1], 1024u * (bpp8 ? 64u : 32u), since))
+            return 1;
+        if (bpp8 && c[3] > 0.5f)
+            return region_changed((uint32_t)b[3], 0x2000, 0, 0x2000, since);
+        return region_changed(pal, 0x200, 0, 0x200, since);
+    }
+    if (l == L_AFFINE)
+        return region_changed(area, size, (uint32_t)d[0], (w / 8) * (h / 8), since) ||
+               region_changed(area, size, (uint32_t)d[1], 256u * 64u, since) || region_changed(pal, 0x200, 0, 0x200, since);
+    if (l == L_AFFEXT)
+        return region_changed(area, size, (uint32_t)d[0], (w / 8) * (h / 8) * 2, since) ||
+               region_changed(area, size, (uint32_t)d[1], 1024u * 64u, since) ||
+               (d[3] >= 0.0f ? region_changed((uint32_t)d[3], 0x2000, 0, 0x2000, since)
+                             : region_changed(pal, 0x200, 0, 0x200, since));
+    if (l == L_BMP256)
+        return region_changed(area, size, (uint32_t)d[2], w * h, since) || region_changed(pal, 0x200, 0, 0x200, since);
+    return region_changed(area, size, (uint32_t)d[2], w * h * 2, since); /* direct */
 }
 
 int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigned int tex3d, int w3d, int h3d,
@@ -828,7 +1103,7 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
     const uint32_t dispcnt = rd32(io);
     unsigned display = (dispcnt >> 16) & 3, kinds = 0;
     uint8_t flags[H][2];
-    int b, n, nwin, y;
+    int b, n, nwin, y, redrawn;
     (void)h3d;
     if (engine == 1)
         display &= 1;
@@ -848,23 +1123,23 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
     if (!screen_target(engine, scale, cols))
         return 0;
 
-    /* memory: this engine's areas and the palettes */
-    khr_prof_begin(KHR_PROF_UPLOAD);
-    sync_area(in->vram, engine ? KHR_AREA_BBG : KHR_AREA_ABG);
-    sync_area(in->vram, engine ? KHR_AREA_BOBJ : KHR_AREA_AOBJ);
-    sync_area(in->vram, engine ? KHR_AREA_BBGEXT : KHR_AREA_ABGEXT);
-    sync_area(in->vram, engine ? KHR_AREA_BOBJEXT : KHR_AREA_AOBJEXT);
-    if (differs(mem + PAL_OFFSET, in->palette, 0x800)) {
-        memcpy(mem + PAL_OFFSET, in->palette, 0x800);
-        mark(PAL_OFFSET, 0x800);
-    }
+    /* memory: synced for the frame by khr_gl2d_sync */
     plain_state();
-    upload_rows();
-    khr_prof_end(KHR_PROF_UPLOAD);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, mem_tex);
 
+    if (caching < 0)
+        caching = !getenv("KHR_2D_CACHE") || atoi(getenv("KHR_2D_CACHE")) != 0;
     khr_gpu2d_window_lines(in, st, engine, flags);
-    showing_soft[engine] = 0;
     if (display == 0 || (dispcnt & 0x80)) { /* display off, or forced blank: white */
+        if (caching && compose_cache[engine].valid && compose_cache[engine].blank && !showing_soft[engine] &&
+            compose_cache[engine].scale == scale && compose_cache[engine].cols == cols)
+            return 1;
+        showing_soft[engine] = 0;
+        compose_cache[engine].valid = 1;
+        compose_cache[engine].blank = 1;
+        compose_cache[engine].scale = scale;
+        compose_cache[engine].cols = cols;
         glBindFramebuffer(GL_FRAMEBUFFER, scr_fbo[engine]);
         glViewport(0, 0, (W + 2 * cols) * scale, H * scale);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -873,22 +1148,28 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         return 1;
     }
-    for (y = 0; y < H; y++) {
-        lines[engine][y][0] = flags[y][0] ? 255 : 0;
-        lines[engine][y][1] = flags[y][1] ? 255 : 0;
-    }
-    glActiveTexture(GL_TEXTURE2);
-    glBindTexture(GL_TEXTURE_2D, lines_tex);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, 2, GL_RGBA, GL_UNSIGNED_BYTE, lines);
+    redrawn = 0;
 
-    /* the sprites */
+    /* the sprites (again only when OAM, the OBJ bits of DISPCNT or the OBJ memory changed) */
     {
         const uint32_t obj_pal = PAL_OFFSET + (engine ? 0x600u : 0x200u);
         const uint32_t obj_ext = area_offset[engine ? KHR_AREA_BOBJEXT : KHR_AREA_AOBJEXT];
         const int area = engine ? KHR_AREA_BOBJ : KHR_AREA_AOBJ;
+        const uint8_t *oam = in->oam + (engine ? 0x400 : 0);
+        const uint32_t bits = (dispcnt & 0x80f01070u) | ((dispcnt & 0x1000) ? 1u : 0u);
+        LayerCache *lc = &layer_cache[engine][4];
         khr_prof_begin(KHR_PROF_SPRITES);
-        n = build_sprites(in->oam + (engine ? 0x400 : 0), dispcnt, engine, obj_pal, obj_ext, &nwin);
-        draw_sprites(engine, n, nwin, area_offset[area], khr_vram_area_size[area], (dispcnt & 0x1000) != 0);
+        if (!caching || !lc->valid || lc->obj_bits != bits || memcmp(lc->oam, oam, 0x400) != 0 ||
+            region_changed(area_offset[area], khr_vram_area_size[area], 0, khr_vram_area_size[area], lc->drawn) ||
+            region_changed(obj_pal, 0x200, 0, 0x200, lc->drawn) || region_changed(obj_ext, 0x2000, 0, 0x2000, lc->drawn)) {
+            n = build_sprites(oam, dispcnt, engine, obj_pal, obj_ext, &nwin);
+            draw_sprites(engine, n, nwin, area_offset[area], khr_vram_area_size[area], (dispcnt & 0x1000) != 0);
+            lc->valid = 1;
+            lc->obj_bits = bits;
+            memcpy(lc->oam, oam, 0x400);
+            lc->drawn = sync_count;
+            redrawn = 1;
+        }
         khr_prof_end(KHR_PROF_SPRITES);
     }
 
@@ -908,29 +1189,31 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
                           : k == K_BMP256 || k == K_LARGE ? L_BMP256
                           : k == K_DIRECT              ? L_DIRECT
                                                        : -1;
+            LayerCache *lc = &layer_cache[engine][b];
             if (l < 0)
                 continue;
-            glBindFramebuffer(GL_FRAMEBUFFER, atlas_fbo); /* (bound already: the sprites' target) */
-            glViewport(b * W, engine * H, W, H);
-            glUseProgram(layer_prog[l]);
+            rec.n = 0;
             bg_uniforms(lu[l], io, engine, b, k);
-            glUniform4f(lu[l][4], (float)((mosaic & 15) + 1), (float)(((mosaic >> 4) & 15) + 1),
-                        (rd16(io + 0x08 + 2 * b) & 0x40) ? 1.0f : 0.0f, 0);
-            glUniform4f(lu[l][5], 0, (float)W, 0, 0);
+            put4(lu[l][4], (float)((mosaic & 15) + 1), (float)(((mosaic >> 4) & 15) + 1),
+                 (rd16(io + 0x08 + 2 * b) & 0x40) ? 1.0f : 0.0f, 0);
+            put4(lu[l][5], 0, (float)W, 0, 0);
+            if (caching && lc->valid && lc->prog == l && rec_same(&lc->rec) && !layer_memory_changed(&rec, l, lc->drawn))
+                continue; /* its picture is the one drawn before */
+            glBindFramebuffer(GL_FRAMEBUFFER, layer_fbo[engine][b]);
+            glViewport(0, 0, W, H);
+            glUseProgram(layer_prog[l]);
+            rec_apply();
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            lc->valid = 1;
+            lc->prog = l;
+            lc->rec = rec;
+            lc->drawn = sync_count;
+            redrawn = 1;
         }
     }
 
-    /* the composition */
-    glBindFramebuffer(GL_FRAMEBUFFER, scr_fbo[engine]);
-    glViewport(0, 0, (W + 2 * cols) * scale, H * scale);
-    glUseProgram(compose_prog);
-    glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, atlas_tex);
-    glActiveTexture(GL_TEXTURE3);
-    glBindTexture(GL_TEXTURE_2D, tex3d);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, mem_tex);
+    /* the composition: its uniforms first (recorded), then drawn unless nothing it uses changed */
+    rec.n = 0;
     {
         const uint16_t winin = rd16(io + 0x48), winout = rd16(io + 0x4a);
         const int windows = (dispcnt >> 13) & 7;
@@ -942,36 +1225,79 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
         window_uniform(cu[U_WIN0], rd16(io + 0x40), windows & 1);
         window_uniform(cu[U_WIN1], rd16(io + 0x42), windows & 2);
         if (windows)
-            glUniform4f(cu[U_WINM], (float)(winout & 0x3f), (float)((winout >> 8) & 0x3f),
+            put4(cu[U_WINM], (float)(winout & 0x3f), (float)((winout >> 8) & 0x3f),
                         (float)((winin >> 8) & 0x3f), (float)(winin & 0x3f));
         else
-            glUniform4f(cu[U_WINM], 63, 63, 63, 63);
-        glUniform4f(cu[U_WINF], (windows & 4) ? 1.0f : 0.0f, engine ? 0.75f : 0.25f, (float)(engine * H), 0);
-        glUniform4f(cu[U_PRIO], (float)(rd16(io + 0x08) & 3), (float)(rd16(io + 0x0a) & 3),
+            put4(cu[U_WINM], 63, 63, 63, 63);
+        put4(cu[U_WINF], (windows & 4) ? 1.0f : 0.0f, engine ? 0.75f : 0.25f, (float)(engine * H), 0);
+        put4(cu[U_PRIO], (float)(rd16(io + 0x08) & 3), (float)(rd16(io + 0x0a) & 3),
                     (float)(rd16(io + 0x0c) & 3), (float)(rd16(io + 0x0e) & 3));
         for (i = 0; i < 6; i++) {
             t[0][i] = (float)((bldcnt >> i) & 1);
             t[1][i] = (float)((bldcnt >> (8 + i)) & 1);
         }
-        glUniform4f(cu[U_T1A], t[0][0], t[0][1], t[0][2], t[0][3]);
-        glUniform4f(cu[U_T1B], t[0][4], t[0][5], 0, 0);
-        glUniform4f(cu[U_T2A], t[1][0], t[1][1], t[1][2], t[1][3]);
-        glUniform4f(cu[U_T2B], t[1][4], t[1][5], 0, 0);
-        glUniform4f(cu[U_EFF], (float)coefficient(bldalpha), (float)coefficient(bldalpha >> 8),
+        put4(cu[U_T1A], t[0][0], t[0][1], t[0][2], t[0][3]);
+        put4(cu[U_T1B], t[0][4], t[0][5], 0, 0);
+        put4(cu[U_T2A], t[1][0], t[1][1], t[1][2], t[1][3]);
+        put4(cu[U_T2B], t[1][4], t[1][5], 0, 0);
+        put4(cu[U_EFF], (float)coefficient(bldalpha), (float)coefficient(bldalpha >> 8),
                     (float)coefficient(rd16(io + 0x54)), (float)((bldcnt >> 6) & 3));
-        glUniform4f(cu[U_MISC], (engine == 0 && (dispcnt & 8)) ? 1.0f : 0.0f, (float)(bldcnt & 1),
+        put4(cu[U_MISC], (engine == 0 && (dispcnt & 8)) ? 1.0f : 0.0f, (float)(bldcnt & 1),
                     (float)coefficient(master), (float)(master >> 14));
-        glUniform4f(cu[U_BACK], (float)(backdrop & 31), (float)((backdrop >> 5) & 31),
+        put4(cu[U_BACK], (float)(backdrop & 31), (float)((backdrop >> 5) & 31),
                     (float)((backdrop >> 10) & 31), 0);
-        glUniform4f(cu[U_3DP], (float)(rd16(io + 0x10) & 0x1ff), (float)cols, (float)(W + 2 * cols), 0);
-        glUniform4f(cu[U_SPAN], (float)-cols, (float)(W + 2 * cols), 0, 0);
+        put4(cu[U_3DP], (float)(rd16(io + 0x10) & 0x1ff), (float)cols, (float)(W + 2 * cols), 0);
+        put4(cu[U_SPAN], (float)-cols, (float)(W + 2 * cols), 0, 0);
         for (b = 0; b < 4; b++) {
             const unsigned k = (kinds >> (4 * b)) & 15;
             on[b] = k != K_NONE && k != K_3D ? 1.0f : 0.0f;
         }
-        glUniform4f(cu[U_ON], on[0], on[1], on[2], on[3]);
-        glUniform4f(cu[U_3D0], (kinds & 15) == K_3D ? 1.0f : 0.0f, 0, 0, 0);
+        put4(cu[U_ON], on[0], on[1], on[2], on[3]);
+        put4(cu[U_3D0], (kinds & 15) == K_3D ? 1.0f : 0.0f, 0, 0, 0);
     }
+    for (y = 0; y < H; y++) {
+        lines[engine][y][0] = flags[y][0] ? 255 : 0;
+        lines[engine][y][1] = flags[y][1] ? 255 : 0;
+    }
+    {
+        int same = caching && compose_cache[engine].valid && !compose_cache[engine].blank && !redrawn &&
+                   !showing_soft[engine] && compose_cache[engine].scale == scale && compose_cache[engine].cols == cols &&
+                   !(engine == 0 && (dispcnt & 8) && tex3d) && rec_same(&compose_cache[engine].rec);
+        for (y = 0; y < H && same; y++)
+            same = compose_cache[engine].lines[y][0] == lines[engine][y][0] &&
+                   compose_cache[engine].lines[y][1] == lines[engine][y][1];
+        if (same) {
+            glDisableVertexAttribArray(0);
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            return 1; /* the picture composed before */
+        }
+        compose_cache[engine].valid = 1;
+        compose_cache[engine].blank = 0;
+        compose_cache[engine].scale = scale;
+        compose_cache[engine].cols = cols;
+        compose_cache[engine].rec = rec;
+        for (y = 0; y < H; y++) {
+            compose_cache[engine].lines[y][0] = lines[engine][y][0];
+            compose_cache[engine].lines[y][1] = lines[engine][y][1];
+        }
+    }
+    showing_soft[engine] = 0;
+    glActiveTexture(GL_TEXTURE6);
+    glBindTexture(GL_TEXTURE_2D, lines_tex);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, 2, GL_RGBA, GL_UNSIGNED_BYTE, lines);
+    glBindFramebuffer(GL_FRAMEBUFFER, scr_fbo[engine]);
+    glViewport(0, 0, (W + 2 * cols) * scale, H * scale);
+    glUseProgram(compose_prog);
+    rec_apply();
+    for (b = 0; b < 5; b++) {
+        glActiveTexture(GL_TEXTURE1 + (GLenum)b);
+        glBindTexture(GL_TEXTURE_2D, layer_tex[engine][b]);
+    }
+    glActiveTexture(GL_TEXTURE7);
+    glBindTexture(GL_TEXTURE_2D, tex3d);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, mem_tex);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glDisableVertexAttribArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);

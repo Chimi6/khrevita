@@ -474,6 +474,7 @@ void khr_display_vblank(void)
             khr_prof_end(KHR_PROF_3D);
         }
         khr_prof_begin(KHR_PROF_2D);
+        khr_gl2d_sync(&in, render2d == R2D_CHECK);
         for (e = 0; e < 2; e++) {
             uint32_t *dst = pixels + ((e == 0) == (top_is_a != 0) ? 0 : W * H);
             const KhrGpu2dState before = state[e];
