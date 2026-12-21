@@ -124,8 +124,10 @@ set(KHR_PORT_SOURCES
   port/movie/mobiclip_frame_core.cpp
   port/movie/mobiclip_reference.cpp
   port/render/khr_display.c
+  port/render/khr_gl2d.c
   port/render/khr_gl3d.c
   port/render/khr_gl_present.c
+  port/render/khr_layout.c
   port/render/khr_gx.c
   port/render/khr_render3d.c
   port/runtime/khr_alarm.c
@@ -180,7 +182,7 @@ elseif(KHR_ARM_LINUX AND KHR_ARM_HIGH)
 endif()
 # the 2D engines, the 3D and the movie decoder run every frame
 set_source_files_properties(port/gpu/gpu2d.c port/gpu/vram_map.c port/gfx/g3d_geometry.c port/gpu/gpu3d.c
-  port/gpu/texdecode.c port/render/khr_gl3d.c port/render/khr_gx.c
+  port/gpu/texdecode.c port/render/khr_gl3d.c port/render/khr_gx.c port/render/khr_gl2d.c port/render/khr_layout.c
   port/movie/mobiclip_frame_core.cpp port/movie/mobiclip_reference.cpp PROPERTIES COMPILE_OPTIONS -O2)
 target_include_directories(port PRIVATE port/include port/runtime port/hal)
 if(NOT VITA)
@@ -260,7 +262,8 @@ if(VITA)
   vita_create_vpk(khrevita.vpk ${KHR_VITA_TITLEID} eboot.bin
     VERSION 01.00
     NAME "khReVita"
-    FILE ${KHR_ROOT}/port/host/vita/sce_sys/icon0.png sce_sys/icon0.png)
+    FILE ${KHR_ROOT}/port/host/vita/sce_sys/icon0.png sce_sys/icon0.png
+    FILE ${KHR_ROOT}/layouts layouts)
 else()
 add_executable(khrevita
   port/host/sdl2/main.c

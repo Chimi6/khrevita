@@ -21,7 +21,11 @@
  * last one), KHR_INPUT="start-end[/period]:KEYS;..." or KHR_INPUT=@file (scripted
  * buttons by frame, docs/port/input_scripts.md; KEYS
  * joined by '+': A B X Y L R START SELECT UP DOWN LEFT RIGHT), KHR_RENDER3D=soft|check (the 3D
- * by the software rasteriser, or by both with the differences reported). */
+ * by the software rasteriser, or by both with the differences reported), KHR_RENDER2D=gpu|soft|check (the
+ * 2D engines composed on the GPU, render/khr_gl2d.c, the default with a window; in software,
+ * gpu/gpu2d.c, the default headless; or both, the GPU's picture used and the differing pixels
+ * reported, docs/port/render.md), KHR_SCALE=N (the 3D, and the GPU composition, at N x 256x192; 1 in
+ * check mode), KHR_CHECK_PERIOD=N (headless: also compose, and check, every Nth frame). */
 #include "khr_runtime.h"
 #include "khr_context.h"
 
@@ -35,6 +39,8 @@
 #include "../gfx/g3d.h"
 #include "../gpu/gpu2d.h"
 #include "khr_render3d.h"
+#include "khr_gl2d.h"
+#include "khr_layout.h"
 #include "khr_hw.h"
 #include "../runtime/khr_prof.h"
 
@@ -50,6 +56,11 @@ static int headless = -1;
 static unsigned long dump_frames[32];
 static int dump_count;
 static char dump_dir[256] = "build";
+enum { R2D_SOFT, R2D_GPU, R2D_CHECK };
+static int render2d = R2D_SOFT;
+static int gl_scale = 1;
+static unsigned long check_period;
+static int gl_failed2d;
 
 typedef struct {
     unsigned long first, last;
@@ -162,6 +173,18 @@ static void setup(void)
                 p++;
         }
     }
+    env = getenv("KHR_RENDER2D");
+    render2d = env && !strcmp(env, "check") ? R2D_CHECK
+               : env && !strcmp(env, "soft") ? R2D_SOFT
+               : env && !strcmp(env, "gpu")  ? R2D_GPU
+               : headless                    ? R2D_SOFT
+                                             : R2D_GPU;
+    if ((env = getenv("KHR_SCALE")) && atoi(env) > 0)
+        gl_scale = atoi(env);
+    if (render2d == R2D_CHECK)
+        gl_scale = 1;
+    if ((env = getenv("KHR_CHECK_PERIOD")))
+        check_period = strtoul(env, NULL, 10);
     if ((env = getenv("KHR_INPUT")) && *env) {
         if (*env == '@')
             load_script_file(env + 1);
@@ -243,6 +266,23 @@ static void dump(void)
     }
     fclose(f);
     fprintf(stderr, "khrevita: wrote %s\n", path);
+    {
+        /* the one-screen view (layouts/), as the host presents it */
+        static uint32_t one[KHR_LAYOUT_W * KHR_LAYOUT_H];
+        const unsigned int top_is_a = (*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) != 0;
+        khr_layout_render(pixels, pixels + W * H, one);
+        snprintf(path, sizeof path, "%s/frame_%05lu_one.ppm", dump_dir, frame_no);
+        if ((f = fopen(path, "wb"))) {
+            fprintf(f, "P6\n%d %d\n255\n", KHR_LAYOUT_W, KHR_LAYOUT_H);
+            for (i = 0; i < KHR_LAYOUT_W * KHR_LAYOUT_H; i++) {
+                unsigned char rgb[3] = {(unsigned char)(one[i] >> 16), (unsigned char)(one[i] >> 8),
+                                        (unsigned char)one[i]};
+                fwrite(rgb, 1, 3, f);
+            }
+            fclose(f);
+        }
+        (void)top_is_a;
+    }
     if (getenv("KHR_DUMP_POLYS"))
         dump_polys();
     if (getenv("KHR_DUMP_ARENA")) {
@@ -262,11 +302,40 @@ static void dump(void)
     }
 }
 
+/* KHR_RENDER2D=check: the GPU's picture of an engine against the software engine's. */
+static void check2d(int engine, const uint32_t *gpu, const uint32_t *soft)
+{
+    static unsigned long frames, frames_differ;
+    long differ = 0;
+    int worst = 0, first = -1, k, c;
+    for (k = 0; k < W * H; k++) {
+        if (gpu[k] == soft[k])
+            continue;
+        if (first < 0)
+            first = k;
+        differ++;
+        for (c = 0; c < 24; c += 8) {
+            const int a = (int)((gpu[k] >> c) & 255), b = (int)((soft[k] >> c) & 255);
+            if ((a > b ? a - b : b - a) > worst)
+                worst = a > b ? a - b : b - a;
+        }
+    }
+    frames++;
+    if (differ)
+        frames_differ++;
+    fprintf(stderr, "khrevita: 2D check frame %lu engine %c: %ld of %d pixels differ (largest %d of 255)", frame_no,
+            engine ? 'B' : 'A', differ, W * H, worst);
+    if (first >= 0)
+        fprintf(stderr, ", first at %d,%d gpu %06x soft %06x", first % W, first / W, (unsigned)gpu[first],
+                (unsigned)soft[first]);
+    fprintf(stderr, " [%lu of %lu engine frames differ]\n", frames_differ, frames);
+}
+
 void khr_display_vblank(void)
 {
     KhrGpuInput in;
     unsigned int host_keys, keys, top_is_a;
-    int i, last_dump = 1;
+    int i, last_dump = 1, gpu_frame;
     if (headless < 0)
         setup();
     frame_no++;
@@ -297,6 +366,8 @@ void khr_display_vblank(void)
         int wanted = 0;
         for (i = 0; i < dump_count; i++)
             wanted |= dump_frames[i] == frame_no;
+        if (check_period && frame_no % check_period == 0)
+            wanted = 1;
         if (!wanted) {
             /* nothing looks at the picture: only the windows' state moves on */
             memset(&in, 0, sizeof in);
@@ -315,17 +386,58 @@ void khr_display_vblank(void)
     in.vram = &pages;
     for (i = 0; i < 4; i++)
         in.bank[i] = khr_hw_vram + 0x100000 + khr_vram_bank_offset[i];
-    if (*(volatile uint32_t *)khr_hw_io & 8) { /* DISPCNT: BG0 is the 3D */
-        khr_prof_begin(KHR_PROF_3D);
-        khr_render3d(khr_g3d_shown(), khr_hw_io, &pages, layer3d);
-        khr_prof_end(KHR_PROF_3D);
-        in.layer3d = layer3d;
-    }
     top_is_a = (*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) != 0;
-    khr_prof_begin(KHR_PROF_2D);
-    khr_gpu2d_frame(&in, &state[0], 0, pixels + (top_is_a ? 0 : W * H), NULL);
-    khr_gpu2d_frame(&in, &state[1], 1, pixels + (top_is_a ? W * H : 0), NULL);
-    khr_prof_end(KHR_PROF_2D);
+    khr_layout_update();
+    gpu_frame = render2d != R2D_SOFT && !gl_failed2d && khr_host_gl_current();
+    if (gpu_frame) {
+        unsigned int tex3d = 0;
+        int w3d = 0, h3d = 0, e, want_pixels = render2d == R2D_CHECK;
+        for (i = 0; i < dump_count; i++)
+            want_pixels |= dump_frames[i] == frame_no;
+        if (*(volatile uint32_t *)khr_hw_io & 8) { /* DISPCNT: BG0 is the 3D */
+            khr_prof_begin(KHR_PROF_3D);
+            tex3d = khr_render3d_gl(khr_g3d_shown(), khr_hw_io, &pages, gl_scale,
+                                    render2d == R2D_CHECK ? layer3d : NULL, &w3d, &h3d);
+            if (!tex3d || render2d == R2D_CHECK) {
+                if (!tex3d)
+                    khr_render3d(khr_g3d_shown(), khr_hw_io, &pages, layer3d);
+                in.layer3d = layer3d;
+            }
+            khr_prof_end(KHR_PROF_3D);
+        }
+        khr_prof_begin(KHR_PROF_2D);
+        for (e = 0; e < 2; e++) {
+            uint32_t *dst = pixels + ((e == 0) == (top_is_a != 0) ? 0 : W * H);
+            const KhrGpu2dState before = state[e];
+            const int needs_3d = e == 0 && (*(volatile uint32_t *)khr_hw_io & 8) && !tex3d;
+            const int ok = !needs_3d && khr_gl2d_frame(&in, &state[e], e, tex3d, w3d, h3d, gl_scale);
+            if (!ok) {
+                state[e] = before;
+                khr_gpu2d_frame(&in, &state[e], e, dst, NULL);
+                khr_gl2d_set_pixels(e, dst);
+            } else if (render2d == R2D_CHECK) {
+                static uint32_t soft[W * H];
+                KhrGpu2dState s = before;
+                khr_gpu2d_frame(&in, &s, e, soft, NULL);
+                khr_gl2d_read(e, dst);
+                check2d(e, dst, soft);
+            } else if (want_pixels) {
+                khr_gl2d_read(e, dst);
+            }
+        }
+        khr_prof_end(KHR_PROF_2D);
+    } else {
+        if (*(volatile uint32_t *)khr_hw_io & 8) { /* DISPCNT: BG0 is the 3D */
+            khr_prof_begin(KHR_PROF_3D);
+            khr_render3d(khr_g3d_shown(), khr_hw_io, &pages, layer3d);
+            khr_prof_end(KHR_PROF_3D);
+            in.layer3d = layer3d;
+        }
+        khr_prof_begin(KHR_PROF_2D);
+        khr_gpu2d_frame(&in, &state[0], 0, pixels + (top_is_a ? 0 : W * H), NULL);
+        khr_gpu2d_frame(&in, &state[1], 1, pixels + (top_is_a ? W * H : 0), NULL);
+        khr_prof_end(KHR_PROF_2D);
+    }
 
     for (i = 0; i < dump_count; i++)
         if (dump_frames[i] == frame_no)
@@ -338,7 +450,8 @@ void khr_display_vblank(void)
         return;
     }
     khr_prof_begin(KHR_PROF_PRESENT);
-    khr_host_present(pixels, W, H * 2);
+    if (!(khr_host_gl_current() && khr_host_present_gl(top_is_a ? 0 : 1, gpu_frame ? NULL : pixels)))
+        khr_host_present(pixels, W, H * 2);
     khr_prof_end(KHR_PROF_PRESENT);
     khr_prof_frame();
 }

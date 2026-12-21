@@ -135,5 +135,9 @@ int khr_host_video_init(void);
 unsigned int khr_host_poll(void);
 /* The host: shows a w x h picture of 0x00RRGGBB pixels. */
 void khr_host_present(const unsigned int *pixels, int w, int h);
+/* The host: shows the frame through the one-screen layout with GL (render/khr_layout.h) from the GPU
+ * compositor's screen textures; `pixels` (both screens stacked, the upper first) when the frame was
+ * made in software. 0 when the host has no GL presentation (then khr_host_present is used). */
+int khr_host_present_gl(int upper_engine, const unsigned int *pixels);
 
 #endif

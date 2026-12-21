@@ -60,3 +60,15 @@ void khr_render3d(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
     }
     khr_gpu3d_draw(list, io, vram, out);
 }
+
+unsigned int khr_render3d_gl(const KhrG3dList *list, const uint8_t *io, const KhrVramPages *vram, int scale,
+                             uint32_t *out, int *w, int *h)
+{
+    if (mode < 0) {
+        const char *env = getenv("KHR_RENDER3D");
+        mode = env && strcmp(env, "soft") == 0 ? MODE_SOFT : env && strcmp(env, "check") == 0 ? MODE_CHECK : MODE_AUTO;
+    }
+    if (mode == MODE_SOFT || gl_failed || !khr_host_gl_current() || !khr_gl3d_draw(list, io, vram, scale, out))
+        return 0;
+    return khr_gl3d_texture(w, h);
+}

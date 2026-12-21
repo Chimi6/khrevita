@@ -16,6 +16,7 @@
 #include "khr_runtime.h"
 #include "../../render/khr_gl3d.h"
 #include "../../render/khr_render3d.h"
+#include "../../render/khr_layout.h"
 
 /* vitaGL's pools (docs/port/vita.md, Memory) */
 #define KHR_VGL_RAM (32 * 1024 * 1024)
@@ -161,4 +162,12 @@ void khr_host_present(const unsigned int *pixels, int w, int h)
 {
     if (khr_gl_present(pixels, w, h, 960, 544))
         vglSwapBuffers(GL_FALSE);
+}
+
+int khr_host_present_gl(int upper_engine, const unsigned int *pixels)
+{
+    if (!khr_layout_present_gl(upper_engine, pixels, 960, 544))
+        return 0;
+    vglSwapBuffers(GL_FALSE);
+    return 1;
 }

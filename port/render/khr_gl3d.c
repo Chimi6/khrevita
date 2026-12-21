@@ -141,6 +141,8 @@ static GLuint compile(GLenum type, const char *source)
 {
     GLuint s = glCreateShader(type);
     GLint ok = 0;
+    if (getenv("KHR_TRACE_GL"))
+        fprintf(stderr, "khrevita: 3D compiles a %s shader\n", type == GL_VERTEX_SHADER ? "vertex" : "fragment");
     glShaderSource(s, 1, &source, NULL);
     glCompileShader(s);
     glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
@@ -555,6 +557,9 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
     int nb = 0, nv = 0, i, k;
     if (scale < 1)
         scale = 1;
+    if (state == 0 && program && getenv("KHR_TRACE_GL"))
+        fprintf(stderr, "khrevita: 3D state reset at %p: program %u vbo %u fbo %u color %u scale %d\n", (void *)&state,
+                program, vbo, fbo, color_tex, fb_scale);
     if (state == 0)
         setup(scale);
     if (state != 1)

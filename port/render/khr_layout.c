@@ -1,0 +1,631 @@
+/* One-screen presentation (khr_layout.h). Our own code.
+ *
+ * A layout file (layouts/<name>.txt) holds lines:
+ *   fill <rrggbb>                          the picture's ground (default black)
+ *   shape <upper|lower> [<sx> <sy> <sw> <sh>] to <dx> <dy> <dw> <dh> [options]
+ *       a rectangle of a DS screen (in its dots; all of it when left out) drawn into a rectangle of
+ *       the 960x544 picture, in file order (later ones over earlier ones). Options: `fit` (the source's
+ *       aspect kept, centred in the rectangle), `smooth` (linear filtering; nearest otherwise),
+ *       `opacity <0-1>`, `key <rrggbb>` (up to 4: texels of that colour, compared in the DS's 5 bits
+ *       a channel, are not drawn), `wide` (the upper screen's 3D drawn wider than the DS's: the
+ *       rectangle's aspect gives how much; the 2D stays at its place in the middle).
+ * layouts/rules.txt holds `rule <layout> [if <condition> ...]` lines, the first whose conditions all
+ * hold choosing the layout. Conditions (`!` before one negates it): 3d-upper, 3d-lower (engine A shows
+ * the 3D on that screen), playable, menu, world-select (the game's area state, KH Melon Mix's
+ * 0x0205a8c0), cutscene (0x02056e90), pause (0x020569d0), always. docs/port/layouts.md has the details.
+ * A new choice is taken once it has held for 8 frames, so that a frame or two of a transition does
+ * not swap the picture. Files are looked for in $KHR_LAYOUTS, ux0:data/khrevita/layouts (the Vita, for
+ * mods), app0:layouts (the Vita's package), then ./layouts; without any, both screens stacked. */
+#include "khr_layout.h"
+
+#include <GLES2/gl2.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "khr_gl2d.h"
+#include "khr_hw.h"
+#include "khr_runtime.h"
+
+#define DS_W 256
+#define DS_H 192
+#define CW KHR_LAYOUT_W
+#define CH KHR_LAYOUT_H
+
+typedef struct {
+    int lower;
+    float sx, sy, sw, sh; /* source, DS dots */
+    float dx, dy, dw, dh; /* destination, picture pixels */
+    uint32_t key[4];      /* 5-bit channels: r | g << 8 | b << 16 */
+    int nkeys;
+    float opacity;
+    int smooth, wide;
+} Shape;
+
+#define MAX_SHAPES 16
+typedef struct {
+    char name[32];
+    uint32_t fill;
+    Shape shape[MAX_SHAPES];
+    int nshapes;
+} Layout;
+
+enum { C_ALWAYS, C_3D_UPPER, C_3D_LOWER, C_PLAYABLE, C_MENU, C_WORLD, C_CUTSCENE, C_PAUSE, C_COUNT };
+static const char *const cond_names[C_COUNT] = {"always", "3d-upper", "3d-lower", "playable",
+                                                "menu",   "world-select", "cutscene", "pause"};
+
+#define MAX_LAYOUTS 16
+#define MAX_RULES 32
+typedef struct {
+    int layout;
+    int ncond;
+    int cond[8], neg[8];
+} Rule;
+
+static Layout layouts[MAX_LAYOUTS];
+static int nlayouts;
+static Rule rules[MAX_RULES];
+static int nrules;
+static int loaded;
+static int active, candidate, candidate_frames, forced = -1;
+static char dir[256];
+
+static const char *const builtin_stacked = "shape upper to 299 0 362 272\nshape lower to 299 272 362 272\n";
+
+/* --- Files ---------------------------------------------------------------------- */
+
+static char *read_file(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    long n;
+    char *text;
+    if (!f)
+        return NULL;
+    fseek(f, 0, SEEK_END);
+    n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    text = malloc((size_t)n + 1);
+    if (!text) {
+        fclose(f);
+        return NULL;
+    }
+    n = (long)fread(text, 1, (size_t)n, f);
+    text[n < 0 ? 0 : n] = 0;
+    fclose(f);
+    return text;
+}
+
+static uint32_t key5(unsigned long rgb)
+{
+    return (uint32_t)(((rgb >> 16) & 255) >> 3) | (uint32_t)(((rgb >> 8) & 255) >> 3) << 8 |
+           (uint32_t)((rgb & 255) >> 3) << 16;
+}
+
+static void parse_shape(Layout *l, char *args, const char *where)
+{
+    Shape *s;
+    char *tok, *save = NULL;
+    float v[8];
+    int nv = 0, to = 0;
+    if (l->nshapes == MAX_SHAPES) {
+        fprintf(stderr, "khrevita: layout %s: more than %d shapes\n", where, MAX_SHAPES);
+        return;
+    }
+    s = &l->shape[l->nshapes];
+    memset(s, 0, sizeof *s);
+    s->opacity = 1;
+    s->sw = DS_W;
+    s->sh = DS_H;
+    tok = strtok_r(args, " \t", &save);
+    if (!tok || (strcmp(tok, "upper") && strcmp(tok, "lower"))) {
+        fprintf(stderr, "khrevita: layout %s: a shape needs upper or lower\n", where);
+        return;
+    }
+    s->lower = !strcmp(tok, "lower");
+    while ((tok = strtok_r(NULL, " \t", &save))) {
+        if (!strcmp(tok, "to")) {
+            if (nv == 4) {
+                s->sx = v[0];
+                s->sy = v[1];
+                s->sw = v[2];
+                s->sh = v[3];
+            } else if (nv != 0) {
+                fprintf(stderr, "khrevita: layout %s: a source needs 4 numbers\n", where);
+                return;
+            }
+            nv = 0;
+            to |= 1;
+        } else if (!strcmp(tok, "fit")) {
+            to |= 2;
+        } else if (!strcmp(tok, "smooth")) {
+            s->smooth = 1;
+        } else if (!strcmp(tok, "wide")) {
+            s->wide = 1;
+        } else if (!strcmp(tok, "opacity") && (tok = strtok_r(NULL, " \t", &save))) {
+            s->opacity = (float)atof(tok);
+        } else if (!strcmp(tok, "key") && (tok = strtok_r(NULL, " \t", &save))) {
+            if (s->nkeys < 4)
+                s->key[s->nkeys++] = key5(strtoul(tok[0] == '#' ? tok + 1 : tok, NULL, 16));
+        } else if (nv < 4) {
+            v[nv++] = (float)atof(tok);
+            if ((to & 1) && nv == 4) {
+                s->dx = v[0];
+                s->dy = v[1];
+                s->dw = v[2];
+                s->dh = v[3];
+            }
+        }
+    }
+    if (!(to & 1) || s->dw == 0 || s->dh == 0) {
+        fprintf(stderr, "khrevita: layout %s: a shape needs `to <x> <y> <w> <h>`\n", where);
+        return;
+    }
+    if (to & 2) { /* fit: the source's aspect, centred */
+        float w, h;
+        w = s->dw;
+        h = s->dw * s->sh / s->sw;
+        if (h > s->dh) {
+            h = s->dh;
+            w = s->dh * s->sw / s->sh;
+        }
+        s->dx += (s->dw - w) / 2;
+        s->dy += (s->dh - h) / 2;
+        s->dw = w;
+        s->dh = h;
+    }
+    l->nshapes++;
+}
+
+static void parse_layout(Layout *l, char *text, const char *where)
+{
+    char *line, *save = NULL;
+    for (line = strtok_r(text, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+        char *hash = strchr(line, '#'), *cr = strchr(line, '\r');
+        if (cr)
+            *cr = 0;
+        /* a '#' starts a comment unless it is a colour's */
+        while (hash && hash > line && hash[-1] != ' ' && hash[-1] != '\t')
+            hash = strchr(hash + 1, '#');
+        if (hash && (hash == line || hash[1] == ' ' || hash[1] == 0 || !strchr("0123456789abcdefABCDEF", hash[1])))
+            *hash = 0;
+        while (*line == ' ' || *line == '\t')
+            line++;
+        if (!strncmp(line, "shape ", 6))
+            parse_shape(l, line + 6, where);
+        else if (!strncmp(line, "fill ", 5))
+            l->fill = (uint32_t)strtoul(line + 5 + (line[5] == '#'), NULL, 16);
+        else if (*line)
+            fprintf(stderr, "khrevita: layout %s: unknown line \"%s\"\n", where, line);
+    }
+}
+
+static int layout_index(const char *name)
+{
+    char path[320], *text;
+    int i;
+    for (i = 0; i < nlayouts; i++)
+        if (!strcmp(layouts[i].name, name))
+            return i;
+    if (nlayouts == MAX_LAYOUTS)
+        return 0;
+    snprintf(path, sizeof path, "%s/%s.txt", dir, name);
+    text = dir[0] ? read_file(path) : NULL;
+    if (!text) {
+        fprintf(stderr, "khrevita: layout %s not found: both screens stacked instead\n", path);
+        return 0;
+    }
+    memset(&layouts[nlayouts], 0, sizeof layouts[nlayouts]);
+    snprintf(layouts[nlayouts].name, sizeof layouts[nlayouts].name, "%s", name);
+    parse_layout(&layouts[nlayouts], text, path);
+    free(text);
+    return nlayouts++;
+}
+
+static void load(void)
+{
+    static const char *const dirs[] = {"ux0:data/khrevita/layouts", "app0:layouts", "layouts"};
+    char path[320], *text = NULL, *line, *save = NULL;
+    const char *env = getenv("KHR_LAYOUTS");
+    size_t i;
+    loaded = 1;
+    /* layout 0: both screens stacked, built in */
+    memset(&layouts[0], 0, sizeof layouts[0]);
+    snprintf(layouts[0].name, sizeof layouts[0].name, "stacked-builtin");
+    {
+        char *copy = strdup(builtin_stacked);
+        parse_layout(&layouts[0], copy, "built-in");
+        free(copy);
+    }
+    nlayouts = 1;
+    if (env && *env) {
+        snprintf(dir, sizeof dir, "%s", env);
+        snprintf(path, sizeof path, "%s/rules.txt", dir);
+        text = read_file(path);
+    }
+    for (i = 0; !text && i < sizeof dirs / sizeof dirs[0]; i++) {
+        snprintf(dir, sizeof dir, "%s", dirs[i]);
+        snprintf(path, sizeof path, "%s/rules.txt", dir);
+        text = read_file(path);
+    }
+    if (!text) {
+        dir[0] = 0;
+        fprintf(stderr, "khrevita: no layouts/rules.txt: both screens stacked\n");
+        return;
+    }
+    fprintf(stderr, "khrevita: layouts from %s\n", dir);
+    for (line = strtok_r(text, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+        char *tok, *s2 = NULL;
+        Rule *r;
+        if (strchr(line, '#'))
+            *strchr(line, '#') = 0;
+        tok = strtok_r(line, " \t\r", &s2);
+        if (!tok)
+            continue;
+        if (strcmp(tok, "rule") || !(tok = strtok_r(NULL, " \t\r", &s2)) || nrules == MAX_RULES) {
+            fprintf(stderr, "khrevita: layouts/rules.txt: not a rule: %s\n", line);
+            continue;
+        }
+        r = &rules[nrules];
+        memset(r, 0, sizeof *r);
+        {
+            char name[32];
+            snprintf(name, sizeof name, "%s", tok);
+            r->layout = layout_index(name);
+        }
+        while ((tok = strtok_r(NULL, " \t\r", &s2))) {
+            int neg = 0, c;
+            if (!strcmp(tok, "if"))
+                continue;
+            if (*tok == '!') {
+                neg = 1;
+                tok++;
+            }
+            for (c = 0; c < C_COUNT && strcmp(tok, cond_names[c]); c++)
+                ;
+            if (c == C_COUNT || r->ncond == 8) {
+                fprintf(stderr, "khrevita: layouts/rules.txt: unknown condition %s\n", tok);
+                continue;
+            }
+            r->cond[r->ncond] = c;
+            r->neg[r->ncond++] = neg;
+        }
+        nrules++;
+    }
+    free(text);
+    if ((env = getenv("KHR_LAYOUT")) && *env)
+        forced = layout_index(env);
+}
+
+/* --- Scenes ---------------------------------------------------------------------- */
+
+/* The game's state bytes (DS addresses from KH Melon Mix's Re:coded plugin, US) */
+extern unsigned char data_0205a8c0[]; /* the area: 4 playable, 3 world selection, 1-2 menus */
+extern unsigned char data_02056e90[]; /* 3: a cutscene */
+extern unsigned int data_020569cc[];  /* +4 (0x020569d0): 1 paused */
+
+static uint32_t io32(uint32_t off)
+{
+    return *(volatile uint32_t *)(khr_hw_io + off);
+}
+
+static int cond_holds(int c)
+{
+    const uint32_t a = io32(0);
+    const int a3d = (a & 8) && (a & 0x100) && ((a >> 16) & 3) == 1;
+    const int top_is_a = (*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) != 0;
+    switch (c) {
+    case C_3D_UPPER: return a3d && top_is_a;
+    case C_3D_LOWER: return a3d && !top_is_a;
+    case C_PLAYABLE: return data_0205a8c0[0] == 4;
+    case C_MENU: return data_0205a8c0[0] == 1 || data_0205a8c0[0] == 2;
+    case C_WORLD: return data_0205a8c0[0] == 3;
+    case C_CUTSCENE: return data_02056e90[0] == 3;
+    case C_PAUSE: return ((const unsigned char *)data_020569cc)[4] == 1;
+    default: return 1;
+    }
+}
+
+void khr_layout_update(void)
+{
+    static int trace = -1, last_mask = -1;
+    int i, j, choice = 0, mask = 0;
+    if (!loaded)
+        load();
+    if (trace < 0)
+        trace = getenv("KHR_TRACE_LAYOUT") != NULL;
+    for (i = 1; i < C_COUNT; i++)
+        mask |= cond_holds(i) << i;
+    for (i = 0; i < nrules; i++) {
+        for (j = 0; j < rules[i].ncond; j++)
+            if (((mask >> rules[i].cond[j]) & 1) == rules[i].neg[j] && rules[i].cond[j] != C_ALWAYS)
+                break;
+        if (j == rules[i].ncond) {
+            choice = rules[i].layout;
+            break;
+        }
+    }
+    if (forced >= 0)
+        choice = forced;
+    if (choice == candidate) {
+        candidate_frames++;
+    } else {
+        candidate = choice;
+        candidate_frames = 1;
+    }
+    if ((candidate_frames >= 8 || forced >= 0) && active != candidate) {
+        active = candidate;
+        if (trace)
+            fprintf(stderr, "khrevita: frame %lu: layout %s\n", khr_frame_number(), layouts[active].name);
+    }
+    if (trace && mask != last_mask) {
+        fprintf(stderr, "khrevita: frame %lu: scene", khr_frame_number());
+        for (i = 1; i < C_COUNT; i++)
+            if ((mask >> i) & 1)
+                fprintf(stderr, " %s", cond_names[i]);
+        fprintf(stderr, " (area %u)\n", data_0205a8c0[0]);
+        last_mask = mask;
+    }
+}
+
+const char *khr_layout_name(void)
+{
+    if (!loaded)
+        load();
+    return layouts[active].name;
+}
+
+void khr_layout_cycle(int dir_)
+{
+    if (!loaded)
+        load();
+    forced += dir_;
+    if (forced >= nlayouts)
+        forced = -1;
+    if (forced < -1)
+        forced = nlayouts - 1;
+    fprintf(stderr, "khrevita: layout %s\n", forced < 0 ? "by the rules" : layouts[forced].name);
+}
+
+int khr_layout_wide_columns(void)
+{
+    const Layout *l;
+    int i;
+    if (!loaded)
+        load();
+    l = &layouts[active];
+    for (i = 0; i < l->nshapes; i++)
+        if (!l->shape[i].lower && l->shape[i].wide) {
+            /* the DS's dots the rectangle's width holds at the source's height, less the 256 */
+            const float cols = l->shape[i].dw * (float)DS_H / l->shape[i].dh;
+            int each = (int)((cols - DS_W) / 2);
+            return each > 0 ? (each > 256 ? 256 : each) : 0;
+        }
+    return 0;
+}
+
+/* --- Software ---------------------------------------------------------------------- */
+
+static int keyed(const Shape *s, uint32_t c)
+{
+    const uint32_t c5 = ((c >> 16) & 255) >> 3 | (((c >> 8) & 255) >> 3) << 8 | ((c & 255) >> 3) << 16;
+    int k;
+    for (k = 0; k < s->nkeys; k++)
+        if (s->key[k] == c5)
+            return 1;
+    return 0;
+}
+
+void khr_layout_render(const uint32_t *upper, const uint32_t *lower, uint32_t *out)
+{
+    const Layout *l;
+    int i, x, y;
+    if (!loaded)
+        load();
+    l = &layouts[active];
+    for (i = 0; i < CW * CH; i++)
+        out[i] = l->fill;
+    for (i = 0; i < l->nshapes; i++) {
+        const Shape *s = &l->shape[i];
+        const uint32_t *src = s->lower ? lower : upper;
+        const int x0 = (int)(s->dx + 0.5f) < 0 ? 0 : (int)(s->dx + 0.5f);
+        const int y0 = (int)(s->dy + 0.5f) < 0 ? 0 : (int)(s->dy + 0.5f);
+        int x1 = (int)(s->dx + s->dw + 0.5f), y1 = (int)(s->dy + s->dh + 0.5f);
+        const int alpha = (int)(s->opacity * 256 + 0.5f);
+        x1 = x1 > CW ? CW : x1;
+        y1 = y1 > CH ? CH : y1;
+        for (y = y0; y < y1; y++) {
+            int sy = (int)(s->sy + ((float)y + 0.5f - s->dy) * s->sh / s->dh);
+            sy = sy < 0 ? 0 : sy >= DS_H ? DS_H - 1 : sy;
+            for (x = x0; x < x1; x++) {
+                int sx = (int)(s->sx + ((float)x + 0.5f - s->dx) * s->sw / s->dw);
+                uint32_t c, *o = &out[y * CW + x];
+                sx = sx < 0 ? 0 : sx >= DS_W ? DS_W - 1 : sx;
+                c = src[sy * DS_W + sx];
+                if (s->nkeys && keyed(s, c))
+                    continue;
+                if (alpha >= 256) {
+                    *o = c;
+                } else {
+                    uint32_t r = 0;
+                    int sh;
+                    for (sh = 0; sh < 24; sh += 8) {
+                        const int a = (int)((c >> sh) & 255), b = (int)((*o >> sh) & 255);
+                        r |= (uint32_t)((a * alpha + b * (256 - alpha)) >> 8) << sh;
+                    }
+                    *o = r;
+                }
+            }
+        }
+    }
+}
+
+int khr_layout_touch(int x, int y, int *dsx, int *dsy)
+{
+    const Layout *l;
+    int i;
+    if (!loaded)
+        load();
+    l = &layouts[active];
+    for (i = l->nshapes - 1; i >= 0; i--) {
+        const Shape *s = &l->shape[i];
+        if (!s->lower || x < s->dx || y < s->dy || x >= s->dx + s->dw || y >= s->dy + s->dh)
+            continue;
+        *dsx = (int)(s->sx + ((float)x + 0.5f - s->dx) * s->sw / s->dw);
+        *dsy = (int)(s->sy + ((float)y + 0.5f - s->dy) * s->sh / s->dh);
+        return 1;
+    }
+    return 0;
+}
+
+/* --- GL ES 2 ---------------------------------------------------------------------- */
+
+static const char *vs_source = "attribute vec4 a_pos;\n" /* clip x, y; texture u, v */
+                               "varying vec2 v_uv;\n"
+                               "void main() { v_uv = a_pos.zw; gl_Position = vec4(a_pos.xy, 0.0, 1.0); }\n";
+/* keys compared in 5 bits a channel (the composed colour's top 5 bits are the DS's), with weights:
+ * no branches (the Vita's shader compiler, docs/port/vita.md) */
+static const char *fs_source =
+    "precision mediump float;\n"
+    "uniform sampler2D u_tex;\n"
+    "uniform vec4 u_key0, u_key1, u_key2, u_key3;\n" /* rgb in 5 bits, w: in use */
+    "uniform float u_opacity;\n"
+    "varying vec2 v_uv;\n"
+    "float hit(vec3 c, vec4 k) { return k.w * (1.0 - step(0.5, dot(abs(c - k.rgb), vec3(1.0)))); }\n"
+    "void main() {\n"
+    "    vec4 t = texture2D(u_tex, v_uv);\n"
+    "    vec3 c5 = floor(t.rgb * 255.0 / 8.0 + 0.01);\n"
+    "    float h = max(max(hit(c5, u_key0), hit(c5, u_key1)), max(hit(c5, u_key2), hit(c5, u_key3)));\n"
+    "    gl_FragColor = vec4(t.rgb, u_opacity * (1.0 - h));\n"
+    "}\n";
+
+static int gl_state;
+static GLuint gl_prog;
+static GLint u_key[4], u_opacity, u_tex;
+
+static GLuint compile(GLenum type, const char *src)
+{
+    GLuint s = glCreateShader(type);
+    GLint ok = 0;
+    glShaderSource(s, 1, &src, NULL);
+    glCompileShader(s);
+    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        fprintf(stderr, "khrevita: layout shader failed to compile\n");
+        return 0;
+    }
+    return s;
+}
+
+static int gl_setup(void)
+{
+    GLuint vs, fs;
+    GLint ok = 0;
+    int i;
+    gl_state = -1;
+    vs = compile(GL_VERTEX_SHADER, vs_source);
+    fs = vs ? compile(GL_FRAGMENT_SHADER, fs_source) : 0;
+    if (!fs)
+        return 0;
+    gl_prog = glCreateProgram();
+    glAttachShader(gl_prog, vs);
+    glAttachShader(gl_prog, fs);
+    glBindAttribLocation(gl_prog, 0, "a_pos");
+    glLinkProgram(gl_prog);
+    glGetProgramiv(gl_prog, GL_LINK_STATUS, &ok);
+    if (!ok)
+        return 0;
+    for (i = 0; i < 4; i++) {
+        char name[16];
+        snprintf(name, sizeof name, "u_key%d", i);
+        u_key[i] = glGetUniformLocation(gl_prog, name);
+    }
+    u_opacity = glGetUniformLocation(gl_prog, "u_opacity");
+    u_tex = glGetUniformLocation(gl_prog, "u_tex");
+    gl_state = 1;
+    return 1;
+}
+
+int khr_layout_present_gl(int upper_engine, const uint32_t *pixels, int dw, int dh)
+{
+    const Layout *l;
+    int vw, vh, vx, vy, i;
+    if (!loaded)
+        load();
+    if (gl_state == 0)
+        gl_setup();
+    if (gl_state != 1)
+        return 0;
+    if (pixels) {
+        khr_gl2d_set_pixels(upper_engine, pixels);
+        khr_gl2d_set_pixels(1 - upper_engine, pixels + DS_W * DS_H);
+    }
+    l = &layouts[active];
+    /* the 960x544 picture, as large as fits, its aspect kept */
+    if ((long)dw * CH > (long)dh * CW) {
+        vh = dh;
+        vw = (int)((long)dh * CW / CH);
+    } else {
+        vw = dw;
+        vh = (int)((long)dw * CH / CW);
+    }
+    vx = (dw - vw) / 2;
+    vy = (dh - vh) / 2;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glViewport(0, 0, dw, dh);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glViewport(vx, vy, vw, vh);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(vx, vy, vw, vh);
+    glClearColor((float)((l->fill >> 16) & 255) / 255.0f, (float)((l->fill >> 8) & 255) / 255.0f,
+                 (float)(l->fill & 255) / 255.0f, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glDisable(GL_SCISSOR_TEST);
+    glUseProgram(gl_prog);
+    glUniform1i(u_tex, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glEnableVertexAttribArray(0);
+    for (i = 0; i < l->nshapes; i++) {
+        const Shape *s = &l->shape[i];
+        const int engine = s->lower ? 1 - upper_engine : upper_engine;
+        int tw, th, k;
+        const GLuint tex = khr_gl2d_screen(engine, &tw, &th);
+        float v[16];
+        const float x0 = s->dx / CW * 2 - 1, x1 = (s->dx + s->dw) / CW * 2 - 1;
+        const float y0 = 1 - s->dy / CH * 2, y1 = 1 - (s->dy + s->dh) / CH * 2;
+        const float u0 = s->sx / DS_W, u1 = (s->sx + s->sw) / DS_W;
+        const float t0 = s->sy / DS_H, t1 = (s->sy + s->sh) / DS_H;
+        if (!tex)
+            continue;
+        v[0] = x0; v[1] = y0; v[2] = u0; v[3] = t0;
+        v[4] = x1; v[5] = y0; v[6] = u1; v[7] = t0;
+        v[8] = x0; v[9] = y1; v[10] = u0; v[11] = t1;
+        v[12] = x1; v[13] = y1; v[14] = u1; v[15] = t1;
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, s->smooth && !s->nkeys ? GL_LINEAR : GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, s->smooth && !s->nkeys ? GL_LINEAR : GL_NEAREST);
+        for (k = 0; k < 4; k++)
+            if (k < s->nkeys)
+                glUniform4f(u_key[k], (float)(s->key[k] & 255), (float)((s->key[k] >> 8) & 255),
+                            (float)((s->key[k] >> 16) & 255), 1);
+            else
+                glUniform4f(u_key[k], 0, 0, 0, 0);
+        glUniform1f(u_opacity, s->opacity);
+        glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, v);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        /* back to nearest for the compositor's own reads */
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    }
+    glDisableVertexAttribArray(0);
+    glDisable(GL_BLEND);
+    return 1;
+}

@@ -1,6 +1,6 @@
 /* Adapted from khdays-port port/gpu/gpu2d.h, commit 2037f79a171524eafcf40a1d641b16da14667a64,
  * MIT, Copyright (c) 2026 Yokimitsuro and contributors. Changes: khdays_/KHDAYS_ names
- * renamed khr_/KHR_; otherwise as it was. */
+ * renamed khr_/KHR_; khr_gpu2d_window_lines added; otherwise as it was. */
 /* The DS's two 2D display engines (GBATEK, "DS Video" and the GBA's "LCD"
  * chapters it builds on). Pure: it reads the hardware state it is given and
  * writes pixels, so the game runtime and the savestate test share it. */
@@ -120,6 +120,10 @@ void khr_gpu2d_graphics(const KhrGpuInput *in, const KhrGpu2dState *state, uint1
  * engine carries into the next frame -- the windows' vertical flags --
  * moves on as if it had been. */
 void khr_gpu2d_skip_frame(const KhrGpuInput *in, KhrGpu2dState *state, int engine);
+
+/* A frame's windows' vertical flags per line (WIN0, WIN1), the state moved on over the whole frame as
+ * khr_gpu2d_frame moves it: what the GPU compositor (render/khr_gl2d.c) needs of the windows' state. */
+void khr_gpu2d_window_lines(const KhrGpuInput *in, KhrGpu2dState *state, int engine, uint8_t flags[KHR_SCREEN_H][2]);
 
 /* What an engine shows, as text (KHR_TRACE_2D): its display control,
  * blending and each BG layer (on or off, kind, priority, scroll), then every

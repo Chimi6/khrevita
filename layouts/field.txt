@@ -1,0 +1,3 @@
+# The field and battles: the upper screen filling the picture, the lower screen's map as an overlay.
+shape upper to 0 0 960 544
+shape lower 64 32 128 128 to 760 16 184 184 opacity 0.85

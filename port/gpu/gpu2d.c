@@ -1,6 +1,7 @@
 /* Adapted from khdays-port port/gpu/gpu2d.c, commit 2037f79a171524eafcf40a1d641b16da14667a64,
  * MIT, Copyright (c) 2026 Yokimitsuro and contributors. Changes: khdays_/KHDAYS_ names
- * renamed khr_/KHR_; otherwise as it was. */
+ * renamed khr_/KHR_; khr_gpu2d_window_lines added (for the GPU compositor, render/khr_gl2d.c);
+ * otherwise as it was. */
 /* The DS's two 2D display engines in software (gpu2d.h): the reference the port's 2D is checked
  * against, and the renderer when the host does not draw the port's own 2D. It runs every frame, so it
  * is optimized even in Debug builds (whose /RTC checks cannot be combined with it). */
@@ -1148,5 +1149,17 @@ void khr_gpu2d_skip_frame(const KhrGpuInput *in, KhrGpu2dState *state, int engin
     const uint8_t *io = in->io + (engine ? 0x1000 : 0);
     for (int line = 0; line < 263; ++line) {
         window_y_step(state, io, line);
+    }
+}
+
+void khr_gpu2d_window_lines(const KhrGpuInput *in, KhrGpu2dState *state, int engine, uint8_t flags[KHR_SCREEN_H][2])
+{
+    const uint8_t *io = in->io + (engine ? 0x1000 : 0);
+    for (int line = 0; line < 263; ++line) {
+        window_y_step(state, io, line);
+        if (line < KHR_SCREEN_H) {
+            flags[line][0] = state->win_y[0];
+            flags[line][1] = state->win_y[1];
+        }
     }
 }

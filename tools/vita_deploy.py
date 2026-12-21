@@ -4,6 +4,7 @@ upload the ROM, launch, fetch the log. docs/port/vita.md.
     python3 tools/vita_deploy.py install build/vita/khrevita.vpk   # extract, upload, promote
     python3 tools/vita_deploy.py rom <rom.nds>                      # once: ux0:data/khrevita/rom.nds
     python3 tools/vita_deploy.py put <local> <remote>               # e.g. env.txt
+    python3 tools/vita_deploy.py putdir <local dir> <remote dir>   # e.g. layouts ux0:app/KHRV00001/layouts
     python3 tools/vita_deploy.py launch | quit
     python3 tools/vita_deploy.py log [out]                          # ux0:data/khrevita/log.txt
     python3 tools/vita_deploy.py ls <remote dir>
@@ -97,6 +98,17 @@ def main(argv: list[str]) -> int:
     elif cmd == "put":
         f = ftp()
         put(f, Path(argv[1]), argv[2])
+        f.quit()
+    elif cmd == "putdir":
+        # a folder's files (e.g. layouts/ to ux0:app/KHRV00001/layouts, the package's app0:layouts)
+        f = ftp()
+        mkdirs(f, argv[2])
+        for path in sorted(Path(argv[1]).rglob("*")):
+            rel = path.relative_to(argv[1]).as_posix()
+            if path.is_dir():
+                mkdirs(f, f"{argv[2]}/{rel}")
+            else:
+                put(f, path, f"{argv[2]}/{rel}")
         f.quit()
     elif cmd == "launch":
         # a crashed run stays open behind its error dialog and the launch is ignored: quit first
