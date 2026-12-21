@@ -89,8 +89,16 @@ static void arm(uint32_t off)
 {
     int i;
     for (i = 0; i < narmed; i++)
-        if (armed[i] == off)
-            return;
+        if (armed[i] == off) {
+            if (i >= fresh)
+                return;
+            /* handed out again: a fresh hand-out (a store beside it is looked for at the next
+             * delivery, as for a new one), in its new place in the order */
+            memmove(armed + i, armed + i + 1, sizeof armed[0] * (narmed - i - 1));
+            narmed--;
+            fresh--;
+            break;
+        }
     if (narmed == ARMED) { /* the oldest word never stored to is let go */
         memmove(armed, armed + 1, sizeof armed[0] * (ARMED - 1));
         narmed--;

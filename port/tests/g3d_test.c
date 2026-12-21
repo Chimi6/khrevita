@@ -399,6 +399,26 @@ static void test_hook(void)
     *(volatile uint32_t *)KHR_HW(0x04000400) = 1;
     khr_gx_flush();
     CHECK(khr_g3d_read(0x640) == ONE, "the clip matrix reads identity after the FIFO's IDENTITY");
+    /* A struct of registers named at each use (NNSi_G3dFuncSbcNODEMIX): every store goes beside
+     * MTX_MODE's word, handed out again each time; they must arrive in order. MODE 0, STORE 1,
+     * IDENTITY, MODE 2: the projection becomes identity, so the clip matrix is the position's
+     * (scaled by 2 here). */
+    *(volatile uint32_t *)KHR_HW(0x04000440) = 0;
+    *(volatile uint32_t *)KHR_HW(0x0400046c) = 2 * ONE; /* MTX_SCALE on the projection: 2, 2, 2 */
+    *(volatile uint32_t *)KHR_HW(0x0400046c) = 2 * ONE;
+    *(volatile uint32_t *)KHR_HW(0x0400046c) = 2 * ONE;
+    *(volatile uint32_t *)KHR_HW(0x04000440) = 2;
+    *(volatile uint32_t *)KHR_HW(0x04000454) = 0;
+    *(volatile uint32_t *)((volatile uint8_t *)KHR_HW(0x04000440) + 0x00) = 0;
+    *(volatile uint32_t *)((volatile uint8_t *)KHR_HW(0x04000440) + 0x0c) = 1;
+    *(volatile uint32_t *)((volatile uint8_t *)KHR_HW(0x04000440) + 0x14) = 0;
+    *(volatile uint32_t *)((volatile uint8_t *)KHR_HW(0x04000440) + 0x00) = 2;
+    *(volatile uint32_t *)((volatile uint8_t *)KHR_HW(0x04000440) + 0x2c) = 3 * ONE; /* MTX_SCALE */
+    *(volatile uint32_t *)KHR_HW(0x0400046c) = 3 * ONE;
+    *(volatile uint32_t *)KHR_HW(0x0400046c) = 3 * ONE;
+    khr_gx_flush();
+    CHECK(khr_g3d_read(0x640) == 3 * ONE, "IDENTITY beside a re-handed MTX_MODE word runs before MODE 2: %d",
+          (int)khr_g3d_read(0x640));
 }
 
 int main(void)
