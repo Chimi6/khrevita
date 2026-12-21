@@ -870,7 +870,7 @@ static const char *fs_source =
     "    vec4 t = texture2D(u_tex, v_uv);\n"
     "    vec3 c5 = floor(t.rgb * 255.0 / 8.0 + 0.01);\n"
     "    float h = max(max(hit(c5, u_key0), hit(c5, u_key1)), max(hit(c5, u_key2), hit(c5, u_key3)));\n"
-    "    gl_FragColor = vec4(t.rgb, u_opacity * (1.0 - h));\n"
+    "    gl_FragColor = vec4(t.rgb, t.a * u_opacity * (1.0 - h));\n"
     "}\n";
 
 static int gl_state;
