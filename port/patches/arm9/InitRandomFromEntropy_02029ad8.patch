@@ -1,0 +1,14 @@
+# uninitialised: seed32 and seed64 are folded with the entropy words before any store (on the DS, whatever r-registers held; natively stack garbage that changes with ASLR, so two runs of one input script differed from the first battle on). Start both at 0: the entropy (tick, VCOUNT, ...) still varies them in real time. Fix candidate for the fork.
+--- a/src/arm9/random_number_generation/InitRandomFromEntropy_02029ad8.c
++++ b/src/arm9/random_number_generation/InitRandomFromEntropy_02029ad8.c
+@@ -33,8 +33,8 @@
+ void InitRandomFromEntropy_02029ad8(void)
+ {
+     u32 entropy[8];
+-    u32 seed32;
+-    u64 seed64;
++    u32 seed32 = 0;
++    u64 seed64 = 0;
+     int i;
+ 
+     OS_GetLowEntropyData_02004c24(entropy);
