@@ -2,6 +2,23 @@
 
 Shortcuts taken and things left open, newest first.
 
+- First field drawn right (branch field-fix, `docs/port/boot_log.md`):
+  - Decomp fixes to send to the fork and upstream (port patches until then), register
+    pass-through (an argument left in r0 for a callee declared and called with none):
+    `port/patches/ov000/func_ov000_02061b88.patch` (the brightness for
+    SetBrightnessAndSyncMain), `port/patches/ov001/func_ov001_02089584.patch` (the matrix for the
+    first MTX_Identity33).
+  - VRAM banks follow VRAMCNT by copying at sync points (`runtime/khr_vram.c`): a store into a
+    BG/OBJ range after a bank change and before the next sync point would be lost; overlapping
+    banks are not ORed. A copy of up to 128 KiB per moved bank.
+  - The GX hook still relies on hand-outs and scans (render-3d section); the redirect rule for a
+    constant offset inside a cast only takes one literal offset right after the base.
+  - `selectJointAnimationBlend` and the NNS animation list insert trust their index and do not
+    check for an object already attached; the centre event's out-of-range motion (stop 69) loops.
+    Not worked round on purpose: the divergence from the DS is upstream of it.
+  - Debug switches `KHR_TRACE_GX`, `KHR_TRACE_GX_BT`, `KHR_DUMP_POLYS`, `KHR_DUMP_STATE` are in
+    the normal build (a pointer test per geometry command).
+
 - Into the first field (branch field, `docs/port/boot_log.md` stops 48-69):
   - Decomp fixes to send to the fork and upstream (port patches until then):
     - register pass-through (an argument left in r0 for a callee the decomp declares and
@@ -50,8 +67,8 @@ Shortcuts taken and things left open, newest first.
     an event happens differs from real time (loads take no frames).
   - `KHR_WATCH` uses `perf_event_open` breakpoints (Linux only; needs
     `perf_event_paranoid` <= 2).
-  - The first field's 3D does not look right (a striped surface fills the view, the HUD
-    row's tiles garble); walking hangs in `NNS_G3dDraw` (stop 69).
+  - (Fixed in branch field-fix: the first field's 3D and the tiles over it. Stop 69 narrowed to
+    the centre event.)
 
 - Movie and New Game (branch movie-newgame, `docs/port/boot_log.md`):
   - Decomp fixes to send to the fork (port patches until then):
@@ -108,8 +125,7 @@ Shortcuts taken and things left open, newest first.
 - Title screen (branch title-screen):
   - Display capture and the main-memory display mode are not modelled. (3D: see
     the render-3d section.)
-  - VRAM has no bank mapping: engine BG/OBJ ranges and LCDC are separate
-    storage; data does not follow a bank remapped to another use.
+  - (Fixed in branch field-fix: VRAM banks keep their contents between places.)
   - The screens are rendered once per VBlank from the registers as they are then
     (no mid-frame register changes, no HBlank effects).
   - Sound: no audio. Only the driver's alarms run (on the host clock) and command

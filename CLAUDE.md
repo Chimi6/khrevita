@@ -71,7 +71,14 @@ then ask the user what to start.
   `docs/tech_debt.md`). New Game reaches the first field (~frame 8,500): field HUD and
   radar on the bottom screen, 3D on the top, though the 3D view is wrong (a striped
   surface fills it).
-- Next: stop 69, walking hangs in `NNS_G3dDraw`; why the field's 3D view is wrong; then
+- Field drawn right (branch `field-fix`, `docs/port/boot_log.md`): the Station of Awakening's
+  stained-glass platform, sky and Sora draw on the top screen; walking works
+  (`tools/input/field_walk.txt`). Fixes: the GX hook takes a re-handed port word as fresh and the
+  redirect maps `(base + offset)` inside a cast as one address (NNS G3D's skinning matrices); VRAM
+  banks keep their contents when VRAMCNT moves them (`runtime/khr_vram.c`); two more register
+  pass-through patches. Debug dumps: `KHR_TRACE_GX`, `KHR_DUMP_POLYS`, `KHR_DUMP_STATE`.
+- Next: stop 69, narrowed: the platform-centre event attaches an animation object twice (motion 1
+  asked of one-entry animation sets; find which archive the DS loads for those objects); then
   combat, GPU composition of 2D over a scaled 3D, 60 fps interpolation, real sound,
   touch, overlay `.sinit`, the Vita's struct alignment.
 

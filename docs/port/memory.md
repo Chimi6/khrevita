@@ -13,7 +13,7 @@ edited).
 | DTCM | 0x027e0000-0x027e3fff | `khr_hw_dtcm` (the DTCM module's data lives here too) |
 | ITCM | 0x01ff8000-0x01ffffff | `khr_hw_itcm` (the ITCM module's data too) |
 | palette / OAM | 0x05000000 / 0x07000000 (2 KiB mirrors) | `khr_hw_pal` / `khr_hw_oam` |
-| VRAM | BG-A, BG-B, OBJ-A, OBJ-B, LCDC | `khr_hw_vram` (no bank mapping yet) |
+| VRAM | BG-A, BG-B, OBJ-A, OBJ-B, LCDC | `khr_hw_vram` (the LCDC range is the banks' own storage; banks follow VRAMCNT: below) |
 
 `KHR_HW(a)` folds to a constant for a constant `a` (usable in static
 initialisers) and passes other values through, so host addresses survive a second
@@ -91,12 +91,22 @@ ask the runtime. DTCM and shared-area arena bounds are redirected addresses.
   arena, which is smaller than 16 MiB. A container outside the main arena stops
   with a message.
 
-## VRAM and the display (`render/khr_display.c`)
+## VRAM and the display (`render/khr_display.c`, `runtime/khr_vram.c`)
 
-`khr_hw_vram` keeps the engines' BG and OBJ ranges and the LCDC range as separate
-storage (no bank mapping). The 2D renderer (`port/gpu/gpu2d.c`, from khdays-port)
-reads BG and OBJ data from the engine ranges wherever VRAMCNT maps a bank there,
-and extended palettes and 3D textures and texture palettes from the banks' LCDC storage, which is
-where the game's `GX_BeginLoad*` routines write them (their LCDC block addresses
-are patched to host addresses). A bank's contents do not follow it from one use
-to another.
+`khr_hw_vram` keeps the engines' BG and OBJ ranges as storage of their own and the LCDC range as
+the nine banks' own storage (LCDC order, so a bank's LCDC address is its storage). The game's
+VRAM addresses fold to these at build time, so a bank cannot be remapped by pointer; instead a
+bank's contents follow it (`runtime/khr_vram.c`): when a bank's VRAMCNT changes, the BG/OBJ range
+it leaves is copied back into the bank's storage, then the bank's storage is copied into the
+range it enters. The changes are taken up at sync points: any use of a VRAMCNT address (`KHR_HW`
+sends 0x04000240-0x04000249 to `khr_vram_reg`), the HAL's memory copies and clears, DMA starts,
+`khr_hw_ptr`, and VBlank before the screens are drawn.
+
+The 2D renderer (`port/gpu/gpu2d.c`, from khdays-port) reads BG and OBJ data from the range
+storage wherever VRAMCNT maps a bank there (zero elsewhere), and extended palettes, 3D textures and
+texture palettes from the banks' storage, which is where the game's `GX_BeginLoad*` routines write
+them (their LCDC block addresses are patched to host addresses).
+
+A direct store into a range between a bank change and the next sync point would be overwritten
+when the bank is copied in (the game follows its bank changes with copies or DMA, so none is
+known); two banks mapped over the same range page are not ORed (the later one wins).

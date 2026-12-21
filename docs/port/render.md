@@ -27,6 +27,12 @@ DS address in the game's C, sends the addresses 0x04000400-0x040006a3 to `khr_gx
   last delivery was not stored to, the store went beside it (the SDK's `G3_Direct1` adds the
   command's offset to MTX_MODE's address): every port word is then looked at and the changed ones
   delivered.
+  A word handed out again counts as a fresh hand-out (NNS G3D's NODEMIX names MTX_MODE's word
+  and stores at offsets from it several times in a row: MODE, STORE, IDENTITY, MODE must arrive in
+  that order).
+- The build maps a constant offset added to a base inside the cast with the base
+  (`(0x04000000 + 0x440)` becomes `KHR_HW(0x04000000 + 0x440)`, a hooked port) rather than as the
+  I/O block plus 0x440, which the hook would only see in a later scan.
 - `NNSi_G3dFuncSbcNODEMIX` stores through a struct of registers several times; a port patch
   (`port/patches/itcm/NNSi_G3dFuncSbcNODEMIX_01ffec28.patch`) names the registers at each use.
 - Status and result reads (GXSTAT, RAM_COUNT, the position/vector test results, the clip and vector

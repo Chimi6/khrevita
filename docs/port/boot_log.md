@@ -3,6 +3,50 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-20: the first field drawn right, walking (branch field-fix, decomp 2600b3c70)
+
+Run: `KHR_HEADLESS=1 KHR_SAVE=build/run/t.sav KHR_INPUT=@tools/input/field_walk.txt KHR_DUMP_FRAME=9300 build/linux/khrevita <rom>`
+(`tools/input/field_walk.txt`: the first field, then 600 frames of walking around the platform).
+New debugging switches (`docs/port/input_scripts.md`): `KHR_TRACE_GX=N` (every command of 3D list
+N), `KHR_TRACE_GX_BT=cc` (with a backtrace for command cc), `KHR_DUMP_POLYS=1` and
+`KHR_DUMP_STATE=1` (the list shown and the registers/palettes/OAM/VRAM beside a dumped frame).
+
+**The Station of Awakening looks right.** Top screen: the stained-glass platform (the yellow and
+green Snow White window with its roundels) under the dark cloudy sky, Sora standing on it in the
+middle distance with his shadow, small red, white and blue objects at the platform's centre; no 2D
+layer over it. Bottom screen as before (location bar, radar, information panel). GL and the
+software reference agree but for rounding (frame 14,900: 1,052 pixels differ by more than 4
+steps, at polygon edges). **Walking works:** with `field_walk.txt` Sora runs down, left, right and
+up across the platform from frame 9,000 to 9,600 (run animation, the camera following and turning,
+the radar marker moving round the circle) and the game runs on to 9,800 and beyond.
+
+What was wrong (none of it in the renderer):
+
+| What | Cause | Fix |
+|---|---|---|
+| A grey striped surface filled the 3D view; Sora was a fan of huge polygons | NNS G3D's envelope (NODEMIX) and current-matrix (`NNS_G3dGetCurrentMtx`) code stores through MTX_MODE's word plus an offset. (a) The GX hook did not count a word handed out again as a fresh hand-out, so a store beside it (IDENTITY in mode 0) was delivered late, in mode 1; (b) the redirect pass mapped `(0x04000000 + 0x440)` as the I/O block's base plus 0x440, a plain store the hook never saw (delivered later in address order). Either way the projection was not identity while the skinning matrices were read, and the matrix stack held garbage and zero slots | `render/khr_gx.c`: a re-handed word is fresh again; `tools/gen/redirect.py`: a constant offset after a base inside the cast is mapped with it (`KHR_HW(0x04000000 + 0x440)`) |
+| Vertical stripes every 4 pixels over the 3D, garbled tiles in the middle (engine A BG2/BG3) | No VRAM bank mapping: engine A's BG range still held the opening movie's frames (16-bit 0x8000 fill read as 4-bit tiles) and older tiles, where on the DS bank E brings its own contents | VRAM banks keep their contents (`runtime/khr_vram.c`, `docs/port/memory.md`) |
+| Sora's arms and upper body flew off when he turned (walking) | `func_ov001_02089584` calls MTX_Identity33 on the caller's matrix through r0; the decomp's call has no argument, so the rotations were concatenated onto stack garbage | patch (register pass-through) |
+| The title screen's top stayed white after the GX fixes (only by chance before) | `func_ov000_02061b88` passes the brightness on to SetBrightnessAndSyncMain through r0; declared and called with no argument | patch (register pass-through) |
+
+**Current stop (69, narrowed): the centre event hangs.** Walking to the platform's centre (UP from
+the start, as the old stop 69 did) starts an event: the camera swings round, Sora looks up. About
+300 frames in, the event script (`ScriptCmd_PlayActorMotionOrBlend`, operands actor 7, layer 2,
+motion 1; just before, actor 4, layer 0, motion 1) asks two field objects (from groups 1 and 2 of
+the map's objects, three each) for motion 1 on a layer whose animation set has one entry (BMA0
+and BTA0 here, `numEntry` 1 in the files loaded). `selectJointAnimationBlend` indexes past the
+layer's array into the next layer's, gets the SRT animation already attached and attaches it
+again: NNS's insert makes it its own `next`, and `updateHintVec` (and the other list walkers in
+`NNS_G3dDraw`) loop for ever. The code is matched and the request is in the script, so on the DS
+either these objects' animation sets have two entries (a different archive loaded for them, the
+likeliest: a file choice that goes wrong natively) or the object is not drawn before the binding
+is undone. Next: find which ROM file the objects' archive is (`KHR_TRACE_FILES`) and whether a
+variant with two entries exists, and who loads it.
+
+| # | Stop | Where | Fix |
+|---|---|---|---|
+| 69 | hang in `NNS_G3dDraw` | the centre event: an animation object attached twice (list cycle) | open (narrowed, above) |
+
 ## 2026-12-20: into the first field (branch field, decomp 2600b3c70)
 
 Run (headless, fast clock, about 4 s to the field):
@@ -49,7 +93,7 @@ render commands. Combat was not reached.
 | - | **first field** (~frame 8,500) | | |
 | 67 | call into ov095's data (walking) | collision filter `Camera_CanTrackTarget_020c1ba8` (ARM, taken not called) bound as data | link: a bound name that a unit defines at that address goes to that unit |
 | 68 | fault 0x020c34e0 | ov047 leaf unit holds ov046's camera manager address as a `u32` | redirect: another overlay's data at an address only it defines for sure |
-| 69 | hang in `NNS_G3dDraw` (walking) | `updateHintVec` | open |
+| 69 | hang in `NNS_G3dDraw` (walking) | `updateHintVec` | see the newer section |
 
 ## 2026-12-20: the opening movies and New Game into the field (branch movie-newgame, decomp 2600b3c70)
 
