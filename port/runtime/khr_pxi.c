@@ -166,13 +166,75 @@ void khr_sound_alarms(void)
     }
 }
 
+/* The touch panel's auto sampling (TP_RequestAutoSamplingStartAsync: command 1, the samples a frame in
+ * the first word's low byte; command 2 stops it). While it runs the ARM7 samples the panel that many
+ * times a frame into the shared area (HW_TOUCHPANEL_BUF, 0x027fffaa) and tells the ARM9 each time
+ * (command 0x10, TPi_TpCallback copies the sample into the game's ring). */
+static int tp_auto, tp_samples = 1;
+
 static void spi(uint32_t tag, uint32_t data)
 {
     static uint32_t command[32];
-    if (data & SPI_START)
+    if (data & SPI_START) {
         command[tag] = (data >> 8) & 0x7f;
-    if (data & SPI_END)
+        if (tag == TAG_TOUCHPANEL && command[tag] == 1)
+            tp_samples = (int)(data & 0xff) < 1 ? 1 : (int)(data & 0xff) > 4 ? 4 : (int)(data & 0xff);
+    }
+    if (data & SPI_END) {
+        if (tag == TAG_TOUCHPANEL && command[tag] == 1)
+            tp_auto = 1;
+        if (tag == TAG_TOUCHPANEL && command[tag] == 2)
+            tp_auto = 0;
         khr_pxi_reply(tag, SPI_END | 0x8000u | (command[tag] << 8), 0);
+    }
+}
+
+/* The game's calibration of one axis from the user settings' two points (TP_CalcCalibrateParam, then
+ * TP_GetCalibratedPoint): the dot a raw reading gives. */
+static int tp_dot(int raw, int raw1, int raw2, int d1, int d2)
+{
+    const int32_t size = (int32_t)(((uint32_t)(raw1 - raw2)) << 8) / (d1 - d2);
+    const int16_t origin = (int16_t)((((raw1 + raw2) << 8) - (d1 + d2) * size) >> 7);
+    const int32_t inv = size ? (int32_t)(0x10000000 / size) : 0;
+    return (int)(int16_t)(uint16_t)(int32_t)(((int64_t)inv * ((int64_t)(raw << 2) - origin)) >> 22);
+}
+
+/* The raw reading at the middle of the readings that give dot `d`. */
+static int tp_raw(int d, int raw1, int raw2, int d1, int d2)
+{
+    int lo = -1, hi = -1, r;
+    for (r = 0; r < 4096; r++)
+        if (tp_dot(r, raw1, raw2, d1, d2) == d) {
+            if (lo < 0)
+                lo = r;
+            hi = r;
+        }
+    return lo < 0 ? raw1 + (d - d1) * (raw2 - raw1) / (d2 - d1) : (lo + hi) / 2;
+}
+
+void khr_pxi_touch_vblank(int down, int x, int y)
+{
+    static int last_x = -1, last_y = -1, raw_x, raw_y;
+    const uint8_t *nv = khr_hw_shared + 0xc80 + 0x58; /* the user settings' touch calibration */
+    uint32_t word = 0;
+    int i;
+    if (!tp_auto)
+        return;
+    if (down) {
+        x = x < 0 ? 0 : x > 255 ? 255 : x;
+        y = y < 0 ? 0 : y > 191 ? 191 : y;
+        if (x != last_x || y != last_y) {
+            raw_x = tp_raw(x, nv[0] | nv[1] << 8, nv[6] | nv[7] << 8, nv[4], nv[10]);
+            raw_y = tp_raw(y, nv[2] | nv[3] << 8, nv[8] | nv[9] << 8, nv[5], nv[11]);
+            last_x = x;
+            last_y = y;
+        }
+        word = (uint32_t)raw_x | (uint32_t)raw_y << 12 | 1u << 24; /* touched, valid */
+    }
+    *(uint16_t *)(khr_hw_shared + 0xfaa) = (uint16_t)word;
+    *(uint16_t *)(khr_hw_shared + 0xfac) = (uint16_t)(word >> 16);
+    for (i = 0; i < tp_samples; i++)
+        khr_pxi_reply(TAG_TOUCHPANEL, 0x10u << 8, 0);
 }
 
 int khr_pxi_send(uint32_t tag, uint32_t data, uint32_t err)

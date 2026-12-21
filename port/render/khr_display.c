@@ -44,6 +44,7 @@
 #include "khr_render3d.h"
 #include "khr_gl2d.h"
 #include "khr_layout.h"
+#include "khr_menu.h"
 #include "khr_gl3d.h"
 #include <GLES2/gl2.h>
 
@@ -71,39 +72,6 @@ static int gl_failed2d;
 static int last_gpu_frame; /* the frame being dumped was composed on the GPU */
 static int interp_on = -1;  /* KHR_INTERP: 3D between the game's frames (60 fps) */
 static int gpu_timing;      /* KHR_PROF_GPU=1: wait for the GPU after the 3D and after the 2D (measuring) */
-
-/* The 3D list to draw this VBlank. The game sends a list every other VBlank (30 a second); on the VBlank
- * a new one comes, the picture halfway between it and the one before is drawn, on the next the new one
- * itself: the 3D moves every VBlank, half a game frame (17 ms) late (gfx/g3d_interp.h). When lists come
- * every VBlank, or further apart than two, or not one after the other, the list as it is. */
-static const KhrG3dList *list_to_draw(void)
-{
-    static KhrG3dInterp work;
-    static KhrG3dList between;
-    static uint32_t last_serial;
-    static unsigned long last_change, gap;
-    const KhrG3dList *shown = khr_g3d_shown(), *previous = khr_g3d_previous();
-    int changed = 0;
-    if (interp_on < 0)
-        interp_on = getenv("KHR_INTERP") ? atoi(getenv("KHR_INTERP")) != 0 : !headless;
-    if (!shown)
-        return shown;
-    if (shown->serial != last_serial) {
-        gap = frame_no - last_change;
-        last_change = frame_no;
-        last_serial = shown->serial;
-        changed = 1;
-    }
-    if (!interp_on || !changed || gap != 2 || !previous || previous->serial + 1 != shown->serial)
-        return shown;
-    khr_prof_begin(KHR_PROF_INTERP);
-    if (!khr_g3d_interpolate(&work, previous, shown, 0.5f, &between) || between.npolys == 0) {
-        khr_prof_end(KHR_PROF_INTERP);
-        return shown;
-    }
-    khr_prof_end(KHR_PROF_INTERP);
-    return &between;
-}
 
 typedef struct {
     unsigned long first, last;
@@ -229,6 +197,10 @@ static void setup(void)
     gpu_timing = getenv("KHR_PROF_GPU") && atoi(getenv("KHR_PROF_GPU"));
     if ((env = getenv("KHR_CHECK_PERIOD")))
         check_period = strtoul(env, NULL, 10);
+    /* the wide display mode needs the 3D widened: with a window only (headless runs stay the DS's), unless
+     * KHR_WIDE=0, or forced with KHR_WIDE=2 */
+    khr_layout_can_widen = (!headless && render2d == R2D_GPU && (!getenv("KHR_WIDE") || atoi(getenv("KHR_WIDE")))) ||
+                           (getenv("KHR_WIDE") && atoi(getenv("KHR_WIDE")) == 2);
     if ((env = getenv("KHR_INPUT")) && *env) {
         if (*env == '@')
             load_script_file(env + 1);
@@ -317,6 +289,8 @@ static void dump(void)
         /* by GL when the frame was composed on the GPU (widescreen and filtering as shown), else in software */
         if (!(last_gpu_frame && khr_layout_read_gl(top_is_a ? 0 : 1, one)))
             khr_layout_render(pixels, pixels + W * H, one);
+        if (!last_gpu_frame)
+            khr_menu_render(one);
         snprintf(path, sizeof path, "%s/frame_%05lu_one.ppm", dump_dir, frame_no);
         if ((f = fopen(path, "wb"))) {
             fprintf(f, "P6\n%d %d\n255\n", KHR_LAYOUT_W, KHR_LAYOUT_H);
@@ -376,11 +350,330 @@ static void check2d(int engine, const uint32_t *gpu, const uint32_t *soft)
     fprintf(stderr, " [%lu of %lu engine frames differ]\n", frames_differ, frames);
 }
 
+static uint32_t rd32_io(const uint8_t *io)
+{
+    return (uint32_t)io[0] | (uint32_t)io[1] << 8 | (uint32_t)io[2] << 16 | (uint32_t)io[3] << 24;
+}
+
+/* --- Frames drawn with GL ---------------------------------------------------------------------------
+ * A frame goes in two steps. Its inputs: the 2D memory brought up to date for the GPU (khr_gl2d_sync), the
+ * 3D list taken (a copy, when a new one is shown) and its textures checked and sent (khr_gl3d_prepare) --
+ * all of it reads the game's memory, so the game waits meanwhile. Then the drawing, from the frame's own
+ * copy of the registers, palettes and OAM: the 3D (the in-between list at 60 fps), both engines' 2D and the
+ * presentation. With a render thread (the Vita: khr_host_render_thread; KHR_RENDER_THREAD=0 turns it off)
+ * both steps run on it, the drawing while the game goes on with its next frame; a VBlank that finds the
+ * thread still drawing (after waiting up to KHR_RENDER_WAIT microseconds, default 8000) is not drawn (the
+ * game is never held back longer). Without one, both run here at the VBlank. Dumps and the 2D check draw
+ * here. */
+typedef struct Frame {
+    unsigned long frame;
+    uint8_t io[KHR_IO_SIZE], pal[KHR_PAL_SIZE], oam[KHR_OAM_SIZE];
+    KhrVramPages pages;
+    KhrGpu2dState state[2]; /* the windows' state at the frame's start */
+    int top_is_a, cols, want_pixels, between, dump;
+    int threaded; /* drawn on the render thread */
+    int present_only; /* the picture presented again as it is (the settings menu over it) */
+    int view; /* only the parts of the screens the layout shows are drawn (with a window; not for dumps or checks) */
+    int half_2d; /* a 2D-only screen drawn at most every other frame (KHR_2D_HALF, on with the render thread) */
+} Frame;
+
+static Frame fr;
+static KhrG3dList rlists[2]; /* the drawing's copies of the last two lists shown: rlists[rcur] the newer */
+static int rcur;
+static int threaded = -1;
+static void *sem_go, *sem_taken, *sem_free;
+static unsigned int render_wait_us = 8000;
+static int render_sync;
+static int half_2d;
+
+/* the frame's inputs (the game's memory is read: the game waits) */
+static void frame_inputs(Frame *f)
+{
+    KhrGpuInput live;
+    memset(&live, 0, sizeof live);
+    live.io = khr_hw_io;
+    live.palette = khr_hw_pal;
+    live.oam = khr_hw_oam;
+    live.vram = &f->pages;
+    khr_gl2d_sync(&live, render2d == R2D_CHECK);
+    if (rd32_io(f->io) & 8) { /* DISPCNT: BG0 is the 3D */
+        static uint32_t taken; /* the newest list taken (lists count up from 1) */
+        const KhrG3dList *shown = khr_g3d_shown();
+        if (shown && shown->serial > taken) {
+            taken = shown->serial;
+            rcur ^= 1;
+            if (f->threaded)
+                khr_g3d_take_shown(&rlists[rcur]); /* handed over: the game's side never draws it */
+            else
+                khr_g3d_list_copy(&rlists[rcur], shown);
+        }
+        khr_gl3d_prepare(&rlists[rcur], f->io, &f->pages);
+    }
+}
+
+/* The 3D list to draw: on the VBlank a new list comes (every other one, 30 a second) the picture halfway
+ * between it and the one before, on the next the new one itself: the 3D moves every VBlank, half a game
+ * frame (17 ms) late (gfx/g3d_interp.h). When lists come every VBlank, or further apart, or not one
+ * after the other, the list as it is. */
+static const KhrG3dList *list_to_draw(const Frame *f)
+{
+    static KhrG3dInterp work;
+    static KhrG3dList between;
+    const KhrG3dList *newer = &rlists[rcur], *older = &rlists[rcur ^ 1];
+    if (!f->between || older->serial == 0 || older->serial + 1 != newer->serial)
+        return newer;
+    khr_prof_begin(KHR_PROF_INTERP);
+    if (!khr_g3d_interpolate(&work, older, newer, 0.5f, &between) || between.npolys == 0) {
+        khr_prof_end(KHR_PROF_INTERP);
+        return newer;
+    }
+    khr_prof_end(KHR_PROF_INTERP);
+    khr_prof_count(KHR_COUNT_BETWEEN, 1);
+    return &between;
+}
+
+/* the frame drawn and presented (from its own copies of the registers) */
+static void frame_draw(Frame *f)
+{
+    KhrGpuInput in;
+    KhrGpu2dState st[2];
+    static int drew_last[2];
+    unsigned int tex3d = 0;
+    int w3d = 0, h3d = 0, e, i;
+    memset(&in, 0, sizeof in);
+    in.io = f->io;
+    in.palette = f->pal;
+    in.oam = f->oam;
+    in.vram = &f->pages;
+    for (i = 0; i < 4; i++)
+        in.bank[i] = khr_hw_vram + 0x100000 + khr_vram_bank_offset[i];
+    st[0] = f->state[0];
+    st[1] = f->state[1];
+    khr_gl3d_set_columns(f->cols);
+    if (rd32_io(f->io) & 8) { /* DISPCNT: BG0 is the 3D */
+        const KhrG3dList *list = list_to_draw(f);
+        khr_prof_begin(KHR_PROF_3D);
+        if (list)
+            tex3d = khr_render3d_gl(list, f->io, &f->pages, gl_scale, render2d == R2D_CHECK ? layer3d : NULL, &w3d,
+                                    &h3d);
+        if (!tex3d || render2d == R2D_CHECK) {
+            if (!tex3d) {
+                if (list)
+                    khr_render3d(list, f->io, &f->pages, layer3d);
+                else
+                    memset(layer3d, 0, sizeof layer3d);
+            }
+            in.layer3d = layer3d;
+        }
+        if (gpu_timing)
+            glFinish(); /* KHR_PROF_GPU: the GPU's time counted where its work is sent */
+        khr_prof_end(KHR_PROF_3D);
+    }
+    khr_prof_begin(KHR_PROF_2D);
+    for (e = 0; e < 2; e++) {
+        uint32_t *dst = pixels + ((e == 0) == (f->top_is_a != 0) ? 0 : W * H);
+        const KhrGpu2dState before = st[e];
+        const int needs_3d = e == 0 && (rd32_io(f->io) & 8) && !tex3d;
+        int ok;
+        if (f->view) {
+            /* only what the layout shows of the screen is drawn; a screen it does not show at all is not drawn */
+            int vx, vy, vw, vh;
+            if (!khr_layout_screen_view((e == 0) != (f->top_is_a != 0), &vx, &vy, &vw, &vh)) {
+                drew_last[e] = 0;
+                continue;
+            }
+            khr_gl2d_set_view(e, vx, vy, vw, vh);
+        }
+        if (f->half_2d && !(e == 0 && (rd32_io(f->io) & 8)) && drew_last[e]) {
+            /* an engine without the 3D drawn again at most every other frame (its picture kept between) */
+            drew_last[e] = 0;
+            continue;
+        }
+        ok = !needs_3d && khr_gl2d_frame(&in, &st[e], e, tex3d, w3d, h3d, gl_scale, e == 0 ? f->cols : 0);
+        drew_last[e] = ok && khr_gl2d_drew(e);
+        if (!ok) {
+            st[e] = before;
+            khr_gpu2d_frame(&in, &st[e], e, dst, NULL);
+            khr_gl2d_set_pixels(e, dst);
+        } else if (render2d == R2D_CHECK) {
+            static uint32_t soft[W * H];
+            KhrGpu2dState s = before;
+            khr_gpu2d_frame(&in, &s, e, soft, NULL);
+            khr_gl2d_read(e, dst);
+            check2d(e, dst, soft);
+        } else if (f->want_pixels) {
+            khr_gl2d_read(e, dst);
+        }
+    }
+    if (gpu_timing)
+        glFinish();
+    khr_prof_end(KHR_PROF_2D);
+    last_gpu_frame = 1;
+    if (f->dump)
+        dump();
+    if (headless) {
+        khr_prof_frame();
+        return;
+    }
+    khr_prof_begin(KHR_PROF_PRESENT);
+    if (!(khr_host_gl_current() && khr_host_present_gl(f->top_is_a ? 0 : 1, NULL)))
+        khr_host_present(pixels, W, H * 2);
+    khr_prof_end(KHR_PROF_PRESENT);
+    khr_prof_frame();
+}
+
+static void render_thread(void)
+{
+    for (;;) {
+        khr_prof_begin(KHR_PROF_IDLE);
+        khr_host_sem_wait(sem_go, 0);
+        khr_prof_end(KHR_PROF_IDLE);
+        if (fr.present_only) {
+            khr_host_sem_post(sem_taken);
+            khr_host_present_gl(fr.top_is_a ? 0 : 1, NULL);
+            khr_host_sem_post(sem_free);
+            continue;
+        }
+        khr_prof_begin(KHR_PROF_INPUTS);
+        frame_inputs(&fr);
+        khr_prof_end(KHR_PROF_INPUTS);
+        khr_host_sem_post(sem_taken);
+        frame_draw(&fr);
+        khr_host_sem_post(sem_free);
+    }
+}
+
+/* The frame of this VBlank, as the game leaves it (the game's thread). */
+static void gpu_vblank(int last_dump)
+{
+    static uint32_t last_serial;
+    static unsigned long last_change, gap;
+    Frame *f = &fr;
+    const KhrG3dList *shown = khr_g3d_shown();
+    int changed = 0, i, cols = 0;
+    KhrGpuInput in;
+    const int top_is_a = (*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) != 0;
+    if (interp_on < 0)
+        interp_on = getenv("KHR_INTERP") ? atoi(getenv("KHR_INTERP")) != 0 : !headless;
+    if (threaded < 0) {
+        const char *env = getenv("KHR_RENDER_THREAD");
+        threaded = 0;
+        if ((env = getenv("KHR_RENDER_WAIT")) && *env)
+            render_wait_us = (unsigned int)strtoul(env, NULL, 10);
+        render_sync = getenv("KHR_RENDER_SYNC") && atoi(getenv("KHR_RENDER_SYNC"));
+        env = getenv("KHR_RENDER_THREAD");
+        if (!headless && render2d == R2D_GPU && dump_count == 0 && (!env || atoi(env) != 0)) {
+            sem_go = khr_host_sem(0);
+            sem_taken = khr_host_sem(0);
+            sem_free = khr_host_sem(1);
+            threaded = sem_go && sem_taken && sem_free && khr_host_render_thread(render_thread);
+        }
+        khr_prof_threaded(threaded);
+        half_2d = threaded && (!getenv("KHR_2D_HALF") || atoi(getenv("KHR_2D_HALF")) != 0);
+    }
+    /* widescreen (a layout's `wide` shape): with a window only, so that headless runs stay the DS's */
+    if (khr_layout_can_widen && top_is_a && render2d != R2D_CHECK)
+        cols = khr_layout_wide_columns(); /* KHR_WIDE=2 forces it headless too (pictures to look at; the run differs) */
+    khr_projection_aspect = (unsigned int)(0x1555 * (KHR_SCREEN_W + 2 * cols) / KHR_SCREEN_W);
+    /* whether this VBlank shows a new list, two VBlanks after the one before (then drawn in between) */
+    if (shown && shown->serial != last_serial) {
+        gap = frame_no - last_change;
+        last_change = frame_no;
+        last_serial = shown->serial;
+        changed = 1;
+        khr_prof_count(KHR_COUNT_LISTS, 1);
+    }
+    memset(&in, 0, sizeof in);
+    in.io = khr_hw_io;
+    if (threaded) {
+        khr_prof_begin(KHR_PROF_HANDOFF);
+        if (khr_host_sem_wait(sem_free, render_wait_us) != 0) {
+            /* still drawing the last frame: this one is not drawn; the windows' state moves on */
+            khr_prof_end(KHR_PROF_HANDOFF);
+            khr_prof_count(KHR_COUNT_SKIPPED, 1);
+            khr_gpu2d_skip_frame(&in, &state[0], 0);
+            khr_gpu2d_skip_frame(&in, &state[1], 1);
+            return;
+        }
+    }
+    f->frame = frame_no;
+    f->present_only = 0;
+    memcpy(f->io, khr_hw_io, KHR_IO_SIZE);
+    memcpy(f->pal, khr_hw_pal, KHR_PAL_SIZE);
+    memcpy(f->oam, khr_hw_oam, KHR_OAM_SIZE);
+    build_pages();
+    f->pages = pages;
+    f->state[0] = state[0];
+    f->state[1] = state[1];
+    khr_gpu2d_skip_frame(&in, &state[0], 0); /* the game's copy moves on as the drawing's will */
+    khr_gpu2d_skip_frame(&in, &state[1], 1);
+    f->top_is_a = top_is_a;
+    f->cols = cols;
+    f->between = interp_on && changed && gap == 2;
+    f->want_pixels = render2d == R2D_CHECK;
+    f->dump = 0;
+    f->half_2d = half_2d;
+    f->threaded = threaded;
+    f->view = !headless && render2d == R2D_GPU && !f->dump;
+    for (i = 0; i < dump_count; i++)
+        if (dump_frames[i] == frame_no)
+            f->want_pixels = f->dump = 1;
+    if (threaded) {
+        khr_host_sem_post(sem_go);
+        khr_host_sem_wait(sem_taken, 0);
+        if (render_sync) { /* KHR_RENDER_SYNC=1 (measuring): the game waits for the whole frame, as without the thread */
+            khr_host_sem_wait(sem_free, 0);
+            khr_host_sem_post(sem_free);
+        }
+        khr_prof_end(KHR_PROF_HANDOFF);
+        return;
+    }
+    frame_inputs(f);
+    frame_draw(f);
+    if (headless && dump_count && last_dump) {
+        fprintf(stderr, "khrevita: last frame dumped, exiting\n");
+        exit(0);
+    }
+}
+
+int khr_menu_request;
+
+/* The settings menu (render/khr_menu.h): the game waits (its clock held) while the picture it left is
+ * presented again with the menu over it, until the menu closes; "Quit game" ends the process here. */
+static void menu_loop(void)
+{
+    unsigned int held = ~0u;
+    khr_clock_hold(1);
+    khr_menu_open();
+    while (khr_menu_active() && !khr_menu_quit_chosen()) {
+        const unsigned int keys = khr_host_poll();
+        khr_menu_keys(keys & ~held);
+        held = keys;
+        if (threaded < 0 || !threaded) {
+            const int top_is_a = (*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) != 0;
+            if (render2d != R2D_SOFT && khr_host_gl_current())
+                khr_host_present_gl(top_is_a ? 0 : 1, NULL);
+        } else if (khr_host_sem_wait(sem_free, 100000) == 0) {
+            fr.present_only = 1;
+            khr_host_sem_post(sem_go);
+            khr_host_sem_wait(sem_taken, 0);
+        }
+        khr_host_sleep_ms(16);
+    }
+    if (khr_menu_quit_chosen()) {
+        fprintf(stderr, "khrevita: exit (menu)\n");
+        fflush(stderr);
+        khr_host_quit();
+    }
+    khr_menu_request = 0;
+    khr_clock_hold(0);
+}
+
 void khr_display_vblank(void)
 {
     KhrGpuInput in;
     unsigned int host_keys, keys, top_is_a;
-    int i, last_dump = 1, gpu_frame;
+    int i, last_dump = 1;
     if (headless < 0)
         setup();
     frame_no++;
@@ -407,7 +700,21 @@ void khr_display_vblank(void)
     khr_prof_end(KHR_PROF_SYNC);
 
     /* input for the frame that starts now */
+    if (!headless && khr_menu_request)
+        menu_loop();
+    {
+        /* KHR_MENU_TEST=N: the settings menu shown over frame N only (dumps of it, headless) */
+        static long menu_test = -1;
+        if (menu_test < 0)
+            menu_test = getenv("KHR_MENU_TEST") ? atol(getenv("KHR_MENU_TEST")) : 0;
+        if (menu_test > 0 && frame_no == (unsigned long)menu_test)
+            khr_menu_open();
+        if (menu_test > 0 && frame_no == (unsigned long)menu_test + 1)
+            khr_menu_keys(KHR_KEY_B);
+    }
     host_keys = headless ? 0 : khr_host_poll();
+    if (!headless)
+        khr_pxi_touch_vblank(khr_touch.down, khr_touch.x, khr_touch.y);
     keys = host_keys;
     for (i = 0; i < script_len; i++)
         if (frame_no >= script[i].first && frame_no <= script[i].last &&
@@ -437,6 +744,11 @@ void khr_display_vblank(void)
         }
     }
 
+    if (render2d != R2D_SOFT && !gl_failed2d && khr_host_gl_current()) {
+        gpu_vblank(last_dump);
+        return;
+    }
+
     memset(&in, 0, sizeof in);
     build_pages();
     in.io = khr_hw_io;
@@ -446,71 +758,18 @@ void khr_display_vblank(void)
     for (i = 0; i < 4; i++)
         in.bank[i] = khr_hw_vram + 0x100000 + khr_vram_bank_offset[i];
     top_is_a = (*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) != 0;
-    gpu_frame = render2d != R2D_SOFT && !gl_failed2d && khr_host_gl_current();
-    if (gpu_frame) {
-        unsigned int tex3d = 0;
-        int w3d = 0, h3d = 0, e, want_pixels = render2d == R2D_CHECK, cols = 0;
-        /* widescreen (a layout's `wide` shape): with a window only, so that headless runs stay the DS's */
-        if (!headless && render2d == R2D_GPU && top_is_a && (!getenv("KHR_WIDE") || atoi(getenv("KHR_WIDE"))))
-            cols = khr_layout_wide_columns();
-        if (getenv("KHR_WIDE") && atoi(getenv("KHR_WIDE")) == 2 && top_is_a)
-            cols = khr_layout_wide_columns(); /* forced, also headless (pictures to look at; the run differs) */
-        khr_gl3d_set_columns(cols);
-        khr_projection_aspect = (unsigned int)(0x1555 * (KHR_SCREEN_W + 2 * cols) / KHR_SCREEN_W);
-        for (i = 0; i < dump_count; i++)
-            want_pixels |= dump_frames[i] == frame_no;
-        if (*(volatile uint32_t *)khr_hw_io & 8) { /* DISPCNT: BG0 is the 3D */
-            const KhrG3dList *list = list_to_draw();
-            khr_prof_begin(KHR_PROF_3D);
-            tex3d = khr_render3d_gl(list, khr_hw_io, &pages, gl_scale,
-                                    render2d == R2D_CHECK ? layer3d : NULL, &w3d, &h3d);
-            if (!tex3d || render2d == R2D_CHECK) {
-                if (!tex3d)
-                    khr_render3d(khr_g3d_shown(), khr_hw_io, &pages, layer3d);
-                in.layer3d = layer3d;
-            }
-            if (gpu_timing)
-                glFinish(); /* KHR_PROF_GPU: the GPU's time counted where its work is sent */
-            khr_prof_end(KHR_PROF_3D);
-        }
-        khr_prof_begin(KHR_PROF_2D);
-        khr_gl2d_sync(&in, render2d == R2D_CHECK);
-        for (e = 0; e < 2; e++) {
-            uint32_t *dst = pixels + ((e == 0) == (top_is_a != 0) ? 0 : W * H);
-            const KhrGpu2dState before = state[e];
-            const int needs_3d = e == 0 && (*(volatile uint32_t *)khr_hw_io & 8) && !tex3d;
-            const int ok = !needs_3d && khr_gl2d_frame(&in, &state[e], e, tex3d, w3d, h3d, gl_scale, e == 0 ? cols : 0);
-            if (!ok) {
-                state[e] = before;
-                khr_gpu2d_frame(&in, &state[e], e, dst, NULL);
-                khr_gl2d_set_pixels(e, dst);
-            } else if (render2d == R2D_CHECK) {
-                static uint32_t soft[W * H];
-                KhrGpu2dState s = before;
-                khr_gpu2d_frame(&in, &s, e, soft, NULL);
-                khr_gl2d_read(e, dst);
-                check2d(e, dst, soft);
-            } else if (want_pixels) {
-                khr_gl2d_read(e, dst);
-            }
-        }
-        if (gpu_timing)
-            glFinish();
-        khr_prof_end(KHR_PROF_2D);
-    } else {
-        if (*(volatile uint32_t *)khr_hw_io & 8) { /* DISPCNT: BG0 is the 3D */
-            khr_prof_begin(KHR_PROF_3D);
-            khr_render3d(khr_g3d_shown(), khr_hw_io, &pages, layer3d);
-            khr_prof_end(KHR_PROF_3D);
-            in.layer3d = layer3d;
-        }
-        khr_prof_begin(KHR_PROF_2D);
-        khr_gpu2d_frame(&in, &state[0], 0, pixels + (top_is_a ? 0 : W * H), NULL);
-        khr_gpu2d_frame(&in, &state[1], 1, pixels + (top_is_a ? W * H : 0), NULL);
-        khr_prof_end(KHR_PROF_2D);
+    if (*(volatile uint32_t *)khr_hw_io & 8) { /* DISPCNT: BG0 is the 3D */
+        khr_prof_begin(KHR_PROF_3D);
+        khr_render3d(khr_g3d_shown(), khr_hw_io, &pages, layer3d);
+        khr_prof_end(KHR_PROF_3D);
+        in.layer3d = layer3d;
     }
+    khr_prof_begin(KHR_PROF_2D);
+    khr_gpu2d_frame(&in, &state[0], 0, pixels + (top_is_a ? 0 : W * H), NULL);
+    khr_gpu2d_frame(&in, &state[1], 1, pixels + (top_is_a ? W * H : 0), NULL);
+    khr_prof_end(KHR_PROF_2D);
 
-    last_gpu_frame = gpu_frame;
+    last_gpu_frame = 0;
     for (i = 0; i < dump_count; i++)
         if (dump_frames[i] == frame_no)
             dump();
@@ -522,7 +781,7 @@ void khr_display_vblank(void)
         return;
     }
     khr_prof_begin(KHR_PROF_PRESENT);
-    if (!(khr_host_gl_current() && khr_host_present_gl(top_is_a ? 0 : 1, gpu_frame ? NULL : pixels)))
+    if (!(khr_host_gl_current() && khr_host_present_gl(top_is_a ? 0 : 1, pixels)))
         khr_host_present(pixels, W, H * 2);
     khr_prof_end(KHR_PROF_PRESENT);
     khr_prof_frame();

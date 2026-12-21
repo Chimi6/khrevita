@@ -30,6 +30,12 @@ unsigned long khr_gl2d_unmarked(void);
 int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *state, int engine, unsigned int tex3d, int w3d, int h3d,
                    int scale, int columns);
 
+/* The part of engine `engine`'s screen that is shown (DS dots): the next frames draw only that (0 0 256 192: all). */
+void khr_gl2d_set_view(int engine, int x, int y, int w, int h);
+
+/* Whether engine `engine`'s last khr_gl2d_frame drew anything (0: its layers and composition were all as before). */
+int khr_gl2d_drew(int engine);
+
 /* The extra columns on each side of engine `engine`'s screen texture (0: the DS's 256). */
 int khr_gl2d_columns(int engine);
 

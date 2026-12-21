@@ -8,7 +8,7 @@
  *
  *   keyboard: arrows = D-pad, X = A, Z = B, S = X, A = Y, Q = L, W = R,
  *             Enter = Start, Right Shift or Backspace = Select, Escape quits,
- *             F1 = the next one-screen layout (render/khr_layout.h)
+ *             F1 = the next one-screen layout (render/khr_layout.h), F2 = the settings menu
  *   controller (SDL's Xbox layout): right face (B) = DS A, bottom (A) = DS B,
  *             top (Y) = DS X, left (X) = DS Y, shoulders = L/R, Start, Back =
  *             Select, D-pad or left stick = D-pad
@@ -163,6 +163,8 @@ unsigned int khr_host_poll(void)
         }
         if (ev.type == SDL_KEYDOWN && ev.key.keysym.scancode == SDL_SCANCODE_F1)
             khr_layout_cycle(1); /* F1: the next layout (after the last: by the rules again) */
+        if (ev.type == SDL_KEYDOWN && ev.key.keysym.scancode == SDL_SCANCODE_F2)
+            khr_menu_request = 1; /* F2: the settings menu (Start and Select together on the Vita) */
         if ((ev.type == SDL_MOUSEBUTTONDOWN || ev.type == SDL_MOUSEMOTION || ev.type == SDL_MOUSEBUTTONUP) && gl) {
             /* the mouse as the touch pen, through the active layout (the window shows the 960x544 picture
              * as large as fits, centred) */

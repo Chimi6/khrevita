@@ -42,4 +42,20 @@ int khr_layout_touch(int x, int y, int *dsx, int *dsy);
  * after the last). */
 void khr_layout_cycle(int dir);
 
+/* Display modes for the field (the `display` setting, docs/port/layouts.md). */
+enum { KHR_DISPLAY_WIDE, KHR_DISPLAY_43, KHR_DISPLAY_STRETCH, KHR_DISPLAY_COUNT };
+int khr_layout_display(void);
+void khr_layout_set_display(int mode); /* kept in the settings */
+const char *khr_layout_display_title(int mode);
+/* The bottom screen's overlays (shapes marked `overlay`) shown or hidden (kept in the settings). */
+int khr_layout_overlay(void);
+void khr_layout_set_overlay(int on);
+/* The layout locked by hand (KHR_LAYOUT, the menu or khr_layout_cycle), NULL when the rules choose. */
+const char *khr_layout_locked(void);
+/* 0 where the 3D cannot be widened (headless runs, KHR_WIDE=0): the wide display mode shows as 4:3. */
+extern int khr_layout_can_widen;
+/* The part of a DS screen (`lower` 1: the lower one) the active layout shows, in its dots (with a dot
+ * more each side); 0 when it shows none of it. */
+int khr_layout_screen_view(int lower, int *x, int *y, int *w, int *h);
+
 #endif

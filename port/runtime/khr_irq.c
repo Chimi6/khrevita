@@ -8,7 +8,9 @@
  * VBlank, OS alarm or sound alarm), a spin on the VBlank counter does the same,
  * and each OS_GetTick read moves it one tick (so loops timed by the tick end).
  * Nothing depends on the host's speed, so a scripted run sees the same frames
- * every time and goes as fast as the CPU allows. A tick
+ * every time and goes as fast as the CPU allows. KHR_FAST_UNTIL=N runs the fast clock to displayed
+ * frame N and the host clock from there on (timed device runs: a scripted route to a scene, then
+ * real time). A tick
  * raises VBlank (IF bit 0, when DISPSTAT enables it), advances the vblank
  * counter the ARM7 keeps at 0x027ffc3c, and refreshes the ARM7's button word.
  * The IRQ is then taken if IME, IE and the CPSR allow (hal/os_irq.c). */
@@ -36,11 +38,17 @@ static unsigned long long start_count, frequency;
 static unsigned long long ticks_done;
 static int fast;
 static unsigned long long vcycles; /* fast clock: bus cycles since start */
+static unsigned long long base_ticks, base_cycles; /* the fast clock's when the host clock took over */
+static unsigned long fast_until;   /* KHR_FAST_UNTIL: the frame the host clock takes over at (0: never) */
 
 void khr_time_start(void)
 {
     const char *env = getenv("KHR_FAST");
     fast = env && *env ? atoi(env) != 0 : khr_headless();
+    env = getenv("KHR_FAST_UNTIL");
+    fast_until = env && *env ? strtoul(env, NULL, 10) : 0;
+    if (fast_until)
+        fast = 1;
     frequency = khr_host_counter_hz();
     start_count = khr_host_counter();
     ticks_done = 0;
@@ -54,6 +62,34 @@ int khr_fast_clock(void)
     return fast;
 }
 
+/* The game held (the settings menu): on the host clock the time held does not count, so the game goes on
+ * where it stopped instead of catching up. */
+void khr_clock_hold(int on)
+{
+    static unsigned long long held_at;
+    if (fast)
+        return;
+    if (on)
+        held_at = khr_host_counter();
+    else if (held_at)
+        start_count += khr_host_counter() - held_at;
+}
+
+/* KHR_FAST_UNTIL: at that frame the host clock goes on from where the fast clock is (no jump). */
+static void switch_clock(void)
+{
+    if (!fast || !fast_until || khr_frame_number() < fast_until)
+        return;
+    fast = 0;
+    fast_until = 0;
+    /* the VBlank count and the bus cycles go on from the fast clock's (which count VBlanks and cycles
+     * in their own proportion) */
+    start_count = khr_host_counter();
+    base_ticks = ticks_done;
+    base_cycles = vcycles;
+    fprintf(stderr, "khrevita: host clock from frame %lu on\n", khr_frame_number());
+}
+
 void khr_clock_advance(unsigned long long cycles)
 {
     if (fast)
@@ -65,14 +101,14 @@ static unsigned long long ticks_due(void)
     if (fast)
         return vcycles / CYCLES_PER_VBLANK;
     unsigned long long elapsed = khr_host_counter() - start_count;
-    return (unsigned long long)((double)elapsed / (double)frequency * VBLANK_HZ);
+    return base_ticks + (unsigned long long)((double)elapsed / (double)frequency * VBLANK_HZ);
 }
 
 double khr_seconds(void)
 {
     if (fast)
         return (double)vcycles / BUS_HZ;
-    return (double)(khr_host_counter() - start_count) / (double)frequency;
+    return (double)base_cycles / BUS_HZ + (double)(khr_host_counter() - start_count) / (double)frequency;
 }
 
 /* In integers, so that no host's floating point (x87's extended precision, ARM's doubles) moves
@@ -83,7 +119,7 @@ unsigned long long khr_bus_cycles(void)
     if (fast)
         return vcycles;
     elapsed = khr_host_counter() - start_count;
-    return elapsed / frequency * BUS_CYCLES_HZ + elapsed % frequency * BUS_CYCLES_HZ / frequency;
+    return base_cycles + elapsed / frequency * BUS_CYCLES_HZ + elapsed % frequency * BUS_CYCLES_HZ / frequency;
 }
 
 /* fast clock: move to the next thing that would wake a halted CPU */
@@ -132,7 +168,10 @@ static void vblank(unsigned long long count)
 
 void khr_irq_poll(void)
 {
-    unsigned long long due = ticks_due();
+    unsigned long long due;
+    khr_prof_count(KHR_COUNT_POLLS, 1);
+    switch_clock();
+    due = ticks_due();
     if (due > ticks_done) {
         khr_prof_ticks((unsigned long)(due - ticks_done));
         vblank(due - ticks_done);
@@ -157,7 +196,7 @@ void khr_irq_wait(void)
             advance_to_next_event();
     } else if (due <= ticks_done && !pending) {
         /* sleep to the next tick */
-        unsigned long long next = start_count + (unsigned long long)((double)(ticks_done + 1) / VBLANK_HZ *
+        unsigned long long next = start_count + (unsigned long long)((double)(ticks_done + 1 - base_ticks) / VBLANK_HZ *
                                              (double)frequency) + 1;
         unsigned long long now = khr_host_counter();
         if (next > now) {

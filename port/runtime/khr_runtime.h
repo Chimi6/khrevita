@@ -31,6 +31,8 @@ void khr_alarm_poll(void); /* khr_alarm.c: OS alarms (timer 1) */
 /* The fast clock (KHR_FAST, default on headless): whether it is on, and moving it
  * on by `cycles` ARM9 bus cycles (no-op on the host clock). */
 int khr_fast_clock(void);
+/* 1 when the game is held (the settings menu), 0 when it goes on: the time between does not count. */
+void khr_clock_hold(int on);
 void khr_clock_advance(unsigned long long cycles);
 /* Bus cycles until the armed OS alarm is due (0 if past), -1 if none. */
 long long khr_alarm_cycles_left(void);
@@ -143,17 +145,42 @@ void khr_trace_player(void); /* KHR_TRACE_PLAYER=N: the field player's position 
 void khr_trace_triggers(void); /* KHR_TRACE_TRIGGERS=1: the field event triggers when they change */
 /* The host: opens the window (0 on success). */
 int khr_host_video_init(void);
+/* Set by the host when the player asks for the settings menu (Start and Select together on the Vita, F2 on
+ * Linux): the next VBlank opens it (render/khr_display.c). */
+extern int khr_menu_request;
+/* The host: ends the process cleanly (the settings menu's "Quit game"). */
+void khr_host_quit(void);
 /* The host: handles pending events; returns the DS buttons held (KHR_KEY_*). */
 unsigned int khr_host_poll(void);
 /* The host: shows a w x h picture of 0x00RRGGBB pixels. */
 void khr_host_present(const unsigned int *pixels, int w, int h);
 /* The DS's touch panel as the host last saw it, in lower-screen dots (a touch on the one-screen picture
- * mapped through the active layout, render/khr_layout.h). Not handed to the game yet (the ARM7's touch
- * panel sampling is not modelled, runtime/khr_pxi.c). */
+ * mapped through the active layout, render/khr_layout.h), handed to the game by khr_pxi_touch_vblank. */
 typedef struct {
     int x, y, down;
 } KhrTouch;
 extern KhrTouch khr_touch;
+/* Once a VBlank with a window: the touch panel as the ARM7's auto sampling gives it to the game
+ * (runtime/khr_pxi.c), while the game has it running; (x, y) in lower-screen dots. */
+void khr_pxi_touch_vblank(int down, int x, int y);
+
+/* The port's settings (runtime/khr_settings.c, docs/port/layouts.md): KEY=VALUE in a file the host loads
+ * (khr_settings_load; without it $KHR_SETTINGS, else nothing is kept); a change is written at once. */
+void khr_settings_load(const char *file);
+const char *khr_setting(const char *key, const char *otherwise);
+int khr_setting_int(const char *key, int otherwise);
+void khr_setting_set(const char *key, const char *value);
+void khr_setting_set_int(const char *key, int value);
+
+/* The host: a thread of its own for the display (render/khr_display.c: drawing, the in-between 3D and
+ * presenting on a second core while the game runs on), running `fn`, which never returns; 0 when the host
+ * has none (then everything runs on the game's thread). The GL context must work from that thread, and
+ * only it issues GL calls from then on. Semaphores to hand frames over: `khr_host_sem_wait` returns 0
+ * when taken, -1 when `timeout_us` (0: forever) went by. */
+int khr_host_render_thread(void (*fn)(void));
+void *khr_host_sem(int initial);
+void khr_host_sem_post(void *sem);
+int khr_host_sem_wait(void *sem, unsigned int timeout_us);
 
 /* The host: shows the frame through the one-screen layout with GL (render/khr_layout.h) from the GPU
  * compositor's screen textures; `pixels` (both screens stacked, the upper first) when the frame was

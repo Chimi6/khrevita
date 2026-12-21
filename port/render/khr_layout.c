@@ -25,6 +25,7 @@
 #include <string.h>
 
 #include "khr_gl2d.h"
+#include "khr_menu.h"
 #include "khr_glcache.h"
 #include "khr_hw.h"
 #include "khr_runtime.h"
@@ -42,6 +43,7 @@ typedef struct {
     int nkeys;
     float opacity;
     int smooth, wide;
+    int overlay; /* the bottom screen over the picture: shown or hidden and placed by the settings */
 } Shape;
 
 #define MAX_SHAPES 16
@@ -77,6 +79,135 @@ static char dir[256];
 unsigned int khr_projection_aspect = 0x1555;
 
 KhrTouch khr_touch;
+
+static void load(void);
+
+/* Display modes (the `display` setting) for the layout named "field": wide (the 3D widened: field.txt),
+ * 43 (the DS's 4:3, pillarboxed: field43.txt) or stretch (the 4:3 picture over the whole screen:
+ * fieldstretch.txt). Where the 3D cannot be widened (headless runs, KHR_WIDE=0) wide shows as 43, so that
+ * no picture is ever stretched by accident. */
+static const char *const display_names[KHR_DISPLAY_COUNT] = {"wide", "43", "stretch"};
+static const char *const display_titles[KHR_DISPLAY_COUNT] = {"Widescreen", "Original 4:3", "Stretch"};
+static int variant[KHR_DISPLAY_COUNT]; /* the field layout's in each mode (0: not found) */
+static int field_index = -1;
+static int display_mode = -1, overlay_on = -1;
+int khr_layout_can_widen = 1;
+static float overlay_fade = 1; /* the bottom screen's overlays faded out where the game blanks that screen */
+
+static void settings(void)
+{
+    const char *d;
+    int i;
+    if (display_mode >= 0)
+        return;
+    d = khr_setting("display", "wide");
+    display_mode = KHR_DISPLAY_WIDE;
+    for (i = 0; i < KHR_DISPLAY_COUNT; i++)
+        if (!strcmp(d, display_names[i]))
+            display_mode = i;
+    overlay_on = khr_setting_int("overlay", 1) != 0;
+}
+
+/* the layout drawn for layout `i`: the field layout's variant for the display mode */
+static int effective(int i)
+{
+    int m;
+    settings();
+    if (i != field_index || field_index < 0)
+        return i;
+    m = display_mode == KHR_DISPLAY_WIDE && !khr_layout_can_widen ? KHR_DISPLAY_43 : display_mode;
+    return variant[m] > 0 ? variant[m] : i;
+}
+
+static const Layout *cur(void)
+{
+    return &layouts[effective(active)];
+}
+
+/* a shape as drawn: an overlay's place from the settings (overlay_pos_<layout>=x,y) */
+static int shape_drawn(const Layout *l, const Shape *in, Shape *out)
+{
+    *out = *in;
+    if (!in->overlay)
+        return 1;
+    if (!overlay_on || overlay_fade <= 0.0f)
+        return 0;
+    {
+        char key[64];
+        const char *pos;
+        snprintf(key, sizeof key, "overlay_pos_%s", l->name);
+        if ((pos = khr_setting(key, NULL)) && strchr(pos, ',')) {
+            out->dx = (float)atof(pos);
+            out->dy = (float)atof(strchr(pos, ',') + 1);
+        }
+    }
+    out->opacity *= overlay_fade;
+    return 1;
+}
+
+int khr_layout_display(void)
+{
+    settings();
+    return display_mode;
+}
+
+const char *khr_layout_display_title(int mode)
+{
+    return mode >= 0 && mode < KHR_DISPLAY_COUNT ? display_titles[mode] : "?";
+}
+
+void khr_layout_set_display(int mode)
+{
+    settings();
+    if (mode < 0 || mode >= KHR_DISPLAY_COUNT)
+        return;
+    display_mode = mode;
+    khr_setting_set("display", display_names[mode]);
+    fprintf(stderr, "khrevita: display %s\n", display_titles[mode]);
+}
+
+int khr_layout_overlay(void)
+{
+    settings();
+    return overlay_on;
+}
+
+void khr_layout_set_overlay(int on)
+{
+    settings();
+    overlay_on = on != 0;
+    khr_setting_set_int("overlay", overlay_on);
+    fprintf(stderr, "khrevita: bottom screen overlay %s\n", overlay_on ? "on" : "off");
+}
+
+int khr_layout_screen_view(int lower, int *x, int *y, int *w, int *h)
+{
+    const Layout *l;
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    int i;
+    if (!loaded)
+        load();
+    l = cur();
+    for (i = 0; i < l->nshapes; i++) {
+        Shape s;
+        if (l->shape[i].lower != lower || !shape_drawn(l, &l->shape[i], &s))
+            continue;
+        if (s.wide)
+            return *x = 0, *y = 0, *w = DS_W, *h = DS_H, 1;
+        x0 = s.sx < x0 ? s.sx : x0;
+        y0 = s.sy < y0 ? s.sy : y0;
+        x1 = s.sx + s.sw > x1 ? s.sx + s.sw : x1;
+        y1 = s.sy + s.sh > y1 ? s.sy + s.sh : y1;
+    }
+    if (x1 <= x0)
+        return 0;
+    /* a dot more each side (filtering reads beyond the edge) */
+    *x = (int)x0 - 1 < 0 ? 0 : (int)x0 - 1;
+    *y = (int)y0 - 1 < 0 ? 0 : (int)y0 - 1;
+    *w = ((int)(x1 + 1.999f) > DS_W ? DS_W : (int)(x1 + 1.999f)) - *x;
+    *h = ((int)(y1 + 1.999f) > DS_H ? DS_H : (int)(y1 + 1.999f)) - *y;
+    return 1;
+}
 
 static const char *const builtin_stacked = "shape upper to 299 0 362 272\nshape lower to 299 272 362 272\n";
 
@@ -149,6 +280,8 @@ static void parse_shape(Layout *l, char *args, const char *where)
             s->smooth = 1;
         } else if (!strcmp(tok, "wide")) {
             s->wide = 1;
+        } else if (!strcmp(tok, "overlay")) {
+            s->overlay = 1;
         } else if (!strcmp(tok, "opacity") && (tok = strtok_r(NULL, " \t", &save))) {
             s->opacity = (float)atof(tok);
         } else if (!strcmp(tok, "key") && (tok = strtok_r(NULL, " \t", &save))) {
@@ -300,8 +433,18 @@ static void load(void)
         nrules++;
     }
     free(text);
+    for (i = 0; i < (size_t)nlayouts; i++)
+        if (!strcmp(layouts[i].name, "field"))
+            field_index = (int)i;
+    if (field_index > 0) {
+        variant[KHR_DISPLAY_WIDE] = field_index;
+        variant[KHR_DISPLAY_43] = layout_index("field43");
+        variant[KHR_DISPLAY_STRETCH] = layout_index("fieldstretch");
+    }
     if ((env = getenv("KHR_LAYOUT")) && *env)
         forced = layout_index(env);
+    else if ((env = khr_setting("layout", NULL)) && *env && strcmp(env, "auto"))
+        forced = layout_index(env); /* a layout locked by hand (the settings menu) */
 }
 
 /* --- Scenes ---------------------------------------------------------------------- */
@@ -334,12 +477,40 @@ static int cond_holds(int c)
     }
 }
 
+/* How much of the bottom screen shows (1 all, 0 none): 0 when its engine shows nothing (display off,
+ * forced blank) or the game has faded it to black (master brightness or a darkening of every layer);
+ * overlays of it fade with it rather than copy a black box over the picture. */
+static float lower_shown(void)
+{
+    const int top_is_a = (*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) != 0;
+    const uint8_t *io = khr_hw_io + (top_is_a ? 0x1000 : 0);
+    const uint32_t dispcnt = (uint32_t)io[0] | (uint32_t)io[1] << 8 | (uint32_t)io[2] << 16 | (uint32_t)io[3] << 24;
+    const unsigned master = (unsigned)(io[0x6c] | io[0x6d] << 8), bldcnt = (unsigned)(io[0x50] | io[0x51] << 8);
+    unsigned display = (dispcnt >> 16) & 3, f;
+    float shown = 1;
+    if (top_is_a)
+        display &= 1; /* engine B */
+    if (display == 0 || (dispcnt & 0x80))
+        return 0;
+    if ((master >> 14) == 2) {
+        f = master & 31;
+        shown = 1.0f - (float)(f > 16 ? 16 : f) / 16.0f;
+    }
+    if (((bldcnt >> 6) & 3) == 3 && (bldcnt & 0x3f) == 0x3f) {
+        f = io[0x54] & 31;
+        if (1.0f - (float)(f > 16 ? 16 : f) / 16.0f < shown)
+            shown = 1.0f - (float)(f > 16 ? 16 : f) / 16.0f;
+    }
+    return shown;
+}
+
 void khr_layout_update(void)
 {
     static int trace = -1, last_mask = -1;
     int i, j, choice = 0, mask = 0;
     if (!loaded)
         load();
+    overlay_fade = lower_shown();
     if (trace < 0)
         trace = getenv("KHR_TRACE_LAYOUT") != NULL;
     for (i = 1; i < C_COUNT; i++)
@@ -380,7 +551,14 @@ const char *khr_layout_name(void)
 {
     if (!loaded)
         load();
-    return layouts[active].name;
+    return cur()->name;
+}
+
+const char *khr_layout_locked(void)
+{
+    if (!loaded)
+        load();
+    return forced < 0 ? NULL : layouts[forced].name;
 }
 
 void khr_layout_cycle(int dir_)
@@ -396,6 +574,8 @@ void khr_layout_cycle(int dir_)
     if (forced < -1)
         forced = nlayouts - 1;
     fprintf(stderr, "khrevita: layout %s\n", forced < 0 ? "by the rules" : layouts[forced].name);
+    if (!getenv("KHR_LAYOUT"))
+        khr_setting_set("layout", forced < 0 ? "auto" : layouts[forced].name);
 }
 
 int khr_layout_wide_columns(void)
@@ -404,7 +584,7 @@ int khr_layout_wide_columns(void)
     int i;
     if (!loaded)
         load();
-    l = &layouts[active];
+    l = cur();
     for (i = 0; i < l->nshapes; i++)
         if (!l->shape[i].lower && l->shape[i].wide) {
             /* the DS's dots the rectangle's width holds at the source's height, less the 256 */
@@ -433,11 +613,14 @@ void khr_layout_render(const uint32_t *upper, const uint32_t *lower, uint32_t *o
     int i, x, y;
     if (!loaded)
         load();
-    l = &layouts[active];
+    l = cur();
     for (i = 0; i < CW * CH; i++)
         out[i] = l->fill;
     for (i = 0; i < l->nshapes; i++) {
-        const Shape *s = &l->shape[i];
+        Shape drawn;
+        const Shape *s = &drawn;
+        if (!shape_drawn(l, &l->shape[i], &drawn))
+            continue;
         const uint32_t *src = s->lower ? lower : upper;
         const int x0 = (int)(s->dx + 0.5f) < 0 ? 0 : (int)(s->dx + 0.5f);
         const int y0 = (int)(s->dy + 0.5f) < 0 ? 0 : (int)(s->dy + 0.5f);
@@ -477,9 +660,12 @@ int khr_layout_touch(int x, int y, int *dsx, int *dsy)
     int i;
     if (!loaded)
         load();
-    l = &layouts[active];
+    l = cur();
     for (i = l->nshapes - 1; i >= 0; i--) {
-        const Shape *s = &l->shape[i];
+        Shape drawn;
+        const Shape *s = &drawn;
+        if (!shape_drawn(l, &l->shape[i], &drawn))
+            continue;
         if (!s->lower || x < s->dx || y < s->dy || x >= s->dx + s->dw || y >= s->dy + s->dh)
             continue;
         *dsx = (int)(s->sx + ((float)x + 0.5f - s->dx) * s->sw / s->dw);
@@ -591,7 +777,7 @@ static void draw(int upper_engine, GLuint fb, int dw, int dh)
 {
     const Layout *l;
     int vw, vh, vx, vy, i;
-    l = &layouts[active];
+    l = cur();
     /* the 960x544 picture, as large as fits, its aspect kept */
     if ((long)dw * CH > (long)dh * CW) {
         vh = dh;
@@ -626,8 +812,12 @@ static void draw(int upper_engine, GLuint fb, int dw, int dh)
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glEnableVertexAttribArray(0);
     for (i = 0; i < l->nshapes; i++) {
-        const Shape *s = &l->shape[i];
-        const int engine = s->lower ? 1 - upper_engine : upper_engine;
+        Shape drawn;
+        const Shape *s = &drawn;
+        int engine;
+        if (!shape_drawn(l, &l->shape[i], &drawn))
+            continue;
+        engine = s->lower ? 1 - upper_engine : upper_engine;
         int tw, th, k;
         const GLuint tex = khr_gl2d_screen(engine, &tw, &th);
         float v[16];
@@ -662,4 +852,5 @@ static void draw(int upper_engine, GLuint fb, int dw, int dh)
     }
     glDisableVertexAttribArray(0);
     glDisable(GL_BLEND);
+    khr_menu_draw_gl(gl_prog, u_opacity, u_tex, u_key);
 }
