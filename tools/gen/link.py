@@ -399,6 +399,12 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
                 span = mod.span_of(a)
                 later = [s for s in mod.symbols if s > a]
                 end = min(later) if later else (span[2] if span else a + DATA_STUB_DEFAULT)
+                # a DS symbol inside a pointer word is not where the table ends (ov001's
+                # controller states at 0x020a02f8 hold "data_ov001_020a0303", a bogus name
+                # for byte data elsewhere): go on to the next symbol past that word
+                while later and any(site < end < site + 4 for site in mod.relocs):
+                    later = [s for s in later if s > end]
+                    end = min(later) if later else end
                 if span:
                     end = min(end, span[2])
                 size = end - a if end > a else DATA_STUB_DEFAULT
