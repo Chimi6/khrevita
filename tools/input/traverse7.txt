@@ -1,10 +1,14 @@
 # The First District's new backdoor, from the save that traverse6.txt writes (slot 1, the First District's save point,
-# "Find the backdoor!"): the strange portal at the plaza's north end (scene object type 3 at (0.9, 0.9, 35.4)), its
-# system sector (stage 6: one floor, a random board of rooms from the stage table; boot log 2026-12-21 traverse6),
-# "Defeat all the bug baddies in the room!" ("ENEMIES 0/3"), and the first room's Shadows (spawn group 0 at
-# (-1.5, 1, -1.5), radius 10; ~4,000-5,700), won by attacking in place. Not finished: spawn group 1 (6, 3, 3) on the
-# room's y 3 level, the bug baddies and the other rooms. No save. Run with KHR_SAVE naming a copy of the save.
-# Positions are KHR_TRACE_PLAYER's (x, y, z). Format: docs/port/input_scripts.md.
+# "Find the backdoor!"): the strange portal at the plaza's north end (scene object type 3 at (0.9, 0.9, 35.4)) and its
+# system sector (stage 6: one floor, a board of four rooms from the stage table; boot log 2026-12-21 traverse6/traverse7),
+# "Defeat all the bug baddies in the room!" ("ENEMIES 0/3"). Room 1 (entered at (-1.5, 2, 1.5)): the Shadows (spawn group
+# 0), then the y 3 level's bug Large Body (group 1 at (6, 3, 3), "1/3"); its gate01 (north) to room 2 (a big room: group 2's
+# Soldiers and a Large Body by the entrance), its west door to room 3, whose y 5 level (a ladder at (0.1, 1.7, -1.4)) holds
+# the two last bug baddies (group 10, "3/3", "Terminal open!"); back through room 2 (a jump and ledge grab onto the entrance
+# platform) to room 1's terminal (1.5, 3, 1.5), the rewards (redeemed for EXP), the First District ("Go see Cid!") and a save
+# at its save point in slot 1 (~17,870). Room 4 (beyond room 3's north door) holds no bug baddies and is not visited.
+# A game over in the sector restarts the whole floor (room 1, 0/3). Run with KHR_SAVE naming a copy of the save.
+# Positions are KHR_TRACE_PLAYER's (x, y, z); "UP walks" gives the camera's direction. Format: docs/port/input_scripts.md.
 1700-1705       A           # title screen: CONTINUE
 2000-2003       A           # slot 1 ("Traverse Town: First District")
 2100-2103       LEFT        #   Yes
@@ -18,6 +22,79 @@
 3140-3143       A
 3600-5800/12*4  A           # the system sector (~3,330, dropping to (-1.5, 0.0, 1.5); UP walks -z): Shadows (spawn
 #                           #   group 0), attacking in place (~5,700)
+5820-5844       RIGHT       # room 1, after the Shadows (Sora at (-3.8, 0, -8.4)): east (+x) to x -2
+5860-5975       DOWN        # south (+z) up the y 1 steps to z -0.9
+5990-6060       RIGHT       # east up to the y 3 level (2.4, 1.9, -0.9): group 1, a bug Large Body, spawns
+6090-9700/30*4  B           # the Large Body, by jumping and attacking (B then A) while circling LEFT, DOWN, RIGHT, UP
+6100-9700/30*4  A           #   for 50 frames each, with a dodge roll (Y) every 150 frames; it falls at ~9,460
+6090-9700/200*50 LEFT       #   ("ENEMIES 1/3", the room turns blue); Sora keeps about 40% HP (found by a search over
+6140-9700/200*50 DOWN       #   circling, jump, lock-on and roll patterns from 6,070: few win, most lose Sora's HP to
+6190-9700/200*50 RIGHT      #   its punches; a game over restarts the floor)
+6240-9700/200*50 UP
+6095-9700/150*4 Y
+9720-9880       UP+LEFT     # into the room's north-west corner (-5.2, 0, -8.4), wherever the fight left Sora
+9900-9940       RIGHT       # east to x -1.8
+9950-10030      UP          # north into gate01 (-1.3, 1.3, -11.8): room 2 (~10,040, (-4.5, 3.0, -19.5); UP walks +z)
+10040-11000     R           # group 2 at the entrance (Soldiers and a Large Body): locked on, attacking while circling
+10040-11000/12*4 A          #   RIGHT, DOWN, LEFT, UP for 40 frames each, a roll every 150 frames (~10,760)
+10040-11000/160*40 RIGHT
+10080-11000/160*40 DOWN
+10120-11000/160*40 LEFT
+10160-11000/160*40 UP
+10045-11000/150*4 Y
+11010-11240     RIGHT       # (UP walks (0.81, 0.59)) south-west off the y 3 platform to the ground (-12.4, 0, -7.5)
+11241-11400     RIGHT+DOWN  # west to the west wall (-20.4, 0, -4.5) (group 3's Soldiers follow)
+11401-11430     RIGHT       # along the wall to z -3
+11431-11500     DOWN+RIGHT  # into the west door (-23.8, 1.3, -1.7): room 3 (~11,500, (-7.5, 0, -4.5); UP walks +x)
+11560-11650     UP          # east to x 0.6
+11660-11760     LEFT        # north (-z) to the north door (1.7, 1.3, -11.8), walled off: group 9's Shadows
+11770-12700/12*4 A          # attacking in place (~12,440)
+12710-12850     DOWN        # west to x -5.4
+12860-12920     LEFT        # into the north-west corner (-5.4, 0, -8.4)
+12930-12995     UP          # east to x 0.6
+13000-13070     RIGHT       # south (+z) to the ladder (a mesh entry of kind 7, face (0.1, 1.7, -1.4) facing +x)
+13080-13140     DOWN        #   (Sora takes it, then steps off west)
+13150-13365     UP          # up the ladder to the y 5 level (0.3, 5.3, -1.5) (UP walks -x now): group 10 spawns,
+13370-13410     LEFT        #   two bug baddies; south (+z)
+13415-13435     UP          #   and west to (-2.3, 5.0, -0.7)
+13440-13900/30*4 B          # jumping and attacking while walking UP and DOWN for 60 frames each, a roll every 150
+13450-13900/30*4 A          #   frames: the last bug baddie falls at ~13,660 ("ENEMIES 3/3", "Terminal open! Use it to
+13440-13900/120*60 UP       #   exit the sector.")
+13500-13900/120*60 DOWN
+13465-13900/150*4 Y
+13910-13970     RIGHT       # north (-z) off the y 5 level to the ground (-4.2, 3.9, -2.6)
+13980-14040     UP          # west against the low wall (-5.4, 0, -2.6)
+14050-14075     RIGHT       # north to z -4.4
+14080-14200     UP          # west into the west door: room 2 (~14,180, (-22.5, 0, -1.5); UP walks +x)
+14310-14480     UP          # east along z -1.5 to x -7 (group 3 does not reach Sora)
+14490-14600     LEFT        # north (-z) to the y 3 platform's edge (z -9)
+14555-14575     B           # a jump and a ledge grab (-6.9, 1.7, -8.5) (UP walks -z now)
+14630-14660     UP          # climb up (-6.9, 3.0, -9.7)
+14700-14720     UP
+14730-14755     RIGHT       # east to x -4.8
+14760-14900     UP          # north into gate04 (-4.3, 4.3, -20.8): room 1 (~14,920, (-1.5, 0, -10.5); UP walks +z)
+15210-15360     UP          # south up the steps to (-1.5, 1.0, -0.6)
+15370-15450     LEFT        # east up to the y 3 level (3.2, 3.0, 0.5)
+15460-15480     UP
+15500-15512     RIGHT       # facing the terminal (1.5, 3, 1.5) from (2.5, 3.0, 0.7)
+15540-15700/40*4 A          # Examine: "Exit this floor?"
+15900-15903     UP          #   Yes
+15920-15923     A
+16300-16364/15*4 DOWN       # the REWARDS screen (393 SP): down to "Redeem for 40 EXP"
+16400-16403     A
+16480-16483     LEFT        #   Redeem
+16520-16523     A
+17100-17180/40*4 A          # the First District: "Good, everybody's back. I hope the glitches don't get any worse than
+#                           #   that...", "Go see Cid!" (control ~17,250 at (0.6, 0.0, 7.0); UP walks -z)
+17300-17388     LEFT        # west (-x) to x -7.7
+17398-17462     UP          # north onto the save point (-7.7, 0.0, 1.1)
+17550-17630/40*4 A          # Save Menu, Save, the slot list (~17,720)
+17760-17763     A           #   slot 1: "Overwrite data in Slot 1?"
+17830-17833     LEFT        #   Yes
+17870-17873     A           #   "Save complete." (slot 1: Traverse Town: First District, "Go see Cid!")
+18100-18103     B           # back to the slots,
+18180-18183     B           #   the save menu
+18260-18263     B           #   and the field
 #
 # Screenshot checkpoints for tools/playtest.py (docs/port/playtest.md); the game ignores them.
 # shot 2350 The First District's save point (continued)
@@ -28,3 +105,22 @@
 # shot 4300 Shadows
 # shot 5100 Shadows: the last two
 # shot 5800 The first group's end
+# shot 6150 Room 1: the bug Large Body
+# shot 8000 Room 1: the Large Body fight
+# shot 9800 Room 1 cleared: ENEMIES 1/3
+# shot 10500 Room 2: Soldiers and a Large Body
+# shot 11300 Room 2: the walk west
+# shot 11700 Room 3
+# shot 12000 Room 3: Shadows at the north door
+# shot 13300 Room 3: the ladder
+# shot 13600 Room 3: the bug baddies on the y 5 level
+# shot 13900 Terminal open!
+# shot 14650 Room 2: the ledge grab
+# shot 15100 Room 1: back to the terminal
+# shot 15800 Exit this floor?
+# shot 16350 Rewards
+# shot 17150 The First District: Good, everybody's back
+# shot 17400 Go see Cid!
+# shot 17800 Overwrite data in Slot 1?
+# shot 17950 Save complete
+# shot 18500 Back in the field
