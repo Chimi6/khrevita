@@ -93,6 +93,7 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_dma.c
   port/runtime/khr_dsprot.c
   port/runtime/khr_fileid.c
+  port/runtime/khr_trace.c
   port/runtime/khr_hw.c
   port/runtime/khr_irq.c
   port/runtime/khr_overlay.c
