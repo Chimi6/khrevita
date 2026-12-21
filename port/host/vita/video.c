@@ -14,12 +14,26 @@
 #include "khr_runtime.h"
 #include "../../render/khr_render3d.h"
 
+/* vitaGL's pools (docs/port/vita.md, Memory) */
+#define KHR_VGL_RAM (32 * 1024 * 1024)
+#define KHR_VGL_CDRAM (64 * 1024 * 1024)
+#define KHR_VGL_PHYCONT (8 * 1024 * 1024)
+
 int khr_host_video_init(void)
 {
-    /* leave 16 MiB of user memory to the system (newlib's heap is already reserved) */
-    /* the return value says whether the resolution fell back, not whether it worked */
-    vglInitExtended(0x100000, 960, 544, 16 * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE);
+    /* An explicit budget, not "all but a threshold" (vglInitExtended took every byte of CDRAM and
+     * phycont and all user memory but 16 MiB): the game draws a 256x192 picture per screen, a few
+     * textures and one FBO. vitaGL falls back to newlib's heap when a pool runs out (extra mem).
+     * The return value says whether the resolution fell back, not whether it worked. */
+    vglInitWithCustomSizes(0x100000, 960, 544, KHR_VGL_RAM, KHR_VGL_CDRAM, KHR_VGL_PHYCONT, 0,
+                           SCE_GXM_MULTISAMPLE_NONE);
     vglWaitVblankStart(GL_FALSE);
+    /* End vitaGL's boot splash now: it runs on its own thread (priority 64, all cores) until the
+     * first scene begins, and an exit while it runs faults in it (a crash dump and an error dialog
+     * that blocks the next launch). The first glClear waits for its fade-out (about 1 s). */
+    glClearColor(0.f, 0.f, 0.f, 1.f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    vglSwapBuffers(GL_FALSE);
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
     fprintf(stderr, "khrevita: vitaGL up: %s / %s\n", (const char *)glGetString(GL_RENDERER),
             (const char *)glGetString(GL_VERSION));

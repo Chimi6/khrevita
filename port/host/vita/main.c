@@ -23,7 +23,7 @@
 
 /* newlib's heap (the game's contexts' stacks, the runtime's buffers); the game's own arenas are
  * static. vitaGL takes its pools from the rest of user memory (extended: ATTRIBUTE2=12). */
-unsigned int _newlib_heap_size_user = 160 * 1024 * 1024;
+unsigned int _newlib_heap_size_user = 96 * 1024 * 1024;
 /* Everything runs on one thread of our own, whose stack the game's contexts' stacks are carved
  * from (host/arm/context_arm.c: the Vita's system calls fault when sp is outside the calling
  * thread's stack); main only starts it and waits. The pool is the part of that stack below the
