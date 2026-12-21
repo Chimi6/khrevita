@@ -2,6 +2,28 @@
 
 Shortcuts taken and things left open, newest first.
 
+- The Third District and the new backdoor (branch traverse6, decomp us-abi 8e842b87d, `docs/port/boot_log.md` stop 95):
+  - Decomp fixes to send to the fork and upstream:
+    - Bogus relocations in ov034's stage table (`data_ov034_020bf970`, StageEntry 0x28 bytes, typed as a 2-byte string
+      ","): `Data_ov034_020bf972` and `Data_ov034_020bfc80` name byte data (03 03 0a 02, 04 04 0a 02, 03 03 08 02, 05 06 08
+      02) as `data_ov001_020a0303`, `data_ov001_020a0404`, `data_ov015_02080303`, `data_ov015_02080605`; `relocs.txt` has the
+      same false entries (0x020bfb6c, 0x020bfcfc, 0x020bfedc, 0x020c001c, 0x020c010c, ...), so `datarelocs` cannot catch
+      them. The data units should hold the words, and the table should be one StageEntry array.
+    - `FillRandomEmptySlots_020b6188`: `1 << -1` when the fill outruns the free kinds; the DS gives 0. A guard keeps the
+      C defined.
+    - `WritePackedBits_0202d560`: `value >> bitCount` with bitCount 32 or more (fields wider than a word); the DS shifts
+      by the low byte and gives 0 from 32 on.
+    - `PXI_Init_020b72dc` (ov024) is no PXI routine: it hands the results params to `RerollBoardSlots_020b5f0c` (through
+      the name `PXI_InitFifo`).
+  - Port debt:
+    - Variable shifts by 32 or more (or negative) differ between ARM and x86 and are undefined in C. Only the paths the play
+      tests reach were checked (a `-fsanitize=shift-exponent -fsanitize-trap=shift-exponent` build of the chain to
+      `traverse7.txt`); other code may still do it. Worth a run of that build after each new script.
+    - The data-unit scan for bogus pointers by address pattern (unaligned targets) found nothing else; aligned false
+      relocations (a byte quadruple that happens to be 4-aligned) would not show that way.
+    - `traverse6.txt` wins the second wave by circling; like the other fight scripts it holds only while the fight goes as
+      it did when written. A Red Nocturne wave is lost by any pattern that stands still.
+
 - Traverse Town (branch traverse, decomp us-abi 8e842b87d, `docs/port/boot_log.md` stop 94):
   - Decomp fixes to send to the fork and upstream:
     - `MTX_Copy43To33_01ff913c` (ITCM, original assembly) is NitroSDK's `MTX_Transpose43To33`: it stores

@@ -169,13 +169,22 @@ then ask the user what to start.
   GL 3D fix: non-planar polygons of four or more vertices are drawn in two-row bands interpolated along their edges, as the
   DS and the software reference do (a triangle fan shifted the system sectors' wall textures by up to 20 texels; far pixels
   in `traverse5` 10,300 -> 3,373). 197 play-test shots, the same in two layouts.
-- Next: the Third District fight's second wave (a Large Body and four groups of four) kills Sora, who is LV 2 (64 HP): get
-  him stronger first (buy Strength +1 / HP +2 in a sector's rewards and install them in the Stat Matrix, or more EXP), or a
-  better pattern (guard, dodge); then Louie and the rest of Traverse Town. Send the decomp fixes in `docs/tech_debt.md` to
-  the fork (the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name among them). The Avatar Sector (100 floors)
-  has not come up in play; the decomp's "avatar" names are the tag mode's profile card avatars. Also: touch input (not
-  needed yet), GPU composition of 2D over a scaled 3D, 60 fps interpolation, real sound, overlay `.sinit`, the Vita's
-  struct alignment.
+- The Third District, the stranger and the new backdoor (branch `traverse6`, `docs/port/boot_log.md` stop 95): Sora's damage
+  matches the game's formula (difficulty index 1, defence 31; not a port bug). `traverse6.txt` now wins the second wave (the
+  Large Body and Red Nocturnes) by circling while attacking, follows the stranger to the Second District and the First District
+  ("Find the backdoor!") and saves there (~15,340); `tools/input/traverse7.txt` (from it): the strange portal at the plaza's
+  north end and its system sector's first room (no save yet). Fixes: the ov024 board's random fill shifts as ARM does
+  (`1 << -1`, a crash in the LZ decoder), the packed-bits writer's wide shifts, the ov034 stage table's bogus relocations
+  (bonus bytes named as ov001/ov015 addresses: tile counts from pointer bytes, layout-dependent), and the link sizes a ROM-filled
+  data stub past a bogus DS symbol inside a pointer word (ov001's controller state table). A shift-trapping build
+  (`-fsanitize=shift-exponent -fsanitize-trap=shift-exponent`) runs the chain clean. 217 play-test shots, the same in two layouts.
+- Next: the backdoor sector of `traverse7.txt` (group 1 on the first room's y 3 level, the bug baddies, the other rooms of the
+  board; save after it), then Louie and the rest of Traverse Town. Send the decomp fixes in `docs/tech_debt.md` to the fork
+  (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name
+  among them). The Avatar Sector (100 floors): `SetupStageParams_020bdf10` handles stage 0x1a by level (every tenth from the
+  stage table, the rest random layouts from session data), likely it; its boards use the ov024 fill fixed here; not reached
+  yet. Also: touch input (not needed yet), GPU composition of 2D over a scaled 3D, 60 fps interpolation, real sound, overlay
+  `.sinit`, the Vita's struct alignment.
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from

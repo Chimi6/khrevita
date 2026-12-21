@@ -3,6 +3,61 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-21: the Third District's second wave, the stranger and the new backdoor's board (branch traverse6, decomp us-abi 8e842b87d)
+
+Run: the chain to `traverse5.txt`, then with a copy of its save `KHR_INPUT=@tools/input/traverse6.txt` (now saves in the
+First District, ~15,340), then with a copy of that save `KHR_INPUT=@tools/input/traverse7.txt`.
+
+**Damage is not a port bug.** A trace of `ComputeDamageAmount_020a766c` (the player's side) in the second wave: difficulty
+index 1 (`GetSessionStateFlags2Bit`, session +0x2878; table `data_ov021_020b4de4`: offset 0x280, scales 0x100/0x280,
+element 0x1000), Sora's defence 31; a Red Nocturne's hit (34.6) costs 5 HP, the Large Body's (56.6) 11, the Soldiers'
+(34.0-42.5) 5-7, by `(offset + scale * (amount / defence - 1)) * amount` worked by hand; burn ticks of 1. 64 HP is about
+thirteen hits, as on the DS. No difficulty choice is offered at New Game; the stats are 31 each at LV 2.
+
+**The second wave** (trigger `enemy2`: group 2, the Large Body, and groups 3-6 at y 2, Red Nocturnes, one at a time with
+four lives each) is won by circling (LEFT then UP for 60 frames each) while attacking: Sora takes four hits and the last
+Red Nocturne falls at ~12,900. Attacking in place, jumps (B then A), Quick Blitz, rolls, guard and R lock-on all lose (the
+Red Nocturnes fly out of reach of a standing combo). Found with a small harness that runs a pattern from frame 9,900 and
+reads Sora's HP and the spawn groups from the traces (3 s a try). Then the stranger ("Follow the stranger!"), gate07
+(19.9, 1.5, -1.7) to the Second District ("There he is!", "Hey! I'm talkin' to you!"), the First District ("Find the
+backdoor!") and a save at its save point (~15,340). A strange portal now stands at the plaza's north end (0.9, 0.9, 35.4).
+
+**Stop 95: crash in the LZ decoder entering that portal.** `BuildBoardLayout_020b5828` (ov024, the system sector's board of
+rooms) opened entry 150 of the board's archive, which is no LZ file (a size of 5.5 MB, a NULL buffer): tile 3 had kind 31.
+`FillRandomEmptySlots_020b6188` asks `PickRandomSetBit` for more tiles than free kinds, gets -1 and does `mask ^= 1 << -1`:
+ARM's LSL by a register shifts by the low byte (255: 0, the slot stays empty), x86 by the low five bits (1 << 31), so the
+next pick was kind 31. Patched to the ARM result. A build with `-fsanitize=shift-exponent -fsanitize-trap=shift-exponent`
+(no libubsan in the container: a trap, SIGILL, at the first bad shift) found that one and `WritePackedBits_0202d560`
+(`value >> bitCount` with 32 or more: harmless for the zero written today, patched too); the whole chain to `traverse7.txt`
+runs clean under it now.
+
+**Why the board asked for 22 tiles: bogus relocations in the stage table.** Build A (`-falign-functions=32`) then hung on a
+black screen in the same sector: `RerollBoardSlots_020b5f0c` takes its tile count from the stage's `bonusA`/`bonusB`
+(`SetupStageParams_020bdf10` copies them from the StageEntry table at `data_ov034_020bf970`, 0x28 bytes an entry), and
+those bytes (04 04 0a 02 and the like) look like ov001/ov015 addresses, so the decomp's data units
+(`Data_ov034_020bf972`, `Data_ov034_020bfc80`) name them as `data_ov001_020a0404` etc.: natively host addresses, so the
+count was pointer bytes (22 here, -86 in build A). The DS relocation list (`relocs.txt`) has the same false entries, so
+`tools.gen datarelocs` did not see them. Patched to the literal words, as `Data_ov034_020be960`/`020c054c` already were.
+Stage 6 now has a smaller board (four rooms on the map) and "ENEMIES 0/3" (it was "0/10" with the bogus counts).
+
+**And a link fix that the patch needed.** With nothing naming `data_ov001_020a0303` any more, the ROM-filled stub for ov001's
+controller state table (`data_ov001_020a02f8`, five function pointers) was sized up to that bogus symbol (11 bytes), so states
+3 and 4 called NULL (`UpdateActorController_020980fc`, `islands.txt` at ~51,600). `tools.gen link` now sizes a data stub past
+a DS symbol that falls inside one of its pointer words (new test); only that table changed.
+
+Furthest point (`traverse7.txt`): the portal (Examine, "Enter this strange portal to investigate?", Yes), the sector (stage
+6, "Defeat all the bug baddies in the room!", ENEMIES 0/3) and the first room's Shadows (group 0, ~4,000-5,700). Not yet: the
+y 3 level's group 1 (6, 3, 3), the bug baddies and the three other rooms.
+
+**The Avatar Sector.** `SetupStageParams_020bdf10` treats stage 0x1a apart: its level and floor count come from the session
+(`data_0206085c`: level, floorCount, layoutIndex, variant, hasBonus, seed); every tenth level takes its entry from the stage
+table, the others a random layout (`data_ov034_020be9d8[layoutIndex]`) and entry `0x14 + variant`. That fits a 100-floor
+sector (the floors' boards come from the same ov024 random fill fixed here). `CommitResultsRewards_020bd0a0` sets session
+bit 0x380c when world 0x15 is cleared at rank 0xd. Not reached in play yet.
+
+Two layouts (`build/linux`, `build/linux-a`) give the same pictures at all 217 play-test shots and the same saves; the 197
+older shots are unchanged.
+
 ## 2026-12-21: the backdoor sector's floor 3, the Third District and the GL quad interpolation (branch traverse5, decomp us-abi 8e842b87d)
 
 Run: the chain to `traverse4.txt`, then with a copy of its save `KHR_INPUT=@tools/input/traverse5.txt` (now saves in the
