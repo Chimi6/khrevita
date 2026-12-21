@@ -3,8 +3,11 @@
 # popping up there (trigger pop_blo1, "Aah! Are you kidding!?"), round the walkway's east railing (a wall) by the
 # plaza to gate03 (13.9, 1.3, 25.3), open now: the Third District (~5,100), its plaza, trigger go_ev600 (a box at
 # (2, 0, -7)): "Louie! Are you there?", "Defeat the Heartless!": the first wave (spawn groups 0 and 1, Soldiers,
-# four lives each, ~6,300-9,900), won by attacking in place. Not finished: the second wave (enemy2: a Large Body and
-# four groups of four) beats Sora (LV 2, 64 HP) at ~11,300-11,700 with any pattern tried; no save. Run with KHR_SAVE
+# four lives each, ~6,300-9,900), won by attacking in place; the second wave (trigger enemy2: a Large Body, group 2,
+# and four groups of Red Nocturnes, one at a time with four lives each, ~9,900-12,900), won by circling while
+# attacking (the Red Nocturnes fly at y 2: attacking in place, jumps or Quick Blitz lose); the stranger ("Follow the
+# stranger!", ~13,800), gate07 (19.9, 1.5, -1.7) to the Second District ("There he is!"), the stranger again and the
+# First District ("Find the backdoor!", ~14,880); a save at its save point in slot 1 (~15,340). Run with KHR_SAVE
 # naming a copy of the save. Positions are KHR_TRACE_PLAYER's (x, y, z). Format: docs/port/input_scripts.md.
 1700-1705       A           # title screen: CONTINUE
 2000-2003       A           # slot 1 ("Traverse Town: First District")
@@ -39,6 +42,22 @@
 5780-5880       LEFT        # west: trigger go_ev600 at x ~6.7 (~5,844)
 5900-6280/40    A           # "Louie! Are you there? Loooouie!", "Defeat the Heartless!"
 6330-9900/12*4  A           # the first wave (spawn groups 0 and 1 at (2, 0, -4), Soldiers): attacking in place (~9,900)
+9900-13100/12*4 A           # the second wave (groups 2-6 at (0-4, 0-2, -5..-9): the Large Body, Red Nocturnes):
+9900-13100/120*60 LEFT      #   circling, LEFT then UP for 60 frames each, while attacking; Sora takes four hits;
+9960-13100/120*60 UP        #   the last Red Nocturne falls at ~12,900 (trigger court1)
+13200-13760/40  A           # the stranger ("Huh? Hey!", "......"): "Follow the stranger!" (control ~13,700 at (1.7, 0.0, -8.0))
+13800-13860     RIGHT       # (UP walks +x) south (+z) to (3.2, 0.0, -2.3)
+13870-14060     UP          # east into gate07 (19.9, 1.5, -1.7): the Second District (~14,100)
+14200-14700/40  A           # "There he is!", the stranger, "Hey! I'm talkin' to you!": the First District (~14,880 at
+#                           #   (0.6, 0.0, 8.5), "Find the backdoor!"; a strange portal at (0.9, 0.9, 35.4)); UP walks +z
+14900-14986     RIGHT       # west (-x) to x -7.7
+14996-15076     DOWN        # north (-z) onto the save point (-8.0, 0.1, 0.5)
+15150-15230/40  A           # Save Menu, Save, slot 1: "Overwrite data in Slot 1?"
+15300-15303     LEFT        #   Yes
+15340-15343     A           #   "Save complete." (slot 1: Traverse Town: First District, "Find the backdoor!")
+15600-15603     B           # back to the slots,
+15680-15683     B           #   the save menu
+15760-15763     B           #   and the field (~15,840)
 #
 # Screenshot checkpoints for tools/playtest.py (docs/port/playtest.md); the game ignores them.
 # shot 2400 The First District's save point (continued)
@@ -53,3 +72,15 @@
 # shot 6500 Defeat the Heartless!
 # shot 8000 Soldiers
 # shot 9850 The first wave's end
+# shot 10250 The second wave: the Large Body
+# shot 10800 The second wave: Red Nocturnes
+# shot 12000 The second wave: circling
+# shot 13300 The stranger
+# shot 13800 Follow the stranger!
+# shot 14040 gate07
+# shot 14300 The Second District: the stranger
+# shot 14600 Hey! I'm talkin' to you!
+# shot 15000 The First District: Find the backdoor!
+# shot 15100 The First District's save point
+# shot 15400 Save complete
+# shot 15900 Back in the field
