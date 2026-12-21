@@ -70,9 +70,11 @@ void khr_trace_player(void)
     {
         /* KHR_PROBE_FLOOR=<frame>: at that frame, the floor height under a grid of points round
          * the player (QueryStageFloor_020983a0: a ray 14 units down from y + 13), as
-         *     FLR <x> <z> <floor y>     (y -1 where the ray finds nothing)
+         *     FLR <x> <z> <floor y> <frame>     (y -1 where the ray finds nothing)
          * for working out a room's levels when writing a walk. KHR_PROBE_BOX=x0,x1,z0,z1 sets the
-         * grid in world units instead. */
+         * grid in world units instead; KHR_PROBE_Y=<y> starts every ray at that height (y + 13 by
+         * default), to see a level more than 14 units below the player; KHR_PROBE_REPEAT=1 probes at every
+         * traced frame from that one on (blox that come and go: ghost blox). */
         static long probe = -2;
         if (probe == -2) {
             const char *env = getenv("KHR_PROBE_FLOOR");
@@ -83,14 +85,17 @@ void khr_trace_player(void)
             int px = pos[0] >> 12, pz = pos[2] >> 12, x, z;
             int x0 = px - 16, x1 = px + 20, z0 = pz - 70, z1 = pz + 10;
             const char *box = getenv("KHR_PROBE_BOX");
-            probe = -1;
+            const char *top = getenv("KHR_PROBE_Y");
+            int y0 = top ? atoi(top) << 12 : pos[1] + (13 << 12);
+            if (!getenv("KHR_PROBE_REPEAT"))
+                probe = -1;
             if (box)
                 sscanf(box, "%d,%d,%d,%d", &x0, &x1, &z0, &z1);
             for (z = z0; z <= z1; z++)
                 for (x = x0; x <= x1; x++) {
-                    int p[3] = {x << 12, pos[1] + (13 << 12), z << 12}, f[3] = {0, 0, 0};
+                    int p[3] = {x << 12, y0, z << 12}, f[3] = {0, 0, 0};
                     int ok = QueryStageFloor_020983a0(p, f);
-                    fprintf(stderr, "FLR %d %d %.1f\n", x, z, ok ? f[1] / 4096.0 : -1.0);
+                    fprintf(stderr, "FLR %d %d %.1f %lu\n", x, z, ok ? f[1] / 4096.0 : -1.0, khr_frame_number());
                 }
         }
     }

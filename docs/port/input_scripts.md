@@ -120,11 +120,14 @@ for the stage's enemy spawn groups: a group spawns when Sora comes within its ra
 (state 7: done). That is how the system sector's last Shadows were found (a group up on the third level).
 
 `KHR_PROBE_FLOOR=<frame>` (with `KHR_TRACE_PLAYER`) prints once, at the first traced frame from that one,
-`FLR <x> <z> <y>` for a grid round the player (x -16..+20, z -70..+10, whole units): the floor height the game's
+`FLR <x> <z> <y> <frame>` for a grid round the player (x -16..+20, z -70..+10, whole units): the floor height the game's
 `QueryStageFloor_020983a0` finds under each point (a ray 14 units down from the player's y + 13; -1 for none).
 A text map of it shows a room's levels, ledges and stacked blox: that is how the Alleyway's raised walkway
 and the ledge of trigger `ev_vo3` were found. `KHR_PROBE_BOX=x0,x1,z0,z1` sets the grid in world units instead
-(a whole room: `-30,30,-30,30`).
+(a whole room: `-30,30,-30,30`). `KHR_PROBE_Y=<y>` starts every ray at that height instead of the player's y + 13 (a level
+more than 14 units below the player: the First District's ground seen from its upper terrace, a system sector's top
+floor seen from the bottom). `KHR_PROBE_REPEAT=1` probes again at every traced frame (`KHR_TRACE_PLAYER=N`); the
+line's last field is the frame. That is how the ghost blox's timing was read (each shows for 180 of 360 frames).
 
 ## Doors: the `MSH` and `FCE` lines of `KHR_TRACE_ACTORS`
 
