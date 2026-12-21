@@ -122,7 +122,23 @@ for the stage's enemy spawn groups: a group spawns when Sora comes within its ra
 `FLR <x> <z> <y>` for a grid round the player (x -16..+20, z -70..+10, whole units): the floor height the game's
 `QueryStageFloor_020983a0` finds under each point (a ray 14 units down from the player's y + 13; -1 for none).
 A text map of it shows a room's levels, ledges and stacked blox: that is how the Alleyway's raised walkway
-and the ledge of trigger `ev_vo3` were found.
+and the ledge of trigger `ev_vo3` were found. `KHR_PROBE_BOX=x0,x1,z0,z1` sets the grid in world units instead
+(a whole room: `-30,30,-30,30`).
+
+## Doors: the `MSH` and `FCE` lines of `KHR_TRACE_ACTORS`
+
+A room's exits are not script triggers: they are faces of the stage collision mesh. Each face links (+0x80) to up
+to four of the mesh's named entries (`GetWorldMeshNamedEntry_0203625c`); an entry whose kind list holds 1 makes
+the face a door, and pushing against it for a moment (`UpdateTriggerWallContact_0206ce78`) starts the room change
+(ov028's `func_ov028_020bab00`). Door entries are named `gateNN` and opened or closed by `SyncDoorMeshState_020671e0`
+(kind 1 or 0); an open one points (+0x10) at a record: 0, the door taken in the next room, this door, the next room.
+`KHR_TRACE_ACTORS` prints, whenever the entries change,
+
+    MSH <index> name <12 bytes> kinds <4 bytes> [door <record>]
+    FCE <entry ids> centre <x> <y> <z> normal <x> <z>
+
+the second for every face that links to an entry (the first id is the door check; the others push back). That is
+how the Alleyway's one door was found (`gate06`, a face at (-4.0, 2.0, 19.7) facing -x, to the Second District).
 
 ## Event triggers: `KHR_TRACE_TRIGGERS` (debugging)
 
