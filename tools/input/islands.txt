@@ -1,7 +1,9 @@
 # Destiny Islands from the save that awakening.txt writes (slot 1, at the Station of Awakening's
 # save point): continue_awakening.txt, then Selphie's blocks, Wakka's special block, the HP +2 chip,
-# "Track down Tidus!" and the walk to the Secret Place. Run with KHR_SAVE naming a copy of that save.
-# World positions in the comments are KHR_TRACE_PLAYER's (x, z). Format: docs/port/input_scripts.md.
+# "Track down Tidus!", the stranger at the seaside shack's invisible door, the system sector behind
+# it (two floors, the rewards screen), the bridge it brings back and Tidus on the paopu islet: his
+# battle and "Track down the stranger!" (~40,200). Run with KHR_SAVE naming a copy of that save.
+# World positions in the comments are KHR_TRACE_PLAYER's (x, y, z). Format: docs/port/input_scripts.md.
 1700-1705       A           # title screen: CONTINUE (preselected when a save exists)
 2000-2003       A           # slot 1 ("Station of Awakening", LV 2): "Load the data in Slot 1?"
 2100-2103       LEFT        #   Yes
@@ -38,10 +40,57 @@
 13840-13843     B           #   the main menu
 13940-13943     B           #   and the field: "Report back to Wakka!"
 14040-14840/40  A           # Wakka: "Track down Tidus!" (~14,950)
-15100-15123     LEFT        # from (-0.8, 1.0) to (-0.8, 2.6)
-15124-15318     UP          # west to (-20, 2.7)
-15319-15558     RIGHT       # north up the cliff path, over the pier, to (-20, -12.5)
-15559-15653     UP
-15654-15773     RIGHT       # east along the ridge to (-7, -13)
-15774-15931     UP+RIGHT    # north-east to the path's end (1.7, -25)
-15932-16033     UP          # into the Secret Place (~16,020): Sora walks in
+15100-15330     DOWN        # east along the beach from (-0.8, 1.0) to (9.2, 1.0)
+15340-15400     RIGHT       # north to the cliff corner (9.1, -0.9)
+15410-15560     UP+RIGHT    # north-west along the wall, onto the ledge (1.0, 1.6, -7.5)
+15570-15655     DOWN        # east up the plank ramp (the camera turns round at ~15,650)
+15660-15690     UP          # on east to (7.3, 4.3, -7.5): the shack's deck
+15700-15800     RIGHT       # south along the deck into trigger e9 (x 6.5-13.5, y 4-8, z -4..-3) (~15,750):
+15840-17400/40  A           #   the stranger at the shack, "Invisible door? Is that another glitch?";
+#                           #   the "out_bca" event and the bug blox tutorial; control at (12.1, 4.7, -0.8)
+17450-17519     UP          # east along the deck to (17.9, 4.7, -0.3), the shack's wall: Examine
+17530-17545     LEFT        # face the wall (the invisible door)
+17560-18200/40  A           # a portal opens; "Enter this strange portal to investigate?" (No the first time)
+18260-18263     UP          #   Yes
+18300-18303     A
+18400-20600/40  A           # the system sector (gap fill: InitResultsScene), floor 1: "Defeat all the bug
+#                           #   baddies in the room!", three Shadows, LV 2; "Link established!" (~20,300)
+20700-20760     RIGHT       # to (-0.8, 0, -3.4)
+20770-20890     DOWN        # to the platform's edge, a ledge grab (-0.8, 1.7, -11.5)
+20920-20940     UP          # climb up (-0.8, 3.0, -12.7)
+20980-21003     RIGHT
+21004-21030     DOWN        # to the terminal (1.5, 3.0, -10.5): Examine
+21060-21063     A
+21140-21143     UP          # "Exit this floor?" Yes
+21170-21173     A
+21300-25500/40  A           # floor 2: 15 Shadows in four spawn groups (each spawns within 8 units of
+#                           #   its point: KHR_TRACE_ACTORS' SPW lines)
+25600-25900     RIGHT
+25920-26800/40  A
+26900-27100     DOWN
+27120-27500/12*4 A
+27510-27650     UP+RIGHT    # up to the y 4 level, the group at (-5, 4, -5)
+27660-29400/12*4 A
+29420-29800     UP+RIGHT    # to (0.6, 2.0, 2.4)
+29810-29880     DOWN
+29890-29990     RIGHT       # up to y 4 at (-7.3, 4.0, -2.8)
+30000-30150     UP          # up to y 6 and on to (-8, 6, 9): the last group spawns
+30160-31400/12*4 A          # cleared; the terminal appears at (-4.5, 6.0, 4.5)
+31560-31563     A           # the terminals tutorial
+31600-31635     LEFT
+31640-31652     DOWN        # to the terminal: Examine
+31680-31683     A
+31770-31773     UP          # "Exit this floor?" Yes
+31800-31803     A
+31900-32300/40  A           # the REWARDS screen (627 SP)
+32400-32403     B
+32500-32560/15*4 DOWN       # "Redeem for 63 EXP" (cash in the SP and leave the sector)
+32600-32603     A
+32680-32683     LEFT        #   Redeem
+32720-32723     A
+32800-33680/40  A           # back on the island: "Debugging a system sector fixes a glitch...": the bridge
+#                           #   from the shack's deck to the paopu islet; control at (16.0, 4.7, 4.0)
+33750-34100     UP          # south over the bridge
+34150-40160/40  A           # into trigger e5 on the islet (z 25-27, ~35,370): Tidus, "All right, you're
+#                           #   on!", the battle ("Defeat Tidus!", the item commands tutorial), won at
+#                           #   ~38,540; the waterfall (e8b); "Track down the stranger!" (~40,200)
