@@ -45,9 +45,13 @@ def test_two_hunks_track_line_shift():
     assert out[1:3] == ["line2a", "line2b"] and out[8] == "line8x"
 
 
-def test_target_must_be_under_src():
+def test_target_must_be_under_src_or_eu():
     with pytest.raises(patches.PatchError):
         patches.parse(PATCH.replace("src/arm9/x.c", "../etc/x.c"))
+    with pytest.raises(patches.PatchError):
+        patches.parse(PATCH.replace("src/arm9/x.c", "tools/x.c"))
+    # an EU gap fill source (port/gapfill.json) can be patched too
+    assert patches.parse(PATCH.replace("src/arm9/x.c", "eu/src/x.c")).source == "eu/src/x.c"
 
 
 def test_apply_file_writes_copy_and_leaves_source(tmp_path):

@@ -2,7 +2,8 @@
 
 A patch lives in `port/patches/<module>/<Name>.patch`. Its first lines, before the
 `---` header, are comments (`#`) saying why it exists. The `+++ b/<path>` header
-names the decomp source it applies to (`src/...`). Hunks must apply exactly, with
+names the decomp source it applies to (`src/...`, or an EU gap fill source under `eu/`,
+`port/gapfill.json`). Hunks must apply exactly, with
 no fuzz and no offset search beyond the lines the hunk names: a decomp change that
 moves the code makes the build fail loudly instead of patching the wrong place.
 The submodule is never modified; the patched copy goes to the build directory.
@@ -52,8 +53,8 @@ def parse(text: str, name: str = "<patch>") -> Patch:
     if target.startswith("b/"):
         target = target[2:]
     path = PurePosixPath(target)
-    if path.is_absolute() or ".." in path.parts or path.parts[:1] != ("src",):
-        raise PatchError(f"{name}: target outside src/: {target}")
+    if path.is_absolute() or ".." in path.parts or path.parts[:1] not in (("src",), ("eu",)):
+        raise PatchError(f"{name}: target outside src/ and eu/: {target}")
     hunks: list[Hunk] = []
     i += 2
     while i < len(lines):
