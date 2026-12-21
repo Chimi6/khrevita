@@ -96,9 +96,11 @@ static const char *fragment_source =
     "        c = at5 < 0.5 ? v : at5 > 30.5 ? t : floor((t * at5 + v * (63.0 - at5)) / 64.0);\n"
     "        a6 = av6;\n"
     "    } else if (u_mode > 1.5 && u_mode < 2.5) {\n"
+    /* toon: the texel times the table colour; highlight: the texel times the vertex colour, plus
+     * the table colour (as DeSmuME; the Stat Matrix's CPU went black under a dark table colour) */
     "        vec3 s = floor(texture2D(u_toon, vec2((floor(v.r / 2.0) + 0.5) / 32.0, 0.5)).rgb * 63.0 + 0.5);\n"
-    "        c = floor(((t + 1.0) * (s + 1.0) - 1.0) / 64.0);\n"
-    "        if (u_highlight > 0.5) c = min(c + s, vec3(63.0));\n"
+    "        if (u_highlight > 0.5) c = min(floor(((t + 1.0) * (v + 1.0) - 1.0) / 64.0) + s, vec3(63.0));\n"
+    "        else c = floor(((t + 1.0) * (s + 1.0) - 1.0) / 64.0);\n"
     "        a6 = floor(((at6 + 1.0) * (av6 + 1.0) - 1.0) / 64.0);\n"
     "    } else {\n"
     "        c = floor(((t + 1.0) * (v + 1.0) - 1.0) / 64.0);\n"

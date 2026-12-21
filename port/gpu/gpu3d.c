@@ -1,6 +1,7 @@
 /* Adapted from khdays-port port/gpu/gpu3d.c, commit 2037f79a171524eafcf40a1d641b16da14667a64,
  * MIT, Copyright (c) 2026 Yokimitsuro and contributors. Changes: khdays_/KHDAYS_ names renamed
- * khr_/KHR_; the selection-marker and mod-model cases left out (no such polygons here). */
+ * khr_/KHR_; the selection-marker and mod-model cases left out (no such polygons here);
+ * highlight shading modulates by the vertex colour, not the toon colour. */
 /* The DS's 3D rendering engine in software (gpu3d.h): the reference the
  * port's GPU renderer is checked against.
  *
@@ -228,13 +229,17 @@ static void plot(const Polygon *p, int x, int y, const Attrs *at, int edge, uint
         } else if (mode == 2) { /* toon / highlight: the red component indexes the table */
             const uint16_t toon = io16(0x380 + 2 * (rv >> 1));
             const int rs = expand5(toon & 31), gs = expand5((toon >> 5) & 31), bs = expand5((toon >> 10) & 31);
-            r = ((rt + 1) * (rs + 1) - 1) / 64;
-            gg = ((gt + 1) * (gs + 1) - 1) / 64;
-            b = ((bt + 1) * (bs + 1) - 1) / 64;
-            if (disp3dcnt & 2) {
-                r = r + rs > 63 ? 63 : r + rs;
-                gg = gg + gs > 63 ? 63 : gg + gs;
-                b = b + bs > 63 ? 63 : b + bs;
+            if (disp3dcnt & 2) { /* highlight: texel times vertex colour, plus the table colour */
+                r = ((rt + 1) * (rv + 1) - 1) / 64 + rs;
+                gg = ((gt + 1) * (gv + 1) - 1) / 64 + gs;
+                b = ((bt + 1) * (bv + 1) - 1) / 64 + bs;
+                r = r > 63 ? 63 : r;
+                gg = gg > 63 ? 63 : gg;
+                b = b > 63 ? 63 : b;
+            } else { /* toon: texel times the table colour */
+                r = ((rt + 1) * (rs + 1) - 1) / 64;
+                gg = ((gt + 1) * (gs + 1) - 1) / 64;
+                b = ((bt + 1) * (bs + 1) - 1) / 64;
             }
             a = ((at6 + 1) * (av6 + 1) - 1) / 64;
         } else { /* modulation (and shadow) */
