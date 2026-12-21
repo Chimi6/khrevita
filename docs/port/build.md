@@ -40,7 +40,7 @@ the khrevita container is one image plus its package layer.
 
 ## Native compile flags
 
-    -m32 -malign-double -fsigned-char -fno-strict-aliasing -fwrapv -std=gnu99 -O2 -g
+    -m32 -fsigned-char -fno-strict-aliasing -fwrapv -std=gnu99 -O2 -g
 
 These match the DS's 32-bit ARM layout and char/overflow behaviour that the decomp assumes.
 

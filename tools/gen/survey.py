@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .units import UnitList
 
-FLAGS = ["-m32", "-malign-double", "-fsigned-char", "-fno-strict-aliasing", "-fwrapv",
+FLAGS = ["-m32", "-fsigned-char", "-fno-strict-aliasing", "-fwrapv",
          "-std=gnu99", "-O2", "-g"]
 CATEGORIES = ("ok", "missing-header", "codewarrior-syntax", "layout-check", "type-conflict",
               "other")

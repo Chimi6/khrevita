@@ -36,7 +36,7 @@ all with the older ones; run `python3 -m pytest tools/tests`).
 
 ## Flags
 
-Game units: `-m32 -malign-double -fsigned-char -fno-strict-aliasing -fwrapv -fcommon
+Game units: `-m32 -fsigned-char -fno-strict-aliasing -fwrapv -fcommon
 -fno-pie -std=gnu99 -O2 -g -w`. Additions to the design's list:
 - `-fcommon`: mwcc merges tentative definitions; GCC 10+ does not by default.
 - `-fno-pie` / `-no-pie`: fixed load address; absolute symbols stay absolute.
@@ -48,7 +48,7 @@ The 78 `type-conflict` units get `-Wno-error=int-conversion
 options (the C equivalent of `-fpermissive`); the list comes from
 `build/gen/compile_survey.json`, so the survey must exist before configuring.
 
-The host side builds with `-m32 -malign-double -O1 -g -Wall` and links with
+The host side builds with `-m32 -O1 -g -Wall` and links with
 `-rdynamic` so the crash handler can name the function at the PC.
 
 ## Patches for the 15 CodeWarrior-syntax units

@@ -7,7 +7,7 @@ hardware access, or about whether the code behaves the same.
 Decomp commit: `573efa6fd1f6ee10a2cf47d63593f8c7b9c24f06`. Compiler: GCC 16.2.1
 (Fedora 44 container). Command per unit, run from the decomp root:
 
-    gcc -m32 -malign-double -fsigned-char -fno-strict-aliasing -fwrapv -std=gnu99 -O2 -g \
+    gcc -m32 -fsigned-char -fno-strict-aliasing -fwrapv -std=gnu99 -O2 -g \
         -c -I<decomp>/include -o <obj> <source>
 
 (`.cpp` units get `-std=gnu++98` in place of `-std=gnu99`.) Regenerate with

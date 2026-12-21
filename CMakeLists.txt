@@ -37,8 +37,11 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 file(GLOB_RECURSE khr_patches CONFIGURE_DEPENDS ${KHR_ROOT}/port/patches/*.patch)
 include(${KHR_GEN}/game_units.cmake)
 
-# Flags from the design: DS (ARM EABI) layout and mwcc char/overflow/common rules.
-set(KHR_ARCH_FLAGS -m32 -malign-double)
+# DS layout and mwcc char/overflow/common rules. No -malign-double: mwcc lays
+# structs out by ATPCS, where 64-bit members (u64, double) are 4-aligned, which is
+# also the i386 System V rule (the decomp's offsets assume it: e.g. ov052/ov053's
+# actor has a u64 at 0x9ac; docs/port/build.md).
+set(KHR_ARCH_FLAGS -m32)
 set(KHR_GAME_FLAGS ${KHR_ARCH_FLAGS} -fsigned-char -fno-strict-aliasing -fwrapv -fcommon
     -fno-pie -O2 -g -w)
 set(CMAKE_C_STANDARD 99)
