@@ -331,9 +331,19 @@ static int setup(int scale)
 typedef struct Texture {
     uint32_t param, pltt, hash;
     GLuint name;
-    unsigned long checked, used; /* frames */
+    unsigned long checked, used, hashed; /* frames */
+    unsigned int writes, map; /* khr_vram_writes and map_serial when last hashed */
     int width, height;
 } Texture;
+
+/* A texture's bytes are hashed again only when a write path marked a granule it reads (khr_vram_written),
+ * the texture slots were mapped anew, or REHASH frames went by (the game's own stores into VRAM are not
+ * all seen). KHR_RENDER3D=check hashes every frame and reports changes that no write announced. */
+#define REHASH 64
+static unsigned int map_serial;
+static const uint8_t *map_pages[2][KHR_AREA_MAX_PAGES];
+static int hash_always = -1;
+static unsigned long unannounced;
 
 #define TEXTURES 512
 static Texture textures[TEXTURES];
@@ -360,6 +370,68 @@ static uint32_t hash_area(const KhrVramPages *vram, int area, uint32_t address, 
         length -= n;
     }
     return h;
+}
+
+/* The latest write number (khr_vram_grain_write) over `length` bytes of an area's pages from `address`. */
+static unsigned int area_writes(const KhrVramPages *vram, int area, uint32_t address, uint32_t length, uint32_t wrap)
+{
+    unsigned int latest = 0;
+    while (length > 0) {
+        const uint32_t a = address % wrap, in_page = KHR_VRAM_PAGE - a % KHR_VRAM_PAGE;
+        const uint32_t n = length < in_page ? length : in_page;
+        const uint8_t *page = vram->page[area][a / KHR_VRAM_PAGE];
+        if (page) {
+            const uintptr_t at = (uintptr_t)(page + a % KHR_VRAM_PAGE) - (uintptr_t)khr_hw_vram;
+            uintptr_t g;
+            if (at >= KHR_VRAM_SIZE)
+                return ~0u; /* not VRAM storage: always hashed */
+            for (g = at >> KHR_VRAM_GRAIN_SHIFT; g <= (at + n - 1) >> KHR_VRAM_GRAIN_SHIFT; g++)
+                if (khr_vram_grain_write[g] > latest)
+                    latest = khr_vram_grain_write[g];
+        }
+        address += n;
+        length -= n;
+    }
+    return latest;
+}
+
+/* The latest write to what texture `param`/`pltt` reads (the palette of a 4x4-compressed one whole). */
+static unsigned int texture_writes(const KhrVramPages *vram, uint32_t param, uint32_t pltt)
+{
+    static const uint8_t bits[8] = {0, 8, 2, 4, 8, 2, 8, 16};
+    static const uint16_t colors[8] = {0, 32, 4, 16, 256, 0, 8, 0};
+    const unsigned format = (param >> 26) & 7;
+    const uint32_t base = (param & 0xffff) * 8;
+    int width, height;
+    unsigned int w, x;
+    khr_tex_size(param, &width, &height);
+    w = area_writes(vram, KHR_AREA_TEX, base, (uint32_t)(width * height) * bits[format] / 8, 0x80000);
+    if (format == 5) {
+        const uint32_t slot1 = 0x20000 + ((base & 0x1ffff) / 2) + (base >= 0x40000 ? 0x10000 : 0);
+        x = area_writes(vram, KHR_AREA_TEX, slot1, (uint32_t)(width * height) / 16 * 2, 0x80000);
+        w = x > w ? x : w;
+        x = area_writes(vram, KHR_AREA_TEXPAL, 0, 0x18000, 0x18000);
+        w = x > w ? x : w;
+    } else if (colors[format]) {
+        x = area_writes(vram, KHR_AREA_TEXPAL, pltt * (format == 2 ? 8 : 16), colors[format] * 2u, 0x18000);
+        w = x > w ? x : w;
+    }
+    return w;
+}
+
+/* Whether the texture slots are mapped as at the last frame (else map_serial moves on). */
+static void check_map(const KhrVramPages *vram)
+{
+    int a, p;
+    for (a = 0; a < 2; a++)
+        for (p = 0; p < KHR_AREA_MAX_PAGES; p++)
+            if (map_pages[a][p] != vram->page[a ? KHR_AREA_TEXPAL : KHR_AREA_TEX][p]) {
+                map_pages[a][p] = vram->page[a ? KHR_AREA_TEXPAL : KHR_AREA_TEX][p];
+                if (!(a == 0 && p == 0 && map_serial == 0))
+                    map_serial++;
+            }
+    if (map_serial == 0)
+        map_serial = 1;
 }
 
 /* A hash of every VRAM byte the texture `param`/`pltt` reads. */
@@ -413,12 +485,23 @@ static Texture *texture_for(const KhrVramPages *vram, uint32_t param, uint32_t p
             continue;
         }
         if (t->param == key && t->pltt == pltt) {
+            unsigned int w;
+            int unchanged;
             if (t->checked == frame)
                 return t;
-            h = texture_hash(vram, key, pltt);
             t->checked = t->used = frame;
+            w = texture_writes(vram, key, pltt);
+            unchanged = t->map == map_serial && w <= t->writes && frame - t->hashed < REHASH;
+            if (unchanged && !hash_always)
+                return t;
+            h = texture_hash(vram, key, pltt);
+            t->hashed = frame;
+            t->writes = khr_vram_writes;
+            t->map = map_serial;
             if (h == t->hash)
                 return t;
+            if (unchanged && unannounced++ < 8)
+                fprintf(stderr, "khrevita: 3D texture 0x%08x changed with no write seen\n", (unsigned)key);
             t->hash = h;
             goto upload;
         }
@@ -431,7 +514,9 @@ static Texture *texture_for(const KhrVramPages *vram, uint32_t param, uint32_t p
     t->param = key;
     t->pltt = pltt;
     t->hash = texture_hash(vram, key, pltt);
-    t->checked = t->used = frame;
+    t->checked = t->used = t->hashed = frame;
+    t->writes = khr_vram_writes;
+    t->map = map_serial;
 upload:
     khr_tex_size(key, &t->width, &t->height);
     khr_tex_decode(vram, key, pltt, decoded);
@@ -980,6 +1065,13 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
         return 0;
     frame++;
     cur_io = io;
+    band_mode();
+    if (hash_always < 0) {
+        const char *env = getenv("KHR_RENDER3D");
+        hash_always = env && strcmp(env, "check") == 0;
+    }
+    check_map(vram);
+    khr_prof_begin(KHR_PROF_VERTICES);
 
     /* the vertices, a run of polygons drawn alike in one batch */
     for (i = 0; i < list->npolys; i++) {
