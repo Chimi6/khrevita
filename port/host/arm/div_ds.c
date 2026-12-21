@@ -1,5 +1,5 @@
-/* Integer division as the DS does it, for the Vita build. The game's `/` and `%` become calls to
- * libgcc's __aeabi_* routines (the Cortex-A9 has no divide instruction), which give 0 for a zero
+/* Integer division as the DS does it, for the ARM builds (the Vita, armhf Linux). The game's `/`
+ * and `%` become calls to libgcc's __aeabi_* routines (the Cortex-A9 has no divide instruction), which give 0 for a zero
  * divisor; mwcc's runtime gives the dividend as the quotient and 0 as the remainder
  * (host/linux/div_fixup.c, hal/msl_rt.c). The game's objects are linked with --wrap for these
  * four, so they come here first. */

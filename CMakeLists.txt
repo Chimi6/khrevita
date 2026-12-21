@@ -3,10 +3,24 @@
 #   tools/container.sh run ninja -C build/linux
 # PS Vita build (VitaSDK's toolchain file; docs/port/vita.md):
 #   tools/vita.sh build
+# armhf Linux build, run under qemu-user (tools/arm/armhf.cmake; docs/port/arm.md):
+#   tools/arm.sh build
 cmake_minimum_required(VERSION 3.20)
 project(khrevita C CXX ASM)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+# KHR_ARM: the ARM builds (the Vita, armhf Linux) share the ARM flags, context switch and division
+if(VITA OR CMAKE_SYSTEM_PROCESSOR MATCHES "^arm")
+  set(KHR_ARM ON)
+endif()
+if(NOT VITA AND KHR_ARM)
+  set(KHR_ARM_LINUX ON)
+  # the Vita's addresses (bit 31 set everywhere); OFF: Linux's own, below 0x80000000
+  option(KHR_ARM_HIGH "armhf: link at 0x81000000 and map the stacks high, as on the Vita" ON)
+  set(KHR_LINUX_LIBDIR /usr/lib/arm-linux-gnueabihf)
+else()
+  set(KHR_LINUX_LIBDIR /usr/lib)
+endif()
 if(VITA)
   include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
 else()
@@ -16,8 +30,8 @@ pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
 # GL ES 2 for the 3D and the window (the Vita's vitaGL offers the same API); EGL for an offscreen context
 # (the 32-bit libraries in /usr/lib: CMake would otherwise look in lib64 first)
 set_property(GLOBAL PROPERTY FIND_LIBRARY_USE_LIB64_PATHS FALSE)
-find_library(KHR_GLES2_LIB NAMES GLESv2 PATHS /usr/lib NO_DEFAULT_PATH REQUIRED)
-find_library(KHR_EGL_LIB NAMES EGL PATHS /usr/lib NO_DEFAULT_PATH REQUIRED)
+find_library(KHR_GLES2_LIB NAMES GLESv2 PATHS ${KHR_LINUX_LIBDIR} NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+find_library(KHR_EGL_LIB NAMES EGL PATHS ${KHR_LINUX_LIBDIR} NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
 endif()
 
 set(KHR_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
@@ -51,9 +65,15 @@ include(${KHR_GEN}/game_units.cmake)
 # type), and every struct is returned through memory as on i386 (the EABI returns structs of
 # up to 4 bytes in r0; the decomp spells some routines both ways). 64-bit members are
 # 4-aligned by the redirect pass (tools/gen/redirect.py).
+# armhf Linux: the same flags, and the Vita compiler's CPU defaults (arm-vita-eabi-gcc: armv7-a+simd,
+# NEON, Thumb-2, tuned for the Cortex-A9; Debian's armhf GCC defaults to VFPv3-D16).
 if(VITA)
   set(KHR_ARCH_FLAGS -fno-short-enums -fpcc-struct-return)
   set(KHR_NOPIE)
+elseif(KHR_ARM_LINUX)
+  set(KHR_ARCH_FLAGS -fno-short-enums -fpcc-struct-return -march=armv7-a+simd -mfpu=neon -mfloat-abi=hard
+      -mthumb -mtune=cortex-a9)
+  set(KHR_NOPIE -fno-pie)
 else()
   set(KHR_ARCH_FLAGS -m32)
   set(KHR_NOPIE -fno-pie)
@@ -69,7 +89,7 @@ target_compile_options(game PRIVATE ${KHR_GAME_FLAGS})
 # They use no library: no exceptions, no RTTI, nothing from libstdc++ is linked.
 # Fedora's i686 libstdc++ keeps bits/c++config.h in a target directory g++ -m32
 # does not search by itself.
-if(VITA)
+if(KHR_ARM)
   set(KHR_CXX_FLAGS -fno-exceptions -fno-rtti -fno-threadsafe-statics)
 else()
   string(REGEX MATCH "^[0-9]+" khr_gxx_major "${CMAKE_CXX_COMPILER_VERSION}")
@@ -127,8 +147,17 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_vram.c)
 if(VITA)
   list(APPEND KHR_PORT_SOURCES
-    port/host/vita/context_arm.c
-    port/host/vita/context_switch.S)
+    port/host/arm/context_arm.c
+    port/host/arm/context_switch.S)
+elseif(KHR_ARM_LINUX)
+  # the Vita's context switch and stack pool, Linux's offscreen GL and write watch
+  list(APPEND KHR_PORT_SOURCES
+    port/host/arm/context_arm.c
+    port/host/arm/context_switch.S
+    port/host/arm/linux_arm.c
+    port/host/linux/div_fixup.c
+    port/host/linux/gl_offscreen.c
+    port/host/linux/watch.c)
 else()
   list(APPEND KHR_PORT_SOURCES
     port/host/linux/context_ucontext.c
@@ -143,6 +172,9 @@ if(VITA)
   # newlib has no execinfo.h or dlfcn.h; bit 31 is set in every host address
   target_include_directories(port BEFORE PRIVATE port/host/vita/compat)
   target_compile_definitions(port PRIVATE KHR_HOST_HIGH_POINTERS=1)
+elseif(KHR_ARM_LINUX AND KHR_ARM_HIGH)
+  # linked at 0x81000000 with its stacks above 0x80000000, as on the Vita (host/arm/linux_arm.c)
+  target_compile_definitions(port PRIVATE KHR_HOST_HIGH_POINTERS=1 KHR_ARM_HIGH=1)
 endif()
 # the 2D engines, the 3D and the movie decoder run every frame
 set_source_files_properties(port/gpu/gpu2d.c port/gpu/vram_map.c port/gfx/g3d_geometry.c port/gpu/gpu3d.c
@@ -166,13 +198,23 @@ if(VITA)
       --host-lib ${khr_vita_lib}/libvitaGL.a --host-lib ${khr_vita_lib}/libmathneon.a
       --host-lib ${khr_vita_lib}/libvitashark.a --host-lib ${KHR_LIBGCC})
 else()
-  execute_process(COMMAND ${CMAKE_C_COMPILER} -m32 -print-file-name=libc.so.6
+  if(KHR_ARM_LINUX)
+    set(khr_m32)
+  else()
+    set(khr_m32 -m32)
+  endif()
+  execute_process(COMMAND ${CMAKE_C_COMPILER} ${khr_m32} -print-file-name=libc.so.6
                   OUTPUT_VARIABLE KHR_LIBC OUTPUT_STRIP_TRAILING_WHITESPACE)
-  execute_process(COMMAND ${CMAKE_C_COMPILER} -m32 -print-file-name=libm.so.6
+  execute_process(COMMAND ${CMAKE_C_COMPILER} ${khr_m32} -print-file-name=libm.so.6
                   OUTPUT_VARIABLE KHR_LIBM OUTPUT_STRIP_TRAILING_WHITESPACE)
-  find_library(KHR_SDL2_LIB NAMES SDL2-2.0 SDL2 PATHS /usr/lib NO_DEFAULT_PATH)
+  find_library(KHR_SDL2_LIB NAMES SDL2-2.0 SDL2 PATHS ${KHR_LINUX_LIBDIR} NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
   get_filename_component(KHR_SDL2_REAL ${KHR_SDL2_LIB} REALPATH)
   set(KHR_HOST_LIBS --host-lib ${KHR_LIBC} --host-lib ${KHR_LIBM} --host-lib ${KHR_SDL2_REAL})
+  if(KHR_ARM_LINUX)
+    execute_process(COMMAND ${CMAKE_C_COMPILER} -print-libgcc-file-name
+                    OUTPUT_VARIABLE KHR_LIBGCC OUTPUT_STRIP_TRAILING_WHITESPACE)
+    list(APPEND KHR_HOST_LIBS --host-lib ${KHR_LIBGCC})
+  endif()
 endif()
 add_custom_command(
   OUTPUT ${KHR_LINK}/stubs.c ${KHR_LINK}/aliases.ld ${KHR_LINK}/objects.rsp
@@ -193,12 +235,12 @@ if(VITA)
     port/host/vita/main.c
     port/host/vita/video.c
     port/host/vita/stub_vita.c
-    port/host/vita/div_ds.c
+    port/host/arm/div_ds.c
     $<TARGET_OBJECTS:port>
     ${KHR_LINK}/stubs.c)
   target_compile_options(khrevita PRIVATE -O1 -g -Wall)
   target_include_directories(khrevita PRIVATE port/runtime port/include)
-  # mwcc's division by zero (host/vita/div_ds.c); the game's objects and the port's mix enum sizes
+  # mwcc's division by zero (host/arm/div_ds.c); the game's objects and the port's mix enum sizes
   # with the Vita's libraries only where no enum crosses
   target_link_options(khrevita PRIVATE "@${KHR_LINK}/objects.rsp" "${KHR_LINK}/aliases.ld"
     -Wl,--wrap=__aeabi_idiv -Wl,--wrap=__aeabi_uidiv -Wl,--wrap=__aeabi_idivmod -Wl,--wrap=__aeabi_uidivmod
@@ -220,12 +262,24 @@ add_executable(khrevita
   port/host/sdl2/main.c
   port/host/sdl2/video.c
   port/runtime/stub_support.c
+  $<$<BOOL:${KHR_ARM_LINUX}>:port/host/arm/div_ds.c>
   $<TARGET_OBJECTS:port>
   ${KHR_LINK}/stubs.c)
 target_compile_options(khrevita PRIVATE ${KHR_ARCH_FLAGS} -fno-pie -O1 -g -Wall)
 target_include_directories(khrevita PRIVATE port/runtime port/include)
 target_link_options(khrevita PRIVATE ${KHR_ARCH_FLAGS} -no-pie -rdynamic
   "@${KHR_LINK}/objects.rsp" "${KHR_LINK}/aliases.ld")
+if(KHR_ARM_LINUX)
+  # the Vita's division wraps (host/arm/div_ds.c) and its image address
+  target_link_options(khrevita PRIVATE
+    -Wl,--wrap=__aeabi_idiv -Wl,--wrap=__aeabi_uidiv -Wl,--wrap=__aeabi_idivmod -Wl,--wrap=__aeabi_uidivmod)
+  if(KHR_ARM_HIGH)
+    target_link_options(khrevita PRIVATE -Wl,-Ttext-segment=0x81000000)
+  else()
+    # where i386 links (armhf's default, 0x10000, puts the bss over the DS's addresses)
+    target_link_options(khrevita PRIVATE -Wl,-Ttext-segment=0x08048000)
+  endif()
+endif()
 target_link_libraries(khrevita PRIVATE PkgConfig::SDL2 ${KHR_GLES2_LIB} ${KHR_EGL_LIB} m)
 endif()
 set_property(TARGET khrevita APPEND PROPERTY LINK_DEPENDS
