@@ -43,6 +43,7 @@ CHAIN = {
     "traverse": "islands",
     "traverse2": "traverse",
     "traverse3": "traverse2",
+    "traverse4": "traverse3",
 }
 
 MAX_DUMPS = 32  # KHR_DUMP_FRAME holds at most 32 frames
