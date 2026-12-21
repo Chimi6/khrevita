@@ -155,6 +155,17 @@ then ask the user what to start.
   (`stage.txt`, sceIo crumbs, `tools/vita_probe/`) pass and the game reaches the title screen
   (fast clock: frames match Linux) at 6.5 fps, 2D software composition ~115 ms of ~154 ms per frame;
   the 3D fragment shader is branch-free for the Vita's shader compiler; GPU 2D composition is next.
+- GPU 2D, one screen, 60 fps (branch `vita-spike`, `docs/port/render.md` "2D on the GPU", `docs/port/layouts.md`):
+  the 2D engines are composed with GL ES 2 (`render/khr_gl2d.c`: VRAM/palettes as a texture sent by changed
+  pages, BG layers by one program per kind into an atlas, OBJ quads, one composition program with windows,
+  blending and brightness; the 3D's own texture as BG0, no read-back); `KHR_RENDER2D=check` against the
+  software reference: 0 pixels differ in 25,150 engine frames of the scripts and in all 197 play-test shots.
+  One-screen 960x544 presentation from `layouts/` (field: upper screen widescreen through the game's camera
+  aspect, map overlay; menus side by side; stacked by hand), scene rules from KH Melon Mix's state bytes,
+  touch mapped through the layout (not yet given to the game). 3D at 60 fps by interpolating the last two
+  lists (`gfx/g3d_interp.c`, khdays-port). Dumps and play tests save the one-screen view (`_one`);
+  `tools/vita_gallery.py` builds a self-contained gallery of the Vita's dumps. Compiled programs are cached on
+  the Vita's card (`render/khr_glcache.c`). Vita: see `docs/port/vita.md` Measurements.
 - Play tests and gallery (branch `gallery`, `docs/port/playtest.md`): `python3 tools/playtest.py --rom <rom>` runs the
   input script chain, dumps the `# shot` checkpoints (85) and writes `docs/generated/playtest/latest/index.html`, a
   click-through screenshot gallery (OK/Problem marks, diff vs the previous run, optional build A and 3D check), and

@@ -44,7 +44,7 @@ The owner's Vita runs vitacompanion: FTP on 1337, commands on 1338. `tools/vita_
 `ux0:app/KHRV00001/` directly. Files on the Vita: `ux0:data/khrevita/` holds `rom.nds` (the
 owner's dump), `recoded.sav`, `log.txt` (stderr) and an optional `env.txt` (`KEY=VALUE` lines set
 as environment variables at start: the runtime's `KHR_*` switches; `KHR_WATCHDOG=<s>` (default 30, 0
-off) ends the app when no frame was shown for that long, with `KHR_WATCHDOG_CORE=1` by a fault on
+off) ends the app when no frame was shown for that long (not counting shader compiles), with `KHR_WATCHDOG_CORE=1` by a fault on
 purpose, so the core dump shows where the game hangs). Nothing else on the Vita is touched (`ur0:tai/config.txt`, plugins, other apps).
 
 **Staged device runs** (each hang of the Vita costs the owner a forced restart, so every new kind of
@@ -214,7 +214,44 @@ C. Frame dumps (`KHR_DUMP_FRAME`, `KHR_DUMP_DIR=ux0:data/khrevita/dumps`) in fas
 build's pixel for pixel at frames 60 and 300 (boot logos); at the title (1450) 237 pixels differ
 (that run had a save, the Linux one none).
 
-Path to 60 fps (16.7 ms per displayed frame, game logic at 30 Hz):
+### GPU composition (2026-12-21, later)
+
+With the 2D on the GPU (`docs/port/render.md` "2D on the GPU"), the one-screen layouts and 60 fps
+interpolation; 444 MHz, fast clock, scale 1, ms per displayed frame (`KHR_PROF`; "2d" holds the upload and
+sprites given in brackets; `KHR_PROF_GPU=1` waits for the GPU after the 3D and the 2D to show its share):
+
+| Scene | fps | wall | 3D | 2D (upload, sprites) | interp | present | logic |
+|---|---|---|---|---|---|---|---|
+| boot logos (was 8.9 fps) | 37-40 | 25-27 | 0.1 | 23-25 (6.8, 1.1) | 0 | 0.3 | 1.9 |
+| title (was 6.5 fps) | 27-30 | 34-37 | 0.2-0.7 | 9-10 (7.6, 1.0) | 0 | 0.3 | 24-27 |
+| First District field, wide, portal effect (`traverse5.txt`, with main's banded 3D quads) | 18 | 55 | 13 | 20.5 (17.8, 1.0) | 7.0 | 0.3 | 13 |
+| Destiny Islands field, wide (`continue_awakening.txt`, before the banding) | 18.5 | 54 | 5.6 | 23 | 9 | 0.3 | 15.7 |
+| with `KHR_PROF_GPU=1`: logos / title / menu | 30 / 17 / 14 | | | 28 / 30 / 43 | | | |
+
+Read: the GPU's work for the 2D (the layer passes and the composition of two screens) is 20-35 ms a frame,
+the largest single cost; the upload (comparing ~0.7 MiB of VRAM pages a frame and sending the changed
+ones) 7-18 ms, high where pages change every frame (glTexSubImage2D on a texture the GPU still reads may
+wait for it); the in-between 3D picture 6-9 ms (a whole list finished again on the CPU); the 3D 6-13 ms in
+fields (main's banded quads raise vertex counts ~4x in system sectors; not isolated on the device). The
+title's 25 ms of "logic" is the game's thread in the fast clock (it is 2 ms at the logos; the fast clock
+spins where the game waits, `runtime/khr_irq.c`), to compare with the real clock. Startup: the first start
+compiles the 9 programs (~6 s each, ~50 s with a black screen; the watchdog waits), later starts load them
+from `ux0:data/khrevita/shaders` in well under a second.
+
+Widescreen changes how the game runs (its view tests follow the projection): with a layout's `wide` the
+device's scripted runs leave the Linux route (`traverse5.txt` stayed in the First District instead of the
+system sector). For scripted device runs set `KHR_WIDE=0`.
+
+**Watchdog (2026-12-21).** A hand-launched run stopped after ~25 s with no exit line: not the watchdog
+(which logs and leaves a crumb first) but most likely the system closing or suspending the app when the
+screen went off (only `SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND` was sent). The app now sends
+`SCE_KERNEL_POWER_TICK_DEFAULT` every frame and every second from the watchdog thread (every idle timer, as a
+button press), the watchdog checks every second, ignores time the shader compiler runs, writes `alive: frame
+N` to crumbs.txt every 30 s and a last line `khrevita: exit (watchdog|buttons)` before every exit of its own.
+A later run did fire it at frame 1736 while a new shader variant compiled for over 30 s: the variants are
+gone (a fixed set of programs, cached) and compiling no longer counts.
+
+Path to 60 fps (16.7 ms per displayed frame, game logic at 30 Hz), as planned before the GPU composition:
 1. Compose the 2D on the GPU (milestone 5's plan): BG and OBJ layers as textures/tiles drawn with
    the DS's priority and blending in shaders, from the records `khr_gpu2d_frame_ex` already makes;
    removes the 98-115 ms and the 3D read-back (the 3D texture is composed directly). Nothing short of
@@ -234,5 +271,11 @@ Path to 60 fps (16.7 ms per displayed frame, game logic at 30 Hz):
   s) in one run, where the fast clock shows the logos; at 6-9 fps the runtime delivers ~7 VBlanks per
   displayed frame, which the boot does not seem to take. Not looked into yet. The memory report's
   "image" figure varies between runs (`__executable_start` is not relocated with the image).
-- Next: GPU composition of the 2D (above), then the real-clock boot, then input scripts on the device
-  and the screenshot gallery for the owner.
+- Done since: GPU composition of the 2D, one-screen layouts, 60 fps interpolation, program cache, scripted
+  input and frame dumps on the device (`KHR_INPUT=@ux0:data/khrevita/<script>.txt`, `KHR_SAVE` to a test
+  save, `KHR_DUMP_DIR`), `tools/vita_gallery.py` (a self-contained gallery of the device's dumps, one-screen
+  views included).
+- Next: the GPU cost of the 2D (fewer passes: skip layers no window or priority can show, cache layer
+  pictures whose registers and pages did not change, a cheaper composition), dirty tracking of VRAM pages from
+  the write paths and a double-buffered memory texture, the interpolation's CPU cost, the real-clock boot,
+  `KHR_SCALE=2` for a sharper 3D once there is GPU time.
