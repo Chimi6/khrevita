@@ -9,7 +9,7 @@ from pathlib import Path
 
 from collections import Counter
 
-from . import cmake, decomp, gapfill, gaps, hwaddr, inventory, link, patches, redirect, survey, units
+from . import cmake, datarelocs, decomp, gapfill, gaps, hwaddr, inventory, link, patches, redirect, survey, units
 
 DEFAULT_BUILD = decomp.REPO_ROOT / "build" / "gen"
 
@@ -178,6 +178,16 @@ def cmd_link(args) -> None:
           f"absolutes {rep['absolutes']}; problems {len(rep['problems'])}")
 
 
+def cmd_datarelocs(args) -> None:
+    root = decomp.find(args.decomp)
+    objects = [line.strip() for line in args.objects.read_text().splitlines()
+               if "/data/" in line]
+    checked, suspects = datarelocs.check(root, objects)
+    for s in suspects:
+        print(f"{s.module} {s.obj} {s.symbol} 0x{s.address:08x} -> {s.target}")
+    print(f"{checked:,} data-unit relocations checked; {len(suspects)} with no DS relocation")
+
+
 COMMANDS = {
     "inventory": (cmd_inventory, "per-module function counts and code bytes"),
     "gaps": (cmd_gaps, "write build/gen/gaps.json: what lacks C, by code bytes"),
@@ -189,6 +199,7 @@ COMMANDS = {
     "patch": (cmd_patch, "apply one port/patches file to a copy of its decomp source"),
     "redirect": (cmd_redirect, "rewrite one source's fixed DS addresses to KHR_HW()"),
     "link": (cmd_link, "resolve symbols of compiled objects: stubs, aliases, renames"),
+    "datarelocs": (cmd_datarelocs, "data-unit pointers with no DS relocation (numbers made addresses)"),
 }
 
 
@@ -219,6 +230,9 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--module", default="arm9")
             p.add_argument("input", type=Path)
             p.add_argument("out", type=Path)
+        elif name == "datarelocs":
+            p.add_argument("--objects", type=Path, required=True,
+                           help="the link's object list (build/linux/link/game_objects.txt)")
         elif name == "link":
             p.add_argument("--objects", type=Path, required=True, help="file listing objects")
             p.add_argument("--out", type=Path, required=True)
