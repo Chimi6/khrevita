@@ -1,0 +1,19 @@
+# struct-return: the fork's portable block declares FloorDiv_02021b08 (func_02021b08) as returning int, but it returns div_t (quotient and remainder, 8 bytes); natively the callee stored the result through the first argument (mktime faulted at 0) and the remainder was never set. Declare the struct, with the port's caller-pop attribute (the redirect pass, which adds it elsewhere, does not see this unit), and copy both words. Fix candidate for the fork.
+--- a/src/arm9/math/func_02022674.c
++++ b/src/arm9/math/func_02022674.c
+@@ -5,10 +5,13 @@
+ extern void func_02021b08(int *out, int a, int b);
+ #define func_02021b08Into func_02021b08
+ #else
+-extern int func_02021b08(int a, int b);
++typedef struct { int quot; int rem; } func_02021b08_div;
++extern __attribute__((callee_pop_aggregate_return(0))) func_02021b08_div func_02021b08(int a, int b);
+ static inline void func_02021b08Into(int *out, int a, int b)
+ {
+-    *out = func_02021b08(a, b);
++    func_02021b08_div value = func_02021b08(a, b);
++    out[0] = value.quot;
++    out[1] = value.rem;
+ }
+ #endif
+ extern int func_02021a04(int *ptr, int addend);
