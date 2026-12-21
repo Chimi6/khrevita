@@ -144,3 +144,13 @@ def test_bitfield_run_followed_by_a_member_gets_a_zero_width_field():
     assert "u16 y : 13; }" in new          # nothing follows the run
     assert "c ? g : 0; }" in new           # not a structure body
     assert count == 1
+
+
+def test_table_words_in_data_units_stay_numbers():
+    # a data unit's dumped table: words that only look like hardware addresses
+    text, n = redirect.rewrite("void *const t[3] = {\n    (void *)0x07FE0804,\n    (void *)0x06060606,\n"
+                               "    (void *)0x01010101,\n};\n", hooks=False)
+    assert "KHR_HW" not in text and n == 0
+    # function code keeps the rule
+    text, _ = redirect.rewrite("void *t[1] = {(void *)0x05000200};\n")
+    assert "KHR_HW(0x05000200)" in text

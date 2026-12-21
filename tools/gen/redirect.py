@@ -225,6 +225,13 @@ BASE_ADD_RE = re.compile(
 MAIN_RE = re.compile(r"(?<![\w.])(0[xX]0?(?:2[0-9a-fA-F]{6}|1ff[89a-fA-F][0-9a-fA-F]{3}))([uUlL]*)(?!\w)")
 
 
+def _initialiser_element(text: str, start: int, end: int) -> bool:
+    """`(void *)0x...` standing alone as an element of a brace initialiser."""
+    before = text[:start].rstrip()
+    after = text[end:].lstrip()
+    return before.endswith(("{", ",")) and after.startswith((",", "}"))
+
+
 def _in_directive(text: str, pos: int) -> bool:
     """On a preprocessor conditional line (#if, #elif), where no cast can go."""
     line = text.rfind("\n", 0, pos) + 1
@@ -274,6 +281,12 @@ def rewrite(text: str, literal_macros: dict[str, int] | None = None,
         sym = symbol_at(address)
         if sym:
             edits.append((m.start(1), m.end(2), sym))
+        elif not hooks and _initialiser_element(clean, m.start(), m.end()):
+            # a data unit's table word that only looks like an address (the decomp
+            # writes every word of a dumped table as `(void *)0x...`): sine-table pairs
+            # (0x07FE0804), byte patterns (0x06060606). No data unit's table holds a real
+            # hardware address in this form; the plain number is the ROM's.
+            continue
         elif redirected(address):
             inner, stop = m.group(1), m.end(2)
             # `(T *)(0x04000000 + 0x440)`: inside the parentheses (not pointer arithmetic), a
