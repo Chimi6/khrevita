@@ -108,13 +108,20 @@ Addresses are those of one build: the static arenas move when the link's layout 
 Sora's world position and the ground direction UP walks (the camera's view; RIGHT walks along
 `(-dz, dx)`). The camera can turn as Sora moves, so a long walk is best written in short legs, each
 checked with a run: that is how `awakening.txt`'s walk to the save point and `islands.txt` were made.
-`KHR_TRACE_ACTORS=1` adds `ACT <index> <x> <y> <z> <address>` for the actor registry's slots (people,
+`KHR_TRACE_ACTORS=1` adds `PLR <slot> <position>` (the player's actor slot and position, host addresses for
+`KHR_WATCH`: watching the position's y found the ladder code), `ACT <index> <x> <y> <z> <address>` for the actor registry's slots (people,
 blox, objects; a slot keeps its last position when its object goes; the address is for `KHR_WATCH`),
 `OBJ <index> type <t> <x> <y> <z>` for the field's scene objects (type 2 is a portal; the system
 sector's terminals are type 1), `STG <id> <x> <y> <z> <link word>` for the stage actors (enemies; a
 nonzero link word marks the live ones) and `SPW <index> state <s> ... at <x> <y> <z> r <spawn>/<reset>`
 for the stage's enemy spawn groups: a group spawns when Sora comes within its radius of its point
 (state 7: done). That is how the system sector's last Shadows were found (a group up on the third level).
+
+`KHR_PROBE_FLOOR=<frame>` (with `KHR_TRACE_PLAYER`) prints once, at the first traced frame from that one,
+`FLR <x> <z> <y>` for a grid round the player (x -16..+20, z -70..+10, whole units): the floor height the game's
+`QueryStageFloor_020983a0` finds under each point (a ray 14 units down from the player's y + 13; -1 for none).
+A text map of it shows a room's levels, ledges and stacked blox: that is how the Alleyway's raised walkway
+and the ledge of trigger `ev_vo3` were found.
 
 ## Event triggers: `KHR_TRACE_TRIGGERS` (debugging)
 
