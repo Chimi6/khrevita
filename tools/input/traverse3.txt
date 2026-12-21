@@ -1,0 +1,85 @@
+# Traverse Town's Second District from the save that traverse2.txt writes (slot 1, at the save point on the
+# north terrace (-5.1, 3.0, 30.3)), "Find the backdoor!": down to the ground, the strange portal by the west
+# building (scene object type 3 at (-14.4, 0, -3.8)), its system sector (one floor: a tower of blox that walks
+# the floor, "Core Blox", the one bug baddie; ~4,000-14,800), the terminal, the rewards (redeemed for EXP), back
+# in the Second District ("Take Dewey back to Cid's place!", ~19,070) and a save at the same save point
+# (slot 1, ~20,640). Run with KHR_SAVE naming a copy of that save. Positions are KHR_TRACE_PLAYER's (x, y, z).
+# Format: docs/port/input_scripts.md.
+1700-1705       A           # title screen: CONTINUE
+2000-2003       A           # slot 1 ("Traverse Town: Second District"): "Load the data in Slot 1?"
+2100-2103       LEFT        #   Yes
+2140-2143       A           # the save point (-5.1, 3.0, 30.3); UP walks -z
+2420-2455       UP          # south to the terrace's edge (-5.0, 3.0, 27.3)
+2465-2525       RIGHT       # east (+x) to (-0.1, 3.0, 26.9)
+2535-2820       UP          # south along the y 3 walkway (over a bug blox at z 11) to (-0.1, 3.0, 5.3)
+2830-2880       LEFT        # west over the railing, down to the ground
+2890-2950       DOWN        #   (-2.9, 0, 8.6)
+2960-3032       LEFT        # west to (-9.1, 0, 8.8)
+3045-3185       UP          # south along x -9.5 to (-9.5, 0, -4.1)
+3195-3240       LEFT        # west to (-13.6, 0, -4.9), by the portal
+3250-3252       DOWN        #   facing it (Examine)
+3290-3370/30    A           # "Enter this strange portal to investigate?" (a press's hold ends at the range's
+3480-3483       UP          #   last frame: 3290-3350/30 makes the last press one frame long, and it misses) Yes
+3500-3503       A
+4000-15200/40*20 LEFT       # the system sector (~3,690; Sora on the terminal's platform (4.5, 3.0, -7.5)):
+4020-15200/40*20 UP         #   "Defeat all the bug baddies in the room!": a tower of eight blox (actor slots
+4000-15200/12*4 A           #   5-12) walks the floor; circling and attacking wears it down (~14,800,
+#                           #   "Terminal open!") and leaves Sora in the room's east corner (20.4, 0, 8.4)
+15300-15374     DOWN        # (UP walks +z) north to (20.4, 0, 1.5)
+15385-15544     RIGHT       # west to (4.9, 0, 1.4)
+15555-15600     DOWN        # north against the terminal's platform (y 3)
+15610-15625     B           # jump and grab its edge, climb up (4.9, 3.4, -2.6); the camera turns: UP walks -z
+15610-15655     DOWN
+15670-15700     UP          # to the terminal (4.9, 3.0, -6.4)
+15740-15805/30  A           # Examine: "Exit this floor?"
+15930-15933     UP          #   Yes
+15950-15953     A
+16300-16364/15*4 DOWN       # the REWARDS screen (1,141 SP): down to "Redeem for 115 EXP"
+16400-16403     A
+16480-16483     LEFT        #   Redeem
+16520-16523     A
+16600-19040/40  A           # the Second District: trigger dbg_end0, Dewey's event (room 0x28), "Take Dewey
+#                           #   back to Cid's place!" (control ~19,070 at (-11.9, 0, -5.6), UP walks +z)
+19100-19124     LEFT        # east to x -11.2
+19135-19245     UP          # north to (-11.2, 0, 4.3)
+19255-19277     LEFT        # east to x -9.4
+19285-19310     UP          # north to z 7.1
+19320-19365     LEFT        # east to the stairs' west wall (-6.7, 0, 7.1)
+19375-19440     DOWN        # south along it to (-6.7, 0, 3.1)
+19450-19490     LEFT        # up onto the y 3 plateau; the camera turns: UP walks +x
+19500-19665     UP          # east to (1.6, 3.0, 3.3)
+19675-19688     DOWN        # west to x 1.3 (x 0.4 meets the bug blox at (-0.3, 3, 11.6))
+19710-19980     RIGHT       # north along the walkway to the terrace (1.2, 3.0, 26.9)
+19990-20055     DOWN        # west along the terrace
+20065-20105     RIGHT       # north onto the save point (-4.8, 3.0, 30.5)
+20160-20480/40  A           # Save Menu, Save, slot 1
+20560-20563     A           #   "Overwrite data in Slot 1?"
+20600-20603     LEFT        #   Yes
+20640-20643     A           #   "Save complete." (slot 1: Traverse Town: Second District, "Take Dewey back to
+20900-20903     B           #   Cid's place!"); back to the slots,
+20980-20983     B           #   the save menu
+21060-21063     B           #   and the field (~21,100)
+#
+# Screenshot checkpoints for tools/playtest.py (docs/port/playtest.md); the game ignores them.
+# shot 2400 The Second District's save point (continued)
+# shot 2700 The y 3 walkway
+# shot 3000 Down on the ground
+# shot 3300 The strange portal
+# shot 3460 Enter this strange portal?
+# shot 3900 System sector: the terminal's platform
+# shot 4600 System sector: the blox tower
+# shot 6250 System sector: attacking the tower
+# shot 10000 System sector: the fight
+# shot 14000 System sector: the tower worn down
+# shot 15200 System sector: Terminal open!
+# shot 15650 System sector: up on the platform
+# shot 15925 Exit this floor?
+# shot 16200 Rewards
+# shot 16490 Redeem for EXP
+# shot 16800 Back in the Second District: Dewey
+# shot 18000 Dewey's event
+# shot 19100 Take Dewey back to Cid's place!
+# shot 19600 The plateau
+# shot 20150 The save point
+# shot 20700 Save complete
+# shot 21200 Back in the field
