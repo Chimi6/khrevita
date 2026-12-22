@@ -1156,35 +1156,15 @@ static int expand5(int c)
 #define MAX_BATCHES 8192
 static Batch batches[MAX_BATCHES];
 
-static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPages *vram, int scale, uint32_t *out)
+/* The vertices of a list's polygons, a run of polygons drawn alike in one batch: into verts (fans, bands,
+ * lines) and qverts/qindex (the quad program), the batches into batches[]. CPU only, no GL. Returns the
+ * batch count. */
+static int build_vertices(const KhrG3dList *list, uint32_t disp3dcnt, int *nv_out, int *nq_out, int *nqi_out)
 {
-    const uint32_t disp3dcnt = io16(io, 0x60);
-    const uint32_t clear = (uint32_t)io16(io, 0x350) | (uint32_t)io16(io, 0x352) << 16;
-    const uint32_t cd = io16(io, 0x354) & 0x7fff;
     const int textures_on = disp3dcnt & 1;
     int nb = 0, nv = 0, nq = 0, nqi = 0, i, k;
     Ow ow[16];
-    if (scale < 1)
-        scale = 1;
-    if (state == 0)
-        setup(scale);
-    if (state != 1)
-        return 0;
-    if ((scale != fb_scale || want_cols != fb_cols) && !framebuffer(scale))
-        return 0;
-    if (!prepared) {
-        frame++;
-        if (hash_always < 0) {
-            const char *env = getenv("KHR_RENDER3D");
-            hash_always = env && strcmp(env, "check") == 0;
-        }
-        check_map(vram);
-    }
-    cur_io = io;
     band_mode();
-    khr_prof_begin(KHR_PROF_VERTICES);
-
-    /* the vertices, a run of polygons drawn alike in one batch */
     for (i = 0; i < list->npolys; i++) {
         const KhrG3dPolygon *p = &list->polys[i];
         const KhrG3dVertex *v = &list->verts[p->first];
@@ -1279,6 +1259,69 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
         if (banded || quad)
             khr_prof_count(KHR_COUNT_BANDED, 1);
     }
+    *nv_out = nv;
+    *nq_out = nq;
+    *nqi_out = nqi;
+    return nb;
+}
+
+/* The renderer's CPU work on a list, timed without drawing (the Vita's KHR_G3D_BENCH: host/vita/main.c):
+ * the vertices built as a widescreen field draws them (KHR_BENCH_COLS columns each side, default 41). */
+static double bench_ms_total;
+static unsigned long bench_lists, bench_verts, bench_batches, bench_polys;
+
+void khr_gl3d_bench_list(const KhrG3dList *list, void *arg)
+{
+    const int saved = fb_cols;
+    int nv, nq, nqi, nb;
+    unsigned long long t0;
+    (void)arg;
+    fb_cols = getenv("KHR_BENCH_COLS") ? atoi(getenv("KHR_BENCH_COLS")) : 41;
+    t0 = khr_host_counter();
+    nb = build_vertices(list, 1, &nv, &nq, &nqi);
+    bench_ms_total += (double)(khr_host_counter() - t0) * 1000.0 / (double)khr_host_counter_hz();
+    fb_cols = saved;
+    bench_lists++;
+    bench_verts += (unsigned long)(nv + nq);
+    bench_batches += (unsigned long)nb;
+    bench_polys += (unsigned long)list->npolys;
+}
+
+void khr_gl3d_bench_report(FILE *out)
+{
+    if (bench_lists)
+        fprintf(out, "gl3d bench: %lu lists: vertices built in %.3f ms a list (%lu polygons, %lu vertices, %lu batches)\n",
+                bench_lists, bench_ms_total / (double)bench_lists, bench_polys / bench_lists, bench_verts / bench_lists,
+                bench_batches / bench_lists);
+}
+
+static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPages *vram, int scale, uint32_t *out)
+{
+    const uint32_t disp3dcnt = io16(io, 0x60);
+    const uint32_t clear = (uint32_t)io16(io, 0x350) | (uint32_t)io16(io, 0x352) << 16;
+    const uint32_t cd = io16(io, 0x354) & 0x7fff;
+    int nb = 0, nv = 0, nq = 0, nqi = 0, i, k;
+    if (scale < 1)
+        scale = 1;
+    if (state == 0)
+        setup(scale);
+    if (state != 1)
+        return 0;
+    if ((scale != fb_scale || want_cols != fb_cols) && !framebuffer(scale))
+        return 0;
+    if (!prepared) {
+        frame++;
+        if (hash_always < 0) {
+            const char *env = getenv("KHR_RENDER3D");
+            hash_always = env && strcmp(env, "check") == 0;
+        }
+        check_map(vram);
+    }
+    cur_io = io;
+    band_mode();
+    khr_prof_begin(KHR_PROF_VERTICES);
+
+    nb = build_vertices(list, disp3dcnt, &nv, &nq, &nqi);
     khr_prof_count(KHR_COUNT_VERTS, (unsigned long)(nv + nq));
     khr_prof_end(KHR_PROF_VERTICES);
     khr_prof_count(KHR_COUNT_BATCHES, (unsigned long)nb);

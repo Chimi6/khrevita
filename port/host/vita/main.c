@@ -22,6 +22,10 @@
 
 #include "khr_context.h"
 #include "khr_prof.h"
+#include "../../gfx/g3d_bench.h"
+/* render/khr_gl3d.c: the renderer's CPU work on a list, timed (its GL ES header clashes with vitaGL.h) */
+void khr_gl3d_bench_list(const KhrG3dList *list, void *arg);
+void khr_gl3d_bench_report(FILE *out);
 #include "khr_runtime.h"
 extern volatile int khr_gl_compiling; /* render/khr_glcache.h (its GL ES header clashes with vitaGL.h) */
 #include "stub_support.h"
@@ -429,6 +433,33 @@ static void stack_probe(void *arg)
     khr_host_context_switch(0, probe_return);
 }
 
+static double bench_ms(void)
+{
+    return (double)khr_host_counter() * 1000.0 / (double)khr_host_counter_hz();
+}
+
+/* KHR_G3D_BENCH=<recording>[,<reps>] (env.txt): the geometry engine replays a recorded command stream
+ * (KHR_G3D_RECORD on Linux, gfx/g3d.h) in plain C and with NEON, checks that both build the same lists and
+ * times them, and the renderer's CPU work on the same lists is timed too (khr_gl3d_bench). */
+static void g3d_bench(const char *spec)
+{
+    char path[256];
+    const char *comma = strchr(spec, ',');
+    const int reps = comma ? atoi(comma + 1) : 5;
+    uint32_t size;
+    void *data;
+    snprintf(path, sizeof path, "%.*s", comma ? (int)(comma - spec) : (int)strlen(spec), spec);
+    data = khr_g3d_bench_load(path, &size);
+    if (!data) {
+        fprintf(stderr, "khrevita: bench: cannot read %s\n", path);
+        return;
+    }
+    fprintf(stderr, "khrevita: bench %s (%u bytes), CPU %d MHz\n", path, (unsigned)size, scePowerGetArmClockFrequency());
+    khr_g3d_bench(data, size, reps, bench_ms, stderr, khr_gl3d_bench_list, NULL);
+    khr_gl3d_bench_report(stderr);
+    free(data);
+}
+
 static int runtime_thread(SceSize len, void *argp)
 {
     const char *rom;
@@ -476,6 +507,10 @@ static int runtime_thread(SceSize len, void *argp)
     crumb("vitaGL up");
     fprintf(stderr, "khrevita: display up\n");
     memory_report();
+    if (getenv("KHR_G3D_BENCH")) { /* a recorded 3D command stream measured, then exit (no game) */
+        g3d_bench(getenv("KHR_G3D_BENCH"));
+        khr_host_quit();
+    }
     if (stage_limit <= 3) {
         /* 120 frames of a test picture through the same present path as the game's */
         static unsigned int test[256 * 384];
