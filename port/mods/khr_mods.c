@@ -368,10 +368,20 @@ const char *khr_mods_name(int i)
 
 const char *khr_mods_info(int i)
 {
-    static char text[260];
+    static char text[100]; /* two lines of the menu */
     const Mod *m = &mods_list[i];
-    snprintf(text, sizeof text, "%s%s%s%s%s", m->description, *m->description && *m->author ? "  " : "",
-             *m->author ? "By " : "", m->author, "");
+    int n;
+    if (*m->description)
+        n = snprintf(text, sizeof text, "%s", m->description);
+    else
+        n = snprintf(text, sizeof text, "%s%s", *m->author ? "By " : "", m->author);
+    if (n >= (int)sizeof text) { /* cut at a word */
+        char *space;
+        text[sizeof text - 4] = 0;
+        if ((space = strrchr(text, ' ')) != NULL)
+            *space = 0;
+        strcat(text, "...");
+    }
     return text;
 }
 

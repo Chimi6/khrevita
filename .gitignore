@@ -11,6 +11,7 @@
 saves/
 screenshots/
 docs/generated/
+/dump/
 
 # build output
 build/

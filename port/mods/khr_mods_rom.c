@@ -268,7 +268,7 @@ static void folder(const uint8_t *fnt, uint32_t size, uint32_t id, const char *b
     while (p < size && fnt[p]) {
         const uint32_t n = fnt[p] & 0x7f;
         char path[256];
-        if (p + 1 + n + 2 > size)
+        if (p + 1 + n + (fnt[p] & 0x80 ? 2u : 0u) > size)
             return;
         snprintf(path, sizeof path, "%s%.*s", before, (int)n, (const char *)fnt + p + 1);
         if (fnt[p] & 0x80) {
@@ -344,9 +344,9 @@ static int ends(const char *name, const char *end)
 typedef struct Target {
     int file, entry;
     const ModFile *by; /* the mod's file that replaces it whole; NULL: only text or pictures in it change */
-    Src src;
-    int done;
+    int next; /* while they are gathered: the next in its hash slot */
 } Target;
+#define SLOTS 4096
 static Target *targets;
 static int target_count, target_room;
 
@@ -381,8 +381,9 @@ static int by_target(const void *a, const void *b)
 
 static Target *target(int file, int entry, int make)
 {
-    static int in_order;
+    static int in_order, slots[SLOTS]; /* by a hash, + 1; only while they are gathered */
     Target key;
+    unsigned slot;
     int i;
     key.file = file;
     key.entry = entry;
@@ -392,8 +393,8 @@ static Target *target(int file, int entry, int make)
         in_order = 1;
         return target_count ? bsearch(&key, targets, (size_t)target_count, sizeof *targets, by_target) : NULL;
     }
-    /* mods' files come sorted by name within a mod, so a repeat is looked for from the end */
-    for (i = target_count - 1; i >= 0; i--)
+    slot = (unsigned)(file * 521 + entry + 1) % SLOTS;
+    for (i = slots[slot] - 1; i >= 0; i = targets[i].next)
         if (targets[i].file == file && targets[i].entry == entry)
             return &targets[i];
     if (target_count == target_room) {
@@ -407,6 +408,8 @@ static Target *target(int file, int entry, int make)
     memset(&targets[target_count], 0, sizeof *targets);
     targets[target_count].file = file;
     targets[target_count].entry = entry;
+    targets[target_count].next = slots[slot] - 1;
+    slots[slot] = target_count + 1;
     return &targets[target_count++];
 }
 
@@ -628,7 +631,7 @@ static void place(int file, uint32_t size)
 }
 
 /* The files that a container's entries, or the file itself, are replaced in. */
-static void make_file(int file)
+static void make_file(int file, int first_target, int end_target)
 {
     const int lz = ends(names[file], ".z");
     Src base = card_file(file), s;
@@ -659,8 +662,8 @@ static void make_file(int file)
             base = s;
             whole = 1;
         }
-        for (i = 0; i < target_count; i++)
-            if (targets[i].file == file && targets[i].entry >= 0 && targets[i].by)
+        for (i = first_target; i < end_target; i++)
+            if (targets[i].entry >= 0 && targets[i].by)
                 mods_log(targets[i].by, "%s is no container, it has no entries: not used", names[file]);
         if (whole && src_size(&base) < VIRT_END - virt_end && piece(virt_end, 0, src_size(&base), &base))
             place(file, src_size(&base));
@@ -672,11 +675,11 @@ static void make_file(int file)
         Src head;
         if (!piece(virt_end, 0, pack.head, &base) || !piece(virt_end + pack.head, pack.head, base.size - pack.head, &base))
             return;
-        for (i = 0; i < target_count; i++) {
+        for (i = first_target; i < end_target; i++) {
             Src now, out;
             uint32_t size;
             int entry, packed, changed = 0;
-            if (targets[i].file != file || targets[i].entry < 0)
+            if (targets[i].entry < 0)
                 continue;
             entry = targets[i].entry;
             if (entry >= pack.count) {
@@ -809,7 +812,7 @@ void mods_rom_start(KhrRomRead read, unsigned int size)
         const int before = piece_count;
         for (k = i; k < target_count && targets[k].file == targets[i].file; k++)
             ;
-        make_file(targets[i].file);
+        make_file(targets[i].file, i, k);
         files += piece_count > before;
     }
     khr_mods_rom = files > 0;

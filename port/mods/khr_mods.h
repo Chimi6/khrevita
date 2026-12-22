@@ -18,7 +18,7 @@ extern const char *khr_mods_folder; /* set by the host before the card is opened
 /* --- the list (the settings menu's Mods page) --- */
 int khr_mods_count(void);
 const char *khr_mods_name(int i);
-const char *khr_mods_info(int i); /* "version, author" or its description's start */
+const char *khr_mods_info(int i); /* its description, or its author */
 int khr_mods_on(int i);           /* as the settings have it: counts from the next start */
 void khr_mods_toggle(int i);      /* saved at once */
 int khr_mods_changed(void);       /* a mod is on or off otherwise than when the game started */
