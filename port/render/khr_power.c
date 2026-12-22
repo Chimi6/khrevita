@@ -134,8 +134,17 @@ int khr_sharp(void)
 
 int khr_sharp_size(int level, int lower, int cols, int *w, int *h)
 {
-    if (level <= 0 || !khr_layout_sharp_size(lower, cols, level, w, h))
+    if (!khr_layout_sharp_size(lower, cols, level, w, h))
         return 0;
+    if (level <= 0) {
+        /* Battery saver draws the DS's own size by the sharper 3D's way: the same picture but for the last step of a colour,
+         * for a half to two thirds of the GPU's time */
+        if (khr_power_mode() != KHR_POWER_SAVER || (getenv("KHR_3D_LEAN") && !atoi(getenv("KHR_3D_LEAN"))))
+            return 0;
+        *w = 256 + 2 * cols;
+        *h = 192;
+        return 1;
+    }
     if (sharp_w > 0 && sharp_h > 0) {
         *w = sharp_w;
         *h = sharp_h;

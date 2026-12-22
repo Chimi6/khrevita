@@ -712,8 +712,8 @@ A sensible order: run the battery test first; then try 1 by hand for one evening
 The profile's report (every 5 s) has a line of the cores' load, the clocks and the battery: percent, mAh left and full, millivolts,
 temperature, charger. The system gives no current; it is the fall of the mAh over the time.
 
-**Battery test (for the owner; off the charger, about 85 minutes).** The same scripted walk runs under each of the four modes, 20 minutes each, and a
-table comes out. Charge to 80 % or more, set the brightness you play at and leave it, then on the PC:
+**Battery test (for the owner; off the charger, 24 to 84 minutes; not run yet).** The same scripted walk runs under each of the four modes, and a table
+comes out. Charge to 80 % or more, set the brightness you play at and leave it, then on the PC:
 
     python3 tools/battery_test.py start
 
@@ -723,7 +723,16 @@ Then, with the Vita on:
     python3 tools/battery_test.py table     # mAh, mA, watts and hours a charge for each mode
     python3 tools/battery_test.py end       # back to a normal start
 
-The table is written after each mode, so a test cut short keeps what it had. It never touches your save (it plays `test.sav`).
+The table is written after each step, so a test cut short keeps what it had. It never touches your save (it plays `test.sav`).
+
+*How long*: a step ends when its figure is good to 5 %, after 6 minutes at the earliest and 21 at the latest. The gauge gives whole mAh; how far it moves at a time could
+not be seen on the charger (it stays at one value there). At 400 mA, 5 % take 3 minutes with moves of 1 mAh, 15 with 5, 30 with 10. The table's `+-` is one move against
+what was counted, and its last line says what a step would have needed. A step's use is counted from the gauge's first move in it to its last one, over the time between.
+The voltage at each step's start and end is beside it, and all readings (every 10 s) are in `battery.txt.csv`.
+
+*Other steps*: `start --steps performance,auto,saver,333/111/60,333/55/30,444/222/60/2x,menu/6m --minutes 8`: a mode or fixed clocks (CPU/GPU), then 60 or 30 pictures, the 3D's
+sharpness (1x, 2x, max) and minutes of its own (`6m`). `menu` is the settings menu, still: what the screen and the system take by themselves. `battery_test` (`ctest`) runs the
+logic on a made-up battery.
 
 ## Status (2026-12-21)
 

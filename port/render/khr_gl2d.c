@@ -730,7 +730,7 @@ static const char *lay_vs = "attribute vec4 a_pos;\n" /* clip x, y; the screen's
                             "varying vec2 v_3d;\n"
                             "void main() {\n"
                             "    v_uv = a_pos.zw;\n"
-                            "    v_3d = vec2(a_pos.z + u_shift.x, 1.0 - a_pos.w);\n"
+                            "    v_3d = vec2(a_pos.z + u_shift.x, 0.99999 - a_pos.w);\n" /* (a place between two rows goes as in the 2D) */
                             "    gl_Position = vec4(a_pos.xy, 0.0, 1.0);\n"
                             "}\n";
 static const char *lay_fs[2] = {
@@ -881,8 +881,8 @@ static void filter(GLenum how)
 
 void khr_gl2d_lay(const float *v, int smooth, int w, int h)
 {
-    /* the 3D between its pixels too, unless it has just the size shown */
-    const GLenum how3d = split.w3d == w && split.h3d == h ? GL_NEAREST : GL_LINEAR, how2d = smooth ? GL_LINEAR : GL_NEAREST;
+    /* the 3D between its pixels too, unless it has just the size shown, or the DS's own (the filter setting's) */
+    const GLenum how3d = (split.w3d == w && split.h3d == h) || (split.h3d == H && !smooth) ? GL_NEAREST : GL_LINEAR, how2d = smooth ? GL_LINEAR : GL_NEAREST;
     glUseProgram(lay_prog[split.back]);
     glUniform4f(lay_shift[split.back], split.shift, 0, 0, 0);
     glActiveTexture(GL_TEXTURE1);
