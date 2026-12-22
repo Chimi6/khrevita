@@ -104,6 +104,6 @@
 # shot 5392 Agrabah, Score Attack: the fight
 # shot 9032 Agrabah, Score Attack: the score
 # shot 12144 Hollow Bastion Part I, Score Attack: the fight
-# shot 15784 Hollow Bastion Part I, Score Attack: the score
+# shot 15966 Hollow Bastion Part I, Score Attack: the score
 # shot 17106 Castle Oblivion: back to the main story
 # shot 24452 Save complete
