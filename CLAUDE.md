@@ -294,6 +294,11 @@ then ask the user what to start.
   bound to the wrong overlay, five routines without native code. A timed-out search or play test now ends its game in the container.
   Open: an event's pose change can flash black for one frame (`docs/tech_debt.md`; in `port/render`). 697 play-test shots, the same in
   two layouts with the same saves; the 515 older ones unchanged.
+- Every fight to its end (branch `coverage2`, `docs/port/coverage.md` "Fights", "Blank screens"): `tools/fights.py` starts the 39 boss and
+  forced fights at the story's step; each ends and the game goes on (with cheats and warps, in Hollow Bastion with the new `KHR_HIT`: not fair
+  play). No game bug found: stalls and white or black screens came from `KHR_GOTO` entering a room at a step without its event, now
+  explained place by place, and the area sweep no longer counts a paused or held Sora as ok: 634 of 752 places play on (`tools/roomscript.py` lists a room script, `tools/blankcheck.py` finds blank screens, `KHR_TELEPORT`'s `fight`).
+  `olympus2` and `bastion2` corrected, `agrabah4`, `agrabah5`, `oblivion4` new: 737 play-test shots, the same in two layouts.
 - Next: play the story on from Layer 01's exit (each world has been started, none beyond Wonderland played through).
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,

@@ -88,7 +88,8 @@ Only frame ranges and keys: no game data.
 | `traverse17.txt` | (cheats, warps) the Labyrinth's Layer 01: seven turn battles, Hades, Hercules, the north room (~24,000; no save yet) |
 | `reports1.txt`, `menus1.txt`, `theater1.txt` | from the same save (edited): the Debug Reports with all trophies' notices; Select a World and "Title Screen" with the soft reset; the title's Theater |
 | `finish1.txt` to `finish4.txt` | (cheats, warps, `KHR_GOTO`) eight deck commands each and a finish command: Zone of Ruin, Speed Combo, Spinner Saw, D-Fira |
-| `agrabah1`-`3`, `bastion1`-`2`, `riku1`, `oblivion1`-`3`, `olympus1`-`2` | (cheats, warps, `KHR_GOTO`) one place each of the worlds the chain has not reached; `# env` names the room |
+| `agrabah1`-`3`, `bastion1`, `riku1`, `oblivion1`-`3`, `olympus1` | (cheats, warps, `KHR_GOTO`) one place each of the worlds the chain has not reached; `# env` names the room |
+| `olympus2`, `bastion2`, `agrabah4`-`5`, `oblivion4` | (cheats, warps, `KHR_GOTO`; `bastion2` with `KHR_HIT`) a fight each from the story's step to what follows it: the Behemoth, Riku's last round, Jafar as a genie, the Gauntlet's lift with Jafar, Pete against the clock |
 | `ending1.txt` | (`KHR_GOTO`) the last movie, the battle report and the clear data's save |
 | `avatar1.txt` | with a copy of the save `awakening.txt` writes: the Avatar Menu, Tag Mode alone (a letter a minute asked for), a balloon letter (~11,000), its scratch card by stylus, the Avatar Sector's first floor, a save (~18,050) |
 | `avatar2.txt` | the same save with 90 letters put in (`# savedit`): floors 1-3 of the Avatar Sector (~8,900, ~13,500, ~20,100), the rewards, a save (~21,300). Cheats |
@@ -184,7 +185,8 @@ mapped (boot log, traverse8).
 - `KHR_TELEPORT=<frame>:<x>,<y>,<z>` puts Sora there at that traced frame (`KHR_TRACE_PLAYER` must be on). Inside a solid he
   is stuck; on a floor he can walk, and the camera follows: a way to look round a place not reached yet, or past a walking
   puzzle. Several warps are joined by `+` (or given as one `# env KHR_TELEPORT=...` line each in a script);
-  `<frame>:enemy` lands behind the nearest live enemy, `<frame>-<last>/<period>:enemy` does so every period. Each prints
+  `<frame>:enemy` lands behind the nearest live enemy, `<frame>-<last>/<period>:enemy` does so every period; `fight` for `enemy`
+  does it only while the field runs: an event may wait for Sora to stand, and warps would keep him in the air. Each prints
   `WARP <frame> <x> <y> <z>`.
 - `KHR_FREECAM=<x>,<y>,<z>,<tx>,<ty>,<tz>` with `KHR_FREECAM_FROM=<frame>`: the camera looks from the first point at the
   second from that frame on (a port patch in `camera_commit_projection_0202a814`). Set it only after the frames you care
@@ -295,7 +297,17 @@ A script's line `# savedit ARGS` makes `tools/playtest.py` start it from a copy 
   frames until it is there (an opening event may come first), and takes a checkpoint, so "Retry" works. The step is the
   area's story (session bits 0x3300, 8 wide), which most room scripts look at. A hub room (40, in Olympus 98) shows the
   event numbered by 0x361d and goes on from it as the story does. -1 leaves a value alone.
+  A later step may ask for a room from a lit field too (`2200:500,0+7000:0,40,1,1,2`). Sora stands where the room's script puts him
+  (command 02:10), else at the door's marker. The room left behind may have an opening event due (session bit 0x3309); the
+  switch clears it, since a player never takes a door then: left set, a room without an event stayed dark and Sora held.
 - `KHR_SETBITS=<frame>:<bit>[/<width>]=<value>` writes session bits.
+- `KHR_HIT=<first>-<last>/<period>`: every battle target takes a quarter of its HP as damage each period, through the game's
+  own damage code (`khr_hit_targets`, once a field frame from a debug-hook patch in `RunFieldPhases_02061af4`). For fights the
+  button mash cannot win: in Hollow Bastion Sora has no Keyblade. Prints `HITALL <frame> target ...`.
+
+`python3 tools/roomscript.py 500:9` lists a room script's commands with the bits each step needs. **A room must be entered at the
+step the story gives it.** Its script starts an opening event only for that step; at another one the screen may stay dark or
+the trigger that ends a fight be missing (`docs/port/coverage.md` "Fights", "Blank screens").
 
 `KHR_GOTO=2200:500,0+2400:0,40,1,-1,4` is Agrabah's event 4 and the fight after it. Steps and events the story does not
 have together give states the game never makes: a script without a matching case runs off its end (`ScriptVm_RunFrame`
