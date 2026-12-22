@@ -1,7 +1,7 @@
 /* The state the oracle lines the port and an emulated DS up by (docs/port/oracle.md): KHR_TRACE_SYNC=<file>, a line per
  * VBlank with the same variables tools/oracle.py reads from the DS's main RAM:
  *   <frame> <scene> <pending scene> <session state> <room words> <event phase> <event script cursor> <player x y z>
- *   <camera eye x y z> <camera target x y z> <random seed high low> <HP>
+ *   <camera eye x y z> <camera target x y z> <random seed> <HP> <SwapBuffers so far: one per turn of the main loop> <the 32-bit random state>
  * Hexadecimal words; "-" where the thing does not exist. The cursor is an offset into the main arena, which has the
  * same size and the same allocations on both sides. */
 #include "khr_runtime.h"
@@ -9,6 +9,8 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+
+#include "../gfx/g3d.h"
 
 #define W(p, off) (*(const uint32_t *)((const unsigned char *)(p) + (off)))
 #define P(p, off) (*(const unsigned char *const *)((const unsigned char *)(p) + (off)))
@@ -56,7 +58,8 @@ void khr_trace_sync(void)
             fputs(" -", f);
     fprintf(f, " %08x%08x", W(data_020604d8, 16), W(data_020604d8, 12));
     if (slot && P(slot, 0x1d4))
-        fprintf(f, " %x\n", *(const uint16_t *)(P(slot, 0x1d4) + 2));
+        fprintf(f, " %x", *(const uint16_t *)(P(slot, 0x1d4) + 2));
     else
-        fputs(" -\n", f);
+        fputs(" -", f);
+    fprintf(f, " %x %x\n", khr_g3d_swap_count(), W(data_020604d8, 0));
 }
