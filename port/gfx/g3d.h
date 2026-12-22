@@ -38,6 +38,23 @@ typedef struct KhrG3dPolygon {
 
 #define KHR_G3D_BEYOND_DS 0x2 /* the DS's polygon or vertex RAM would not have held it */
 
+/* Whether a list's polygon shows its back (its vertices run clockwise on the screen). */
+static inline int khr_g3d_back_facing(const KhrG3dPolygon *p, const KhrG3dVertex *v)
+{
+    union {
+        float f;
+        int32_t bits; /* the sign from the bits: the Vita's CPU waits long for a floating-point comparison */
+    } area = {0.0f};
+    int k;
+    if (!(p->attr & 0x40))
+        return 0; /* backs are not drawn */
+    if (!(p->attr & 0x80))
+        return 1;
+    for (k = 1; k + 1 < p->count && (area.bits << 1) == 0; k++)
+        area.f = (v[k].x - v[0].x) * (v[k + 1].y - v[0].y) - (v[k + 1].x - v[0].x) * (v[k].y - v[0].y);
+    return area.bits > 0; /* y runs down */
+}
+
 /* A polygon as the game sent it, before clipping (a list's `pre` arrays): its vertices in clip space
  * in the DS's fixed point (ten words each), and the key that finds the same polygon in the next list
  * (its material and its place among that material's polygons), for interpolation. */
