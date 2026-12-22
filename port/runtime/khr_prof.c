@@ -15,6 +15,7 @@ static unsigned long long started[KHR_PROF_N], spent[KHR_PROF_N];
 static unsigned long long window_start;
 static unsigned long displayed, ticks;
 static void (*extra)(void);
+static void (*writer)(const char *text);
 static int threaded;
 
 void khr_prof_threaded(int on)
@@ -34,6 +35,11 @@ int khr_prof_on(void)
 void khr_prof_report_hook(void (*fn)(void))
 {
     extra = fn;
+}
+
+void khr_prof_report_writer(void (*fn)(const char *text))
+{
+    writer = fn;
 }
 
 void khr_prof_begin(int what)
@@ -80,27 +86,40 @@ void khr_prof_frame(void)
     hz = (double)khr_host_counter_hz();
     if ((double)wall < 5.0 * hz)
         return;
-    /* per displayed frame, in ms; "logic" is what is left: the game's code and the runtime */
-    ms = 1000.0 / hz / (double)displayed;
-    fprintf(stderr, "khrevita: prof %lu frames %lu vblanks in %.2f s (%.1f fps): ms/frame wall %.2f", displayed,
-            ticks, (double)wall / hz, (double)displayed * hz / (double)wall, (double)wall * ms);
-    for (i = 0; i < KHR_PROF_N; i++) {
-        fprintf(stderr, " %s %.2f", names[i], (double)spent[i] * ms);
-        if (i < KHR_PROF_NESTED && !(threaded && (i == KHR_PROF_WAIT || i == KHR_PROF_SYNC || i == KHR_PROF_HANDOFF)))
-            other += spent[i];
-    }
-    fprintf(stderr, " logic %.2f", ((double)wall - (double)other) * ms);
-    if (threaded && ticks) /* the game thread per VBlank: neither waiting for VBlank nor for the render thread */
-        fprintf(stderr, " game/vblank %.2f",
+    /* per displayed frame, in ms; "logic" is what is left: the game's code and the runtime. Written into one
+     * buffer and handed to the host's writer when there is one (the Vita: written by a thread of its own, so
+     * that the card's writes and the memory report never hold up the drawing), else to stderr at once. */
+    {
+        char text[1536];
+        size_t at = 0;
+#define PUT(...) (at += (size_t)snprintf(text + at, at < sizeof text ? sizeof text - at : 0, __VA_ARGS__))
+        ms = 1000.0 / hz / (double)displayed;
+        PUT("khrevita: prof %lu frames %lu vblanks in %.2f s (%.1f fps): ms/frame wall %.2f", displayed, ticks,
+            (double)wall / hz, (double)displayed * hz / (double)wall, (double)wall * ms);
+        for (i = 0; i < KHR_PROF_N; i++) {
+            PUT(" %s %.2f", names[i], (double)spent[i] * ms);
+            if (i < KHR_PROF_NESTED && !(threaded && (i == KHR_PROF_WAIT || i == KHR_PROF_SYNC || i == KHR_PROF_HANDOFF)))
+                other += spent[i];
+        }
+        PUT(" logic %.2f", ((double)wall - (double)other) * ms);
+        if (threaded && ticks) /* the game thread per VBlank: neither waiting for VBlank nor for the render thread */
+            PUT(" game/vblank %.2f",
                 ((double)wall - (double)spent[KHR_PROF_WAIT] - (double)spent[KHR_PROF_HANDOFF]) * 1000.0 / hz / (double)ticks);
-    fputs(" |", stderr);
-    for (i = 0; i < KHR_COUNT_N; i++) {
-        fprintf(stderr, " %s %lu", count_names[i], (unsigned long)(i == KHR_COUNT_UNMARKED || (i >= KHR_COUNT_SKIPPED && i <= KHR_COUNT_LISTS) ? counts[i] : i >= KHR_COUNT_PASSES && i < KHR_COUNT_POLLS ? counts[i] * 100 / displayed : counts[i] / displayed / (strstr(count_names[i], "kib") ? 1024 : 1)));
-        counts[i] = 0;
+        PUT(" |");
+        for (i = 0; i < KHR_COUNT_N; i++) {
+            PUT(" %s %lu", count_names[i], (unsigned long)(i == KHR_COUNT_UNMARKED || (i >= KHR_COUNT_SKIPPED && i <= KHR_COUNT_LISTS) ? counts[i] : i >= KHR_COUNT_PASSES && i < KHR_COUNT_POLLS ? counts[i] * 100 / displayed : counts[i] / displayed / (strstr(count_names[i], "kib") ? 1024 : 1)));
+            counts[i] = 0;
+        }
+        PUT("\n");
+#undef PUT
+        if (writer) {
+            writer(text);
+        } else {
+            fputs(text, stderr);
+            if (extra)
+                extra();
+        }
     }
-    fputc('\n', stderr);
-    if (extra)
-        extra();
     window_start = now;
     for (i = 0; i < KHR_PROF_N; i++)
         spent[i] = 0;

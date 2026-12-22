@@ -55,5 +55,8 @@ void khr_prof_frame(void);
 void khr_prof_threaded(int on);
 /* Called after each report (the host adds its memory figures). */
 void khr_prof_report_hook(void (*fn)(void));
+/* The report's text handed to the host instead of written at once (and the hook not called): the host writes
+ * it, and its own figures, where that does not hold up the frame. */
+void khr_prof_report_writer(void (*fn)(const char *text));
 
 #endif

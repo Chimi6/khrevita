@@ -213,6 +213,52 @@ static void memory_report(void)
     khr_arm_stack_report(stderr);
 }
 
+/* The frame profile's report, written by a thread of its own: its writes to the card (stderr is unbuffered)
+ * and the memory report (the heap and stack walks) took ~0.4 s on the render thread every 5 s, and every
+ * VBlank in that time went undrawn. The vitaGL figure is left out here (vitaGL is not to be called beside the
+ * render thread); the start-up reports have it. A report not yet written when the next comes is dropped. */
+static char report_text[1536];
+static volatile int report_pending;
+static SceUID report_sema = -1;
+
+static void report_handed(const char *text)
+{
+    if (report_pending)
+        return;
+    snprintf(report_text, sizeof report_text, "%s", text);
+    report_pending = 1;
+    sceKernelSignalSema(report_sema, 1);
+}
+
+static int report_thread(SceSize len, void *argp)
+{
+    (void)len;
+    (void)argp;
+    for (;;) {
+        sceKernelWaitSema(report_sema, 1, NULL);
+        fputs(report_text, stderr);
+        {
+            const int was = gl_up;
+            gl_up = 0; /* no vitaGL call from this thread */
+            memory_report();
+            gl_up = was;
+        }
+        report_pending = 0;
+    }
+    return 0;
+}
+
+static void report_thread_start(void)
+{
+    SceUID t;
+    report_sema = sceKernelCreateSema("khr report", 0, 0, 1, NULL);
+    if (report_sema < 0)
+        return;
+    t = sceKernelCreateThread("khr report", report_thread, 0x10000100 + 20, 0x4000, 0, 0, NULL);
+    if (t >= 0 && sceKernelStartThread(t, 0, NULL) >= 0)
+        khr_prof_report_writer(report_handed);
+}
+
 static void load_env(void)
 {
     char line[512];
@@ -362,6 +408,7 @@ static int runtime_thread(SceSize len, void *argp)
             scePowerGetBusClockFrequency(), scePowerGetGpuClockFrequency());
     rom = getenv("KHR_ROM") ? getenv("KHR_ROM") : DIR "/rom.nds";
     khr_prof_report_hook(memory_report);
+    report_thread_start();
     memory_report();
     crumb("clocks set, env read; vitaGL init");
     if (khr_host_video_init() != 0) {
