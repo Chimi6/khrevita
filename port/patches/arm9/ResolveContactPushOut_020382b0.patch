@@ -1,0 +1,12 @@
+# stack-overflow: the box case tries up to 6 pushes and keeps each one's axis in history[iter], an array of 4. In the ROM (0x020382b0, history at sp+0x64) entries 4 and 5 fall into a spent vector temporary at sp+0x68 and are read back whole; GCC keeps other locals there. Found by the address sanitizer in the system sectors of traverse33, 35 and 38.
+--- a/src/arm9/spatial_queries/ResolveContactPushOut_020382b0.c
++++ b/src/arm9/spatial_queries/ResolveContactPushOut_020382b0.c
+@@ -218,7 +218,7 @@
+     VecFx32 axisVec;
+     VecFx32 bestAxisVec;
+     VecFx32 otherNormal;
+-    u8 history[4];
++    u8 history[6];
+     u8 count;
+     u8 j;
+     CollObject *object;
