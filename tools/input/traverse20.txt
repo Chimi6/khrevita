@@ -1,0 +1,30 @@
+# Olympus Coliseum's Layer 03 from the save that traverse19.txt writes (slot 1, the Save Room): the way in, the turn battle with
+# Cloud (clo_btl1, clo_end) and the scene after it, one more turn battle, the way out under its block and a save in the Save Room
+# in slot 1 (~14,180). Made with cheats and warps (docs/port/input_scripts.md "Cheats"): not a fair play-through. Skipped by
+# warps: the walk to Cloud and to the last block. Run with KHR_SAVE naming a copy of the save.
+# env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=2400:0.0,0.1,-1.2
+# env KHR_TELEPORT=4500:-4.5,0.3,-27.0
+# env KHR_TELEPORT=13000:1.0,5.0,-29.0
+# env KHR_TELEPORT=13900:2.5,0.1,0.0
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2420-2440 UP
+2480-13700/40*4 A
+2500-2700/40*4 UP
+13020-13022 RIGHT
+13220-13500/40*4 UP
+13960-13963 A
+14020-14023 A
+14080-14083 A
+14140-14143 LEFT
+14180-14183 A
+# shot 3000 Hades and Cloud
+# shot 4400 Layer 03
+# shot 5400 The turn battle with Cloud
+# shot 7000 After the battle
+# shot 10600 A turn battle
+# shot 13250 The way out
+# shot 14300 Save complete (Olympus Coliseum: Save Room)
