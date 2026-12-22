@@ -6,9 +6,10 @@
 # Keyhole's 1st District, run right while attacking and jumping, ability pickups on X; three Shadow waves at the goal,
 # trigger end at ~20,980), stage 2 (the 2nd District: the large Heartless, the climb, the rooftops and the goal's waves,
 # ~21,740-36,550), stage 3 (the 3rd District), the Terminus (Wind Spin) and the Guard Armor (~39,620-55,200), "World
-# complete!", Wonderland's Clearing to "Retrieve the Inkling!" (~69,500). No save yet (none is offered in the Keyhole; the
-# Clearing has none in reach). The fights are patterns from random and parametric searches (boot log, branch keyhole): they
-# hold only while the game plays exactly as it did when they were found. At most 512 steps a script (this one ~240).
+# complete!", Wonderland's Clearing ("Rescue the girl!", "Retrieve the Inkling!", ~69,500): the Inkling on a stack of blox in
+# the south-east corner, Alice ("Find more Inklings!", ~74,490) and a save at the Clearing's save point by the north gate in
+# slot 1 (~75,230; none is offered in the Keyhole). The fights are patterns from random and parametric searches (boot log,
+# branch keyhole): they hold only while the game plays exactly as it did when they were found.
 # Run with KHR_SAVE naming a copy of the save. Positions are KHR_TRACE_PLAYER's (x, y, z); in the stages x is the distance
 # run. Format: docs/port/input_scripts.md.
 1700-1705       A           # title screen: CONTINUE
@@ -267,6 +268,27 @@
 # Wonderland: Clearing ("Rescue the girl!"): Shadows and Soldiers beaten attacking in place; Alice and the Cheshire Cat;
 #   "Retrieve the Inkling!" (~69,500; no save yet)
 64000-70000/10*4 A
+# The Inkling in the south-east corner, on a stack of blox (5.2, 3.8, 12.2): Sora at (-1.8, 0, 0.2); UP walks -z
+70310-70400 DOWN+RIGHT      # south-east to (2.4, 0, 6.0)
+70410-70448 RIGHT           # east to x 3.8
+70450-70490 DOWN            # south to (3.8, 0, 10.1)
+70500-70540 DOWN            #   and a held jump onto the blox at (3.7, 12.2): (3.8, 1.5, 12.4)
+70500-70520 B
+70610-70650 RIGHT           # a held jump east onto the stack's top (5.4, 3.0, 12.4)
+70612-70632 B
+70710-71300/20*4 A          # Examine: Inkling: Alice (INKLINGS 01/15), "Give the girl the Inkling!"
+71310-71400 LEFT            # west off the blox to (-1.1, 0, 12.4)
+71410-71545 UP              # north to Alice (-1.2, 0, -1.0)
+71560-74400/20*4 A          # Talk: her name remembered, the Cheshire Cat, the stranger; "Find more Inklings!" (~74,490)
+74610-74662 RIGHT           # east (over a blox) and north to the save point by the north gate (4.0, 0.1, -10.5)
+74672-74796 UP
+74806-74830 RIGHT           #   (4.3, 0, -9.7): Save Menu
+74890-75090/40*4 A          # Save Menu, Save, slot 1: "Overwrite data in Slot 1?"
+75190-75193 LEFT            #   Yes
+75230-75233 A               #   "Save complete." (slot 1: Wonderland: Clearing)
+75510-75513 B               # back to the slots,
+75590-75593 B               #   the save menu
+75670-75673 B               #   and the field (~75,750)
 #
 # Screenshot checkpoints for tools/playtest.py (docs/port/playtest.md); the game ignores them.
 # shot 2800 The stranger and Louie
@@ -301,3 +323,9 @@
 # shot 65000 Wonderland: Clearing
 # shot 67000 The Cheshire Cat
 # shot 69900 Retrieve the Inkling
+# shot 70700 The Inkling on the blox
+# shot 71000 Inkling: Alice
+# shot 72800 Alice and the Cheshire Cat
+# shot 74600 Find more Inklings!
+# shot 75300 Save complete (Wonderland: Clearing)
+# shot 75800 After the save
