@@ -342,7 +342,10 @@ then ask the user what to start.
 - Polish on the Vita (branch `polish`; `docs/port/vita.md` "More fights and rooms", "Loading a battle", "The first start"; `docs/port/layouts.md` "Widescreen"): the story's talk
   scenes have black bars in Widescreen (they are 2D; the blue was their backdrop colour); eight more fights and rooms hold 60 in Auto and Performance; a loading battle stops the
   picture for about two thirds of the time it did; a package built with the compiled shaders beside it (not in the repository) spares a first start 20 s (`tools/vita_shaders.py` after a change to a shader).
-- Next: play the story on from Castle Oblivion's Entrance Hall (`traverse42.txt`'s save, step 4: the Traverse Town card; what follows has only been started by jumps).
+- The story to its end (branch `story4`, `docs/port/boot_log.md`): `traverse43.txt` to `traverse50.txt`, without `KHR_GOTO`: Castle Oblivion's other five
+  rooms, Roxas, Namine, the ending, the credits, the clear save and a further visit of Traverse Town from it (cheats and warps inside rooms). No new stops:
+  the whole story now runs from New Game to the clear save. Patched: a battle script command that read through a pointer made of the next command's bytes.
+- Next: what the story leaves out: Questplorations, Score Attack, Replay Episode, Olympus's lower layers, and a play-through without cheats and warps.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the OpenFieldSubScreenLayer overlay name among them).

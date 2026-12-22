@@ -1,0 +1,28 @@
+# The ending, from the save that traverse48.txt writes (slot 1, the Entrance Hall): the last card, the King, Namine, the ending movie, the credits and the
+# last movie at their full length (nothing is skipped with START), the battle report, the clear data's save in slot 1 and the title screen.
+# Skipped by a warp: the walk up the stairs.
+# env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=2381:0,0.3,-6
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2410-2469 UP
+2870-2873 A
+2934-2937 LEFT
+2974-2977 A
+3278-4761/40*4 A
+4800-12723/40*4 A
+38168-38171 A
+38288-38291 A
+38408-38411 LEFT
+38448-38451 A
+38810-38813 A
+# shot 4798 Namine
+# shot 14160 The ending movie
+# shot 21562 The credits
+# shot 35164 The last movie
+# shot 38166 The battle report
+# shot 38608 Clear data saved
+# shot 39414 After the save
+# shot 41416 The title screen

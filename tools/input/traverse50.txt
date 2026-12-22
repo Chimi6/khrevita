@@ -1,0 +1,33 @@
+# After the ending: the clear save that traverse49.txt writes loaded from the title (slot 1, the Entrance Hall), Select a World with the worlds
+# completed so far, a Questploration of Traverse Town, and a save there. Made with cheats and warps.
+# env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=3857:10.5,0.3,5.2
+# env KHR_TELEPORT=4111:-8,0.1,1.7
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2382-2385 A
+2476-2479 DOWN
+2510-2513 A
+2814-2817 A
+3018-3021 RIGHT
+3104-3107 A
+3198-3201 LEFT
+3238-3241 A
+3674-3733 DOWN
+3734-3853 RIGHT
+3876-3883 UP
+3894-3897 A
+3990-3993 A
+4020-4023 A
+4130-4139 UP
+4180-4303/60*4 A
+4360-4363 LEFT
+4400-4403 A
+# shot 2380 The clear save
+# shot 3102 Select a World
+# shot 3672 Traverse Town again
+# shot 3854 Free to go
+# shot 3988 Someone to talk to
+# shot 4520 Save complete
