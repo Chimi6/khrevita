@@ -1,0 +1,11 @@
+# uninitialised: facing.y is never set (nor in the ROM at 0x0206ce78: it stores sp+0x34 and sp+0x3c, not sp+0x38), and the dot product with a door's normal reads it. A normal with a y part then lets what the stack holds decide whether the door opens: with pattern-filled locals Hollow Bastion's gate23 (traverse34) stayed shut. 0 is the plane the angle lies in.
+--- a/src/ov001/unclassified_helpers/UpdateTriggerWallContact_0206ce78.c
++++ b/src/ov001/unclassified_helpers/UpdateTriggerWallContact_0206ce78.c
+@@ -89,6 +89,7 @@
+     angleIndex = func_ov021_020a7544(controller) >> 4;
+     facing.x = -data_0205356c[angleIndex];
+     facing.z = -data_0205356c[(0x400 - angleIndex) & 0xfff];
++    facing.y = 0; /* port */
+ 
+     walls = &player->walls;
+     for (i = 0; i < walls->count; i++) {
