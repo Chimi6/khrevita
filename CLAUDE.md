@@ -240,9 +240,7 @@ then ask the user what to start.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the chain-walk pass-throughs among them). The Avatar Sector: find the code that fills the session's level/floorCount/layoutIndex/variant for stage 0x1a.
-  Also: real sound, overlay `.sinit`. Vita: 60 fps in fields (the 2D composition's GPU cost first, then the 3D's vertex CPU and
-  fragment cost; `docs/port/vita.md` Status); the designed settings menu (owner wants Auto layout switching to dual screens by
-  default; menu on Start+Select; movable/toggleable overlays).
+  Also: real sound, overlay `.sinit`.
   Vita: 60 fps in fields (50.8 now: the 3D's vertex CPU, 5 ms, then
   the GPU wait at present and the in-between list; `docs/port/vita.md` "Toward 60 in fields"); the owner's review of the menu.
 
