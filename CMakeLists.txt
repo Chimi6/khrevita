@@ -133,6 +133,7 @@ set(KHR_PORT_SOURCES
   port/render/khr_gl_present.c
   port/render/khr_layout.c
   port/render/khr_menu.c
+  port/render/khr_power.c
   port/render/khr_gx.c
   port/render/khr_render3d.c
   port/sound/channels.c
@@ -353,7 +354,7 @@ add_test(NAME g3d_test COMMAND g3d_test)
 
 # Recorded command streams (KHR_G3D_RECORD) replayed: NEON against plain C, bit for bit, and timed
 # (port/tests/g3d_replay.c; tools/arm.sh test runs it on build/g3d/*.g3d under qemu).
-add_executable(g3d_replay port/tests/g3d_replay.c port/gfx/g3d_geometry.c port/gfx/g3d_bench.c)
+add_executable(g3d_replay port/tests/g3d_replay.c port/gfx/g3d_geometry.c port/gfx/g3d_interp.c port/gfx/g3d_bench.c)
 target_compile_options(g3d_replay PRIVATE ${KHR_ARCH_FLAGS} -O2 -g -Wall)
 target_link_options(g3d_replay PRIVATE ${KHR_ARCH_FLAGS})
 target_link_libraries(g3d_replay PRIVATE m)

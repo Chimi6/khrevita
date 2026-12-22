@@ -73,8 +73,25 @@ static Mtx mul_neon(const Mtx *a, const Mtx *b)
     return r;
 }
 
+static inline void copy_vertex(int32_t *to, const int32_t *from) /* ten words */
+{
+    vst1q_s32(to, vld1q_s32(from));
+    vst1q_s32(to + 4, vld1q_s32(from + 4));
+    vst1_s32(to + 8, vld1_s32(from + 8));
+}
+
+/* Not 0 when a component of the vertex q (x y z w) is beyond w, or w is negative: |x|, |y| and |z| (as
+ * unsigned, -2^31 too) against w, which an unsigned comparison takes as larger than any when negative. */
+static inline uint32x2_t outside_neon(int32x4_t q)
+{
+    const int32x4_t w = vdupq_lane_s32(vget_high_s32(q), 1);
+    const uint32x4_t out = vorrq_u32(vcgtq_u32(vreinterpretq_u32_s32(vabsq_s32(q)), vreinterpretq_u32_s32(w)),
+                                     vreinterpretq_u32_s32(vshrq_n_s32(w, 31)));
+    return vorr_u32(vget_low_u32(out), vget_high_u32(out));
+}
+
 /* (x, y, z, 1) * m, the clip matrix's form (the translation row with 12 fractional bits). */
-static void transform_neon(const Mtx *m, int32_t x, int32_t y, int32_t z, int32_t *out)
+static inline int32x4_t transform_neon(const Mtx *m, int32_t x, int32_t y, int32_t z, int32_t *out)
 {
     int64x2_t lo = vshll_n_s32(vld1_s32(&m->m[12]), 12), hi = vshll_n_s32(vld1_s32(&m->m[14]), 12);
     lo = vmlal_n_s32(lo, vld1_s32(&m->m[0]), x);
@@ -83,8 +100,11 @@ static void transform_neon(const Mtx *m, int32_t x, int32_t y, int32_t z, int32_
     hi = vmlal_n_s32(hi, vld1_s32(&m->m[6]), y);
     lo = vmlal_n_s32(lo, vld1_s32(&m->m[8]), z);
     hi = vmlal_n_s32(hi, vld1_s32(&m->m[10]), z);
-    vst1_s32(out, vshrn_n_s64(lo, 12));
-    vst1_s32(out + 2, vshrn_n_s64(hi, 12));
+    {
+        const int32x4_t q = vcombine_s32(vshrn_n_s64(lo, 12), vshrn_n_s64(hi, 12));
+        vst1q_s32(out, q);
+        return q;
+    }
 }
 #endif
 
@@ -201,6 +221,11 @@ static struct {
     uint32_t irq_mode; /* GXSTAT bits 30-31 */
 } g;
 
+/* The strip's vertices where they lie (g.strip[strip_at[i]] is its i-th), so that a strip moves on without
+ * copying them, and whether each is outside the DS's clip volume (0: inside). */
+static uint8_t strip_at[4];
+static uint32_t strip_out[4];
+
 /* Parameter words per command; 0 for one that takes none. */
 static const int8_t param_count[0x80] = {
     [0x10] = 1,  [0x11] = 0,  [0x12] = 1, [0x13] = 1, [0x14] = 1, [0x15] = 0,  [0x16] = 16, [0x17] = 12,
@@ -220,6 +245,16 @@ int khr_g3d_param_count(unsigned command)
 {
     return command < 0x80 && valid_command(command) ? param_count[command] : -1;
 }
+
+/* The material of the last polygon recorded (record_pre): its key and where the table counts it. */
+#define NO_SLOT 0xffffffffu
+static struct {
+    int known;
+    uint32_t attr, tex, pltt, key, slot;
+} last_material;
+
+/* Memory about to be written or read, asked for early (the lists are larger than the Vita's caches). */
+#define AHEAD(p) __builtin_prefetch((const void *)(p))
 
 /* A command being gathered from the ports or from packed words. */
 static unsigned cur_cmd;
@@ -354,12 +389,11 @@ static void clear_list(List *l)
 
 void khr_g3d_reset(void)
 {
-    if (rec)
-        rec_put(REC_RESET, 0, NULL);
-    {
     uint32_t *keys = g.stream_keys, *counts = g.stream_counts;
     int32_t capacity = g.stream_capacity;
     int i;
+    if (rec)
+        rec_put(REC_RESET, 0, NULL);
     memset(&g, 0, sizeof(g));
     g.stream_keys = keys;
     g.stream_counts = counts;
@@ -382,7 +416,7 @@ void khr_g3d_reset(void)
     cur_cmd = 0;
     cur_have = 0;
     fifo_ncmds = fifo_index = fifo_left = 0;
-    }
+    last_material.known = 0;
 }
 
 /* --- Matrices --------------------------------------------------------------- */
@@ -569,6 +603,20 @@ static void normal(uint32_t packed)
 
 /* --- Polygons --------------------------------------------------------------- */
 
+/* a + (int32_t)llround((b - a) * f), 0 <= f <= 1, without the library's call and without comparing floating-point
+ * numbers: the whole part, and one more away from zero where the rest is a half or more. */
+static inline int32_t between_at(int32_t a, int32_t b, double f)
+{
+    int32_t d;
+    if (__builtin_sub_overflow(b, a, &d))
+        return (int32_t)((uint32_t)a + (uint32_t)(int32_t)llround(((double)b - (double)a) * f));
+    {
+        const double at = (double)d * f;
+        const int32_t whole = (int32_t)at;
+        return (int32_t)((uint32_t)a + (uint32_t)whole + (uint32_t)(int32_t)((at - (double)whole) * 2.0));
+    }
+}
+
 /* The polygon `in` clipped against one plane of the clip volume: `axis` (0 x, 1 y, 2 z) against +w
  * (`sign` 1) or -w (-1), the x planes at `widen` times w (WIDEN_ONE: the DS's). */
 static int clip_plane(const Clip *in, int n, Clip *out, int axis, int sign, int32_t widen)
@@ -586,20 +634,57 @@ static int clip_plane(const Clip *in, int n, Clip *out, int axis, int sign, int3
         if ((da >= 0) != (db >= 0)) {
             const double f = (double)da / (double)(da - db);
             Clip c;
-            c.x = a->x + (int32_t)llround((b->x - (double)a->x) * f);
-            c.y = a->y + (int32_t)llround((b->y - (double)a->y) * f);
-            c.z = a->z + (int32_t)llround((b->z - (double)a->z) * f);
-            c.w = a->w + (int32_t)llround((b->w - (double)a->w) * f);
-            c.r = a->r + (int)lround((b->r - a->r) * f);
-            c.g = a->g + (int)lround((b->g - a->g) * f);
-            c.b = a->b + (int)lround((b->b - a->b) * f);
-            c.s = a->s + (int32_t)llround((b->s - (double)a->s) * f);
-            c.t = a->t + (int32_t)llround((b->t - (double)a->t) * f);
+            c.x = between_at(a->x, b->x, f);
+            c.y = between_at(a->y, b->y, f);
+            c.z = between_at(a->z, b->z, f);
+            c.w = between_at(a->w, b->w, f);
+            c.r = between_at(a->r, b->r, f);
+            c.g = between_at(a->g, b->g, f);
+            c.b = between_at(a->b, b->b, f);
+            c.s = between_at(a->s, b->s, f);
+            c.t = between_at(a->t, b->t, f);
             c.unused = 0;
             out[m++] = c;
         }
     }
     return m;
+}
+
+/* The polygon in `a` clipped against the whole volume, back into `a`: its vertex count (0: none of it is inside).
+ * The planes every vertex is inside of are passed over (they would give the polygon back), and a polygon
+ * outside one plane by more than the clipping's rounding could bring back is dropped at once. */
+static int clip_volume(Clip *a, int n, int32_t widen)
+{
+    enum { ROUNDING = 8 };
+    Clip b[10];
+    int count = n, i, axis, side;
+    unsigned beyond = 63;
+    for (i = 0; i < n && beyond; ++i) {
+        const int32_t *p = &a[i].x;
+        for (axis = 0; axis < 3; ++axis) {
+            const int64_t w = (axis == 0 ? ((int64_t)a[i].w * widen) >> 12 : a[i].w) + ROUNDING;
+            if (w - p[axis] >= 0)
+                beyond &= ~(1u << (axis * 2));
+            if (w + p[axis] >= 0)
+                beyond &= ~(2u << (axis * 2));
+        }
+    }
+    if (beyond)
+        return 0;
+    for (axis = 0; axis < 3 && count > 0; ++axis) {
+        for (side = 1; side >= -1 && count > 0; side -= 2) {
+            int out = 0;
+            for (i = 0; i < count && !out; ++i) {
+                const int64_t w = axis == 0 ? ((int64_t)a[i].w * widen) >> 12 : a[i].w;
+                out = w - (int64_t)side * (&a[i].x)[axis] < 0;
+            }
+            if (!out)
+                continue;
+            count = clip_plane(a, count, b, axis, side, widen);
+            memcpy(a, b, sizeof(Clip) * (size_t)count);
+        }
+    }
+    return count;
 }
 
 static int translucent(uint32_t attr, uint32_t tex)
@@ -610,17 +695,17 @@ static int translucent(uint32_t attr, uint32_t tex)
 }
 
 /* A polygon's material: its texture, palette and attributes but its alpha (a fade); never 0. */
-static uint32_t stream_key(const Polygon *what)
+static uint32_t stream_key(uint32_t attr, uint32_t tex, uint32_t pltt)
 {
-    uint32_t h = what->tex * 2654435761u;
-    h ^= (what->pltt + 0x9e3779b9u) * 0x85ebca6bu;
-    h ^= (what->attr & ~(0x1fu << 16)) * 0xc2b2ae35u;
+    uint32_t h = tex * 2654435761u;
+    h ^= (pltt + 0x9e3779b9u) * 0x85ebca6bu;
+    h ^= (attr & ~(0x1fu << 16)) * 0xc2b2ae35u;
     h ^= h >> 15;
     return h != 0 ? h : 1u;
 }
 
-/* The next place among the polygons of material `key` in the list being built. */
-static uint32_t stream_ordinal(uint32_t key)
+/* The next place among the polygons of material `key` in the list being built (`slot`: where its count is). */
+static uint32_t stream_ordinal(uint32_t key, uint32_t *slot)
 {
     uint32_t at;
     if (g.stream_used * 2 >= g.stream_capacity) {
@@ -631,6 +716,7 @@ static uint32_t stream_ordinal(uint32_t key)
         if (keys == NULL || counts == NULL) {
             free(keys);
             free(counts);
+            *slot = NO_SLOT;
             return 0;
         }
         for (i = 0; i < g.stream_capacity; ++i) {
@@ -657,83 +743,141 @@ static uint32_t stream_ordinal(uint32_t key)
         g.stream_counts[at] = 0;
         ++g.stream_used;
     }
+    *slot = at;
     return g.stream_counts[at]++;
 }
 
 /* The polygon recorded before clipping in the list being built, with its key; what it was drawn with
- * returned (in `spare` when the list's memory is short and it is not recorded). */
-static const KhrG3dPreInfo *record_pre(const void *vertices, int n, const Polygon *what, KhrG3dPreInfo *spare)
+ * returned (in `spare` when the list's memory is short and it is not recorded), and its vertices as they lie
+ * there in `*recorded` (left alone when not). */
+static const KhrG3dPreInfo *record_pre(const Clip *const *vertices, int n, const Polygon *what, KhrG3dPreInfo *spare,
+                                       const Clip **recorded)
 {
+    List *l = building;
     Polygon *p;
     KhrG3dPreInfo *info;
-    if (!pre_reserve(building, building->npre + 1, building->npre_verts + n)) {
+    KhrG3dPreVertex *to;
+    int i;
+    if ((l->npre >= l->pre_capacity || l->npre_verts + n > l->pre_vert_capacity) &&
+        !pre_reserve(l, l->npre + 1, l->npre_verts + n)) {
         missing(MISSING_MEMORY, "no memory for a list's polygons (the ones that do not fit are left out)");
         memset(spare, 0, sizeof(*spare));
         memcpy(spare->viewport, g.viewport, 4);
         spare->widen = g.widen;
         return spare;
     }
-    p = &building->pre[building->npre];
-    info = &building->pre_info[building->npre];
-    ++building->npre;
+    p = &l->pre[l->npre];
+    info = &l->pre_info[l->npre];
+    to = &l->pre_verts[l->npre_verts];
+    AHEAD(to + 8);
+    AHEAD((const char *)(to + 8) + 32);
+    AHEAD((const char *)(to + 8) + 64);
+    AHEAD((const char *)(to + 8) + 96);
+    AHEAD(p + 3);
+    ++l->npre;
     *p = *what;
-    p->first = building->npre_verts;
+    p->first = l->npre_verts;
     p->count = n;
-    info->occurrence = stream_key(what);
-    info->ordinal = stream_ordinal(info->occurrence);
+    /* a run of polygons shares its material: its key and place in the table are kept */
+    if (!last_material.known || last_material.attr != what->attr || last_material.tex != what->tex ||
+        last_material.pltt != what->pltt) {
+        last_material.attr = what->attr;
+        last_material.tex = what->tex;
+        last_material.pltt = what->pltt;
+        last_material.key = stream_key(what->attr, what->tex, what->pltt);
+        info->ordinal = stream_ordinal(last_material.key, &last_material.slot);
+        last_material.known = last_material.slot != NO_SLOT;
+    } else {
+        info->ordinal = g.stream_counts[last_material.slot]++;
+    }
+    info->occurrence = last_material.key;
     memcpy(info->viewport, g.viewport, 4);
     info->widen = g.widen;
-    memcpy(&building->pre_verts[building->npre_verts], vertices, sizeof(KhrG3dPreVertex) * (size_t)n);
-    building->npre_verts += n;
+    for (i = 0; i < n; ++i) {
+#if HAVE_NEON
+        copy_vertex(to[i].word, &vertices[i]->x);
+#else
+        memcpy(&to[i], vertices[i], sizeof to[i]);
+#endif
+    }
+    *recorded = (const Clip *)to;
+    l->npre_verts += n;
     return info;
+}
+
+/* Whether a polygon is inside the clip volume whole (most are): |x| <= widen * w, |y| <= w, |z| <= w. */
+static int inside_volume(const Clip *v, int n, int32_t widen)
+{
+    int i;
+#if HAVE_NEON
+    if (khr_g3d_neon && widen == WIDEN_ONE) {
+        uint32x2_t any = vdup_n_u32(0);
+        for (i = 0; i < n; ++i)
+            any = vorr_u32(any, outside_neon(vld1q_s32(&v[i].x)));
+        return vget_lane_u32(vpmax_u32(any, any), 0) == 0;
+    }
+#endif
+    for (i = 0; i < n; ++i) {
+        const int64_t wx = ((int64_t)v[i].w * widen) >> 12;
+        if (!(wx - v[i].x >= 0 && wx + v[i].x >= 0 && (int64_t)v[i].w - v[i].y >= 0 &&
+              (int64_t)v[i].w + v[i].y >= 0 && (int64_t)v[i].w - v[i].z >= 0 && (int64_t)v[i].w + v[i].z >= 0))
+            return 0;
+    }
+    return 1;
 }
 
 /* A polygon `v` (n vertices, clip space) into `out`: culled, clipped and through the viewport, with
  * what `in` and `info` say it was drawn with; `ds` the DS's polygon and vertex RAM so far for the
- * list. `report`: the game's own list (said once) -- not a picture made from it. */
+ * list. `inside`: every vertex is known to be in the DS's clip volume (1) or not to be looked at yet (0).
+ * `report`: the game's own list (said once) -- not a picture made from it. */
 static void finish_polygon(List *out, int32_t ds[2], const Clip *v, int n, const Polygon *in,
-                           const KhrG3dPreInfo *info, int report)
+                           const KhrG3dPreInfo *info, int inside, int report)
 {
-    Clip a[10], b[10];
-    int count = n, i, axis;
+    Clip a[10];
+    int count = n, i;
     Polygon *p;
-    double det;
-    int front;
+    Vertex *o;
     const uint32_t attr = in->attr;
-    /* facing: the winding of the first three vertices on screen (y up) */
-    det = (double)v[0].x * ((double)v[1].y * v[2].w - (double)v[2].y * v[1].w) -
-          (double)v[1].x * ((double)v[0].y * v[2].w - (double)v[2].y * v[0].w) +
-          (double)v[2].x * ((double)v[0].y * v[1].w - (double)v[1].y * v[0].w);
-    front = det > 0;
-    if (det != 0 && ((front && !(attr & 0x80)) || (!front && !(attr & 0x40))))
-        return;
-    if (!(attr & 0x1000)) { /* far-plane intersecting polygons hidden */
-        for (i = 0; i < n; ++i)
-            if (v[i].z > v[i].w)
-                return;
+    if ((attr & 0xc0) != 0xc0) {
+        /* facing: the winding of the first three vertices on screen (y up) */
+        const double det = (double)v[0].x * ((double)v[1].y * v[2].w - (double)v[2].y * v[1].w) -
+                           (double)v[1].x * ((double)v[0].y * v[2].w - (double)v[2].y * v[0].w) +
+                           (double)v[2].x * ((double)v[0].y * v[1].w - (double)v[1].y * v[0].w);
+        /* det's sign from its bits (the Vita's CPU waits long for a floating-point comparison) */
+        union {
+            double d;
+            int64_t bits;
+        } sign;
+        sign.d = det;
+        if ((sign.bits << 1) != 0 && ((sign.bits > 0 && !(attr & 0x80)) || (sign.bits < 0 && !(attr & 0x40))))
+            return;
     }
-    memcpy(a, v, sizeof(Clip) * n);
-    {
-        /* inside every plane (most polygons): clipping would give the same vertices back */
-        int inside = 1;
-        for (i = 0; i < n && inside; ++i) {
-            const int64_t wx = ((int64_t)v[i].w * info->widen) >> 12;
-            inside = wx - v[i].x >= 0 && wx + v[i].x >= 0 && (int64_t)v[i].w - v[i].y >= 0 &&
-                     (int64_t)v[i].w + v[i].y >= 0 && (int64_t)v[i].w - v[i].z >= 0 && (int64_t)v[i].w + v[i].z >= 0;
+    /* inside every plane, clipping would give the same vertices back */
+    if (!(inside && info->widen == WIDEN_ONE) && !inside_volume(v, n, info->widen)) {
+        if (!(attr & 0x1000)) { /* far-plane intersecting polygons hidden */
+            for (i = 0; i < n; ++i)
+                if (v[i].z > v[i].w)
+                    return;
         }
-        for (axis = 0; axis < 3 && count > 0 && !inside; ++axis) {
-            count = clip_plane(a, count, b, axis, 1, info->widen);
-            count = clip_plane(b, count, a, axis, -1, info->widen);
-        }
+        memcpy(a, v, sizeof(Clip) * n);
+        count = clip_volume(a, n, info->widen);
+        v = a;
     }
     if (count == 0 || (count < 3 && n < 3))
         return;
-    if (!khr_g3d_list_reserve(out, out->npolys + 1, out->nverts + count)) {
+    if ((out->npolys >= out->poly_capacity || out->nverts + count > out->vert_capacity) &&
+        !khr_g3d_list_reserve(out, out->npolys + 1, out->nverts + count)) {
         if (report)
             missing(MISSING_MEMORY, "no memory for a list's polygons (the ones that do not fit are left out)");
         return;
     }
     p = &out->polys[out->npolys++];
+    o = &out->verts[out->nverts];
+    AHEAD(o + 8);
+    AHEAD((const char *)(o + 8) + 32);
+    AHEAD((const char *)(o + 8) + 64);
+    AHEAD((const char *)(o + 8) + 96);
+    AHEAD(p + 3);
     p->flags = 0;
     /* the DS keeps a polygon while its RAM has room for it, and drops the rest */
     if (ds[0] < KHR_G3D_DS_POLYS && ds[1] + count <= KHR_G3D_DS_VERTS) {
@@ -752,43 +896,90 @@ static void finish_polygon(List *out, int32_t ds[2], const Clip *v, int n, const
     p->first = out->nverts;
     p->count = count;
     p->translucent = translucent(attr, in->tex);
-    p->ymin = 1e9f;
-    p->ymax = -1e9f;
     {
         const float x1 = info->viewport[0], y1 = info->viewport[1];
         const float vw = (float)(info->viewport[2] - info->viewport[0] + 1);
         const float vh = (float)(info->viewport[3] - info->viewport[1] + 1);
-        for (i = 0; i < count; ++i) {
-            Vertex *o = &out->verts[out->nverts++];
-            const float w = a[i].w != 0 ? (float)a[i].w : 1.0f;
-            o->x = ((float)a[i].x + w) * vw / (2 * w) + x1;
-            o->y = 192.0f - (((float)a[i].y + w) * vh / (2 * w) + y1);
-            o->z = (float)a[i].z / w;
+#if HAVE_NEON
+        const float32x2_t size = {vw, vh};
+        float32x2_t ymin = vdup_n_f32(1e9f), ymax = vdup_n_f32(-1e9f);
+#else
+        float ymin = 1e9f, ymax = -1e9f;
+#endif
+        out->nverts += count;
+        for (i = 0; i < count; ++i, ++o) {
+#if HAVE_NEON
+            /* the conversions, sums and products of integers' floats round alike in NEON (none is denormal);
+             * the divisions are the VFP's */
+            const float32x4_t place = vcvtq_f32_s32(vld1q_s32(&v[i].x));
+            const float32x4_t rest = vcvtq_f32_s32(vld1q_s32(&v[i].r)); /* r g b s */
+            const float w = v[i].w != 0 ? vgetq_lane_f32(place, 3) : 1.0f;
+            const float32x2_t at = vmul_f32(vadd_f32(vget_low_f32(place), vdup_n_f32(w)), size);
+            const float w2 = 2 * w;
+            const float y = 192.0f - (vget_lane_f32(at, 1) / w2 + y1);
+            o->x = vget_lane_f32(at, 0) / w2 + x1;
+            o->y = y;
+            o->z = vgetq_lane_f32(place, 2) / w;
             o->w = w;
-            o->r = (float)a[i].r;
-            o->g = (float)a[i].g;
-            o->b = (float)a[i].b;
-            o->s = (float)a[i].s;
-            o->t = (float)a[i].t;
+            vst1q_f32(&o->r, rest);
+            ymin = vmin_f32(ymin, vdup_n_f32(y));
+            ymax = vmax_f32(ymax, vdup_n_f32(y));
+#else
+            const float w = v[i].w != 0 ? (float)v[i].w : 1.0f;
+            const float y = 192.0f - (((float)v[i].y + w) * vh / (2 * w) + y1);
+            o->x = ((float)v[i].x + w) * vw / (2 * w) + x1;
+            o->y = y;
+            o->z = (float)v[i].z / w;
+            o->w = w;
+            o->r = (float)v[i].r;
+            o->g = (float)v[i].g;
+            o->b = (float)v[i].b;
+            o->s = (float)v[i].s;
+            if (y < ymin)
+                ymin = y;
+            if (y > ymax)
+                ymax = y;
+#endif
+            o->t = (float)v[i].t;
             o->a = 1.0f;
-            if (o->y < p->ymin)
-                p->ymin = o->y;
-            if (o->y > p->ymax)
-                p->ymax = o->y;
         }
+#if HAVE_NEON
+        vst1_lane_f32(&p->ymin, ymin, 0);
+        vst1_lane_f32(&p->ymax, ymax, 0);
+#else
+        p->ymin = ymin;
+        p->ymax = ymax;
+#endif
     }
 }
 
-static void emit_polygon(const Clip *v, int n)
+/* The polygon of the strip's vertices i0 i1 i2 (and i3). */
+static void emit_polygon(int n, int i0, int i1, int i2, int i3)
 {
+    const int s0 = strip_at[i0], s1 = strip_at[i1], s2 = strip_at[i2], s3 = strip_at[i3];
+    const Clip *v[4], *recorded = NULL;
+    Clip here[4];
+    const uint32_t out = strip_out[s0] | strip_out[s1] | strip_out[s2] | (n > 3 ? strip_out[s3] : 0);
+    const KhrG3dPreInfo *info;
     Polygon what;
     KhrG3dPreInfo spare;
     int32_t ds[2] = {ds_polys, ds_verts};
+    v[0] = &g.strip[s0];
+    v[1] = &g.strip[s1];
+    v[2] = &g.strip[s2];
+    v[3] = &g.strip[s3];
     memset(&what, 0, sizeof(what));
     what.attr = g.attr;
     what.tex = g.teximage;
     what.pltt = g.pltt;
-    finish_polygon(building, ds, v, n, &what, record_pre(v, n, &what, &spare), 1);
+    info = record_pre(v, n, &what, &spare, &recorded);
+    if (recorded == NULL) {
+        int i;
+        for (i = 0; i < n; ++i)
+            here[i] = *v[i];
+        recorded = here;
+    }
+    finish_polygon(building, ds, recorded, n, &what, info, out == 0, 1);
     ds_polys = ds[0];
     ds_verts = ds[1];
 }
@@ -796,7 +987,8 @@ static void emit_polygon(const Clip *v, int n)
 static void vertex(int32_t x, int32_t y, int32_t z)
 {
     const Mtx *m = clip_matrix();
-    Clip c;
+    Clip *c;
+    int at;
     g.vx = x;
     g.vy = y;
     g.vz = z;
@@ -809,56 +1001,58 @@ static void vertex(int32_t x, int32_t y, int32_t z)
         g.t = (int32_t)((((int64_t)x * g.tex.m[1] + (int64_t)y * g.tex.m[5] + (int64_t)z * g.tex.m[9]) >> 20) +
                         g.raw_t);
     }
-    transform(m, x, y, z, &c.x);
-    c.r = expand5(g.color[0]);
-    c.g = expand5(g.color[1]);
-    c.b = expand5(g.color[2]);
-    c.s = (int16_t)g.s;
-    c.t = (int16_t)g.t;
-    c.unused = 0;
+    c = &g.strip[at = strip_at[g.strip_count++]];
+#if HAVE_NEON
+    if (khr_g3d_neon) {
+        vst1_lane_u32(&strip_out[at], vpmax_u32(outside_neon(transform_neon(m, x, y, z, &c->x)), vdup_n_u32(0)), 0);
+    } else
+#endif
+    {
+        transform(m, x, y, z, &c->x);
+        strip_out[at] = !inside_volume(c, 1, WIDEN_ONE);
+    }
+    c->r = expand5(g.color[0]);
+    c->g = expand5(g.color[1]);
+    c->b = expand5(g.color[2]);
+    c->s = (int16_t)g.s;
+    c->t = (int16_t)g.t;
+    c->unused = 0;
 
-    g.strip[g.strip_count++] = c;
     switch (g.prim) {
     case 0: /* separate triangles */
         if (g.strip_count == 3) {
-            emit_polygon(g.strip, 3);
+            emit_polygon(3, 0, 1, 2, 2);
             g.strip_count = 0;
         }
         break;
     case 1: /* separate quads */
         if (g.strip_count == 4) {
-            emit_polygon(g.strip, 4);
+            emit_polygon(4, 0, 1, 2, 3);
             g.strip_count = 0;
         }
         break;
     case 2: /* triangle strip: every second triangle is wound the other way */
         if (g.strip_count == 3) {
-            Clip t[3];
-            if (g.poly_index & 1) {
-                t[0] = g.strip[1];
-                t[1] = g.strip[0];
-            } else {
-                t[0] = g.strip[0];
-                t[1] = g.strip[1];
-            }
-            t[2] = g.strip[2];
-            emit_polygon(t, 3);
+            const uint8_t first = strip_at[0];
+            if (g.poly_index & 1)
+                emit_polygon(3, 1, 0, 2, 2);
+            else
+                emit_polygon(3, 0, 1, 2, 2);
             ++g.poly_index;
-            g.strip[0] = g.strip[1];
-            g.strip[1] = g.strip[2];
+            strip_at[0] = strip_at[1];
+            strip_at[1] = strip_at[2];
+            strip_at[2] = first;
             g.strip_count = 2;
         }
         break;
     default: /* quad strip: v0 v1 v3 v2 */
         if (g.strip_count == 4) {
-            Clip q[4];
-            q[0] = g.strip[0];
-            q[1] = g.strip[1];
-            q[2] = g.strip[3];
-            q[3] = g.strip[2];
-            emit_polygon(q, 4);
-            g.strip[0] = g.strip[2];
-            g.strip[1] = g.strip[3];
+            const uint8_t first = strip_at[0], second = strip_at[1];
+            emit_polygon(4, 0, 1, 3, 2);
+            strip_at[0] = strip_at[2];
+            strip_at[1] = strip_at[3];
+            strip_at[2] = first;
+            strip_at[3] = second;
             g.strip_count = 2;
         }
         break;
@@ -907,11 +1101,12 @@ static int compare_translucent(const void *a, const void *b)
     return pa->first < pb->first ? -1 : pa->first > pb->first; /* as submitted */
 }
 
-/* Opaque, then translucent (Y-sorted unless manual). Vertices stay where they are. */
+/* Opaque, then translucent (Y-sorted unless manual). Vertices stay where they are. The opaque ones close up
+ * in place; the translucent ones go by way of `order_`. */
 static void into_drawing_order_with(List *l, Polygon **order_, int32_t *order_capacity, int report)
 {
     Polygon *order;
-    int n = 0, first_translucent, i;
+    int n = 0, m = 0, i;
     if (l->npolys == 0)
         return;
     if (l->npolys > *order_capacity) {
@@ -925,16 +1120,16 @@ static void into_drawing_order_with(List *l, Polygon **order_, int32_t *order_ca
         *order_capacity = l->npolys;
     }
     order = *order_;
-    for (i = 0; i < l->npolys; ++i)
-        if (!l->polys[i].translucent)
-            order[n++] = l->polys[i];
-    first_translucent = n;
-    for (i = 0; i < l->npolys; ++i)
+    for (i = 0; i < l->npolys; ++i) {
+        AHEAD(&l->polys[i + 6]);
         if (l->polys[i].translucent)
-            order[n++] = l->polys[i];
-    if (!(l->swap_params & 1)) /* auto-sort by Y */
-        qsort(order + first_translucent, (size_t)(n - first_translucent), sizeof(order[0]), compare_translucent);
-    memcpy(l->polys, order, sizeof(Polygon) * (size_t)n);
+            order[m++] = l->polys[i];
+        else if (n++ != i)
+            l->polys[n - 1] = l->polys[i];
+    }
+    if (m > 1 && !(l->swap_params & 1)) /* auto-sort by Y */
+        qsort(order, (size_t)m, sizeof(order[0]), compare_translucent);
+    memcpy(l->polys + n, order, sizeof(Polygon) * (size_t)m);
 }
 
 static void into_drawing_order(List *l)
@@ -944,26 +1139,41 @@ static void into_drawing_order(List *l)
     into_drawing_order_with(l, &order, &order_capacity, 1);
 }
 
-int khr_g3d_finish(const KhrG3dList *from, const KhrG3dPreVertex *vertices, KhrG3dList *out)
+void khr_g3d_finish_begin(KhrG3dFinish *f, const KhrG3dList *from, KhrG3dList *out)
 {
-    const KhrG3dPreVertex *source = vertices != NULL ? vertices : from->pre_verts;
-    int32_t ds[2] = {0, 0}, i;
-    Polygon *order = NULL;
-    int32_t order_capacity = 0;
+    f->out = out;
+    f->ds[0] = f->ds[1] = 0;
     out->npolys = out->nverts = out->beyond_ds = 0;
     out->npre = out->npre_verts = 0;
     out->swap_params = from->swap_params;
     out->widen = from->widen;
     out->serial = from->serial;
-    for (i = 0; i < from->npre; ++i) {
-        const Polygon *in = &from->pre[i];
-        Clip v[4];
-        memcpy(v, &source[in->first], sizeof(KhrG3dPreVertex) * (size_t)in->count);
-        finish_polygon(out, ds, v, in->count, in, &from->pre_info[i], 0);
-    }
-    into_drawing_order_with(out, &order, &order_capacity, 0);
+}
+
+void khr_g3d_finish_polygon(KhrG3dFinish *f, const KhrG3dPreVertex *v, const KhrG3dPolygon *in,
+                            const KhrG3dPreInfo *info)
+{
+    finish_polygon(f->out, f->ds, (const Clip *)v, in->count, in, info, 0, 0);
+}
+
+int khr_g3d_finish_end(KhrG3dFinish *f)
+{
+    Polygon *order = NULL;
+    int32_t order_capacity = 0;
+    into_drawing_order_with(f->out, &order, &order_capacity, 0);
     free(order);
-    return out->npolys == 0 || out->polys != NULL;
+    return f->out->npolys == 0 || f->out->polys != NULL;
+}
+
+int khr_g3d_finish(const KhrG3dList *from, const KhrG3dPreVertex *vertices, KhrG3dList *out)
+{
+    const KhrG3dPreVertex *source = vertices != NULL ? vertices : from->pre_verts;
+    KhrG3dFinish f;
+    int32_t i;
+    khr_g3d_finish_begin(&f, from, out);
+    for (i = 0; i < from->npre; ++i)
+        khr_g3d_finish_polygon(&f, &source[from->pre[i].first], &from->pre[i], &from->pre_info[i]);
+    return khr_g3d_finish_end(&f);
 }
 
 static List *free_list(void)
@@ -982,10 +1192,14 @@ static List *free_list(void)
  * until the VBlank; here it goes into the next list at once, which comes to the same picture. */
 static uint32_t swaps;
 static void rec_snapshot(void);
+void (*khr_g3d_before_swap)(void);
+void (*khr_g3d_after_swap)(const KhrG3dList *list);
 
 static void swap_buffers(uint32_t params)
 {
     List *l = building;
+    if (khr_g3d_before_swap)
+        khr_g3d_before_swap();
     l->serial = ++swaps;
     l->swap_params = g.swap_params;
     l->widen = (float)g.widen / WIDEN_ONE;
@@ -1003,11 +1217,14 @@ static void swap_buffers(uint32_t params)
         memset(g.stream_keys, 0, sizeof(uint32_t) * (size_t)g.stream_capacity);
         g.stream_used = 0;
     }
+    last_material.known = 0;
     /* the DS takes SwapBuffers' bits for the next list: the one this command starts */
     g.swap_params = params & 3;
     g.widen = g.widen_next;
     if (rec && rec_waiting)
         rec_snapshot();
+    if (khr_g3d_after_swap)
+        khr_g3d_after_swap(l);
 }
 
 uint32_t khr_g3d_swap_count(void)
@@ -1200,6 +1417,8 @@ void khr_g3d_command(unsigned cmd, const uint32_t *p)
     case 0x40:
         g.attr = g.attr_pending;
         g.prim = p[0] & 3;
+        for (i = 0; i < 4; ++i)
+            strip_at[i] = (uint8_t)i;
         g.strip_count = 0;
         g.poly_index = 0;
         break;
@@ -1293,9 +1512,19 @@ static void fifo_word(uint32_t value)
 
 void khr_g3d_words(const uint32_t *words, uint32_t count)
 {
-    uint32_t i;
-    for (i = 0; i < count; ++i)
-        fifo_word(words[i]);
+    uint32_t i = 0;
+    while (i < count) {
+        /* a packed command whose parameters are all here runs from them as they lie */
+        if (fifo_ncmds != 0 && cur_have == 0 && (uint32_t)fifo_left <= count - i &&
+            fifo_left == param_count[fifo_cmds[fifo_index]]) {
+            khr_g3d_command(fifo_cmds[fifo_index], words + i);
+            i += (uint32_t)fifo_left;
+            ++fifo_index;
+            fifo_advance();
+            continue;
+        }
+        fifo_word(words[i++]);
+    }
 }
 
 void khr_g3d_port(uint32_t offset, uint32_t value)
@@ -1461,6 +1690,7 @@ int khr_g3d_replay(const void *data, uint32_t size, void (*each)(const KhrG3dLis
             g.stream_counts = counts;
             g.stream_capacity = capacity;
             g.stream_used = 0;
+            last_material.known = 0;
             if (capacity > 0)
                 memset(keys, 0, sizeof(uint32_t) * (size_t)capacity);
             swaps = s.swaps;

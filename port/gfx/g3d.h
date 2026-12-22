@@ -85,6 +85,17 @@ void khr_g3d_list_free(KhrG3dList *list);
  * not NULL (for interpolation). Touches nothing shared. 0 when out of memory. */
 int khr_g3d_finish(const KhrG3dList *from, const KhrG3dPreVertex *vertices, KhrG3dList *out);
 
+/* The same a polygon at a time (what khr_g3d_finish does with `from`'s): begin, each polygon in the order sent
+ * with its vertices before clipping, end (0 when out of memory). */
+typedef struct KhrG3dFinish {
+    KhrG3dList *out;
+    int32_t ds[2]; /* the DS's polygon and vertex RAM so far */
+} KhrG3dFinish;
+void khr_g3d_finish_begin(KhrG3dFinish *f, const KhrG3dList *from, KhrG3dList *out);
+void khr_g3d_finish_polygon(KhrG3dFinish *f, const KhrG3dPreVertex *v, const KhrG3dPolygon *in,
+                            const KhrG3dPreInfo *info);
+int khr_g3d_finish_end(KhrG3dFinish *f);
+
 void khr_g3d_reset(void);
 
 /* --- What the game sends ---------------------------------------------------------- */
@@ -121,6 +132,12 @@ void khr_g3d_status_written(uint32_t value);
 
 /* SwapBuffers so far. */
 uint32_t khr_g3d_swap_count(void);
+
+/* When set: `before` is called as a SwapBuffers comes, `after` once it closed `list`. A closed list's polygons and
+ * vertices stay as they are (wherever the KhrG3dList that holds them is handed) at least until the second
+ * SwapBuffers after it, so another thread may read them till then (`before` is the place to wait for it). */
+extern void (*khr_g3d_before_swap)(void);
+extern void (*khr_g3d_after_swap)(const KhrG3dList *list);
 
 /* VBlank: the oldest closed list becomes the one shown (and the one shown before is kept as the
  * previous); returns whether one did. */

@@ -14,8 +14,6 @@
 #include "g3d.h"
 
 typedef struct KhrG3dInterp {
-    KhrG3dPreVertex *verts; /* the picture's vertices before clipping */
-    int32_t vert_capacity;
     int32_t *slots; /* the older list's polygons by key: index + 1, 0 free */
     int32_t slot_capacity;
     int32_t matched, polygons, jumped; /* the last picture's: placed between, of all, moved too far */

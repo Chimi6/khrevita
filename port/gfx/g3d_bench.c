@@ -2,6 +2,7 @@
  * hashed, with NEON and in plain C, and the time each takes. Our own code. Used by port/tests/g3d_replay.c
  * (Linux, armhf under qemu) and by the Vita's KHR_G3D_BENCH (host/vita/main.c). */
 #include "g3d_bench.h"
+#include "g3d_interp.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,6 +38,30 @@ static void call_each(const KhrG3dList *shown, void *arg)
 {
     const Hashes *h = (const Hashes *)arg;
     h->each(shown, h->arg);
+}
+
+/* The picture halfway between each two lists in a row (the renderer's 60 fps), hashed and timed. */
+typedef struct Between {
+    KhrG3dInterp work;
+    KhrG3dList older, out;
+    uint32_t hash;
+    int n;
+    double (*now_ms)(void);
+    double ms;
+} Between;
+
+static void between_each(const KhrG3dList *shown, void *arg)
+{
+    Between *b = (Between *)arg;
+    if (b->older.serial != 0 && b->older.serial + 1 == shown->serial) {
+        const double t0 = b->now_ms ? b->now_ms() : 0;
+        khr_g3d_interpolate(&b->work, &b->older, shown, 0.5f, &b->out);
+        if (b->now_ms)
+            b->ms += b->now_ms() - t0;
+        b->hash = (b->hash ^ khr_g3d_list_hash(&b->out)) * 16777619u;
+        b->n++;
+    }
+    khr_g3d_list_copy(&b->older, shown);
 }
 
 void *khr_g3d_bench_load(const char *path, uint32_t *size)
@@ -109,6 +134,20 @@ int khr_g3d_bench(const void *data, uint32_t size, int reps, double (*now_ms)(vo
         }
     }
     khr_g3d_neon = saved;
+    {
+        Between b;
+        memset(&b, 0, sizeof b);
+        b.now_ms = now_ms;
+        b.hash = 2166136261u;
+        khr_g3d_replay(data, size, between_each, &b);
+        fprintf(out, "g3d bench: %d pictures between two lists, hash %08x", b.n, b.hash);
+        if (now_ms && b.n)
+            fprintf(out, ", %.3f ms each", b.ms / b.n);
+        fprintf(out, "\n");
+        khr_g3d_interp_free(&b.work);
+        khr_g3d_list_free(&b.older);
+        khr_g3d_list_free(&b.out);
+    }
     if (each) {
         Hashes h;
         memset(&h, 0, sizeof h);
