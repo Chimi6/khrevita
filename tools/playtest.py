@@ -97,6 +97,8 @@ CHAIN = {
     "matrix1": "traverse50",
     "shop1": "matrix1",
     "quest1": "shop1",
+    "score1": "quest1",
+    "gameover1": "quest1",
     "avatar1": "awakening",
     "avatar2": "awakening",
     "avatar3": "avatar2",
