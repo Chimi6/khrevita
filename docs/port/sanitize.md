@@ -107,6 +107,11 @@ Looked into and left alone (`tools/sansweep.supp` has the site list):
 The two 64-bit arguments were found by following the armhf build's old difference in Tidus's battle (`docs/port/arm.md`) back
 to its first cause: the script's guard roll, then the random numbers, then their seed.
 
+The sweep was run again after the merge with main, over all 29 scripts (`traverse12` to `traverse17`, `avatar1` to `avatar6`
+added): the four checking builds give the ordinary build's 515 frames. Five new sites: two are one bug, `UpdatePanelEditInput_0206d2e8`'s
+two-byte local that a handler stores four bytes into (patched), three need no change (in the suppression list, or the same read
+reported at two lines).
+
 ## Not covered
 
 Code the route does not reach is checked by the compiler's warnings and the static call check only. Frame heaps, VRAM and the
