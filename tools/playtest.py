@@ -103,6 +103,8 @@ CHAIN = {
     "score3": "sector1",
     "score4": "score3",
     "pit1": "traverse27",
+    "gauntlet1": "traverse27",
+    "gauntlet2": "traverse27",
     "sector1": "quest1",
     "deck1": "quest1",
     "olympus3": "sector1",
