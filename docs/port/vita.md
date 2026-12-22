@@ -13,19 +13,35 @@ interpolation where the frame rate allows. There is no sound yet. The save is `u
 | Circle, Cross, Triangle, Square | A, B, X, Y (by position, as the DS has them) |
 | L, R | L (the command deck's shortcut modifier), R (the camera behind Sora) |
 | D-pad or left stick | the D-pad (the stick in eight directions with a dead zone; the game has no analog movement) |
-| Start, Select | Start (the main menu), Select (the map zoom) |
-| Start + Select together | the port's settings menu (the game waits while it is open) |
-| front touch | the DS's touch screen, through the layout (the bottom screen's box or bar, the side-by-side view) |
-| rear touch, top right corner (tap) | the bottom screen's box on or off |
+| Start, Select | Start (the main menu, skipping movies), Select (the map zoom) |
+| Select + Start (hold Select, press Start; or both at once) | the port's settings menu (the game is paused while it is open) |
+| front touch | the DS's touch screen, through the layout (the bottom screen's box or side screen, the side-by-side view) |
+| rear touch, top right corner (tap) | the bottom screen's overlay box on or off |
 
-The settings menu (a placeholder until the designed one; docs/port/layouts.md "Settings"): Up/Down to choose,
-Left/Right or Circle to change, Cross or Start to go back. Display (Widescreen, Original 4:3, Stretch), the bottom
-screen box (on/off), Layout (Auto: per scene by layouts/rules.txt, or one locked), Quit game (asks again; Circle
-quits). Choices are kept in `ux0:data/khrevita/settings.txt`. The right stick does nothing yet: the game has no free
-camera on its buttons (L is the shortcut modifier, R puts the camera behind Sora).
+The settings menu (docs/port/layouts.md "Settings menu"): up/down to choose, left/right to change, circle to select,
+cross to go back, Start to close. Pages: Display (layout mode Auto/Locked, field view Widescreen / 4:3 centred / 4:3 +
+side screen / Stretch, bottom screen Overlay/Hidden, filter Sharp/Smooth, swap screens), Overlays (the minimap on/off,
+moved with the D-pad over the live picture, reset), Performance (60 fps interpolation, fps counter) and Quit game
+(asks again). Choices are kept in `ux0:data/khrevita/settings.txt`; the default is Auto, Widescreen, the overlay on.
+The right stick does nothing yet: the game has no free camera on its buttons (L is the shortcut modifier, R puts the
+camera behind Sora).
 
-Start and Select reach the game three VBlanks (50 ms) late, so that the other button of the chord can join; a short
-press keeps its length.
+Start reaches the game at once. Select reaches it three VBlanks (50 ms) late, so that Start joining it makes the
+menu's chord (a short Select press keeps its length); Start pressed first and Select then also opens the menu, but
+the game has had that Start (its own pause or main menu is open behind). The buttons held as the menu closes reach
+the game only after they are released.
+
+**Start used to freeze the game (fixed 2026-12-21).** Skipping a movie with Start froze the game on the real clock
+(the device; headless runs use the fast clock, where it never showed). Natively interrupts come only at delivery
+points (`runtime/khr_irq.c`). Once Start asks to skip, the movie loop (`RunMoviePlaybackState_020a7414`, ov022)
+waits for the fade-out that the VBlank moves on, but no longer samples the pad (its delivery point while the movie
+plays), and with the decoder's queue full it reads no file either: nothing delivered the VBlank, so the fade never
+ended. The loop now calls `khr_irq_async()` (a patch, `port/patches/ov022/`), and so does every read of the OS tick:
+on the host clock it delivers a VBlank or alarm that is due when interrupts are enabled; on the fast clock it does
+nothing, so scripted runs keep their frames. Checked on Linux (real clock, headless: the opening and Disney Castle
+movies skipped, the game's pause in a cutscene) and on the device (a scripted run of the player's buttons,
+`KHR_HOST_INPUT`: New Game, every movie skipped by Start, the field by frame ~2,570, Start in the field opening the
+game's menu, the settings menu opened and closed; no freeze to the end).
 
 
 A first Vita build of the same code as the Linux build, to measure real costs early. Branch
@@ -362,6 +378,32 @@ was redrawn (2.8 passes and a composition) every frame; not drawing it at all ga
 3D fragment shader costs ~5 ms (`KHR_3D_SIMPLE=1`: 32 -> 39 fps before the 2D cuts). Widescreen costs ~2.6 fps
 against 4:3 in the field (a 338-column 3D target and composition).
 
+### Toward 60 in fields (2026-12-21, branch `vita-ux`)
+
+Real clock, 444 MHz, render thread, 60 fps interpolation on; scripted to the scene on the fast clock
+(`KHR_FAST_UNTIL`) from the `traverse4.txt` save (`test.sav` on the card), then standing still: the First District
+field in Widescreen with the minimap overlay on (`t5_field.txt`, to frame 4,400), and the backdoor sector's first
+Shadow fight (`t5_battle.txt`, frames 4,300-5,300, `KHR_WIDE=0`: widescreen changes the game's view tests and so
+the scripted fight). Drawn fps over 5 s, ms per drawn frame on the render thread:
+
+| Step | Field, Widescreen | Battle (4:3) | Field: 3D (vertices) / present |
+|---|---|---|---|
+| before (this branch's start) | 36.5 | 43.5 | 9.5 (5.1) / 9.7 |
+| bottom screen hidden (for scale; not a step) | 48.1 | | 9.4 (5.1) / 5.1 |
+| a screen shown only in an overlay box drawn every 4th frame | 41.0 | | 9.6 (5.1) / 7.1 |
+| the plain composition (no blending, no master brightness) | **50.8** | **57.1** (every VBlank drawn) | 9.3 (5.0) / 5.0 |
+
+With `KHR_PROF_GPU=1` (the GPU waited for after each part, before the last step) the field's 2D took 13.4 ms of
+GPU a frame and the 3D 15.3 (9.5 of it CPU): the composition of the upper screen, 338x192 every frame since the 3D
+is in it, was the largest single cost. The fields and battles met so far compose with BLDCNT 0 and no master
+brightness on engine A, where the full program's blending, brightness and 3D-over-a-second-target weights are all
+0; the plain program (`compose_tail_plain`, `render/khr_gl2d.c`; `KHR_2D_PLAIN=0` turns it off) picks the front
+layer only. `KHR_RENDER2D=check`: 0 of 1,988 (`newgame_to_field.txt`) and 0 of 2,588 (`traverse5.txt`) engine
+frames differ. The 2D was already composed at the DS's resolution (256 or 338 x 192) and scaled once by the layout;
+a screen not shown is not drawn. Left for 60 in the field (19.7 ms a drawn frame now): the 3D's vertex work on the
+CPU (5 ms: the quad program's per-polygon plane test and rows; NEON or caching between the two lists), the GPU
+wait at present (5 ms), the in-between list (0.7-2.3 ms) and the hand-off (inputs 1 ms).
+
 ## Status (2026-12-21)
 
 - On the device: the staged runs pass all five stages; the game boots through the logos to the title
@@ -381,6 +423,9 @@ against 4:3 in the field (a 338-column 3D target and composition).
 - Since (branch `vita-play`): playable by hand (controls above, touch to the game, settings menu, display modes),
   the render thread (the game now runs at full speed: ~47 game frames a second in the field, where it ran at ~2),
   fields and battles at 37-40 drawn fps with interpolation engaging, the title at 57.
+- Since (branch `vita-ux`): Start no longer freezes the game (above, "How to play"); the designed settings menu and
+  one field layout in four field views (docs/port/layouts.md); the field at 50.8 drawn fps in Widescreen with the
+  minimap (was 36.5), the battle at 57 (was 43.5).
 - Next, for 60: the 2D composition's GPU cost (one program per state, as the 3D's variants: no windows, no
   blending, no master brightness; or composing straight from VRAM without the layer passes), the 3D's vertex
   CPU (5 ms) and fragment cost, and the render thread's VBlank-locked hand-off (idle 2-3 ms a frame). Sound.

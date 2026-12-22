@@ -213,6 +213,14 @@ then ask the user what to start.
   Widescreen / Original 4:3 / Stretch, the bottom screen box on/off, layout auto/locked, quit) kept in
   `settings.txt`; the box fades with a blanked lower screen; the play tests' one-screen views are 4:3, and
   `tools/playtest.py --wide` adds widescreen ones. Polygons inside the view skip clipping (play tests ~35 % faster).
+- Vita fixes and the settings menu (branch `vita-ux`; `docs/port/vita.md` "How to play" and "Toward 60 in fields",
+  `docs/port/layouts.md` "Settings menu"): skipping a movie with Start froze the game on the real clock (the movie loop
+  waits for a VBlank-driven fade with no delivery point left; `khr_irq_async` at that loop and at OS tick reads, host clock
+  only); Start reaches the game at once, only Select waits for the chord. One field layout in four field views (Widescreen,
+  4:3 centred, 4:3 + side screen, Stretch), the bottom screen as an overlay box or hidden, filter, swap, Auto/Locked; the
+  designed menu (Kingdom Hearts-like pages, Noto Sans bitmap fonts, live preview, minimap mover, fps counter);
+  `KHR_HOST_INPUT` and `KHR_MENU_DUMP` script and picture it. Field 36.5 -> 50.8 drawn fps (Widescreen, minimap on),
+  battle 43.5 -> 57: the minimap's screen drawn every 4th frame, a plain composition program when nothing blends.
 - Next: the new backdoor portal at (-20.0, 4.0, -13.5) in the Second District (on the stair lane west of the plaza's west wall:
   find the way onto it), its sector, then Louie and the rest of Traverse Town. Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name
