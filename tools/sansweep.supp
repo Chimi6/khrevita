@@ -25,3 +25,5 @@ bounds  ApplyHitToEnemyGroup_020958f4                      # guardRates[guardInd
 bounds  FindStageObjectByOwner_020995c4                    # one-element array standing for a table
 bounds  PropagateMatrixNodeVisit_020c5778                  # one-element array standing for the grid
 alignment  CensorBannedWords_02066130                    # the word list's sizes at even addresses: the DS's rotated LDR puts the word's closing NUL in the top half, so it reads the same size
+stack-buffer-overflow  matrix_command < khr_g3d_command < decode_step < khr_g3d_words < khr_gx_block < GX_SendFifo48B_01ffa1c4 < G3_LoadMtx43_01ffa170   # NNSi_G3dFuncSbcNODEMIX's 3x3 vector matrix sent as 4x3 in mode 2, now read where it lies: the position loaded next in mode 1 replaces the row
+use-after-poison  ShowNextQueuedPopup_020c1da4           # the ROM moves the queue up by copying 0x1e0 bytes from its second entry: 12 bytes past the block, into a slot behind the queue's end
