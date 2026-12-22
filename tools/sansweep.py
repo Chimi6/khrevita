@@ -11,6 +11,7 @@
 The frames, saves and logs under build/ are game data: never committed. Standard library only.
 """
 import argparse
+import array
 import collections
 import hashlib
 import json
@@ -571,6 +572,105 @@ def cmd_prototypes(args):
     return 0
 
 
+# ---------------------------------------------------------------- the order of calls
+
+def call_sequences(path):
+    """{function: [(what it calls, line, column), ...]} in the order GCC makes the calls, from a unit's gimple dump."""
+    out, name = {}, None
+    for raw in path.read_text(errors="replace").splitlines():
+        if raw and not raw[0].isspace() and raw[0] not in "[{}":
+            head = split_definition(GIMPLE_LOC_RE.sub("", raw).strip())
+            name = head[1] if head else None
+            continue
+        loc = GIMPLE_LOC_RE.search(raw)
+        m = GIMPLE_CALL_RE.match(GIMPLE_LOC_RE.sub("", raw).strip())
+        if name and m and loc and m.group(2) not in ("if", "switch", "return"):
+            what = "(pointer)" if re.match(r"_\d+$", m.group(2)) else m.group(2)
+            out.setdefault(name, []).append((what, int(loc.group(2)), int(loc.group(3))))
+    return out
+
+
+def cmd_order(args):
+    """Functions whose calls GCC makes in another order on x86 than on ARM: C leaves the order open between the
+    arguments of a call and the operands of an expression, GCC's targets choose differently, and the ROM has one order
+    (tools/romdis.py). It matters where two of the calls have effects on each other, as two random numbers do."""
+    builds = [binary_of(b).parent for b in (args.build, args.arm)]
+    objects = [Path(o) for o in (builds[0] / "link" / "game_objects.txt").read_text().split()]
+    found = 0
+    for o in objects:
+        rel = o.relative_to(builds[0]) if o.is_absolute() else o
+        stem = re.sub(r"\.o$", "", rel.name) + ".*.gimple"
+        pair = [next(iter((b / rel).parent.glob(stem)), None) for b in builds]
+        if None in pair:  # a unit of data
+            continue
+        x86, arm = map(call_sequences, pair)
+        for name in sorted(set(x86) & set(arm)):
+            sides, common = [x86[name], arm[name]], set(x86[name]) & set(arm[name])
+            if [c[0] for c in sides[0]] == [c[0] for c in sides[1]]:  # GCC may give one call the place of its expression
+                sides = [[c for c in side if c in common] for side in sides]
+            if sides[0] == sides[1]:
+                continue
+            found += 1
+            print("%s: %s" % (re.sub(r"^.*?/((?:src|eu)/)", r"\1", str(rel)[:-2]), name))
+            moved = [i for i, (a, b) in enumerate(zip(*sides)) if a != b] or [0]
+            for side, seq in zip(("x86", "ARM"), sides):
+                print("    %s: %s" % (side, ", ".join("%s %d:%d" % c for c in seq[moved[0]:moved[-1] + 1][:12])))
+    print("%d functions with calls in another order" % found)
+    return 0
+
+
+# ---------------------------------------------------------------- two runs' calls
+
+def names_at(binary):
+    """{address: every name of the function there}: the link's aliases differ between two builds."""
+    out = container(["nm", str(binary)], text=True, capture_output=True, check=True).stdout
+    names = collections.defaultdict(set)
+    for line in out.splitlines():
+        w = line.split()
+        if len(w) == 3 and w[1] in "tTW" and not w[2].startswith("$"):
+            names[int(w[0], 16) & ~1].add(re.sub(r"\.(isra|constprop|part|cold)[.\d]*", "", w[2]))
+    return names
+
+
+def cmd_part(args):
+    """Where two runs' KHR_CALLLOG files part: the first call one of them makes and the other does not (calls made in
+    another order within `slack` calls are GCC's choice, `order` lists them), or Sora's and the random state differing as the
+    same function is entered; with the calls before it."""
+    runs = []
+    for build, log in ((args.build, args.log), (args.arm, args.arm_log)):
+        names = names_at(binary_of(build))
+        words = array.array("I", Path(log).read_bytes())
+        runs.append([(names.get(fn & ~1, {"?"}), state) for fn, state in zip(words[::2], words[1::2])])
+    a, b = runs
+    shared = collections.defaultdict(set)  # one name for the aliases of a function in both programs
+    for names, _ in a:
+        for x in names:
+            shared[x] |= names
+    label = lambda names: min(set().union(names, *(shared.get(x, ()) for x in names)))  # noqa: E731
+    a, b = ([(label(names), state) for names, state in run] for run in runs)
+    odd, since, i, at = collections.Counter(), None, 0, None
+    n = min(len(a), len(b))
+    for i in range(n):
+        for (what, _), sign in ((a[i], 1), (b[i], -1)):
+            odd[what] += sign
+            if not odd[what]:
+                del odd[what]
+        since = since if odd and since is not None else i if odd else None
+        if since is not None and i - since > args.slack:
+            at = since
+            break
+        if not odd and a[i][1] != b[i][1] and a[i][0] == b[i][0]:
+            at = i
+            break
+    if at is None:
+        print("%d calls, the same but for their order" % n)
+        return 0
+    print("call %d of %d and %d; left over: %s" % (at, len(a), len(b), dict(odd)))
+    for i in range(max(0, at - args.before), min(n, at + args.after)):
+        print("%s %-52s %s" % (" " if a[i][1] == b[i][1] else "S", a[i][0], "" if a[i][0] == b[i][0] else b[i][0]))
+    return 1
+
+
 # ---------------------------------------------------------------- warnings
 
 WARNINGS = ("-Wreturn-type -Wuninitialized -Wmaybe-uninitialized -Warray-bounds=1 -Wstringop-overflow -Wstringop-overread "
@@ -643,6 +743,19 @@ def main(argv=None):
     p.add_argument("build", help="the KHR_CALLTRACE build")
     p.add_argument("--narrow", action="store_true")
     p.set_defaults(fn=cmd_prototypes)
+    p = sub.add_parser("order")
+    p.add_argument("build", help="the x86 KHR_CALLTRACE build")
+    p.add_argument("arm", help="the armhf KHR_CALLTRACE build")
+    p.set_defaults(fn=cmd_order)
+    p = sub.add_parser("part")
+    p.add_argument("build")
+    p.add_argument("log", help="its KHR_CALLLOG file")
+    p.add_argument("arm")
+    p.add_argument("arm_log")
+    p.add_argument("--before", type=int, default=20)
+    p.add_argument("--after", type=int, default=6)
+    p.add_argument("--slack", type=int, default=200)
+    p.set_defaults(fn=cmd_part)
     p = sub.add_parser("warnings")
     p.add_argument("build", help="a plain build")
     p.set_defaults(fn=cmd_warnings)

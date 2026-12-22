@@ -82,7 +82,7 @@ else()
 endif()
 set(KHR_GAME_FLAGS ${KHR_ARCH_FLAGS} -fsigned-char -fno-strict-aliasing -fwrapv -fno-aggressive-loop-optimizations -fcommon
     ${KHR_NOPIE} -O2 -g -w)
-# Checking builds (docs/port/sanitize.md), x86 Linux only. Each goes in a build directory of its own.
+# Checking builds (docs/port/sanitize.md), x86 Linux only (KHR_CALLTRACE on armhf too, to compare the two). Each goes in a build directory of its own.
 #   KHR_SANITIZE=address,undefined   the sanitizers, for the game and the port, reporting and going on
 #   KHR_AUTO_INIT=pattern|zero       what uninitialised locals hold; two builds compared show the reads of them
 #   KHR_CALLTRACE=ON                 the game's indirect calls recorded (port/runtime/khr_calltrace.c)
