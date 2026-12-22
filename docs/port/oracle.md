@@ -79,9 +79,9 @@ from 15,050 on it is not comparable.
 | 4 | GL only: parts of Sora's belt chain, shoe edges and thin lines go under the polygon beside them (`traverse7` 8000, `traverse6` 3260, `traverse9` 48000) | **Ours, cause not proven.** Not the depth buffer's precision (15-bit depths change nothing). Likely the depth inside polygons whose attributes are not one plane, which GL takes from two triangles and the DS from edge and row |
 | 5 | A fade one step apart on three lower screens (`traverse7` 2350, `traverse17` 2335, `islands` 92800) | Timing only: the register changes during the frame |
 
-**Fixed since** (2026-12-22; `render.md` "Like the DS", each with a switch). Over all 500 shots GL's far pixels went from 1,329,672 to
-1,278,445 and those far from the software reference from 97,383 to 31,838; 349 shots are nearer to the DS, 9 farther by 1 to 14 pixels (a sample
-beside another where something now shows that did not).
+**Fixed since** (2026-12-22; `render.md` "Like the DS", each with a switch). Over all 697 shots of the 48 scripts GL's far pixels went from
+1,562,350 to 1,504,494 and those far from the software reference from 111,617 to 38,038. 446 shots changed: 427 are nearer to the DS, 4 as
+near, 15 farther by 1 to 14 pixels (a sample beside another where something now shows that did not).
 - 1 (far 1,512 to 0 in `islands` 13400) and 2 (`awakening` 27600: 148 to 0).
 - 4 was three things. The belt chain: GL's depth inside a quad whose corners are not on one plane (proven: with a section a row the
   chain is whole, `traverse7` 8000 block 69 to 24). `traverse6` 3260: Sora's shadow fell on himself (far 2,456 to 1,401; 236 shots were

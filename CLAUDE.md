@@ -308,7 +308,7 @@ then ask the user what to start.
   New: `KHR_DUMP_GX`, `KHR_TRACE_SYNC`, `KHR_FAST=2` (the DS's clock rate).
 - The drawing bugs the oracle found (branch `render-fixes`; `docs/port/render.md` "Like the DS"): opaque texels of translucent textures, fronts
   over backs at equal depth, Sora's shadow on himself, the depth of twisted quads and stripes between two rows, each to be turned off with
-  `KHR_3D_DS`; 349 of 500 shots nearer to the DS. `tools/oracle.py redraw` draws the dumps again in half a minute. Quads lost their texture on
+  `KHR_3D_DS`; 427 of the 446 shots that changed are nearer to the DS. `tools/oracle.py redraw` draws the dumps again in half a minute. Quads lost their texture on
   NVIDIA's GL ES (16-bit floats): fixed. To measure on the Vita: `docs/port/vita.md` "To measure".
 - Next: play the story on from Layer 01's exit (each world has been started, none beyond Wonderland played through).
   Send the decomp fixes in `docs/tech_debt.md` to the
