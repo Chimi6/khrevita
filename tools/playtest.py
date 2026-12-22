@@ -100,6 +100,8 @@ CHAIN = {
     "score1": "quest1",
     "gameover1": "quest1",
     "score2": "sector1",
+    "score3": "sector1",
+    "score4": "score3",
     "pit1": "traverse27",
     "sector1": "quest1",
     "deck1": "quest1",
