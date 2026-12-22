@@ -98,6 +98,17 @@ int khr_host_core_idle(unsigned long long idle_us[3])
     return 0;
 }
 
+void *khr_host_card_memory(unsigned int bytes)
+{
+    return malloc(bytes);
+}
+
+int khr_host_card_thread(void (*fn)(void))
+{
+    (void)fn;
+    return 0;
+}
+
 int khr_host_helper_thread(void (*fn)(void))
 {
     (void)fn;

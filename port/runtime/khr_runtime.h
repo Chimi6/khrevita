@@ -131,6 +131,10 @@ int khr_card_open(const char *path);
 void khr_romfill_overlay(unsigned int id);
 /* Reads `length` bytes at ROM `offset`; past the end reads 0xff. */
 unsigned int khr_card_read(void *dst, unsigned int offset, unsigned int length);
+/* The host's part of the card's cache: memory kept to the end (NULL: none), and a thread of the lowest priority that runs
+ * `fn` once and ends (0: the host has none; `fn` NULL only asks). */
+void *khr_host_card_memory(unsigned int bytes);
+int khr_host_card_thread(void (*fn)(void));
 /* The card's chip id (the value the boot ROM also leaves in the shared area). */
 unsigned int khr_card_chip_id(void);
 

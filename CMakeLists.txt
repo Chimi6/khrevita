@@ -374,8 +374,9 @@ if(VITA)
   option(KHR_STALLS "time card accesses, uploads, waits and frames (checking build, host/vita/stalls.c)" OFF)
   if(KHR_STALLS)
     target_sources(khrevita PRIVATE port/host/vita/stalls.c)
-    foreach(name func_02009c4c sceIoRead sceIoWrite sceIoOpen sceIoClose sceIoLseek malloc free glCompileShader
-        glLinkProgram glProgramBinary glTexImage2D glTexSubImage2D khr_host_sem_wait khr_host_present_gl khr_power_worked)
+    foreach(name func_02009c4c sceIoRead sceIoPread sceIoWrite sceIoOpen sceIoClose sceIoLseek malloc free glCompileShader
+        glLinkProgram glProgramBinary glTexImage2D glTexSubImage2D khr_host_sem_wait khr_host_present_gl khr_power_worked khr_irq_wait khr_irq_poll khr_thread_switch OS_SleepThread_02002aa8
+        func_02009e80 sceKernelDelayThread khr_gx_flush)
       target_link_options(khrevita PRIVATE -Wl,--wrap=${name})
     endforeach()
   endif()

@@ -110,6 +110,7 @@ static void note(const char *what, unsigned long long start, unsigned int least,
 /* the game's reads (file offset, length), and the system's calls below them and everybody else's */
 WRAP(int, func_02009c4c, (void *u, void *d, unsigned int o, unsigned int n), (u, d, o, n), "card", 0, o, n)
 WRAP(int, sceIoRead, (int fd, void *p, unsigned int n), (fd, p, n), "read", 0, fd, n)
+WRAP(int, sceIoPread, (int fd, void *p, unsigned int n, long long o), (fd, p, n, o), "read", 0, o, n)
 WRAP(int, sceIoWrite, (int fd, const void *p, unsigned int n), (fd, p, n), "write", 0, fd, n)
 WRAP(int, sceIoOpen, (const char *p, int flags, int mode), (p, flags, mode), "open", 0, r, flags)
 WRAP(int, sceIoClose, (int fd), (fd), "close", 0, fd, 0)
@@ -149,3 +150,10 @@ void __wrap_khr_power_worked(unsigned int us) /* a game frame's work, from the e
     note("game", now() - us, 0, 0, 0);
     __real_khr_power_worked(us);
 }
+WRAPV(khr_irq_wait, (void), (), "iwait", 60, 0, 0)
+WRAPV(khr_irq_poll, (void), (), "ipoll", 60, 0, 0)
+WRAPV(khr_thread_switch, (void *c), (c), "switch", 60, c, 0)
+WRAPV(OS_SleepThread_02002aa8, (void *q), (q), "sleep", 60, q, 0)
+WRAPV(func_02009e80, (void *q), (q), "task", 0, q, 0)
+WRAP(int, sceKernelDelayThread, (unsigned int us), (us), "delay", 60, us, 0)
+WRAPV(khr_gx_flush, (void), (), "flush", 60, 0, 0)

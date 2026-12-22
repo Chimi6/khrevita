@@ -199,6 +199,35 @@ static void power_report(void)
     }
 }
 
+/* The card's cache (runtime/khr_card.c): a block of its own, beside newlib's heap, and the thread that reads ahead, below
+ * every other thread and on any core. */
+void *khr_host_card_memory(unsigned int bytes)
+{
+    void *p = NULL;
+    const SceUID b = sceKernelAllocMemBlock("khr card", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, (bytes + 0xfffu) & ~0xfffu, NULL);
+    return b >= 0 && sceKernelGetMemBlockBase(b, &p) >= 0 ? p : NULL;
+}
+
+static void (*card_fn)(void);
+
+static int card_entry(SceSize len, void *argp)
+{
+    (void)len;
+    (void)argp;
+    card_fn();
+    return sceKernelExitDeleteThread(0);
+}
+
+int khr_host_card_thread(void (*fn)(void))
+{
+    SceUID t;
+    if (!fn)
+        return 1;
+    card_fn = fn;
+    t = sceKernelCreateThread("khr card", card_entry, 0x10000100 + 25, 0x4000, 0, 0, NULL);
+    return t >= 0 && sceKernelStartThread(t, 0, NULL) >= 0;
+}
+
 int khr_host_helper_thread(void (*fn)(void))
 {
     SceUID t;
