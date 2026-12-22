@@ -70,6 +70,9 @@ void mods_text_free(TextEdits *edits);
  * buffer, NULL when nothing in it can be edited. */
 uint8_t *mods_text_apply(const char *name, int entry, const uint8_t *in, uint32_t size, TextEdits *edits, uint32_t *out_size);
 
+/* Whether a file holds scripts (by its name; an entry that is no container of another kind). */
+int mods_has_scripts(const char *name);
+
 /* khr_mods_sheet.c: the 2D tile sheet number `n` of a decoded file drawn anew from a PNG, in place */
 int mods_sheet_apply(uint8_t *data, uint32_t size, int n, const ModFile *png);
 

@@ -25,6 +25,9 @@ int khr_mods_changed(void);       /* a mod is on or off otherwise than when the 
 
 /* --- game files, text and 2D art: the card's reads (khr_mods_rom.c) --- */
 extern int khr_mods_rom; /* some read must be answered by a mod */
+/* The game reads its scripts (events, sessions, subtitles) into buffers of a fixed size, unchecked: with mods' files the
+ * buffers are this much larger (runtime/khr_arena.c), and no script may grow by more. */
+#define KHR_MODS_SCRIPT_MORE 0x4000u
 /* Answers a read of [offset, offset + length) if any of it is a mod's; 0: the card's own. */
 int khr_mods_rom_read(void *dst, unsigned int offset, unsigned int length);
 

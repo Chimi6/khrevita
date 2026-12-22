@@ -45,3 +45,16 @@ void khr_arena_dump(const char *path)
     fwrite(main_arena, 1, arena_size(), f);
     fclose(f);
 }
+
+/* func_020257c4, a script machine's buffer (its size at +0x634, what it is for at +0x638, the buffer at +0x63c), which
+ * a script is read into whole and, when it is compressed, unchecked: larger by what mods may add to a script. */
+void *func_0202a178(unsigned int size); /* NNSi_FndAllocFromDefaultHeap */
+
+void func_020257c4(unsigned char *vm, unsigned int size, unsigned int param)
+{
+    if (khr_mods_rom)
+        size += KHR_MODS_SCRIPT_MORE;
+    *(unsigned int *)(vm + 0x634) = size;
+    *(void **)(vm + 0x63c) = func_0202a178(size);
+    *(unsigned int *)(vm + 0x638) = param;
+}

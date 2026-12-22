@@ -219,6 +219,7 @@ static int put16(Out *o, const TextEdit *e, uint32_t longest)
 }
 
 /* The same in UTF-8. */
+static uint32_t most; /* a script's largest size (KHR_MODS_SCRIPT_MORE) */
 static int put8(Out *o, const TextEdit *e, uint32_t longest)
 {
     uint32_t i, bytes = 0;
@@ -241,6 +242,10 @@ static int put8(Out *o, const TextEdit *e, uint32_t longest)
     }
     b[bytes] = 0;
     ok = fits(e, bytes, longest);
+    if (ok && o->size + bytes + 40 > most) {
+        mods_log(e->file, "line %d: too much new text for one script (16 KiB more than the original): the original text is used", e->line);
+        ok = 0;
+    }
     if (ok)
         put(o, b, bytes + 1);
     free(b);
@@ -528,7 +533,7 @@ static int find_script(const uint8_t *in, uint32_t size, uint32_t *at, uint32_t 
     return script(NULL, 0, in, size, NULL, &longest) > 0;
 }
 
-static int has_scripts(const char *name)
+int mods_has_scripts(const char *name)
 {
     return !strncasecmp(name, "ev/EV_", 6) || !strncasecmp(name, "ev/2D/EV_", 9) || !strncasecmp(name, "mv/MV.", 6) ||
            !strncasecmp(name, "mi/mi/", 6);
@@ -539,17 +544,23 @@ uint8_t *mods_text_apply(const char *name, int entry, const uint8_t *in, uint32_
     Out o = {0};
     uint32_t at, length, words[2], longest = 0;
     int i, ok = 1;
+    most = size + KHR_MODS_SCRIPT_MORE;
     if (is_names(name) && entry >= 0) {
         ok = name_tables(&o, entry, in, size, edits);
     } else if (is_list(in, size)) {
         list(&o, in, edits);
-    } else if (has_scripts(name) && find_script(in, size, &at, &length, words)) {
+    } else if (mods_has_scripts(name) && find_script(in, size, &at, &length, words)) {
         script(NULL, 0, in + at, length, NULL, &longest);
         put(&o, in, size);
-        if (words[0]) { /* the member grows: a copy of it goes to the end */
-            put(&o, NULL, (32 - o.size % 32) % 32);
-            const uint32_t to = o.size;
-            put(&o, in + at, length);
+        if (words[0]) { /* a member: the last grows where it is, of another a copy goes to the end */
+            uint32_t to = at;
+            if (at + length + 32 > size) {
+                o.size = at + length;
+            } else {
+                put(&o, NULL, (32 - o.size % 32) % 32);
+                to = o.size;
+                put(&o, in + at, length);
+            }
             put(&o, NULL, (4 - o.size % 4) % 4);
             if (!o.failed)
                 script(&o, to, in + at, length, edits, &longest);

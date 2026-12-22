@@ -525,6 +525,10 @@ static int fits(const ModFile *f, const char *name, const uint8_t *was, long was
         mods_log(f, "is %ld bytes, shorter than the original's %ld, which the game may read whole: the original is used", is_size, was_size);
         return 0;
     }
+    if (mods_has_scripts(name) && (k == 0 || !memcmp(was, "CAKP", 4)) && is_size > was_size + (long)KHR_MODS_SCRIPT_MORE) {
+        mods_log(f, "is %ld bytes, more than 16 KiB larger than the original's %ld, too much for a script: the original is used", is_size, was_size);
+        return 0;
+    }
     if (!streamed && is_size > was_size + (long)GROW) {
         mods_log(f, "is %ld bytes, more than 1 MiB larger than the original's %ld: the original is used", is_size, was_size);
         return 0;
