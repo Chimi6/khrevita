@@ -209,13 +209,15 @@ void khr_trace_player(void)
     }
     {
         /* the stage actors (enemies and other battle actors, GetStageActor_0209c040: 64 of
-         * 0x3c8 bytes from g_stageManager_020a0508 + 0x4b14), position at +0x2c0 */
+         * 0x3c8 bytes from g_stageManager_020a0508 + 0x4b14), position at +0x2c0, facing (x, z) at +0xac and
+         * +0xb4 (ApplyHitToEnemyGroup_020958f4's StageActor: a guarded front blocks hits from within it) */
         for (i = 0; g_stageManager_020a0508 && i < 64; i++) {
             const unsigned char *a = g_stageManager_020a0508 + 0x4b14 + i * 0x3c8;
             pos = (const int *)(a + 0x2c0);
             if (pos[0] | pos[1] | pos[2])
-                fprintf(stderr, "STG %d %.1f %.1f %.1f %08x %p\n", i + 1, pos[0] / 4096.0,
-                        pos[1] / 4096.0, pos[2] / 4096.0, *(const unsigned int *)a, (const void *)a);
+                fprintf(stderr, "STG %d %.1f %.1f %.1f %08x %p face %.2f %.2f\n", i + 1, pos[0] / 4096.0,
+                        pos[1] / 4096.0, pos[2] / 4096.0, *(const unsigned int *)a, (const void *)a,
+                        *(const int *)(a + 0xac) / 4096.0, *(const int *)(a + 0xb4) / 4096.0);
         }
     }
     if (g_stageManager_020a0508) {
