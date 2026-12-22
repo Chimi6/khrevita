@@ -77,40 +77,62 @@ static void khr_trace_scroll(void)
  * word; a guarded front blocks hits), every <period> frames up to <last>; "fight" for "enemy" does it only while the field
  * runs, not in an event, which may wait for him to stand (TryFinishIntroSequence_02088384). For reaching a place without its walk; runs that use it are not
  * play-throughs. Warps are independent of each other's order. */
+static struct { unsigned long next, last, period; int enemy; double at[3]; } warp[256];
+static int warps = -1;
+static int looking;    /* a live session's "state": warps wait for the next traced frame, as in a replay */
+
+static int add_warps(const char *p)
+{
+    while (p && *p) {
+        char what[8] = "";
+        int n = warps, used = 0, ok;
+        if (n == (int)(sizeof warp / sizeof *warp)) {
+            fprintf(stderr, "khrevita: KHR_TELEPORT: more than %d warps\n", n);
+            return 0;
+        }
+        memset(&warp[n], 0, sizeof warp[n]);
+        ok = sscanf(p, "%lu:%lf,%lf,%lf%n", &warp[n].next, &warp[n].at[0], &warp[n].at[1], &warp[n].at[2], &used) == 4;
+        if (!ok) {
+            used = 0;
+            ok = (sscanf(p, "%lu-%lu/%lu:%5[a-z]%n", &warp[n].next, &warp[n].last, &warp[n].period, what, &used) == 4 ||
+                  (used = 0, sscanf(p, "%lu:%5[a-z]%n", &warp[n].next, what, &used) == 2)) && (!strcmp(what, "enemy") || !strcmp(what, "fight"));
+            warp[n].enemy = 1 + (what[0] == 'f');
+        }
+        if (!ok || !used || (p[used] && p[used] != '+')) {
+            fprintf(stderr, "khrevita: KHR_TELEPORT: cannot read '%s'\n", p);
+            return 0;
+        }
+        p += used + (p[used] == '+');
+        warps++;
+    }
+    return 1;
+}
+
+static void read_warps(void)
+{
+    if (warps < 0) {
+        warps = 0;
+        if (!add_warps(getenv("KHR_TELEPORT")))
+            exit(2);
+    }
+}
+
+/* A live session's "teleport": a warp as KHR_TELEPORT writes it, done when a replay with that line would do it. */
+void khr_trace_teleport(const char *spec)
+{
+    read_warps();
+    add_warps(spec);
+}
+
 static void teleport(int *pos)
 {
     extern unsigned char *g_stageManager_020a0508, *data_ov001_020a0460;
-    static struct { unsigned long next, last, period; int enemy; double at[3]; } warp[64];
-    static int n = -1;
     unsigned long now = khr_frame_number();
     int i, j;
-    if (n < 0) {
-        const char *p = getenv("KHR_TELEPORT");
-        n = 0;
-        while (p && *p) {
-            char what[8] = "";
-            int used = 0, ok;
-            if (n == 64) {
-                fprintf(stderr, "khrevita: KHR_TELEPORT: more than 64 warps\n");
-                exit(2);
-            }
-            memset(&warp[n], 0, sizeof warp[n]);
-            ok = sscanf(p, "%lu:%lf,%lf,%lf%n", &warp[n].next, &warp[n].at[0], &warp[n].at[1], &warp[n].at[2], &used) == 4;
-            if (!ok) {
-                used = 0;
-                ok = (sscanf(p, "%lu-%lu/%lu:%5[a-z]%n", &warp[n].next, &warp[n].last, &warp[n].period, what, &used) == 4 ||
-                      (used = 0, sscanf(p, "%lu:%5[a-z]%n", &warp[n].next, what, &used) == 2)) && (!strcmp(what, "enemy") || !strcmp(what, "fight"));
-                warp[n].enemy = 1 + (what[0] == 'f');
-            }
-            if (!ok || !used || (p[used] && p[used] != '+')) {
-                fprintf(stderr, "khrevita: KHR_TELEPORT: cannot read '%s'\n", p);
-                exit(2);
-            }
-            p += used + (p[used] == '+');
-            n++;
-        }
-    }
-    for (i = 0; i < n; i++) {
+    read_warps();
+    if (looking)
+        return;
+    for (i = 0; i < warps; i++) {
         if (!warp[i].next || now < warp[i].next)
             continue;
         warp[i].next = warp[i].period && now + warp[i].period <= warp[i].last ? now + warp[i].period : 0;
@@ -184,9 +206,14 @@ void khr_trace_player(void)
 
 void khr_trace_now(int mesh)
 {
+    extern unsigned char *data_ov001_020a0460;
     mesh_wanted = mesh;
+    looking = 1;
     trace_state(1);
+    looking = 0;
     mesh_wanted = 0;
+    if (data_ov001_020a0460)
+        fprintf(stderr, "FLD %d\n", *(const int *)(data_ov001_020a0460 + 0x1c));    /* the field session's state: 4 runs */
 }
 
 void khr_trace_probe(double x0, double x1, double z0, double z1, double y, double step)
