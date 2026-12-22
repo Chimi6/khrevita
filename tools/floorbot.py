@@ -26,6 +26,7 @@ from walk import G, Levels, read_walls  # noqa: E402
 from sneak import keys_for  # noqa: E402
 
 JUMP = 3.1       # the highest step up a jump with a ledge grab takes (tools/walk.py)
+BOUNCE = 7.2     # ... and one off a bounce blox
 GAP = 7          # the widest gap a running jump crosses, in cells of half a unit
 REACH = 2.2      # Sora's attacks
 
@@ -33,9 +34,11 @@ REACH = 2.2      # Sora's attacks
 class Room(Levels):
     """The levels of a room, without the steps that failed too often."""
 
-    def __init__(self, heights, walls, bad):
+    def __init__(self, heights, walls, bad, pads):
         super().__init__(heights, walls, JUMP)
         self.bad = bad
+        self.pads = pads         # bounce blox: (x, z) of their middles
+        self.pad_cells = {c for c in heights for x, z in pads if abs(c[0] * G - x) <= 0.8 and abs(c[1] * G - z) <= 0.8}
 
     def moves(self, c):
         """[(cost, next cell, (direction, kind, cells))] from a cell: a step, a jump up, a jump over a gap."""
@@ -46,6 +49,8 @@ class Room(Levels):
             n = (c[0] + d[0], c[1] + d[1])
             kind = self.step(c, n)
             hn = self.h.get(n, -1)
+            if n in self.pad_cells and c not in self.pad_cells and hn > h + 0.4:
+                kind = None         # its side throws him back: only a jump from further off lands on it
             if kind and self.bad[c, n] < 2:
                 out.append((100 + edge + (250 if kind == "jump" else 0) + (150 if hn < h - 1.2 else 0), n, (d, kind, 1)))
             if hn < h - 1.2 or hn < 0:
@@ -59,6 +64,22 @@ class Room(Levels):
                         inner = (far[0] + d[0], far[1] + d[1])
                         if abs(self.h.get(inner, -1) - hf) < 0.4 and self.bad[c, inner] < 2 and hf >= 0:
                             out.append((350 + 100 * k, inner, (d, "gap", k + 1)))
+                        break
+            if c not in self.pad_cells:
+                for k in (4, 5):
+                    far = (c[0] + d[0] * k, c[1] + d[1] * k)
+                    if far in self.pad_cells and 0.4 < self.h[far] - h <= 2.2 and self.bad[c, far] < 3 and all(
+                            abs(self.h.get((c[0] + d[0] * i, c[1] + d[1] * i), -9) - h) < 0.4 for i in (1, 2)):
+                        out.append((500, far, (d, "hop", k)))
+                        break
+            if any(abs(c[0] * G - x) < 0.6 and abs(c[1] * G - z) < 0.6 for x, z in self.pads):
+                for k in range(1, 6):
+                    far = (c[0] + d[0] * k, c[1] + d[1] * k)
+                    hf = self.h.get(far, -1)
+                    if hf > h + BOUNCE:
+                        break
+                    if hf > h + JUMP - 0.6 and self.bad[c, far] < 3:
+                        out.append((900 + 50 * k, far, (d, "bounce", k)))
                         break
         return out
 
@@ -105,7 +126,7 @@ class Session:
         self.log = open(work / "log.txt", "w")
         env = dict(os.environ, KHR_HEADLESS="1", KHR_LIVE="1", KHR_SAVE=str(work / "run.sav"),
                    KHR_INPUT="@" + str(Path(args.include).resolve()), KHR_DUMP_DIR=str(args.dump_dir or work),
-                   KHR_TRACE_HITS="1", KHR_TRACE_HP="1")
+                   KHR_TRACE_FOBJ="1", KHR_TRACE_HITS="1", KHR_TRACE_HP="1")
         env.update(khrun.script_env(args.include))
         if args.cheat:
             env["KHR_CHEAT"] = args.cheat
@@ -166,7 +187,7 @@ class Look:
 
     def __init__(self, lines):
         self.pos = self.up = None
-        self.enemies, self.groups, self.objects = [], [], []
+        self.enemies, self.groups, self.objects, self.pads = [], [], [], []
         self.done = self.total = self.level = 0
         self.room = self.terminal = -1
         self.boss = False
@@ -182,6 +203,8 @@ class Look:
             elif p[0] == "TGT" and p[10] == "0":      # a locked one is a shot
                 self.enemies.append(tuple(map(float, p[2:5])))
                 self.boss = self.boss or p[8] == "1"
+            elif p[0] == "FOB" and p[6] == "7" and p[10] != "6":     # a bounce blox, not a broken one
+                self.pads.append((float(p[13]), float(p[15])))
             elif p[0] == "SEC":
                 self.done, self.total = map(int, p[2].split("/"))
                 self.level = int(p[4].split("/")[0])
@@ -254,7 +277,7 @@ class Bot:
                     p = line.split()
                     c = (round(float(p[1]) / G), round(float(p[2]) / G))
                     h[c] = max(h.get(c, -1), float(p[3]))
-        return Room(h, self.walls, self.bad)
+        return Room(h, self.walls, self.bad, self.now.pads)
 
     def key(self, dx, dz):
         """The pad direction (eight ways) nearest to a ground direction."""
@@ -285,13 +308,16 @@ class Bot:
         want = (end[0] * G - x) * d[0] + (end[1] * G - z) * d[1]   # how far along the direction
         self.s.hold(3, k)
         last = None
-        for t in range(24):
+        if kind == "bounce":
+            self.s.hold(12)             # the blox throws him up by itself; B on the way adds his own jump
+            self.s.hold(8, "B")
+        for t in range(40 if kind == "bounce" else 24):
             self.look()
             if not self.now.pos:
                 return
             nx, ny, nz = self.now.pos
             far = (nx - x) * d[0] + (nz - z) * d[1]
-            if far >= want - 0.15 and ny >= top - 0.4 or (t > 8 and ny < min(y, top) - 0.8):
+            if far >= want - 0.15 and ny >= top - 0.4 or (t > 12 and ny < min(y, top) - 0.8):
                 break
             if t > 7 and (nx, ny, nz) == last and ny > y + 0.4 and ny < top - 0.2:
                 self.s.hold(6)          # hanging from the edge: the camera faces the wall now, UP climbs
@@ -305,7 +331,8 @@ class Bot:
     def walk(self, target, near=0.6, stop=None, limit=60):
         """Walk to within `near` of a cell with a floor; stop() ends it early. False: no way."""
         want = None
-        for _ in range(limit):
+        fresh = 0
+        for turn in range(limit):
             self.look()
             if self.now.pos is None:
                 return True
@@ -316,6 +343,7 @@ class Bot:
                 start, first, end = want
                 if cell == start or (first[1] != "walk" and y < end[1] - 0.6):
                     self.bad[start, first[0]] += 1
+                    fresh = 0
                 want = None
             if math.hypot(x - target[0], z - target[2]) <= near and abs(y - target[1]) < 1.5:
                 return True
@@ -323,7 +351,16 @@ class Bot:
                 return True
             if self.near(3.5) and self.fight(limit=12, r=3.5):
                 continue
-            self.lv = self.levels()
+            if fresh <= 0:
+                self.lv, fresh = self.levels(), 3      # blox move, but a look at them is slow
+            fresh -= 1
+            if self.lv.h.get(cell, -1) > y + 1.5 and turn < limit - 1:
+                # under something: the map shows its top. Out to the nearest floor of his own height, by turns of side
+                out = sorted((math.dist((cx, cz), cell), cx, cz) for (cx, cz), h in self.lv.h.items() if abs(h - y) < 0.4)
+                out = [c for c in out if c[0] < 14][::7] or [(0, *cell)]
+                _, cx, cz = out[turn % len(out)]
+                self.s.hold(15, self.key(cx * G - x, cz * G - z) or "DOWN")
+                continue
             goal = (round(target[0] / G), round(target[2] / G))
             for a, b in sorted(((a, b) for a in (0, 1, -1) for b in (0, 1, -1)), key=lambda p: abs(p[0]) + abs(p[1])):
                 moves = plan(self.lv, (cell[0] + a, cell[1] + b), goal)

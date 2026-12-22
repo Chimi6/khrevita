@@ -207,7 +207,7 @@ def run_script(name, shots, binary, rom, workdir, savein, render3d, timeout, ren
     if sav.exists():
         sav.unlink()
     if savein:
-        shutil.copyfile(savein, sav)
+        khrun.prepare_save(INPUT_DIR / (name + ".txt"), savein, sav)
     frames = sorted({f for f, _ in shots})
     env = {
         "KHR_HEADLESS": "1",
