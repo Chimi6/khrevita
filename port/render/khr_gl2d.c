@@ -125,6 +125,8 @@ typedef struct LayerCache {
     uint32_t drawn;          /* sync_count when drawn */
     uint8_t oam[0x400];      /* (OBJ) */
     uint32_t obj_bits;       /* (OBJ) DISPCNT's OBJ bits, on */
+    uint32_t content[2];     /* (BG) what it showed (bg_content), when `known` */
+    int known;
 } LayerCache;
 static LayerCache layer_cache[2][5];
 static struct {
@@ -573,6 +575,34 @@ static const char *fast_fs =
     "    gl_FragColor = vec4((c * 4.0 + floor(c / 16.0)) / 255.0, 1.0);\n"
     "}\n";
 
+/* ... and without the 3D: four BGs and OBJ, where nothing blends but semi-transparent sprites over a second target
+ * (the minimap's screen in fields). `t2` follows whether the front BG or the backdrop is one. */
+static const char *flat_fs =
+    "precision highp float;\n"
+    "uniform sampler2D u_bg0, u_bg1, u_bg2, u_bg3, u_obj;\n"
+    "uniform vec4 u_key;\n"
+    "uniform vec4 u_back;\n"
+    "uniform vec4 u_t2;\n"  /* BLDCNT's second targets, BG0-3 */
+    "uniform vec4 u_eva;\n" /* EVA, EVB, the backdrop a second target */
+    "varying vec2 v_dot;\n"
+    "void main() {\n"
+    "    vec4 v = vec4(u_back.rgb, 98.0);\n"
+    "    float t2 = u_eva.z;\n"
+    "    vec4 t; float k;\n"
+    "    t = texture2D(u_bg0, v_dot); k = t.a * step(u_key.x, v.w); v = mix(v, vec4(t.rgb * 31.875, u_key.x), k); t2 = mix(t2, u_t2.x, k);\n"
+    "    t = texture2D(u_bg1, v_dot); k = t.a * step(u_key.y, v.w); v = mix(v, vec4(t.rgb * 31.875, u_key.y), k); t2 = mix(t2, u_t2.y, k);\n"
+    "    t = texture2D(u_bg2, v_dot); k = t.a * step(u_key.z, v.w); v = mix(v, vec4(t.rgb * 31.875, u_key.z), k); t2 = mix(t2, u_t2.z, k);\n"
+    "    t = texture2D(u_bg3, v_dot); k = t.a * step(u_key.w, v.w); v = mix(v, vec4(t.rgb * 31.875, u_key.w), k); t2 = mix(t2, u_t2.w, k);\n"
+    "    vec4 o = floor(texture2D(u_obj, v_dot) * 255.0 + 0.5);\n"
+    "    float ko = mix(99.0, mod(o.r, 8.0) * 8.0, step(4.0, mod(o.b, 8.0)) * u_back.w);\n"
+    "    vec3 under = floor(v.rgb + 0.5);\n"
+    "    vec3 co = floor(o.rgb / 8.0);\n"
+    "    vec3 blended = min(vec3(31.0), floor((co * u_eva.x + under * u_eva.y) / 16.0));\n"
+    "    co = mix(co, blended, mod(mod(o.g, 8.0), 2.0) * t2);\n"
+    "    vec3 c = mix(under, co, step(ko, v.w));\n"
+    "    gl_FragColor = vec4((c * 8.0 + step(vec3(0.5), c) * (4.0 + floor(c / 8.0))) / 255.0, 1.0);\n"
+    "}\n";
+
 /* The same where, besides, the 3D is behind the three BGs, opaque everywhere (its rear plane is, and what blends is
  * blended over it) and there is no OBJ: a field's HUD over the 3D. u_l1-u_l3 are the BGs from the back to the front;
  * a dot of a layer is its 5-bit colour times 8/255 with alpha 1, or alpha 0. The 3D's 8 bits become 5 as in bg_3d with
@@ -634,6 +664,8 @@ static GLuint fast_prog; /* fast_fs */
 static GLint fast_span, fast_key, fast_back;
 static GLuint hud_prog; /* hud_fs */
 static GLint hud_span;
+static GLuint flat_prog; /* flat_fs */
+static GLint flat_span, flat_key, flat_back, flat_t2, flat_eva;
 
 static int make_programs(void)
 {
@@ -682,6 +714,21 @@ static int make_programs(void)
         glUniform1i(glGetUniformLocation(hud_prog, "u_l3"), 4);
         glUniform1i(glGetUniformLocation(hud_prog, "u_3d"), 7);
         hud_span = glGetUniformLocation(hud_prog, "u_span");
+        ffs[0] = flat_fs;
+        flat_prog = khr_gl_program("2D flat composition", fvs, ffs, compose_attribs);
+        if (!flat_prog)
+            return 0;
+        glUseProgram(flat_prog);
+        glUniform1i(glGetUniformLocation(flat_prog, "u_bg0"), 1);
+        glUniform1i(glGetUniformLocation(flat_prog, "u_bg1"), 2);
+        glUniform1i(glGetUniformLocation(flat_prog, "u_bg2"), 3);
+        glUniform1i(glGetUniformLocation(flat_prog, "u_bg3"), 4);
+        glUniform1i(glGetUniformLocation(flat_prog, "u_obj"), 5);
+        flat_span = glGetUniformLocation(flat_prog, "u_span");
+        flat_key = glGetUniformLocation(flat_prog, "u_key");
+        flat_back = glGetUniformLocation(flat_prog, "u_back");
+        flat_t2 = glGetUniformLocation(flat_prog, "u_t2");
+        flat_eva = glGetUniformLocation(flat_prog, "u_eva");
     }
     for (k = 0; k < L_COUNT; k++) {
         static const char *const names[6] = {"u_a", "u_b", "u_c", "u_d", "u_lmos", "u_span"};
@@ -1225,6 +1272,74 @@ static int layer_memory_changed(const Rec *r, int l, uint32_t since)
     return region_changed(area, size, (uint32_t)d[2], w * h * 2, since); /* direct */
 }
 
+/* A hash of what a BG layer pass (`l`, its uniforms in `r`) can show, from the CPU's copy of the memory: the map
+ * entries in view, the tiles they name and the palettes these use. The memory a layer reads from is shared (a map's
+ * tiles animated elsewhere, a palette's other colours), so most of its changes leave the layer's picture as it was;
+ * finding that out costs a tenth of a millisecond, the pass ~2.8 of the Vita's GPU. 0: not worked out for this kind. */
+static inline void content_add(uint32_t h[2], const uint8_t *p, uint32_t bytes)
+{
+    const uint32_t *w = (const uint32_t *)(const void *)p;
+    uint32_t i, a = h[0], b = h[1];
+    for (i = 0; i < bytes / 4; i++) {
+        a = (a ^ w[i]) * 0x01000193u;
+        b = (b << 5 | b >> 27) + w[i] * 0x9e3779b1u;
+    }
+    h[0] = a;
+    h[1] = b;
+}
+
+static int bg_content(const Rec *r, int l, uint32_t h[2])
+{
+    const float *a = r->v[0], *b = r->v[1], *c = r->v[2], *d = r->v[3];
+    const uint32_t area = (uint32_t)c[0], size = (uint32_t)c[1], pal = (uint32_t)c[2];
+    uint32_t used[32], pals = 0, i, k;
+    h[0] = 0x811c9dc5u;
+    h[1] = 1;
+    memset(used, 0, sizeof used);
+    if ((size & (size - 1)) != 0)
+        return 0;
+    if (l == L_TEXT && d[0] < 0.5f) { /* 16 colours */
+        const uint32_t screen = (uint32_t)a[0], chars = (uint32_t)a[1], hofs = (uint32_t)a[2], vofs = (uint32_t)a[3];
+        const uint32_t w = (uint32_t)b[0], ht = (uint32_t)b[1], row = (uint32_t)b[2];
+        uint32_t x, y;
+        for (y = 0; y <= 24; y++)
+            for (x = 0; x <= 32; x++) {
+                const uint32_t sx = (x * 8 + hofs) & (w - 1), sy = (y * 8 + vofs) & (ht - 1);
+                const uint32_t at = screen + (sy >> 8) * row * 2048u + ((sy & 255) >> 3) * 64u + (sx >> 8) * 2048u +
+                                    ((sx & 255) >> 3) * 2u;
+                const uint16_t e = rd16(mem + area + (at & (size - 1)));
+                h[0] = (h[0] ^ e) * 0x01000193u;
+                h[1] = (h[1] << 5 | h[1] >> 27) + e;
+                used[(e & 1023) >> 5] |= 1u << (e & 31);
+                pals |= 1u << (e >> 12);
+            }
+        for (i = 0; i < 32; i++)
+            for (k = 0; k < 32 && used[i] >> k; k++)
+                if (used[i] >> k & 1)
+                    content_add(h, mem + area + ((chars + (i * 32 + k) * 32u) & (size - 1)), 32);
+        for (i = 0; i < 16; i++)
+            if (pals >> i & 1)
+                content_add(h, mem + pal + i * 32, 32);
+        return 1;
+    }
+    if (l == L_AFFINE) {
+        const uint32_t n = (uint32_t)b[2] / 8 * ((uint32_t)b[3] / 8);
+        for (i = 0; i < n; i++) {
+            const uint8_t e = mem[area + (((uint32_t)d[0] + i) & (size - 1))];
+            used[e >> 5] |= 1u << (e & 31);
+        }
+        for (i = 0; i + 4 <= n; i += 4)
+            content_add(h, mem + area + (((uint32_t)d[0] + i) & (size - 1)), 4);
+        for (i = 0; i < 8; i++)
+            for (k = 0; k < 32 && used[i] >> k; k++)
+                if (used[i] >> k & 1)
+                    content_add(h, mem + area + (((uint32_t)d[1] + (i * 32 + k) * 64u) & (size - 1)), 64);
+        content_add(h, mem + pal, 0x200);
+        return 1;
+    }
+    return 0;
+}
+
 static int drew[2]; /* whether the last khr_gl2d_frame of each engine drew anything */
 static int view[2][4] = {{0, 0, 256, 192}, {0, 0, 256, 192}}; /* the part of each screen that is shown */
 static int view_engine, view_scale, view_cols;
@@ -1300,6 +1415,7 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
 {
     int plain = 0; /* the plain composition will do (compose_tail_plain) */
     int fast = 0;  /* fast_fs will */
+    int flat = 0;  /* flat_fs will */
     float fast_keys[4], fast_backs[4];
     int hud = 0, order[3] = {1, 2, 3}; /* hud_fs will, with the BGs in this order */
     const uint8_t *io = in->io + (engine ? 0x1000 : 0);
@@ -1407,6 +1523,19 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
             put4(lu[l][5], 0, (float)W, 0, 0);
             if (caching && lc->valid && lc->prog == l && rec_same(&lc->rec) && !layer_memory_changed(&rec, l, lc->drawn))
                 continue; /* its picture is the one drawn before */
+            {
+                uint32_t content[2] = {0, 0};
+                const int known = bg_content(&rec, l, content);
+                const int same = caching && known && lc->valid && lc->known && lc->prog == l && rec_same(&lc->rec) &&
+                                 content[0] == lc->content[0] && content[1] == lc->content[1];
+                lc->known = known;
+                lc->content[0] = content[0];
+                lc->content[1] = content[1];
+                if (same) { /* the memory changed, not what it shows */
+                    lc->drawn = sync_count;
+                    continue;
+                }
+            }
             glBindFramebuffer(GL_FRAMEBUFFER, layer_fbo[engine][b]);
             glViewport(0, 0, W, H);
             view_scissor(0);
@@ -1442,12 +1571,15 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
         float t[2][6], on[4];
         int i;
         fast = plain && !windows && scale == 1 && (kinds & 15) == K_3D && (rd16(io + 0x10) & 0x1ff) == 0;
+        /* no 3D, and no first target but what a sprite brings */
+        flat = !windows && scale == 1 && cols == 0 && (kinds & 15) != K_3D && (bldcnt & 0x3f) == 0 &&
+               ((master >> 14) == 0 || (master >> 14) == 3 || coefficient(master) == 0) && !full_compose;
         for (i = 0; i < 4; i++)
             fast_keys[i] = ((kinds >> (4 * i)) & 15) != K_NONE ? (float)((rd16(io + 0x08 + 2 * i) & 3) * 8 + 1 + i) : 99.0f;
         fast_backs[0] = (float)(backdrop & 31);
         fast_backs[1] = (float)((backdrop >> 5) & 31);
         fast_backs[2] = (float)((backdrop >> 10) & 31);
-        fast_backs[3] = 1;
+        fast_backs[3] = (dispcnt & 0x1000) ? 1.0f : 0.0f;
         window_uniform(cu[U_WIN0], rd16(io + 0x40), windows & 1);
         window_uniform(cu[U_WIN1], rd16(io + 0x42), windows & 2);
         if (windows)
@@ -1514,7 +1646,7 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     showing_soft[engine] = 0;
     khr_prof_begin(engine ? KHR_PROF_2D_B : KHR_PROF_2D_A);
     khr_prof_count(KHR_COUNT_COMPOSED, 1);
-    if (!fast) {
+    if (!fast && !flat) {
         glActiveTexture(GL_TEXTURE6);
         glBindTexture(GL_TEXTURE_2D, lines_tex);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, 2, GL_RGBA, GL_UNSIGNED_BYTE, lines);
@@ -1537,6 +1669,17 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     if (hud) {
         glUseProgram(hud_prog);
         glUniform4f(hud_span, (float)-cols, (float)(W + 2 * cols), 0, 0);
+    } else if (flat) {
+        glUseProgram(flat_prog);
+        glUniform4f(flat_span, 0, (float)W, 0, 0);
+        glUniform4f(flat_key, fast_keys[0], fast_keys[1], fast_keys[2], fast_keys[3]);
+        glUniform4f(flat_back, fast_backs[0], fast_backs[1], fast_backs[2], fast_backs[3]);
+        {
+            const uint16_t bldcnt = rd16(io + 0x50), bldalpha = rd16(io + 0x52);
+            glUniform4f(flat_t2, (float)(bldcnt >> 8 & 1), (float)(bldcnt >> 9 & 1), (float)(bldcnt >> 10 & 1),
+                        (float)(bldcnt >> 11 & 1));
+            glUniform4f(flat_eva, (float)coefficient(bldalpha), (float)coefficient(bldalpha >> 8), (float)(bldcnt >> 13 & 1), 0);
+        }
     } else if (fast) {
         glUseProgram(fast_prog);
         glUniform4f(fast_span, (float)-cols, (float)(W + 2 * cols), 0, 0);

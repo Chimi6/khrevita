@@ -9,7 +9,6 @@
 #include <string.h>
 
 #include <psp2/ctrl.h>
-#include <psp2/display.h>
 #include <psp2/touch.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/power.h>
@@ -21,6 +20,7 @@
 #include "../../render/khr_gl3d.h"
 #include "../../render/khr_render3d.h"
 #include "../../render/khr_layout.h"
+#include "../../render/khr_power.h"
 
 /* vitaGL's pools (docs/port/vita.md, Memory) */
 #define KHR_VGL_RAM (32 * 1024 * 1024)
@@ -239,29 +239,20 @@ void khr_host_present(const unsigned int *pixels, int w, int h)
         vglSwapBuffers(GL_FALSE);
 }
 
-/* The buffer queued for the display before the last swap: vitaGL's display queue puts the new one there once the GPU
- * has finished it (vglWaitVblankStart is off, so at once). */
-static void *queued_before;
-
-static void *queued(void)
-{
-    SceDisplayFrameBuf fb;
-    fb.size = sizeof fb;
-    return sceDisplayGetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME) >= 0 ? fb.base : NULL;
-}
-
-int khr_host_picture_done(void)
-{
-    return queued() != queued_before;
-}
-
 int khr_host_present_gl(int upper_engine, const unsigned int *pixels)
 {
     if (!khr_layout_present_gl(upper_engine, pixels, 960, 544))
         return 0;
+    if (khr_power_probe()) {
+        glFinish();
+        khr_power_gpu_done();
+    }
     khr_prof_begin(KHR_PROF_SWAP);
-    queued_before = queued();
-    vglSwapBuffers(GL_FALSE);
+    {
+        const unsigned long long t0 = khr_host_counter();
+        vglSwapBuffers(GL_FALSE);
+        khr_power_swap((unsigned int)((khr_host_counter() - t0) * 1000000ull / khr_host_counter_hz()));
+    }
     khr_prof_end(KHR_PROF_SWAP);
     return 1;
 }

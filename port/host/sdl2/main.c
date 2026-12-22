@@ -69,11 +69,6 @@ int khr_host_set_clocks(int cpu, int bus, int gpu, int xbar)
     return 0;
 }
 
-int khr_host_picture_done(void)
-{
-    return 1;
-}
-
 void khr_host_get_clocks(int mhz[4])
 {
     mhz[0] = mhz[1] = mhz[2] = mhz[3] = 0;

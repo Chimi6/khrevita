@@ -301,7 +301,6 @@ typedef struct Frame {
     KhrGpu2dState state[2]; /* the windows' state at the frame's start */
     int top_is_a, cols, want_pixels, between, dump;
     int threaded; /* drawn on the render thread */
-    int sent; /* a picture was sent to the screen */
     int present_only; /* the picture presented again as it is (the settings menu over it) */
     unsigned long dump_menu; /* with present_only: the picture written as a menu dump at this host poll (KHR_MENU_DUMP) */
     int view; /* only the parts of the screens the layout shows are drawn (with a window; not for dumps or checks) */
@@ -512,7 +511,7 @@ static void frame_draw(Frame *f)
     KhrGpu2dState st[2];
     static int drew_last[2], skipped[2];
     unsigned int tex3d = 0;
-    int w3d = 0, h3d = 0, e, i, redrawn = 0, sent = 0;
+    int w3d = 0, h3d = 0, e, i, redrawn = 0;
     memset(&in, 0, sizeof in);
     in.io = f->io;
     in.palette = f->pal;
@@ -557,6 +556,7 @@ static void frame_draw(Frame *f)
             glFinish(); /* KHR_PROF_GPU: the GPU's time counted where its work is sent */
         khr_prof_end(KHR_PROF_3D);
     }
+    khr_power_gpu_starts(); /* the 3D's scene is sent: the GPU begins to shade */
     khr_prof_begin(KHR_PROF_2D);
     for (e = 0; e < 2; e++) {
         uint32_t *dst = pixels + ((e == 0) == (f->top_is_a != 0) ? 0 : W * H);
@@ -623,10 +623,8 @@ static void frame_draw(Frame *f)
             if (!(khr_host_gl_current() && khr_host_present_gl(f->top_is_a ? 0 : 1, NULL)))
                 khr_host_present(pixels, W, H * 2);
             khr_prof_end(KHR_PROF_PRESENT);
-            sent = 1;
         }
     }
-    f->sent = sent;
     count_fps();
     khr_prof_frame();
 }
@@ -681,12 +679,6 @@ static void render_thread(void)
         khr_host_sem_post(sem_taken);
         frame_draw(&fr);
         khr_power_frame((unsigned int)((khr_host_counter() - frame_start) * 1000000ull / khr_host_counter_hz()));
-        if (fr.sent && khr_power_probe()) { /* once in a while: until when the GPU works at the picture just sent */
-            const unsigned long long limit = khr_host_counter_hz() / 1000 * 15;
-            while (!khr_host_picture_done() && khr_host_counter() - frame_start < limit)
-                khr_host_sleep_us(300);
-            khr_power_gpu((unsigned int)((khr_host_counter() - frame_start) * 1000000ull / khr_host_counter_hz()));
-        }
         __sync_synchronize();
         drawn_frame = fr.frame;
         khr_host_sem_post(sem_free);
@@ -962,7 +954,8 @@ void khr_display_vblank(void)
     khr_trace_player();
     khr_trace_triggers();
     khr_host_context_check();
-    if (khr_prof_on() && (frame_no == 1 || frame_no % 600 == 0))
+    /* (not on the host clock: on the Vita the line's write to the card held the game up ~20 ms every ten seconds) */
+    if (khr_prof_on() && (frame_no == 1 || (frame_no % 600 == 0 && khr_fast_clock())))
         fprintf(stderr, "khrevita: frame %lu\n", frame_no);
     {
         /* KHR_EXIT_FRAME=N: end the run cleanly at frame N (timed device runs) */

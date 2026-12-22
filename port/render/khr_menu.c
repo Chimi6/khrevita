@@ -304,7 +304,7 @@ static void item_text(int item, const char **label, const char **value, const ch
         *value = khr_power_title(m);
         *desc = m == KHR_POWER_AUTO          ? "The lowest speed that keeps the game smooth. Best for most."
                 : m == KHR_POWER_PERFORMANCE ? "Always full speed. Uses the most battery."
-                : m == KHR_POWER_BALANCED    ? "Always three quarters of full speed."
+                : m == KHR_POWER_BALANCED    ? "Steady three quarters of full speed."
                                              : "The DS's own 30 frames a second, at the lowest speed.";
         break;
     }
