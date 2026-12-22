@@ -465,6 +465,15 @@ target_include_directories(script_test PRIVATE port/include port/runtime)
 target_link_options(script_test PRIVATE ${KHR_ARCH_FLAGS})
 add_test(NAME script_test COMMAND script_test ${CMAKE_CURRENT_BINARY_DIR})
 
+# The mods' tests (port/tests/mods_test.c): a made-up card and mods, good and bad.
+add_executable(mods_test port/tests/mods_test.c port/gpu/texdecode.c port/mods/khr_mods.c port/mods/khr_mods_rom.c
+  port/mods/khr_mods_sheet.c port/mods/khr_mods_sound.c port/mods/khr_mods_tex.c port/mods/khr_mods_text.c)
+target_compile_options(mods_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall ${KHR_MODS_TEST_FLAGS})
+target_include_directories(mods_test PRIVATE port/include port/runtime)
+target_link_options(mods_test PRIVATE ${KHR_ARCH_FLAGS} ${KHR_MODS_TEST_FLAGS})
+target_link_libraries(mods_test PRIVATE m pthread)
+add_test(NAME mods_test COMMAND mods_test ${CMAKE_CURRENT_BINARY_DIR})
+
 # The SDK quicksort's tests (port/tests/qsort_test.c).
 add_executable(qsort_test port/tests/qsort_test.c port/hal/math_qsort.c)
 target_compile_options(qsort_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)

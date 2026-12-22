@@ -1,0 +1,735 @@
+/* Tests of port/mods: a small made-up card (its own file table, a container, compressed files, a sound archive's
+ * names) and mods folders written for each case, good and bad. Every case runs in a process of its own, since the
+ * mods are looked through once a run. No game data. Usage: mods_test <scratch folder>. */
+#include "../mods/mods_int.h"
+
+#include <dirent.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+/* --- what the port would give --- */
+
+static const char *off_mod; /* turned off in the settings */
+int khr_headless(void) { return 1; }
+unsigned long long khr_host_counter(void) { return 0; }
+unsigned long long khr_host_counter_hz(void) { return 1; }
+static char saved[100];
+int khr_setting_int(const char *key, int otherwise)
+{
+    return off_mod && !strncmp(key, "mod:", 4) && !strcmp(key + 4, off_mod) ? 0 : otherwise;
+}
+void khr_setting_set_int(const char *key, int value) { snprintf(saved, sizeof saved, "%s=%d", key, value); }
+
+/* --- the card --- */
+
+static uint8_t rom[0x40000];
+static uint32_t rom_end = 0x4000;
+static unsigned int rom_read(void *dst, unsigned int at, unsigned int size)
+{
+    memset(dst, 0xff, size);
+    if (at < sizeof rom)
+        memcpy(dst, rom + at, at + size <= sizeof rom ? size : sizeof rom - at);
+    return size;
+}
+static unsigned int card_read(void *dst, unsigned int at, unsigned int size) /* as khr_card_read */
+{
+    if (khr_mods_rom && khr_mods_rom_read(dst, at, size))
+        return size;
+    return rom_read(dst, at, size);
+}
+
+enum { FAT = 0x200, FNT = 0x400, FILES = 4 }; /* a/pack.p2, a/z.z, b/plain, sd/sound_data.sdat */
+static uint8_t plain[300], unpacked[100], raw_entry[64], btx[0x40], list[64];
+static uint32_t list_size;
+
+static uint32_t add(int id, const uint8_t *data, uint32_t size)
+{
+    const uint32_t at = rom_end;
+    memcpy(rom + at, data, size);
+    mods_put32(rom + FAT + id * 8, at);
+    mods_put32(rom + FAT + id * 8 + 4, at + size);
+    rom_end = (rom_end + size + 0x1ff) & ~0x1ffu;
+    return at;
+}
+
+/* plain bytes as an LZ stream, with one repeat of 16 at the start when the data has it */
+static uint32_t lz(const uint8_t *in, uint32_t n, uint8_t *out)
+{
+    uint32_t o = 4, i;
+    mods_put32(out, 0x10 | n << 8);
+    for (i = 0; i < n; i++) {
+        if (i % 8 == 0)
+            out[o++] = 0;
+        out[o++] = in[i];
+    }
+    return o;
+}
+
+static uint32_t list_text(uint8_t *out, const char *const *texts, int n)
+{
+    uint32_t at = 8;
+    int i;
+    mods_put32(out, 8);
+    mods_put32(out + 4, (uint32_t)n);
+    for (i = 0; i < n; i++) {
+        const uint32_t len = (uint32_t)strlen(texts[i]);
+        uint32_t k;
+        mods_put32(out + at, len * 2 + 6);
+        for (k = 0; k <= len; k++)
+            mods_put16(out + at + 4 + k * 2, (uint8_t)texts[i][k]);
+        at += len * 2 + 6;
+    }
+    return at;
+}
+
+static void make_card(void)
+{
+    static const char *const texts[] = {"One", "Second text", "3"};
+    static const uint8_t fnt[] = {
+        /* root: 3 folders; a (files 0-1), b (2), sd (3) */
+        32, 0, 0, 0, 0, 0, 4, 0,   45, 0, 0, 0, 0, 0, 0, 0xf0,   57, 0, 0, 0, 2, 0, 0, 0xf0,   64, 0, 0, 0, 3, 0, 0, 0xf0,
+        /* 32 */ 0x81, 'a', 1, 0xf0, 0x81, 'b', 2, 0xf0, 0x82, 's', 'd', 3, 0xf0, /* the 0 below */
+        /* 45: filled in */
+    };
+    uint8_t table[128] = {0}, pack[0x800] = {0}, sdat[0x140] = {0}, z[256];
+    uint32_t i, at, n;
+    for (i = 0; i < sizeof plain; i++)
+        plain[i] = (uint8_t)(i * 7);
+    for (i = 0; i < sizeof unpacked; i++)
+        unpacked[i] = (uint8_t)(200 - i);
+    for (i = 0; i < sizeof raw_entry; i++)
+        raw_entry[i] = (uint8_t)(i + 1);
+    memcpy(btx, "BTX0\xff\xfe\1\0", 8);
+    mods_put32(btx + 8, sizeof btx);
+    mods_put16(btx + 12, 16);
+    mods_put16(btx + 14, 1);
+    list_size = list_text(list, texts, 3);
+    /* names */
+    memcpy(table, fnt, sizeof fnt);
+    mods_put32(table + 8, 46);
+    memcpy(table + 46, "\7pack.p2\3z.z\0", 13);
+    mods_put32(table + 16, 59);
+    memcpy(table + 59, "\5plain\0", 7);
+    mods_put32(table + 24, 66);
+    memcpy(table + 66, "\17sound_data.sdat\0", 17);
+    memcpy(rom + FNT, table, 90);
+    mods_put32(rom + 0x40, FNT);
+    mods_put32(rom + 0x44, 83);
+    mods_put32(rom + 0x48, FAT);
+    mods_put32(rom + 0x4c, FILES * 8);
+    /* the container: 0 a compressed list of texts, 1 plain bytes, 2 a texture file */
+    memcpy(pack, "P2\3\0", 4);
+    mods_put32(pack + 12, 0x200);
+    n = lz(list, list_size, z);
+    memcpy(pack + 0x200, z, n);
+    mods_put32(pack + 0x18, n | 0x80000000u);
+    mods_put16(pack + 0x12, 1);
+    memcpy(pack + 0x400, raw_entry, sizeof raw_entry);
+    mods_put32(pack + 0x1c, sizeof raw_entry);
+    mods_put16(pack + 0x14, 2);
+    memcpy(pack + 0x600, btx, sizeof btx);
+    mods_put32(pack + 0x20, sizeof btx);
+    add(0, pack, 0x640);
+    n = lz(unpacked, sizeof unpacked, z);
+    add(1, z, n);
+    add(2, plain, sizeof plain);
+    /* a sound archive with names only: seq "tune", seqarc "BOX" with "click" */
+    memcpy(sdat, "SDAT", 4);
+    mods_put32(sdat + 0x10, 0x40);
+    mods_put32(sdat + 0x14, 0x100);
+    at = 0x40;
+    memcpy(sdat + at, "SYMB", 4);
+    mods_put32(sdat + at + 8, 0x40);
+    mods_put32(sdat + at + 0xc, 0x50);
+    mods_put32(sdat + at + 0x24, 0x70);
+    mods_put32(sdat + at + 0x40, 1), mods_put32(sdat + at + 0x44, 0x80), memcpy(sdat + at + 0x80, "tune", 5);
+    mods_put32(sdat + at + 0x50, 1), mods_put32(sdat + at + 0x54, 0x88), mods_put32(sdat + at + 0x58, 0x60);
+    memcpy(sdat + at + 0x88, "BOX", 4);
+    mods_put32(sdat + at + 0x60, 1), mods_put32(sdat + at + 0x64, 0x90), memcpy(sdat + at + 0x90, "click", 6);
+    add(3, sdat, sizeof sdat);
+}
+
+/* the game's way to a file and to a container's entry */
+static uint32_t file_at(int id, uint32_t *size)
+{
+    uint8_t e[8];
+    card_read(e, FAT + (unsigned)id * 8, 8);
+    *size = mods_u32(e + 4) - mods_u32(e);
+    return mods_u32(e);
+}
+
+static uint8_t *file(int id, uint32_t *size)
+{
+    const uint32_t at = file_at(id, size);
+    uint8_t *d = malloc(*size + 1);
+    card_read(d, at, *size);
+    return d;
+}
+
+static uint8_t *entry(int id, int n, uint32_t *size) /* decoded */
+{
+    uint32_t whole, len;
+    uint8_t *d = file(id, &whole), *part, *out;
+    const uint32_t count = mods_u16(d + 2) & 0x1ff;
+    const uint32_t word = mods_u32(d + 0x10 + (count + 1) / 2 * 4 + (uint32_t)n * 4);
+    const uint32_t at = mods_u32(d + 12) + (mods_u16(d + 0x10 + n * 2) << 9);
+    len = word & 0x7fffffff;
+    part = malloc(len + 1);
+    if (at + len > whole)
+        return NULL;
+    /* in pieces of 512 and odd ones, as the loader reads */
+    for (uint32_t k = 0, step = 512; k < len; k += step, step = step == 512 ? 77 : 512) {
+        if (step > len - k)
+            step = len - k;
+        card_read(part + k, mods_u32(rom) * 0 + file_at(id, &whole) + at + k, step);
+        if (step < 77 && k + step >= len)
+            break;
+    }
+    free(d);
+    if (!(word >> 31)) {
+        *size = len;
+        return part;
+    }
+    const long made = mods_lz(part, len, NULL, 0xffffffff);
+    if (made <= 0)
+        return NULL;
+    out = malloc((size_t)made + 1);
+    mods_lz(part, len, out, (uint32_t)made);
+    *size = (uint32_t)made;
+    return out;
+}
+
+/* --- the mods folder --- */
+
+static char root[300];
+
+static void put_file(const char *path, const void *data, size_t size)
+{
+    char p[700], *s;
+    FILE *f;
+    snprintf(p, sizeof p, "%s/%s", root, path);
+    for (s = p + strlen(root) + 1; (s = strchr(s, '/')) != NULL; s++) {
+        *s = 0;
+        mkdir(p, 0777);
+        *s = '/';
+    }
+    f = fopen(p, "wb");
+    if (!f || fwrite(data, 1, size, f) != size) {
+        perror(p);
+        _exit(3);
+    }
+    fclose(f);
+}
+#define put_text(path, text) put_file(path, text, strlen(text))
+
+static void empty(const char *path)
+{
+    const struct dirent *e;
+    DIR *d = opendir(path);
+    while (d && (e = readdir(d)) != NULL) {
+        char p[900];
+        struct stat st;
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+            continue;
+        snprintf(p, sizeof p, "%s/%s", path, e->d_name);
+        if (lstat(p, &st) == 0 && S_ISDIR(st.st_mode)) {
+            empty(p);
+            rmdir(p);
+        } else {
+            unlink(p);
+        }
+    }
+    if (d)
+        closedir(d);
+}
+
+static int failed_here;
+#define CHECK(c) ((c) ? (void)0 : (void)(failed_here++, printf("  line %d: %s\n", __LINE__, #c)))
+
+static void begin(void)
+{
+    khr_mods_start(rom_read, sizeof rom);
+}
+
+static int is_original(int id, const uint8_t *want, uint32_t size)
+{
+    uint32_t n;
+    uint8_t *d = file(id, &n);
+    return n == size && !memcmp(d, want, size);
+}
+
+/* --- the cases --- */
+
+static void no_mods(void)
+{
+    begin();
+    CHECK(!khr_mods_rom && !khr_mods_tex && !khr_mods_sound && khr_mods_count() == 0 && !khr_mods_changed());
+    CHECK(is_original(2, plain, sizeof plain));
+}
+
+static void whole_file(void)
+{
+    uint8_t big[5000];
+    uint32_t n;
+    uint8_t *d;
+    memset(big, 0x5a, sizeof big);
+    big[4999] = 1;
+    put_file("Big/files/b/plain", big, sizeof big);
+    put_file("Big/files/A/Z.z", big, sizeof big); /* any case */
+    begin();
+    CHECK(khr_mods_rom);
+    CHECK(is_original(2, big, sizeof big));
+    d = file(1, &n);
+    CHECK(mods_lz(d, n, NULL, 0xffffffff) == 5000);
+}
+
+static void entries(void)
+{
+    uint8_t big[3000], small[70];
+    uint32_t n;
+    uint8_t *d;
+    memset(big, 9, sizeof big);
+    memcpy(big, btx, 16);
+    mods_put32(big + 8, sizeof big);
+    memset(small, 3, sizeof small);
+    put_file("E/files/a/pack.p2#2.nsbtx", big, sizeof big);
+    put_file("E/files/a/pack.p2#1", small, sizeof small);
+    begin();
+    d = entry(0, 2, &n);
+    CHECK(d && n == sizeof big && !memcmp(d, big, n));
+    d = entry(0, 1, &n);
+    CHECK(d && n == sizeof small && !memcmp(d, small, n));
+    d = entry(0, 0, &n);
+    CHECK(d && n == list_size && !memcmp(d, list, n));
+    CHECK(is_original(2, plain, sizeof plain));
+}
+
+static void conflict(void)
+{
+    uint8_t a[300], b[300], c[300];
+    memset(a, 1, 300), memset(b, 2, 300), memset(c, 3, 300);
+    put_text("A/mod.ini", "name = First\norder = 10\n");
+    put_file("A/files/b/plain", a, 300);
+    put_text("B/mod.ini", "name = Second\norder = 5\n");
+    put_file("B/files/b/plain", b, 300);
+    put_file("C/files/b/plain", c, 300);
+    begin();
+    CHECK(khr_mods_count() == 3);
+    CHECK(!strcmp(khr_mods_name(2), "First")); /* the highest order comes last and wins */
+    CHECK(is_original(2, a, 300));
+}
+
+static void conflict_same_order(void)
+{
+    uint8_t a[300], b[300];
+    memset(a, 1, 300), memset(b, 2, 300);
+    put_file("a/files/b/plain", a, 300);
+    put_file("B/files/b/plain", b, 300);
+    begin();
+    CHECK(is_original(2, b, 300)); /* by name: the later wins */
+}
+
+static void turned_off(void)
+{
+    uint8_t a[300];
+    memset(a, 1, 300);
+    put_file("A/files/b/plain", a, 300);
+    off_mod = "A";
+    begin();
+    CHECK(!khr_mods_rom && khr_mods_count() == 1 && !khr_mods_on(0));
+    khr_mods_toggle(0);
+    CHECK(khr_mods_on(0) && khr_mods_changed() && !strcmp(saved, "mod:A=1"));
+    khr_mods_toggle(0);
+    CHECK(!khr_mods_changed());
+}
+
+static void broken_manifest(void)
+{
+    uint8_t junk[900], a[300];
+    memset(a, 1, 300);
+    memset(junk, 0xee, sizeof junk);
+    put_file("A/mod.ini", junk, sizeof junk);
+    put_file("A/files/b/plain", a, 300);
+    put_text("B/mod.ini", "\xef\xbb\xbfname=\norder = 12x\nno equals\n=\n[section]\nauthor = \x01\x02\n");
+    put_text("C/mod.ini", "");
+    begin();
+    CHECK(khr_mods_count() == 3 && !strcmp(khr_mods_name(0), "A") && !strcmp(khr_mods_name(1), "B"));
+    CHECK(is_original(2, a, 300));
+}
+
+static void wrong_sizes(void)
+{
+    static uint8_t huge[1024 * 1024 + 400];
+    uint32_t n;
+    uint8_t *d;
+    put_file("A/files/b/plain", huge, sizeof huge); /* too large */
+    put_file("A/files/a/z.z", "", 0);               /* empty */
+    put_file("A/files/a/pack.p2#1", huge, 10);      /* shorter, and of no known format */
+    put_file("A/files/a/pack.p2#2", btx, 20);       /* cut short: its header says more */
+    begin();
+    CHECK(is_original(2, plain, sizeof plain));
+    d = entry(0, 1, &n);
+    CHECK(d && n == sizeof raw_entry && !memcmp(d, raw_entry, n));
+    d = entry(0, 2, &n);
+    CHECK(d && n == sizeof btx && !memcmp(d, btx, n));
+    d = file(1, &n);
+    CHECK(mods_lz(d, n, NULL, 0xffffffff) == sizeof unpacked);
+}
+
+static void wrong_kind(void)
+{
+    uint8_t other[0x60] = "BMD0", bad[0x640];
+    uint32_t n, whole;
+    uint8_t *d;
+    memset(bad, 0xff, sizeof bad);
+    memcpy(bad, "P2\3\0", 4);
+    put_file("A/files/a/pack.p2", bad, sizeof bad); /* a container whose table points outside it */
+    put_file("A/files/a/pack.p2#2", other, sizeof other);
+    begin();
+    d = entry(0, 2, &n);
+    CHECK(d && n == sizeof btx && !memcmp(d, btx, n));
+    d = file(0, &whole);
+    CHECK(whole == 0x640 && d[0x18] != 0xff);
+}
+
+static void missing(void)
+{
+    put_text("A/files/a/nothing.bin", "x");
+    put_text("A/files/a/pack.p2#7", "x");
+    put_text("A/files/a/pack.p2#x", "x");
+    put_text("A/files/b/plain#0", "x");
+    put_text("A/text/a/none.txt", "0 = x\n");
+    put_text("A/text/a/pack.p2#0.doc", "0 = x\n");
+    put_text("A/graphics/a/pack.p2#0/1.png", "x");
+    put_text("A/other/file", "x");
+    put_text("A/sounds/seq/none.wav", "x");
+    put_text("A/textures/noname.png", "x");
+    begin();
+    CHECK(!khr_mods_rom && !khr_mods_tex && !khr_mods_sound);
+    CHECK(is_original(2, plain, sizeof plain));
+}
+
+static void outside(void)
+{
+    char to[700], link[700];
+    uint8_t a[300];
+    memset(a, 1, 300);
+    /* a file beside the mods folder, and links to it and to its folder from inside a mod */
+    put_file("../outside_plain", a, 300);
+    put_text("A/files/b/x", "x");
+    snprintf(to, sizeof to, "%s/../outside_plain", root);
+    snprintf(link, sizeof link, "%s/A/files/b/plain", root);
+    CHECK(symlink(to, link) == 0);
+    snprintf(link, sizeof link, "%s/A/textures", root);
+    CHECK(symlink("/", link) == 0);
+    put_text("B/files/..#0", "x");
+    put_text("B/files/b/..\\..\\plain", "x");
+    begin();
+    CHECK(!khr_mods_rom && !khr_mods_tex);
+    CHECK(is_original(2, plain, sizeof plain));
+    snprintf(to, sizeof to, "%s/../outside_plain", root);
+    unlink(to);
+}
+
+static void odd_names(void)
+{
+    uint8_t a[300];
+    int i, found = 0;
+    memset(a, 1, 300);
+    put_file("Sora %s%n \xe3\x82\xbd\xe3\x83\xa9 #1/files/b/plain", a, 300);
+    put_text("a=b/mod.ini", "name = x\n");
+    put_text("tab\there/mod.ini", "name = x\n");
+    put_text("0123456789012345678901234567890123456789012345678901234567890123456789/mod.ini", "name = x\n");
+    put_text(".hidden/mod.ini", "name = x\n");
+    begin();
+    for (i = 0; i < khr_mods_count(); i++)
+        found += strstr(khr_mods_name(i), "%n") != NULL;
+    CHECK(khr_mods_count() == 1 && found == 1);
+    CHECK(is_original(2, a, 300));
+}
+
+static void text(void)
+{
+    static const char *const want[] = {"Uno", "Two \\{ \n", "3"};
+    uint8_t made[200];
+    uint32_t n, size = list_text(made, want, 3);
+    uint8_t *d;
+    put_text("A/mod.ini", "order = 1");
+    put_text("A/text/a/pack.p2#0.txt", "\xef\xbb\xbf# a comment\r\n0 = Uno\r\n1 = First try\r\n\r\n7 = there is none\r\nno equals\r\n");
+    put_text("B/mod.ini", "order = 2");
+    put_text("B/text/a/pack.p2#0.txt",
+             "1 = Two \\\\\\{ \\n\n2 = longer than thirty-two characters and than all the texts there\n2 = {zz}\n2 = \xff\xfe\n2 = \\q\n");
+    begin();
+    d = entry(0, 0, &n);
+    CHECK(d && n == size && !memcmp(d, made, n));
+}
+
+static void text_nowhere(void)
+{
+    uint32_t n;
+    uint8_t *d;
+    put_text("A/text/a/pack.p2#1.txt", "0 = x\n"); /* no text in there */
+    put_text("A/text/a/pack.p2.txt", "0 = x\n");
+    begin();
+    d = entry(0, 1, &n);
+    CHECK(d && n == sizeof raw_entry && !memcmp(d, raw_entry, n));
+}
+
+static void compressed_already(void)
+{
+    uint8_t z[200], w[100];
+    uint32_t n, size;
+    uint8_t *d;
+    memset(w, 0x42, sizeof w);
+    size = lz(w, sizeof w, z);
+    put_file("A/files/a/z.z", z, size);
+    begin();
+    d = file(1, &n);
+    CHECK(n == size && !memcmp(d, z, n));
+}
+
+/* a PNG of one colour, stored; damaged at `bad` when not 0 */
+static size_t png(uint8_t *out, int side, size_t bad)
+{
+    static uint8_t rows[70 * (70 * 4 + 1)], z[sizeof rows + 32];
+    const uint32_t size = (uint32_t)(side * (side * 4 + 1));
+    uint32_t a = 1, b = 0, i, n = 0, parts;
+    uint8_t *p = out;
+    const char *names[] = {"IHDR", "IDAT", "IEND"};
+    memset(rows, 0, sizeof rows);
+    for (i = 0; i < size; i++) {
+        rows[i] = i % (uint32_t)(side * 4 + 1) ? 0x80 : 0;
+        a = (a + rows[i]) % 65521;
+        b = (b + a) % 65521;
+    }
+    z[n++] = 0x78, z[n++] = 1, z[n++] = 1;
+    mods_put16(z + n, size), mods_put16(z + n + 2, ~size), n += 4;
+    memcpy(z + n, rows, size), n += size;
+    z[n++] = (uint8_t)(b >> 8), z[n++] = (uint8_t)b, z[n++] = (uint8_t)(a >> 8), z[n++] = (uint8_t)a;
+    memcpy(p, "\x89PNG\r\n\x1a\n", 8), p += 8;
+    for (parts = 0; parts < 3; parts++) {
+        const uint8_t head[13] = {0, 0, 0, (uint8_t)side, 0, 0, 0, (uint8_t)side, 8, 6, 0, 0, 0};
+        const uint32_t len = parts == 0 ? 13 : parts == 1 ? n : 0;
+        const uint32_t crc = mods_crc(mods_crc(0, names[parts], 4), parts == 0 ? head : z, len);
+        for (i = 0; i < 4; i++)
+            p[i] = (uint8_t)(len >> (24 - 8 * i));
+        memcpy(p + 4, names[parts], 4);
+        memcpy(p + 8, parts == 0 ? head : z, len);
+        for (i = 0; i < 4; i++)
+            p[8 + len + i] = (uint8_t)(crc >> (24 - 8 * i));
+        p += 12 + len;
+    }
+    if (bad)
+        out[bad] ^= 0x55;
+    return (size_t)(p - out);
+}
+
+static int texture_state(uint32_t texels, uint32_t palette)
+{
+    const KhrTexId id = {texels, palette};
+    const int n = khr_mods_tex_find(id);
+    int w, h, state = -2;
+    if (n >= 0 && khr_mods_tex_get(n, 16, 16, 0, &w, &h, &state))
+        khr_mods_tex_done(n);
+    return state;
+}
+
+static void textures(void)
+{
+    static uint8_t p[40000];
+    size_t n = png(p, 32, 0);
+    put_file("A/textures/some/where/wall-00000001_0000000a.png", p, n);
+    put_file("A/textures/00000002.png", p, n); /* any palette */
+    n = png(p, 48, 0);
+    put_file("A/textures/x-00000003_00000000.png", p, n); /* three times the size */
+    n = png(p, 32, 19); /* its width */
+    put_file("A/textures/x-00000004_00000000.png", p, n);
+    n = png(p, 32, 100);
+    put_file("A/textures/x-00000005_00000000.png", p, n / 2); /* cut short */
+    put_file("A/textures/x-00000006_00000000.png", "not a picture", 13);
+    put_file("A/textures/x-00000007_00000000.png", "", 0);
+    begin();
+    CHECK(khr_mods_tex);
+    CHECK(texture_state(1, 10) == 1 && texture_state(1, 10) == 1); /* twice: it is decoded anew */
+    CHECK(texture_state(1, 11) == -2);
+    CHECK(texture_state(2, 77) == 1);
+    CHECK(texture_state(3, 0) == -1);
+    CHECK(texture_state(4, 0) == -1);
+    CHECK(texture_state(5, 0) == -1);
+    CHECK(texture_state(6, 0) == -1);
+    CHECK(texture_state(7, 0) == -1);
+}
+
+static size_t wav(uint8_t *out, uint32_t frames, int bits)
+{
+    const uint32_t bytes = frames * (uint32_t)bits / 8;
+    uint32_t i;
+    memcpy(out, "RIFF\0\0\0\0WAVEfmt ", 16);
+    mods_put32(out + 4, 36 + bytes);
+    mods_put32(out + 16, 16);
+    mods_put16(out + 20, 1), mods_put16(out + 22, 1);
+    mods_put32(out + 24, 48000), mods_put32(out + 28, 96000);
+    mods_put16(out + 32, 2), mods_put16(out + 34, (uint32_t)bits);
+    memcpy(out + 36, "data", 4);
+    mods_put32(out + 40, bytes);
+    for (i = 0; i < bytes; i++)
+        out[44 + i] = i & 1 ? 0x10 : 0;
+    return 44 + bytes;
+}
+
+static void sounds_play(void)
+{
+    static uint8_t w[600000];
+    static float l[512], r[512];
+    int n, i, k;
+    float top = 0;
+    put_file("A/sounds/seq/tune.wav", w, wav(w, 200000, 16)); /* read as it plays */
+    put_file("A/sounds/seqarc/box/CLICK.wav", w, wav(w, 700, 16));
+    begin();
+    CHECK(khr_mods_sound);
+    n = khr_mods_sound_find(KHR_MODS_SEQ, 0, 0);
+    CHECK(n >= 0 && khr_mods_sound_drive(0, n, 1, 1, 0, 0, 1.0f) == 1);
+    for (i = 0; i < 600; i++) { /* 307,200 frames: past its end, where music starts over */
+        memset(l, 0, sizeof l), memset(r, 0, sizeof r);
+        khr_mods_sound_mix(l, r, 512, 48000);
+        for (k = 0; k < 512; k++)
+            CHECK(l[k] == r[k] && l[k] > 0.12f && l[k] < 0.13f);
+        if (failed_here)
+            return;
+    }
+    khr_mods_sound_drive(0, -1, 1, 0, 1, 0, 1.0f); /* the game stops it */
+    memset(l, 0, sizeof l);
+    khr_mods_sound_mix(l, r, 512, 48000);
+    CHECK(l[0] == 0 && l[511] == 0);
+    n = khr_mods_sound_find(KHR_MODS_SEQARC, 0, 0);
+    CHECK(n >= 0 && khr_mods_sound_drive(1, n, 1, 1, 0, 0, 1.0f) == 1);
+    khr_mods_sound_drive(1, -1, 1, 0, 0, 0, 1.0f); /* the original ends by itself: the file plays on to its end */
+    for (i = 0; i < 2; i++) {
+        memset(l, 0, sizeof l);
+        khr_mods_sound_mix(l, r, 512, 48000);
+        for (k = 0; k < 512; k++)
+            top = l[k] > top ? l[k] : top;
+    }
+    CHECK(top > 0.12f && l[100] > 0.12f && l[300] == 0);
+}
+
+static void sounds_bad(void)
+{
+    static uint8_t w[2000];
+    size_t n = wav(w, 700, 16);
+    mods_put16(w + 34, 12);
+    put_file("A/sounds/seq/tune.wav", w, n);
+    put_file("A/sounds/seqarc/BOX/click.ogg", "OggS and then nothing", 21);
+    put_file("A/sounds/seqarc/BOX/clack.wav", w, n);
+    begin();
+    CHECK(khr_mods_sound_find(KHR_MODS_SEQ, 0, 0) < 0 && khr_mods_sound_find(KHR_MODS_SEQARC, 0, 0) < 0);
+}
+
+/* Files with bytes changed at random: whatever is made of them, nothing may stop the program. */
+static void damaged(void)
+{
+    static uint8_t p[40000], w[2000], z[200];
+    static float l[512], r[512];
+    size_t np = png(p, 32, 0), nw = wav(w, 700, 16), nz = lz(unpacked, sizeof unpacked, z), k;
+    static char words[] = "0 = Uno {12} \\n\n1 = Two\n2 = \xe3\x81\x82\n";
+    extern int damage_seed;
+    int i, state, pw, ph;
+    srand((unsigned)damage_seed);
+    for (k = 0; k < 6; k++) {
+        p[(size_t)rand() % np] = (uint8_t)rand();
+        w[(size_t)rand() % (k < 3 ? 44 : nw)] = (uint8_t)rand();
+        z[(size_t)rand() % nz] = (uint8_t)rand();
+        words[(size_t)rand() % (sizeof words - 1)] = (char)rand();
+        btx[(size_t)rand() % 16] = (uint8_t)rand();
+    }
+    put_file("A/textures/00000001.png", p, np - (size_t)rand() % 60);
+    put_file("A/sounds/seq/tune.wav", w, nw - (size_t)rand() % 60);
+    put_file("A/sounds/seqarc/BOX/click.wav", w, 44 + (size_t)rand() % 60);
+    put_file("A/files/a/z.z", z, nz - (size_t)rand() % 20);
+    put_file("A/files/a/pack.p2#2", btx, sizeof btx);
+    put_file("A/text/a/pack.p2#0.txt", words, sizeof words - 1);
+    put_file("A/mod.ini", words, sizeof words - 1);
+    begin();
+    if (khr_mods_tex && khr_mods_tex_get(0, 16, 16, 1, &pw, &ph, &state))
+        khr_mods_tex_done(0);
+    for (i = 0; i < 2; i++) {
+        const int n = khr_mods_sound_find(i ? KHR_MODS_SEQ : KHR_MODS_SEQARC, 0, 0);
+        khr_mods_sound_drive(i, n, 1, 1, 0, 0, 1.0f);
+    }
+    for (i = 0; i < 8; i++)
+        khr_mods_sound_mix(l, r, 512, 48000);
+    for (i = 0; i < FILES; i++) {
+        uint32_t n;
+        free(file(i, &n));
+    }
+    for (i = 0; i < 3; i++) {
+        uint32_t n;
+        uint8_t *d = entry(0, i, &n);
+        CHECK(d != NULL);
+    }
+}
+int damage_seed;
+
+static int run(const char *name, void (*test)(void))
+{
+    char log[400];
+    int status;
+    pid_t child;
+    empty(root);
+    fflush(stdout);
+    child = fork();
+    if (child == 0) {
+        snprintf(log, sizeof log, "%s/../%s.log", root, name);
+        if (!freopen(log, "w", stderr))
+            _exit(3);
+        setvbuf(stderr, NULL, _IONBF, 0);
+        setenv("KHR_MODS", root, 1);
+        make_card();
+        test();
+        fflush(stdout);
+        fflush(NULL);
+        _exit(failed_here ? 1 : 0);
+    }
+    if (child < 0 || waitpid(child, &status, 0) != child)
+        return 1;
+    if (WIFSIGNALED(status))
+        printf("  stopped by signal %d\n", WTERMSIG(status));
+    return !WIFEXITED(status) || WEXITSTATUS(status) != 0;
+}
+
+int main(int argc, char **argv)
+{
+#define T(f) {#f, f}
+    static const struct {
+        const char *name;
+        void (*test)(void);
+    } tests[] = {T(no_mods), T(whole_file), T(entries), T(conflict), T(conflict_same_order), T(turned_off), T(broken_manifest),
+                 T(wrong_sizes), T(wrong_kind), T(missing), T(outside), T(odd_names), T(text), T(text_nowhere),
+                 T(compressed_already), T(textures), T(sounds_play), T(sounds_bad)};
+    const int n = (int)(sizeof tests / sizeof *tests);
+    int i, bad = 0;
+    char scratch[256];
+    snprintf(scratch, sizeof scratch, "%s/mods_test_files", argc > 1 ? argv[1] : ".");
+    mkdir(scratch, 0777);
+    snprintf(root, sizeof root, "%s/mods", scratch);
+    mkdir(root, 0777);
+    for (i = 0; i < n; i++) {
+        const int f = run(tests[i].name, tests[i].test);
+        printf("%s %s\n", f ? "FAIL" : "ok  ", tests[i].name);
+        bad += f;
+    }
+    for (i = 0; i < 400; i++) {
+        damage_seed = i;
+        if (run("damaged", damaged)) {
+            printf("FAIL damaged, seed %d\n", i);
+            bad++;
+        }
+    }
+    printf("%s damaged (400 sets of files)\n", bad ? "    " : "ok  ");
+    empty(root);
+    printf("%d of %d passed\n", n + 400 - bad, n + 400);
+    return bad != 0;
+}
