@@ -7,7 +7,7 @@
  * then no SwapBuffers can be running: the lists may be handed over (khr_g3d_vblank, khr_g3d_take_shown).
  *
  * KHR_GEOMETRY_THREAD=0: off (everything runs at once, as before), 1: on (the Vita's default), check: on, and every
- * register read is compared with the engine's own (slow; it waits each time). Without a thread from the host, off. */
+ * register read is compared with the engine's own, the run ending with status 3 when one differs (slow; it waits each time). Without a thread from the host, off. */
 #ifndef KHR_GFX_G3D_QUEUE_H
 #define KHR_GFX_G3D_QUEUE_H
 
@@ -25,8 +25,5 @@ int khr_g3dq_vblank(void);
 
 /* Waits until the engine has run all that was sent (before anything else touches its state). */
 void khr_g3dq_finish(void);
-
-/* The reads compared so far with KHR_GEOMETRY_THREAD=check, and those that differed. */
-extern unsigned long khr_g3dq_checked, khr_g3dq_differed;
 
 #endif

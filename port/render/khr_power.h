@@ -44,5 +44,8 @@ void khr_battery_vblank(unsigned int pictures); /* the battery test (khr_battery
 /* For the map's lines: a 3D picture unlike the one before (KHR_TRACE_MOTION), VBlanks the game's thread came too late for. */
 void khr_power_moved(void);
 void khr_power_late(unsigned int vblanks);
+/* The game's thread, as it goes to sleep until the next VBlank: how long it worked without a pause. A game frame has two
+ * VBlanks (33 ms); one that needs more comes a VBlank late, and the game runs slow. */
+void khr_power_worked(unsigned int us);
 
 #endif

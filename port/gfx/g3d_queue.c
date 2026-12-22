@@ -33,7 +33,7 @@ static uint32_t run_at;                             /* the header of the words b
 static int run_open;
 static void *sem_work, *sem_done;
 static int on, check;
-unsigned long khr_g3dq_checked, khr_g3dq_differed;
+static unsigned long checked;
 
 #define LOAD(v) __atomic_load_n(&(v), __ATOMIC_ACQUIRE)
 #define STORE(v, x) __atomic_store_n(&(v), (x), __ATOMIC_RELEASE)
@@ -228,10 +228,12 @@ uint32_t khr_g3dq_read(uint32_t offset)
         uint32_t engine;
         khr_g3dq_finish();
         engine = khr_g3d_read(offset);
-        khr_g3dq_checked++;
-        if (engine != value && khr_g3dq_differed++ < 16)
-            fprintf(stderr, "khrevita: geometry thread: register 0x%x reads 0x%08x, the engine has 0x%08x\n",
-                    (unsigned)offset, (unsigned)value, (unsigned)engine);
+        checked++;
+        if (engine != value) {
+            fprintf(stderr, "khrevita: geometry thread: register 0x%x reads 0x%08x, the engine has 0x%08x (read %lu)\n",
+                    (unsigned)offset, (unsigned)value, (unsigned)engine, checked);
+            exit(3); /* (a play test then says so) */
+        }
     }
     return value;
 }

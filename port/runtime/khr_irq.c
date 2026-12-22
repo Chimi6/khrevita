@@ -232,7 +232,10 @@ void khr_irq_wait(void)
         unsigned long long next = start_count + (unsigned long long)((double)(ticks_done + 1 - base_ticks) / VBLANK_HZ *
                                              (double)frequency) + 1;
         unsigned long long now = khr_host_counter();
+        static unsigned long long woke; /* the end of the last sleep: the game has worked since */
         if (next > now) {
+            if (woke)
+                khr_power_worked((unsigned int)((now - woke) * 1000000 / frequency));
             /* the game's last store before it waits is its SwapBuffers, which the register hook would only see at the
              * VBlank (render/khr_gx.c): the list closed now, the 3D's helper has the wait to work in */
             khr_gx_flush();
@@ -242,6 +245,7 @@ void khr_irq_wait(void)
                 khr_host_sleep_us((unsigned int)((next - now) * 1000000 / frequency) + 1);
                 now = khr_host_counter();
             } while (now < next);
+            woke = now;
             khr_prof_end(KHR_PROF_WAIT);
         }
     }

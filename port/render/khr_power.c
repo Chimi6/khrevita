@@ -3,7 +3,8 @@
  * On the owner's Vita the system grants an application a CPU of 333 or 444 MHz (less is asked for in vain), a bus of
  * 222 and a GPU of 41 to 222: so there are two CPU steps and a few GPU ones, chosen apart. Performance is the top of
  * both, Balanced the lower CPU step with a middle GPU. Auto and Battery saver follow the work. Every WINDOW VBlanks they
- * look at the busiest core's share and the time a frame takes (from its VBlank to the picture sent); before a
+ * look at the busiest core's share, the longest of the game's own frames and the time a picture takes (from its VBlank to
+ * being sent); before a
  * GPU step down, at the GPU's time for one picture (waited for that once). A step down is taken only when there has been
  * room for a while (the CPU's: with the figures longer by the clocks' ratio); near the limit it is a step up at once. A GPU that
  * falls behind holds up the swap before a picture is missed: that puts the GPU a step up, and missed pictures
@@ -27,6 +28,7 @@ static const char *const titles[KHR_POWER_COUNT] = {"Auto", "Performance", "Bala
 #define WINDOW 15        /* VBlanks a look (a quarter of a second) */
 #define CALM 8           /* looks with room before a step down (2 s) */
 #define FULL 0.92        /* a core's share that asks for more */
+#define SLOT 32500       /* microseconds: a game frame's two VBlanks, less a little */
 #define HOLD_FIRST 24    /* looks before a step that failed is tried again (6 s), doubled up to HOLD_MOST (4 min) */
 #define HOLD_MOST 960
 
@@ -91,6 +93,7 @@ void khr_power_set_mode(int m)
 
 static volatile unsigned int frames_drawn, frames_us;
 static volatile unsigned int frames_moved, vblanks_late;
+static unsigned int worked_longest, worked_over; /* (the game's thread) in the window: the longest stretch of work, those past SLOT */
 
 void khr_power_moved(void)
 {
@@ -133,6 +136,14 @@ void khr_power_gpu_done(void)
 void khr_power_swap(unsigned int us)
 {
     held_up = us > 2500 ? held_up + 1 : 0;
+}
+
+void khr_power_worked(unsigned int us)
+{
+    if (us > worked_longest)
+        worked_longest = us;
+    if (us > SLOT)
+        worked_over++;
 }
 
 /* KHR_VITA_CLOCKS=<cpu>,<bus>,<gpu>,<xbar>[/<the next>...] (measuring): those, whatever the mode; several are each
@@ -182,6 +193,7 @@ static void fixed_vblank(unsigned int lists, unsigned int missed)
         drawn0 = frames_drawn;
         moved0 = frames_moved;
         late0 = vblanks_late;
+        worked_longest = worked_over = 0;
         gpu_n = gpu_max = 0;
         gpu_sum = 0;
         longest = 0;
@@ -203,10 +215,11 @@ static void fixed_vblank(unsigned int lists, unsigned int missed)
         const double us = (double)(now - at0) * 1e6 / (double)khr_host_counter_hz();
         int granted[4] = {0, 0, 0, 0};
         khr_host_get_clocks(granted);
-        fprintf(stderr, "khrevita: map CPU %d bus %d GPU %d xbar %d: %.1f pictures/s (%.1f moved), %.1f game frames/s, missed %u, late VBlanks %u; cores %d%% %d%% %d%%; "
+        fprintf(stderr, "khrevita: map CPU %d bus %d GPU %d xbar %d: %.1f pictures/s (%.1f moved), %.1f game frames/s, missed %u, late VBlanks %u, slow game frames %u, longest %.1f ms; cores %d%% %d%% %d%%; "
                         "longest frame %.1f ms; GPU %.1f ms a picture, at most %.1f\n",
                 granted[0], granted[1], granted[2], granted[3], (frames_drawn - drawn0) * 1e6 / us,
-                (frames_moved - moved0) * 1e6 / us, (lists - lists0) * 1e6 / us, missed - missed0, vblanks_late - late0, (int)(100.5 - 100.0 * (double)(idle_now[0] - idle0[0]) / us),
+                (frames_moved - moved0) * 1e6 / us, (lists - lists0) * 1e6 / us, missed - missed0, vblanks_late - late0, worked_over,
+                worked_longest / 1000.0, (int)(100.5 - 100.0 * (double)(idle_now[0] - idle0[0]) / us),
                 (int)(100.5 - 100.0 * (double)(idle_now[1] - idle0[1]) / us),
                 (int)(100.5 - 100.0 * (double)(idle_now[2] - idle0[2]) / us), longest / 1000.0,
                 gpu_n ? (double)gpu_sum / gpu_n / 1000.0 : 0.0, gpu_max / 1000.0);
@@ -243,6 +256,7 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
     static unsigned long long idle_before[3], at_before;
     static Governed on_cpu, on_gpu;
     static unsigned int gpu_before, gpu_failed[GPU_TOP + 1]; /* the GPU's time before the last step down; before the ones that failed */
+    static unsigned int slow; /* looks in a row with a slow game frame */
     static int last_mode = -1, trace = -1;
     unsigned long long idle_now[3], now;
     double share = 0, us, load, budget;
@@ -318,6 +332,13 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
     if (us <= 0)
         return;
     load = share / FULL;
+    /* the game's own frames: one past its two VBlanks is a hiccup (a room loaded), in two looks of four a CPU too slow */
+    slow = (slow << 1 | (worked_over > 0)) & 15;
+    if (worked_over > 1 || (slow & (slow - 1)))
+        load = load > 1.05 ? load : 1.05;
+    else if (worked_longest * 0.95 / SLOT > load)
+        load = worked_longest * 0.95 / SLOT;
+    worked_longest = worked_over = 0;
     if (frame / (budget * 0.8) > load)
         load = frame / (budget * 0.8);
     /* the CPU */

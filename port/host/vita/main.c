@@ -201,8 +201,11 @@ int khr_host_helper_thread(void (*fn)(void))
     return t >= 0 && sceKernelStartThread(t, 0, NULL) >= 0;
 }
 
-/* The geometry engine (gfx/g3d_queue.h): on the second core with the render thread, which has room; KHR_GEOMETRY_CORE=0-2,
- * or -1 for any core, KHR_GEOMETRY_PRIORITY=<n> below (n > 0) or above the render thread's (measuring). */
+/* The geometry engine (gfx/g3d_queue.h): on whichever core has nothing better to do, below the priority of the game, the
+ * drawing and its helper. Tied to the second core with the render thread's priority it held the drawing up (13 pictures missed in
+ * 6.5 s of a field at 333 MHz); there below it, a drawing that fell behind starved it, and with it the game. While the
+ * game waits for it, the game's core is free. KHR_GEOMETRY_CORE=0-2: that core only; KHR_GEOMETRY_PRIORITY=<n>: that far
+ * below (n > 0) or above the render thread's (measuring). */
 static void (*geometry_fn)(void);
 
 static int geometry_entry(SceSize len, void *argp)
@@ -216,11 +219,11 @@ static int geometry_entry(SceSize len, void *argp)
 int khr_host_geometry_thread(void (*fn)(void))
 {
     SceUID t;
-    const int core = getenv("KHR_GEOMETRY_CORE") ? atoi(getenv("KHR_GEOMETRY_CORE")) : 1;
-    const int lower = getenv("KHR_GEOMETRY_PRIORITY") ? atoi(getenv("KHR_GEOMETRY_PRIORITY")) : 0;
+    const int core = getenv("KHR_GEOMETRY_CORE") ? atoi(getenv("KHR_GEOMETRY_CORE")) : -1;
+    const int lower = getenv("KHR_GEOMETRY_PRIORITY") ? atoi(getenv("KHR_GEOMETRY_PRIORITY")) : 10;
     geometry_fn = fn;
     t = sceKernelCreateThread("khr geometry", geometry_entry, 0x10000100 + lower, 256 * 1024, 0,
-                              core < 0 ? 0 : SCE_KERNEL_CPU_MASK_USER_0 << core, NULL);
+                              core < 0 ? SCE_KERNEL_CPU_MASK_USER_ALL : SCE_KERNEL_CPU_MASK_USER_0 << core, NULL);
     return t >= 0 && sceKernelStartThread(t, 0, NULL) >= 0;
 }
 
