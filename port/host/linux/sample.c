@@ -3,6 +3,9 @@
  * Every 0.25 ms of the thread's own CPU time a signal notes the program counter; at exit the counts go to the file, one line
  * for each address seen ("<count> <address> [lib:<name>]", tools/sample.py names the functions). KHR_SAMPLE_FROM=<frame> starts it there.
  * KHR_SAMPLE_CALLERS=1 counts a library's function as its caller in the program. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include "../../runtime/khr_runtime.h"
 
 #include <dlfcn.h>

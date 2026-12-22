@@ -238,6 +238,23 @@ void khr_power_idle(int on)
         start_steps();
 }
 
+/* KHR_TRACE_POWER's lines, kept until the program ends: a write to the card holds the game's thread up for some 20 ms, which
+ * Auto would take for a slow game frame (it did: 444 MHz in a field that needs 333). */
+static char traced[24576];
+static size_t traced_size;
+
+static void trace_write(void)
+{
+    fwrite(traced, 1, traced_size, stderr);
+}
+
+#define TRACE(...)                                                                                      \
+    do {                                                                                                \
+        const int n_ = snprintf(traced + traced_size, sizeof traced - traced_size, __VA_ARGS__);        \
+        if (n_ > 0 && traced_size + (size_t)n_ < sizeof traced)                                         \
+            traced_size += (size_t)n_;                                                                  \
+    } while (0)
+
 typedef struct Governed {
     int calm;
     unsigned int hold, until; /* the step below: how long it is left alone since it last failed, till which look */
@@ -259,7 +276,7 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
     static unsigned int slow; /* looks in a row with a slow game frame */
     static int last_mode = -1, trace = -1;
     unsigned long long idle_now[3], now;
-    double share = 0, us, load, budget;
+    double share = 0, us, load, work, budget;
     static unsigned int drawn_before, us_before;
     unsigned int frame, done, drawn;
     const int cpu_was = cpu, gpu_was = gpu;
@@ -283,8 +300,11 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
     }
     if (last_mode == KHR_POWER_PERFORMANCE || last_mode == KHR_POWER_BALANCED)
         return;
-    if (trace < 0)
+    if (trace < 0) {
         trace = getenv("KHR_TRACE_POWER") && atoi(getenv("KHR_TRACE_POWER"));
+        if (trace)
+            atexit(trace_write);
+    }
     /* Battery saver draws every second VBlank and has the next one to finish in */
     budget = khr_power_native_rate() ? 30000.0 : 15500.0;
     if (missed != missed_before) {
@@ -294,7 +314,7 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
     if (held_up >= 2 || bad >= 2) {
         /* at once (one missed picture is a hiccup: a load, the card) */
         if (trace && (gpu < GPU_TOP || cpu < CPU_TOP))
-            fprintf(stderr, "khrevita: power: up from CPU %d GPU %d: %s\n", cpu_steps[cpu], gpu_steps[gpu],
+            TRACE("khrevita: power: up from CPU %d GPU %d: %s\n", cpu_steps[cpu], gpu_steps[gpu],
                     bad >= 2 ? "pictures missed" : "the GPU is behind");
         if (gpu < GPU_TOP) {
             failed(&on_gpu, look);
@@ -332,12 +352,16 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
     if (us <= 0)
         return;
     load = share / FULL;
-    /* the game's own frames: one past its two VBlanks is a hiccup (a room loaded), in two looks of four a CPU too slow */
+    /* the game's own frames: one past its two VBlanks is a hiccup (a room loaded, the card), two in a look, or one in
+     * three looks of four, a CPU too slow; one near them leaves no room for a slower clock */
     slow = (slow << 1 | (worked_over > 0)) & 15;
-    if (worked_over > 1 || (slow & (slow - 1)))
-        load = load > 1.05 ? load : 1.05;
-    else if (worked_longest * 0.95 / SLOT > load)
-        load = worked_longest * 0.95 / SLOT;
+    work = worked_longest * 0.95 / SLOT;
+    if (worked_over > 1 || slow == 15 || slow == 14 || slow == 13 || slow == 11 || slow == 7)
+        work = 1.05;
+    else if (work > 1.0)
+        work = 1.0;
+    if (work > load)
+        load = work;
     worked_longest = worked_over = 0;
     if (frame / (budget * 0.8) > load)
         load = frame / (budget * 0.8);
@@ -369,7 +393,7 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
     } else if (++on_gpu.calm >= CALM) {
         probe = 1;
     }
-    if (trace && (cpu != cpu_was || gpu != gpu_was || look % 20 == 0)) /* (the card's writes hold the game up: few) */
-        fprintf(stderr, "khrevita: power: CPU %d GPU %d -> %d %d; busiest core %d%%, a frame %u us, GPU %u us a picture\n",
-                cpu_steps[cpu_was], gpu_steps[gpu_was], cpu_steps[cpu], gpu_steps[gpu], (int)(share * 100 + 0.5), frame, done);
+    if (trace && (cpu != cpu_was || gpu != gpu_was || look % 20 == 0))
+        TRACE("khrevita: power: CPU %d GPU %d -> %d %d; busiest core %d%%, a frame %u us, the game's longest %.0f %% of its time, GPU %u us a picture\n",
+                cpu_steps[cpu_was], gpu_steps[gpu_was], cpu_steps[cpu], gpu_steps[gpu], (int)(share * 100 + 0.5), frame, work / 0.95 * 100, done);
 }
