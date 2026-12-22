@@ -22,6 +22,7 @@ typedef struct {
 } Step;
 
 static int going; /* a KHR_GOTO step has been taken */
+static int leaving; /* another area has been asked for and its session has not begun yet */
 static int asked; /* a room has been asked for and Sora is not in it yet */
 static int placed; /* its script has given him a place (command 02:10) */
 
@@ -82,7 +83,9 @@ void khr_goto_vblank(void)
     s = data_ov001_020a0460;
     /* +0x1c: the session's phase (data_ov001_0209e680): 2 its script loads the room, 4 the field runs, 8 an event's script */
     /* +0x214 bit 18: its screen is still dark (StepBrightnessFadeIn_0206a290 clears it); the first step waits for that */
-    if (!s || (!going && !(*(const unsigned int *)(s + 0x214) >> 18 & 1)) || *(const int *)(s + 0x1c) < 2)
+    if (!s || *(const int *)(s + 0x1c) < 2)
+        leaving = 0;
+    if (!s || leaving || (!going && !(*(const unsigned int *)(s + 0x214) >> 18 & 1)) || *(const int *)(s + 0x1c) < 2)
         return;
     for (i = 0; i < bit_count; i++)
         if (bits[i].frame && now >= bits[i].frame) {
@@ -105,6 +108,7 @@ void khr_goto_vblank(void)
         fprintf(stderr, "GOTO %lu %d,%d\n", now, to[i].a, to[i].b);
         going = 1;
         if (to[i].a) {
+            leaving = 1;
             to[i].frame = 0;
             area = to[i].a; /* a room asked for next waits until that area runs */
             if (to[i].d >= 0) /* EnterSceneSlotAtSpawn_02064828: the step and event a new session starts with */
