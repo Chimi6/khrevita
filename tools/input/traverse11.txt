@@ -1,0 +1,179 @@
+# Wonderland's System Sector A from the save that traverse10.txt writes (slot 1, the Bizarre Room's save point, "Find
+# the backdoor!"): the chair and the table, the backdoor, the sector's entry room, the south room and the bug room's two
+# bug baddies (a bug Large Body among them) to "Terminal open!" (~10,100; no save yet). The terminal is back in the entry
+# room on its y 3 level (4.5, 3.0, -7.5): reached by a ledge grab from the floor at z -8.5 and over the tile column at x 0.75,
+# but that room's Soldiers and a 112-HP Heartless beat Sora (20 HP) there, and a game over in a sector restarts the floor:
+# not yet scripted. Run with KHR_SAVE naming a copy of the save. Made with the search tools (docs/port/input_scripts.md
+# "Searching for inputs"); the fights hold only while the game plays exactly as it did when they were found.
+# CONTINUE from the Bizarre Room's save point (-6.7, 0, -12.5); UP walks -z
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+# tools/walk.py, out of the spawn groups' radii: to the chair's east side (1.7, 0, 5.7)
+2300-2329 UP
+2330-2379 RIGHT
+2380-2389 DOWN
+2390-2504 RIGHT
+2505-2544 DOWN
+2545-2549 LEFT
+2550-2629 DOWN
+2630-2699 LEFT
+2700-2764 DOWN
+# north to z 3.0, a running jump west over the chair's arm (1.9) onto its seat (1.5), a jump north onto the table (3.0)
+2770-2807 UP
+2810-2845 LEFT
+2818-2838 B
+2875-2915 UP
+2877-2897 B
+# west to the backdoor on the table (-4.9, 3.0, 0.4): Examine, "Enter this strange portal to investigate?", UP, Yes
+2950-2985 LEFT
+3000-3200/40*4 A
+3340-3343 UP
+3360-3363 A
+# System Sector A (one floor, three rooms; "Floor challenges", the wager, GO!; ENEMIES 0/2): the entry room's Shadows
+# and Soldiers, attacking in place (~3,900-5,600; its spawn groups 4 and 5)
+3500-3900/40*4 A
+3900-5600/10*4 A
+# tools/walk.py to the ladder (0.1, z 7.6) and up it (the camera turns to the wall; UP climbs) to the y 6 level
+5610-5729 RIGHT
+5730-5769 UP
+5770-5809 RIGHT
+5810-5839 UP
+5840-5844 RIGHT
+5850-5868 RIGHT
+5875-6125 UP
+# gate03 (z 17.8) leads to the south room (no bug baddies): back through its gate04
+6140-6244 LEFT
+6250-6350 LEFT
+6400-6500 DOWN
+# gate02 (x 23.8) to the bug room (~7,200, (1.5, 2.0, -19.5); its layout is the one System Sector A had on the
+# first visit), tools/walk.py to spawn group 1 (-9, -6): a bug baddie (61 HP) beaten attacking in place (~8,190, 1/2)
+6700-6834 UP
+6835-7119 RIGHT
+7125-7225 RIGHT
+7300-7319 LEFT
+7320-7489 UP
+7490-7564 RIGHT
+7536-7554 B
+7565-7639 RIGHT
+7640-7649 DOWN
+7650-8200/10*4 A
+# spawn group 0 (-7.5, 2, 4.5): a bug Large Body (154 HP): tools/flank.py to 9,579, then tools/fightsearch.py; it
+# falls at ~10,100 (ENEMIES 2/2, "Terminal open! Use it to exit the sector.") with Sora at 20 HP
+8210-8329 UP
+8301-8319 B
+8330-8369 UP
+8370-8379 RIGHT
+8380-8399 LEFT
+8400-8419 UP+LEFT
+8420-8439 UP
+8440-8479 RIGHT
+8480-8482 DOWN
+8483-8499/6*4 A
+8500-8579 DOWN+RIGHT
+8580-8599 DOWN
+8600-8619 DOWN+LEFT
+8620-8639 LEFT
+8640-8642 UP+LEFT
+8643-8659/6*4 A
+8660-8662 UP+LEFT
+8663-8679/6*4 A
+8680-8682 UP+LEFT
+8683-8699/6*4 A
+8700-8702 UP+LEFT
+8703-8719/6*4 A
+8720-8762 UP+LEFT
+8763-8779/6*4 A
+8780-8782 UP+LEFT
+8783-8799/6*4 A
+8800-8802 UP+LEFT
+8803-8819/6*4 A
+8820-8822 UP+LEFT
+8823-8839/6*4 A
+8840-8919 LEFT
+8920-8922 UP+LEFT
+8923-8939/6*4 A
+8940-8942 UP+LEFT
+8943-8959/6*4 A
+8960-8962 UP+LEFT
+8963-8979/6*4 A
+8980-8982 UP+LEFT
+8983-8999/6*4 A
+9000-9002 UP+LEFT
+9003-9019/6*4 A
+9020-9022 UP+LEFT
+9023-9039/6*4 A
+9040-9082 UP+LEFT
+9083-9099/6*4 A
+9100-9102 UP+LEFT
+9103-9119/6*4 A
+9120-9139 DOWN+LEFT
+9140-9142 UP+LEFT
+9143-9159/6*4 A
+9160-9162 UP+LEFT
+9163-9179/6*4 A
+9180-9182 UP+LEFT
+9183-9199/6*4 A
+9200-9202 UP+LEFT
+9203-9219/6*4 A
+9220-9222 UP+LEFT
+9223-9239/6*4 A
+9240-9242 UP+LEFT
+9243-9259/6*4 A
+9260-9262 DOWN+RIGHT
+9263-9279/6*4 A
+9280-9282 DOWN
+9283-9299/6*4 A
+9300-9319 DOWN+RIGHT
+9320-9359 RIGHT
+9360-9379 UP+RIGHT
+9380-9399 DOWN
+9400-9419 RIGHT
+9420-9439 DOWN+LEFT
+9440-9442 LEFT
+9443-9459/6*4 A
+9460-9462 LEFT
+9463-9479/6*4 A
+9480-9482 UP+LEFT
+9483-9499/6*4 A
+9500-9502 LEFT
+9503-9519/6*4 A
+9520-9522 LEFT
+9523-9539/6*4 A
+9540-9542 LEFT
+9543-9559/6*4 A
+9560-9562 LEFT
+9563-9579/6*4 A
+9580-9779/120*30 LEFT
+9610-9779/120*30 UP
+9640-9779/120*30 RIGHT
+9670-9779/120*30 DOWN
+9580-9779/8*4 A
+9596-9779/30*20 B
+9604-9779/30*4 X
+9584-9779/30*4 Y+UP
+9780-9979/60*10 LEFT
+9783-9979/6*4 A
+9797-9979/45*8 B
+9980-10179/180*90 LEFT
+10070-10179/180*90 RIGHT
+9980-10179/16*4 A
+10005-10179/90*8 B
+10200-10203 A
+#
+# Screenshot checkpoints for tools/playtest.py (docs/port/playtest.md); the game ignores them.
+# shot 2350 The Bizarre Room's save point (continued)
+# shot 2850 The chair
+# shot 2950 The table
+# shot 3330 Enter this strange portal?
+# shot 3600 Floor challenge
+# shot 4400 System Sector A: the entry room
+# shot 5400 The entry room's Soldiers
+# shot 6000 The ladder
+# shot 6600 The south room
+# shot 7500 The bug room
+# shot 8100 A bug baddie
+# shot 8500 The bug Large Body
+# shot 9300 The bug Large Body
+# shot 10300 Terminal open!
