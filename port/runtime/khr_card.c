@@ -191,6 +191,8 @@ static void ahead_read(void)
     unsigned int i, n, k;
     if (fd < 0)
         return;
+    if (khr_host_card_thread(NULL))
+        khr_host_sleep_ms(4000); /* the start's own reads first */
     for (i = 0; i < BLOCKS; i += n) {
         for (n = 0; n < AHEAD_RUN && i + n < BLOCKS && (ahead_wanted[(i + n) / 8] >> (i + n) % 8 & 1); n++)
             ;
@@ -260,9 +262,9 @@ int khr_card_open(const char *path)
         mib = 64;
     if (mib && (lru = calloc(mib * (0x100000 / BLOCK), sizeof *lru)) && (lru_memory = khr_host_card_memory(mib << 20)))
         lru_count = mib * (0x100000 / BLOCK);
+    khr_mods_start(rom_read, (unsigned int)rom_size); /* its many small reads first: beside the reading ahead they took 2 s for 0.2 */
     if (lru_count)
         ahead_start();
-    khr_mods_start(rom_read, (unsigned int)rom_size);
     return 0;
 }
 

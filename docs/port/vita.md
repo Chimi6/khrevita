@@ -674,7 +674,7 @@ slow allocation and wait of every thread, kept in memory and written to `ux0:dat
 - **The cause**: files loaded from the card in the game's thread (a voice or sound, an event's picture, a model), in reads of 512 bytes to 1 KiB. Of one 81 ms
   stop, 39 were the card (a first read of a place 3 to 9 ms, then 0.3 per KiB, and the same files anew each time) and some 40 were ours: the thread switch read 80 KiB of
   stack guards, 0.4 ms, two or more times for each read (the SDK reads in a thread of its own). No upload, shader, log write or allocation was in a long frame.
-- **The fix**: `khr_card.c` keeps what was read in 32 KiB blocks (16 MiB, `KHR_CARD_CACHE=<MiB>`), and a thread below all others reads the folders fights use once after
+- **The fix**: `khr_card.c` keeps what was read in 32 KiB blocks (16 MiB, `KHR_CARD_CACHE=<MiB>`), and a thread below all others reads the folders fights use once, 4 s after
   the start (38 MiB, `KHR_CARD_AHEAD=0`: not), then ends. A stack's guard is read whole at its first switch since the VBlank and at the VBlank after, at other switches only the 1 KiB an overrun reaches first.
 - A sound used for the first time still comes from the card (the 41 MiB of `sd` are not read ahead).
 
