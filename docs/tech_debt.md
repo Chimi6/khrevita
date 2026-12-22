@@ -2,6 +2,16 @@
 
 Shortcuts taken and things left open, newest first.
 
+- Sound (branch sound, `docs/port/sound.md`):
+  - The mixer takes ~24 % of the Vita's third core in a battle (~90 cycles a channel sample); NEON over the block or
+    fixed point would cut it. Channels are read linearly between samples there (cubic on Linux).
+  - Not modelled: the capture units, SOUNDCNT's output selectors (channels 1 and 3 routed apart), READ_DRIVER_INFO (each
+    logged once if the game ever uses it); the voices past sixteen khdays-port can add are left off.
+  - The fast clock counts bus cycles at twice the VBlank rate's (`CYCLES_PER_VBLANK`), so headless sound (WAVs) runs at
+    half the frames' speed; the play tests' frames depend on it, so it stays.
+  - The volume categories rest on this ROM's sound archive player numbers and on NitroSystem's sequence player layout
+    (`data_0205d8b8`, `data_0205dcf8`).
+
 - The pair blox floor, Louie and the Keyhole (branch traverse9, decomp us-abi 8e842b87d, `docs/port/boot_log.md` stop 97):
   - Decomp fixes to send to the fork and upstream: register pass-through in two chain walks that call
     `func_ov001_0208635c(pool, index)` with the pool alone, leaving the next index (+0x56, just loaded for the `< 0` test) in

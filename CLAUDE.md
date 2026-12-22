@@ -241,11 +241,18 @@ then ask the user what to start.
   51.4): the present's colour-key program ran on every screen pixel (now a keyless one), and the profile's report
   stalled the render thread ~0.4 s every 5 s (now written by a thread of its own). Linux frames, checks and
   g3d_test unchanged.
+- Sound (branch `sound`, `docs/port/sound.md`): the ARM7 sound driver in C from khdays-port (`port/sound/`; Re:coded's
+  ARM7 driver checked to be the same code: protocol, records and routines, tables found at Re:coded's addresses and read
+  from the ROM), the DS's channels and a block mixer, bridged in `runtime/khr_sound.c`: music (sequences and streams),
+  effects, voices and the movies' audio, through SDL2 audio on Linux and sceAudioOut on a thread on the Vita's third
+  core. Headless runs stay deterministic (`KHR_SOUND_WAV` writes what would be heard); 289 play-test shots and the
+  saves the same as before. Vita: fields and battles still 59.8 fps, 0 underruns, the audio thread ~24 % of core 2, the
+  game's thread under 1 ms a second. Settings menu > Sound: master, music, effects and voices volumes.
 - Next: the Keyhole's stage 2 (a large Heartless at x 25 stops the patterns tried) and stage 3 (the Guard Armor), then Wonderland.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the chain-walk pass-throughs among them). The Avatar Sector: find the code that fills the session's level/floorCount/layoutIndex/variant for stage 0x1a.
-  Also: real sound, overlay `.sinit`.
+  Also: overlay `.sinit`.
   Vita: margin for busier scenes (the 3D's vertex CPU and GL calls on the render thread, the geometry engine
   on the game's; `docs/port/vita.md` "60 in fields and battles"); the owner's review of the menu.
 

@@ -5,7 +5,8 @@
 Install `build/vita/khrevita.vpk` (or the eboot over an installed copy, below), put your own dump of the US
 cartridge at `ux0:data/khrevita/rom.nds` and start khReVita from the LiveArea. No `env.txt` is needed: the
 default start goes straight to the game, on the real clock, with the render thread, widescreen fields and 60 fps
-interpolation where the frame rate allows. There is no sound yet. The save is `ux0:data/khrevita/recoded.sav`
+interpolation where the frame rate allows, and sound (music, effects, voices, movie audio; docs/port/sound.md;
+volumes in the settings menu's Sound page). The save is `ux0:data/khrevita/recoded.sav`
 (written whole through a temporary file, so quitting at any time keeps the last save the game made).
 
 | Vita | DS / action |
