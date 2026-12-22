@@ -107,6 +107,8 @@ Only frame ranges and keys: no game data.
 | `traverse50.txt` | (cheats, warps) after the ending: the clear save loaded, Select a World, Traverse Town again and a save there (~4,590) |
 | `matrix1.txt`, `shop1.txt`, `quest1.txt` | (cheats, warps) from the save of `traverse50.txt`, one after the other: the Command, Gear and Stat Matrix, config and tutorials (~23,950); the Moogle's shop and Cid's quest (~11,800); a quest in Wonderland to its reward (~18,510), a save after each |
 | `score1.txt`, `gameover1.txt` | (warps; `score1` with cheats) from the save of `quest1.txt`: Destiny Islands' Score Attack and Replay Episode (~19,730); a game over, Continue, Load a Game and a save (~12,210) |
+| `deck1.txt`, `sector1.txt` | (cheats, warps) from the save of `quest1.txt`: every kind of command and a finish command (~18,880); floor challenges won and lost, an accessory, a save (~22,900) |
+| `score2.txt`, `pit1.txt` | (cheats, warps) from `sector1.txt`: two Score Attacks and a save (~24,510); from `traverse27.txt`: a fall and a door at once (~2,580) |
 | `reports1.txt`, `menus1.txt`, `theater1.txt` | from the same save (edited): the Debug Reports with all trophies' notices; Select a World and "Title Screen" with the soft reset; the title's Theater |
 | `finish1.txt` to `finish4.txt` | (cheats, warps, `KHR_GOTO`) eight deck commands each and a finish command: Zone of Ruin, Speed Combo, Spinner Saw, D-Fira |
 | `agrabah1`-`3`, `bastion1`, `riku1`, `oblivion1`-`3`, `olympus1` | (cheats, warps, `KHR_GOTO`) one place each of the worlds the chain has not reached; `# env` names the room |
@@ -297,6 +299,9 @@ start a run per leg; the holds written as a script then play the same without it
 `KHR_TRACE_ACTORS` has two more lines for it: `TGT <id> <x> <y> <z> hp <hp>/<max> boss .. locked .. hidden ..` (live battle
 targets, drawn or not; a locked one is a shot) and `SEC enemies <done>/<total> floor .. room .. terminal .. rooms ..` (a system
 sector's floor; a nonzero room holds bug baddies).
+
+`tools/mashbot.py` presses random buttons over many saves in live sessions and reports crashes, hangs and blank screens; each run
+is kept as an input script (`OUT/NAME_SEED/run.txt`). Usage in the file; do not rebuild while it runs.
 
 `tools/floorbot.py` clears system sector floors that way (run it in the container; usage in the file): rooms with bug baddies
 first, over levels, gaps and bounce blox, then the terminal. It is no player: it needs `KHR_CHEAT=god,strong`, cannot push blox or

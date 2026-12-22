@@ -3,6 +3,36 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-22: random buttons, the deck, a floor challenge won, two Score Attacks (branch side2, decomp us-abi2 6ef5a07b5)
+
+Run: `tools/mashbot.py` over every save, and `deck1.txt`, `sector1.txt` (from the save of `quest1.txt`), `score2.txt` (from `sector1.txt`), `pit1.txt` (from
+`traverse27.txt`). No `KHR_GOTO`, no `KHR_SETBITS`; cheats and warps inside rooms.
+
+- `mashbot`: 88 saves with eight seeds each: 688 runs of about 32,000 frames, 23.3 million in all, some 19,800 openings of the menu, 49,000 talks or event waits
+  and 19,900 rounds of fighting. Two runs crashed (one cause, below), none hung or stayed blank; 48 ended in a shop, a save menu, a turn battle, an event or, through a
+  warp, inside a wall (seen in pictures) Menus, the map, the deck and START are pressed in the air, in fights, at doors, in talks and as rooms load; START and its Skip in talks;
+- `deck1`: the deck emptied and used empty, seven spells, five items and an attack used, the clock at its highest level, START in a finish command, another Keyblade;
+- `sector1`: a floor challenge won (35 blox: 100 SP come back as 200), one lost, the deck, Keyblade and finish command changed between a floor's last
+  enemy and its terminal, an accessory bought for 1,200 SP and put on, the sector left after its first floor, a save. With enemies near, START only pauses;
+- `score2`: Agrabah's and Hollow Bastion Part I's Score Attacks with their scores, and "Return to Main Story".
+
+**Fixed: a crash in Agrabah's Gauntlet** (`GetMenuItemWorldMarker_02067fa4`, a named patch). Sora falls into the pit; its event leads to the room below, but
+in the 32 frames of its fade he touches the door to the Hall of Beginnings, and the door's number stays behind: the room below has no marker "pent20". The ROM
+reads address 8 then (code words: a place 108,000 units away) and the emulated DS did not arrive where the port now does; natively it was a segmentation fault. Now
+Sora keeps the place that the room's script gave him. The random runs met it by a warp under the floor; eight falls beside the door did not touch it.
+
+**Fixed for headless runs only:** a movie skipped after its sound had ended waited for ever on the fast clock (`khr_irq_async`; the real clock was right).
+
+**The sanitizer's lower-screen upload is the ROM's.** A floor challenge's board is built twice in one frame (`CreateBoardScreen_020b6800`, then
+`ResetBoardCursor_020b72e4`): the second build frees the six pictures that the first one queued for the VBlank, loads and queues them again. The first uploads
+read freed blocks, the second ones are right. Listed in `tools/sansweep.supp`.
+
+**Not faults.** "Destroy 35 blox" counts hits, not blox: those that a blast takes with it do not count (`FieldObject_TakeDamage_020a229c`). A warp asked for
+inside a turn battle waits for the field and leaves it white: the bot no longer does it.
+
+**Not reached:** Olympus's optional layers (as a Questploration the Vestibule's way in did not open; Phil's quest is taken), Replay Episode to its end, Score
+Attacks of Traverse Town and Wonderland (begun: side-scrolling and shooter stages), Hollow Bastion Part II and Castle Oblivion, quests of other worlds.
+
 ## 2026-12-22: what lies between the scenes: matrices, shop, a quest, Score Attack, a game over (branch side, decomp us-abi2 6ef5a07b5)
 
 Run: `matrix1.txt` (from the save of `traverse50.txt`), `shop1.txt`, `quest1.txt`, then `score1.txt` and `gameover1.txt` (both from the save of
