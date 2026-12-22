@@ -177,7 +177,8 @@ static int find(uint32_t texels, uint32_t palette, int any)
     return -1;
 }
 
-/* A decoded picture is the one's who turns READY to TAKEN: the drawing side, or the decoder when its mod is off by then. */
+/* A decoded picture belongs to whoever changes READY: the drawing side to TAKEN, or the decoder back to ASKED when its mod is
+ * off by then. Each frees only what it changed. */
 static void let_go(Picture *p)
 {
     free(p->rgba);
@@ -277,7 +278,7 @@ static void decode(Picture *p)
     __sync_synchronize();
     p->state = rgba ? READY : BAD;
     __sync_synchronize();
-    if (!p->wanted && take(p))
+    if (!p->wanted && __sync_bool_compare_and_swap(&p->state, READY, ASKED))
         let_go(p);
 }
 
