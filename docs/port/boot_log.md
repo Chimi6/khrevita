@@ -3,6 +3,34 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-22: Agrabah to its end and Hollow Bastion's first half, without jumps (branch story2, decomp us-abi2 6ef5a07b5)
+
+Run: `traverse24.txt` to `traverse30.txt`, each from the save of the one before; made with the new `tools/storybot.py`. No `KHR_GOTO`, no
+`KHR_SETBITS`; `KHR_CHEAT=god,strong`, warps inside rooms, and `KHR_HIT` in the Entrance Hall's fight (Sora has no Keyblade): not a fair
+play-through. **No new stops, no game patch needed.**
+
+- `traverse24`: the Alley, Jasmine and Jafar, the fight, "Find Aladdin!" (step 5), the Plaza, a save;
+- `traverse25`: the lamp, time stops, Iago found in the blox of the Plaza and the Palace Gates and caught three times, the cave's entrance (step 15), a save;
+- `traverse26`: the first backdoor (one floor), the Hall of Beginnings, the Genie, a save; `traverse27`: the second (three floors), the Gauntlet, a save;
+- `traverse28`: the lift's three waves, Jafar, the Keyhole found in time, Jafar as a genie, "World complete!", the movie, Disney Castle, Hollow
+  Bastion's Castle Gates, a save;
+- `traverse29`: the castle doors, the lift, the Waterway's switches b01 and b02, the Entrance Hall's fight, Goofy (step 10), a save;
+- `traverse30`: Donald (step 12, "Collect all the emblem pieces!"), a save.
+
+**Skipped by warps:** the walks inside the rooms, most enemies, the sectors' levels, the Gauntlet's bridges and traps, the climbs between
+the switches and all the Castle Gates' own switches.
+
+**The green rooms are right.** `tools/oracle.py follow traverse25 --puppet --god --strong`: the ROM itself, from the same save, draws the
+Plaza and the Palace Gates in the same green with the same columns of digits while time stands still. It stops keeping step at ~20,800, before
+the Bazaar; there `replay` (the DS's hardware drawing the port's frame) gives the same picture.
+
+**A hang that looks like the game's own.** If Jafar's last stage is won while Sora hangs over the Terminus's pit, the end event starts with him there
+(the room keeps his place), waits for him to stand (`TryFinishIntroSequence_02088384`), and `CheckFallOutOfBounds_020c7d54` puts him back
+20 units up over the same spot each time he falls out: it never ends. Neither routine is patched by the port, so by the matching
+decompilation the DS should do the same; that has not been tried on it. The script ends the fight elsewhere.
+
+Open: the emblem pieces (one of four taken: the Waterway's by the lift), the Lift Stop, then the rest of Hollow Bastion.
+
 ## 2026-12-22: Olympus Coliseum to its end and Agrabah's first steps, without jumps (branch story, decomp us-abi2 6ef5a07b5)
 
 Run: the chain to `traverse16.txt`, then `traverse18.txt` to `traverse23.txt`, each from the save of the one before (`traverse18.txt` includes

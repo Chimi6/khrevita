@@ -330,8 +330,9 @@ then ask the user what to start.
   changes a pose is gone (`docs/port/render.md` "When a picture is drawn"): the 3D is drawn once the game has loaded that VBlank's textures.
 - Olympus Coliseum to its end (branch `story`, `docs/port/boot_log.md`): `traverse18.txt` to `traverse23.txt` play on from Layer 01 without `KHR_GOTO`,
   a save after each: Layers 01 to 05, Cloud, Cerberus, Hades, the world's end, Agrabah to "Find Jasmine!" (cheats and warps inside rooms). No new stops.
-- Next: play the story on from Agrabah's Alley (`traverse23.txt`'s save; worlds after that have only been started by jumps).
-  Run the address and undefined-behaviour sanitizers over `traverse18` to `23` first (ARM and x86 save the same on all 57 scripts).
+- Agrabah to its end and Hollow Bastion to "Collect all the emblem pieces!" (branch `story2`, `docs/port/boot_log.md`): `traverse24.txt` to `traverse30.txt`,
+  without `KHR_GOTO`, made with the new `tools/storybot.py` (a plan played over a live session, written as a script). No new stops; the green rooms are the ROM's.
+- Next: play the story on from Hollow Bastion's Castle Gates (`traverse30.txt`'s save, step 12; what follows has only been started by jumps).
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the OpenFieldSubScreenLayer overlay name among them).

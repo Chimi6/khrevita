@@ -53,6 +53,8 @@
 10320-10443/60*4 A
 10500-10503 LEFT
 10540-10543 A
+# shot 3140 The Alley: Jasmine and Jafar
+# shot 4340 Jafar
 # shot 9876 Find Aladdin!
 # shot 10218 Plaza
 # shot 10660 Save complete
