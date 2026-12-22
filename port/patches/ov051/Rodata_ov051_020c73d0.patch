@@ -1,0 +1,17 @@
+# wrong overlay: the party's initializer table (beside the overlay numbers of data_ov051_020c7400, whose first is 0x36, ov054) names ov053's routine at 0x020d21e0; the relocation is ambiguous (overlays 53 and 54, which share the address). Natively ov053's code ran for the Sora who fights beside Donald and Goofy, in place of ov054's. Fix candidate for the fork.
+--- a/src/ov051/data/Rodata_ov051_020c73d0.c
++++ b/src/ov051/data/Rodata_ov051_020c73d0.c
+@@ -1,11 +1,11 @@
+ #include "nitro/types.h"
+ 
+-extern void func_ov053_020d21e0(void);
++extern void func_ov054_020d21e0(void);
+ extern void func_ov055_020d3720(void);
+ extern void func_ov057_020d3f20(void);
+ 
+ void *const data_ov051_020c73d0[12] = {
+-    (void *)func_ov053_020d21e0,
++    (void *)func_ov054_020d21e0,
+     NULL,
+     NULL,
+     NULL,
