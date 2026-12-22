@@ -10,6 +10,12 @@ Shortcuts taken and things left open, newest first.
   - Textures the game makes while it runs (13 of 519 seen in the play tests) are not in the dump; `KHR_TEX_DUMP` has them.
   - Text lengths are limited by rules that held in the play tests (`docs/port/mods.md` "Text"); each message's own buffer and box are not looked up.
   - Letters outside ASCII in a mod's name show as "?" on the Mods page (the menu's font).
+
+- The decomp submodule is on `us-port-fixes` (153233a04, `docs/PORT_FIXES_US.md` there): the port's own corrections now live in the decomp, which
+  still builds the ROM byte for byte. 72 patches and 6 gap fills removed; entries below that say "to send to the fork" for these are done in the fork, not upstream. Still patches here, as they
+  change the ROM's bytes: shifts of 32 or more, `MoveActorAndSnapToGround_02037870`, `UpdatePanelEditInput_0206d2e8`'s out-parameter (not looked at there yet).
+  106 `PXI_Init` names in the decomp are not reviewed. The redirect pass reads `external/kh-recoded-decomp/include` whatever `KHR_DECOMP` says.
+
 - Coverage (branch coverage, decomp us-abi2 6ef5a07b5, `docs/port/coverage.md`, boot log stops 112-117):
   - Decomp fixes to send to the fork and upstream, each a port patch: `src/ov021/data/Rodata_ov021_020b4ff4.c` (0x020d8549 is
     ov066's `CreateOv066SceneObject`, not ov061's bytes), `src/ov051/data/Rodata_ov051_020c73d0.c` (0x020d21e0 is
@@ -91,7 +97,10 @@ Shortcuts taken and things left open, newest first.
   - Not modelled: the capture units, SOUNDCNT's output selectors (channels 1 and 3 routed apart), READ_DRIVER_INFO (each
     logged once if the game ever uses it); the voices past sixteen khdays-port can add are left off.
   - The fast clock counts bus cycles at twice the VBlank rate's (`CYCLES_PER_VBLANK`), so headless sound (WAVs) runs at
-    half the frames' speed; the play tests' frames depend on it, so it stays.
+    half the frames' speed; the play tests' frames depend on it, so it stays (`KHR_FAST=2` gives the DS's rate, on which
+    the scripts from `first_battle.txt` on need walking again).
+- Differences from an emulated DS (`docs/port/oracle.md` "Results"): opaque texels of translucent textures drawn as translucent in
+  GL, equal depth over a back face, vertices not cut to whole pixels, thin parts under their neighbours in GL.
   - The volume categories rest on this ROM's sound archive player numbers and on NitroSystem's sequence player layout
     (`data_0205d8b8`, `data_0205dcf8`).
 

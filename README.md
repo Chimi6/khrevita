@@ -8,7 +8,9 @@ place of the DS hardware. No emulator. Linux first, PS Vita next.
 This repository does **not** contain any game data, assets, ROM or binaries. You
 need your own legally obtained copy of the game (US `BK9E`, revision 0).
 
-Status: early. Nothing runs yet; see `docs/superpowers/specs/` for the design.
+Status: in development, no release yet. The game runs natively on 32-bit Linux and on the PS Vita. It has been played by scripts from
+the opening through Wonderland into Olympus Coliseum, partly with cheats; every later world has been started, not played through.
+`CLAUDE.md` has the detailed state, `docs/port/` the technical documents.
 
 What comes from outside the repository
 --------------------------------------

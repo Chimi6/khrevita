@@ -305,6 +305,11 @@ then ask the user what to start.
   entry, text as `key = text` lines, 3D textures as PNG up to 8x, 2D pictures, music, effects and streams (WAV, Ogg); a Mods page in the
   settings menu; `tools/mods.py` dumps, checks and packs; four examples in `examples/mods/`. Bad files are named in the log and the
   original is used. No mods: 697 shots unchanged. Not yet run on the Vita.
+- The oracle (branch `oracle`, `docs/port/oracle.md`): `tools/oracle.py` compares the port with an emulated DS (a GPL frontend over
+  melonDS's core, outside this repository): `replay` has the DS draw the port's own frames, `follow` plays the scripts on the ROM, kept
+  in step by the game's state, `sound` compares passages. Found: play is bit-exact outside fights that part, 12 of 29 scripts reach their
+  end on the ROM, saves go both ways, the 2D is exact; four 3D drawing faults (two GL only) are listed there, not fixed yet.
+  New: `KHR_DUMP_GX`, `KHR_TRACE_SYNC`, `KHR_FAST=2` (the DS's clock rate).
 - Next: play the story on from Layer 01's exit (each world has been started, none beyond Wonderland played through).
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
