@@ -126,6 +126,15 @@ int khr_headless(void)
     return headless;
 }
 
+/* The live session's "dump" (khr_live.c): this frame's picture too. */
+void khr_display_dump_now(void)
+{
+    static int slot;
+    dump_frames[slot++ % DUMP_MAX] = frame_no;
+    if (dump_count < slot)
+        dump_count = slot < DUMP_MAX ? slot : DUMP_MAX;
+}
+
 unsigned long khr_frame_number(void)
 {
     return frame_no;
@@ -785,11 +794,17 @@ void khr_display_vblank(void)
     }
     if (!headless)
         khr_pxi_touch_vblank(khr_touch.down, khr_touch.x, khr_touch.y);
-    keys = host_keys | khr_script_keys(&script, frame_no);
+    else if (khr_script_has_touch(&script, frame_no)) {
+        int x = 0, y = 0, down = khr_script_touch(&script, frame_no, &x, &y);
+        khr_pxi_touch_vblank(down, x, y);
+    }
+    keys = host_keys | khr_script_keys(&script, frame_no) | khr_live_keys(frame_no);
     *(volatile uint16_t *)(khr_hw_io + 0x130) = (uint16_t)(~keys & 0x3ff);
     *(volatile uint16_t *)KHR_HW(0x027fffa8u) =
         (uint16_t)(0x2c00 & ~((keys & KHR_KEY_X ? 0x0400 : 0) | (keys & KHR_KEY_Y ? 0x0800 : 0)));
 
+    if (khr_live_on())
+        last_dump = 0; /* the session says when to stop */
     khr_layout_update(); /* every frame: its choice waits for a scene to hold */
     for (i = 0; i < dump_count; i++)
         if (dump_frames[i] > frame_no)

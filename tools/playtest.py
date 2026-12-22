@@ -60,6 +60,12 @@ CHAIN = {
     "traverse15": "traverse14",
     "traverse16": "traverse15",
     "traverse17": "traverse16",
+    "avatar1": "awakening",
+    "avatar2": "awakening",
+    "avatar3": "avatar2",
+    "avatar4": "awakening",
+    "avatar5": "awakening",
+    "avatar6": "awakening",
 }
 
 MAX_DUMPS = 64  # KHR_DUMP_FRAME holds at most 64 frames (DUMP_MAX, port/render/khr_display.c)
@@ -214,7 +220,7 @@ def run_script(name, shots, binary, rom, workdir, savein, render3d, timeout, ren
     if sav.exists():
         sav.unlink()
     if savein:
-        shutil.copyfile(savein, sav)
+        khrun.prepare_save(INPUT_DIR / (name + ".txt"), savein, sav)
     frames = sorted({f for f, _ in shots})
     env = {
         "KHR_HEADLESS": "1",

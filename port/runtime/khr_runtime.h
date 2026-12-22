@@ -93,6 +93,9 @@ int khr_pxi_recv(unsigned int *tag, unsigned int *data, unsigned int *err);
 void khr_pxi_reply(unsigned int tag, unsigned int data, unsigned int err);
 /* Backup memory requests (tag 11, khr_backup.c). */
 void khr_backup_request(unsigned int data, unsigned int err);
+void khr_wm_request(void *request); /* khr_wm.c: the wireless manager (PXI tag 10) ... */
+void khr_wm_vblank(void);           /* ... whose answers go out at VBlank */
+void khr_rtc_request(unsigned int data); /* khr_rtc.c: the real-time clock (PXI tag 5) */
 
 /* --- sound (khr_sound.c, docs/port/sound.md) ---------------------------------- */
 /* A word on the sound tag for the ARM7's sound driver; 0 when the driver is off (the stub answers). */
@@ -164,6 +167,13 @@ void khr_display_vblank(void);
 int khr_headless(void);
 /* VBlanks (frames) so far. */
 unsigned long khr_frame_number(void);
+/* khr_live.c: a session played from stdin (KHR_LIVE=1, tools/floorbot.py) */
+int khr_live_on(void);
+unsigned int khr_live_keys(unsigned long frame);
+void khr_display_dump_now(void);
+void khr_trace_now(int mesh); /* the state KHR_TRACE_ACTORS prints, now; mesh: every collision face as well */
+void khr_trace_warp(const double to[3]); /* the field's player to that place (world units) */
+void khr_trace_probe(double x0, double x1, double z0, double z1, double y, double step);
 void khr_trace_player(void); /* KHR_TRACE_PLAYER=N: the field player's position every N frames */
 void khr_goto_vblank(void); /* KHR_GOTO, KHR_SETBITS: another area, session bits (khr_goto.c) */
 void khr_trace_triggers(void); /* KHR_TRACE_TRIGGERS=1: the field event triggers when they change */

@@ -48,6 +48,9 @@ SPAN_RE = re.compile(r"^\s*(\S+)\s+start:0x([0-9a-f]+) end:0x([0-9a-f]+) kind:(\
 NAMED_MODULE_RE = re.compile(r"^(?:func|data)_(ov\d{3}|itcm|dtcm|arm9)_[0-9a-f]{8}$")
 RELOC_RE = re.compile(r"^from:0x([0-9a-f]+) kind:\S+ to:0x([0-9a-f]+)(?: add:\S+)? module:(\S+)")
 SUFFIX_RE = re.compile(r"_([0-9a-f]{8})$")
+# a data unit's file-scope definitions: "u8 name[4] = {", "void (*name[2])(void) = {", "void *name;"
+DEFINITION_RE = re.compile(r"^(?!extern|typedef|static|#|\s|\})[^\n;=()]*?\(?\*?\b(\w+)(?:\[[^\]]*\])*\)?"
+                           r"(?:\([^)\n]*\))?\s*[=;]", re.M)
 RESERVED_HOST = {"main", "_start", "_init", "_fini", "environ", "errno"}
 DATA_STUB_MAX = 1 << 20
 DATA_STUB_DEFAULT = 4096
@@ -98,6 +101,13 @@ class Unit:
     end: int = 0
     bindings: dict[str, int] = field(default_factory=dict)
     bss: bool = False              # data units: an uninitialised section
+    definitions: list[str] = field(default_factory=list)   # data units: globals in source order
+    addresses: dict[str, int] = field(default_factory=dict)  # data units: globals with no address suffix
+
+    def address_of(self, name: str) -> int | None:
+        """The DS address of a definition: its suffix, or what place_unsuffixed found."""
+        m = SUFFIX_RE.search(name)
+        return int(m.group(1), 16) if m else self.addresses.get(name)
 
 
 @dataclass
@@ -217,8 +227,29 @@ def load_units(root: Path, modules: dict[str, Module]) -> dict[str, Unit]:
     for e in js("data_matches.json").get("data", []):
         units[e["source"]] = Unit(e["source"], e["module"], "data", address=int(e["start"], 16),
                                   end=int(e["end"], 16),
-                                  bss=e.get("section", "").startswith(".bss"))
+                                  bss=e.get("section", "").startswith(".bss"),
+                                  definitions=DEFINITION_RE.findall(_read(root / e["source"])))
     return units
+
+
+def place_unsuffixed(u: Unit, obj: elf32.ObjectSymbols) -> str | None:
+    """Give a data unit's globals without an address suffix (ov002's gMenuStateTable) their DS addresses: mwcc
+    lays a unit's globals out from its section's start in reverse source order. Returns a problem, if any."""
+    names = [n for n in u.definitions if obj.defined.get(n) in ("object", "common")]
+    if all(SUFFIX_RE.search(n) for n in names):
+        return None
+    address, found = u.address, {}
+    for name in reversed(names):
+        size = obj.sizes.get(name, 0)
+        m = SUFFIX_RE.search(name)
+        address = int(m.group(1), 16) if m else address + 3 & ~3 if size >= 4 else address
+        if not m:
+            found[name] = address
+        address += size
+    if address > u.end:
+        return f"{u.source}: globals without an address suffix run past the unit's end"
+    u.addresses = found
+    return None
 
 
 def map_objects(objects: list[str], sources: set[str]) -> dict[str, str]:
@@ -256,6 +287,9 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
     res = Resolution()
     port = port or {}
     order = sorted(objects, key=lambda s: (module_order(units[s].module), s))
+    for source in order:
+        if units[source].kind == "data" and (problem := place_unsuffixed(units[source], objects[source])):
+            res.problems.append(problem)
     # a game definition the port replaces yields to it: weakened in its object
     for source in order:
         for name in list(objects[source].defined):
@@ -319,10 +353,9 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
             canon.setdefault((u.module, u.address), final_name.get((source, u.source_symbol),
                                                                    u.source_symbol))
         for name in defined:
-            m = SUFFIX_RE.search(name)
-            if not m:
+            address = u.address_of(name)
+            if address is None:
                 continue
-            address = int(m.group(1), 16)
             if u.kind == "data" and not (u.address <= address < u.end):
                 continue
             if u.kind == "c" and name != u.source_symbol and address != u.address:
@@ -338,9 +371,9 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
         if u.kind != "data":
             continue
         for name, kind in objects[source].defined.items():
-            m = SUFFIX_RE.search(name)
-            if m and kind in ("object", "common"):
-                data_ranges[u.module].append((int(m.group(1), 16), objects[source].sizes[name],
+            address = u.address_of(name)
+            if address is not None and kind in ("object", "common"):
+                data_ranges[u.module].append((address, objects[source].sizes[name],
                                               final_name.get((source, name), name)))
 
     def interior(module: str, address: int) -> str | None:
@@ -743,11 +776,10 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
             continue
         array, base, _ = res.images[u.module]
         for name, kind in objects[source].defined.items():
-            m = SUFFIX_RE.search(name)
+            address = u.address_of(name)
             final = final_name.get((source, name), name)
-            if not m or kind not in ("object", "common") or final != name:
+            if address is None or kind not in ("object", "common") or final != name:
                 continue
-            address = int(m.group(1), 16)
             if not (u.address <= address < u.end):
                 continue
             init = kind == "object" and not u.bss

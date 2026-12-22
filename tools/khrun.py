@@ -10,16 +10,40 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import savedit  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_ROM = REPO.parent / "Kingdom Hearts - Re-coded (USA) (En,Fr,Es).nds"
 WORK = REPO / "build" / "search"
 
 
+SAVEDIT_RE = re.compile(r"^\s*#\s*savedit\s+(\S.*?)\s*$")
 ENV_RE = re.compile(r"^\s*#\s*env\s+(KHR_[A-Z0-9_]+=\S+(?:\s+KHR_[A-Z0-9_]+=\S+)*)\s*$")
 INCLUDE_RE = re.compile(r"^\s*include\s+(\S+)")
+
+
+def script_savedit(path):
+    """The arguments of an input script's `# savedit ...` line (tools/savedit.py edit): changes to make to the save
+    it starts from, None without one. Included scripts' lines do not count: they start from saves of their own."""
+    for line in Path(path).read_text().splitlines():
+        m = SAVEDIT_RE.match(line)
+        if m:
+            return m.group(1).split()
+    return None
+
+
+def prepare_save(script, source, target):
+    """Copy a script's starting save to target, with the script's `# savedit` changes made to the copy."""
+    edits = script_savedit(script)
+    if not edits:
+        shutil.copyfile(source, target)
+    elif savedit.main(["edit", str(source), str(target), *edits]) != 0:
+        raise RuntimeError("%s: its '# savedit' line failed" % script)
 
 
 def script_env(path):

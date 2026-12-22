@@ -1,0 +1,131 @@
+# The Avatar Sector
+
+The 100-floor system sector of the title's AVATAR MENU: how the game makes it (decomp us-abi2 6ef5a07b5), what of it needs
+wireless, and what the port does. Names are the decomp's; `P+0x...` is an offset into a slot's save data
+(`g_saveBits_0205fe0c`). Facts from outside the code are marked (wiki): KH Wiki, "Avatar Menu"
+(https://www.khwiki.com/Avatar_Menu) and "System Sector" (https://www.khwiki.com/System_Sector).
+
+## Unlocking and entry
+
+- The title shows AVATAR MENU as soon as one save slot is used (`ApplyPanelMenuFlags_02061bf4`: entry 2; only entry 3, the
+  theater, waits for bit 0xbea, the finished story). It opens the Load screen, then scene 3 (`StartSceneAfterTitle_02061b30`),
+  ov002, on that slot's data.
+- ov002's menu loads a page's overlay: Customize Avatar ov014, **Avatar Sector ov013**, Tag Mode ov015; Save writes the slot
+  (`UpdateSaveMenuState`). Avatar Sector is grey until the slot holds one floor (`InitMenuContext_0206331c`).
+- No story flag is involved. The earlier guess (world 0x15's 13-floor sector and session bit 0x380c as the unlock) is wrong:
+  those belong to a story sector (`CommitResultsRewards_020bd0a0`), nothing in ov002, ov013 or ov015 reads them.
+
+## Floors
+
+A floor is a **balloon letter** from another player's avatar, got in Tag Mode: a 0x4c-byte record (`AppendProfileHistory_02066ff8`),
+up to 90 in order from P+0xcb4 (`func_ov002_02066fe0`); a 91st pushes the oldest out.
+
+| Record | |
+|---|---|
+| +0x00, +0x0f | name (10) and message (26 characters), 12 bits each: a page number and a low byte (`PackWideChars12_02065ff4`) |
+| +0x36 | the day met: year from 2000 (7 bits), month (4), day (5) |
+| +0x38 bits 0-3, 4-8 | the sender's title and trophies |
+| bits 9-13 | **floor challenge**, 0-31: a row of `data_ov034_020be9d8` (its number, then the rule) |
+| bits 14-16 | **floor code**, 0-5: Breezy, Twisty, Tricky, Sparkly, Feisty, Bumpy (the "variant") |
+| bits 17, 19 | looked at in the list, cleared (18: reset when the floor is cleared, not followed further) |
+| +0x3c | 16 bytes: the avatar's parts, 22 packed fields (`GetPackedField_02069690`) |
+
+After every nine letters' floors the list has a floor of its own: letters + (letters + (letters + 1) / 10 + 1) / 10
+(`InitPanelScene_0206c480`), so 90 letters make 100 floors, 10 of them "SP challenge" floors.
+
+State after the records (P+0x277c): number of letters (7 bits), the player's title 0-10, the virus counter and flag, the last
+visit's date and happiness, two masks for the ten SP floors (seen, cleared). The highest floor cleared is global bits 0x9f0-0x9f6;
+the next one is open (`RecordPanelClear_02070f50`: also the title, floor / 10).
+
+**From the list to a floor** (the code earlier branches looked for): `LeavePanelScene_0206f978` (ov013) fills the scene handoff
+`data_0206085c` (+4 a checksum of the avatar's name and parts, +6 the exit mode, floor code, challenge and a virus bit, +8 the
+floor's number, +9 the number of floors, +0xa the highest cleared) and starts the field scene with stage 900, kind 3.
+`InitResultsScene` (ov034) then takes stage-table group 0x1a:
+
+- a letter's floor: the seed is **the checksum**, so one avatar always gives the same rooms; the rules come from entry
+  `0x14 + code`, the challenge from the record, the enemies' level is the floor's number (`SetupStageParams_020bdf10`);
+- a tenth floor: a random seed, entry `floor / 10 * 2 - 1`: one room, with its own challenge and wager. The table's levels are
+  10, 20, ... 90 and 99.
+
+ov024 lays out the board (`BuildBoardLayout_020b5828`). The way back goes through `ExitSessionAndCommitSave_02062838` (scene 3 with
+the handoff): exit mode 3 is Next Floor, 4 cleared and out, 1 the rewards looked at, 2 left (`ResolvePanelExitMode_020717c0`).
+
+| Floor | Bug enemies seen in the port | Challenge |
+|---|---|---|
+| 10 | 30 Soldiers | no recovery commands (x1.5) |
+| 20, 50 | a Core Blox | damage at most 24 times (x2.0); at most 19 misses (x2.0) |
+| 30, 40, 60 | 3 Bandits, an Invisible, 3 Blox Bugs (wiki) | under 60 s on the ground; out in 30 s; a Finish command |
+| 70, 80 | 99 Shadows, Wyverns (wiki) | out in 150 s; 58-70 Heartless |
+| 90 | three Core Bloxes | 50 blox (x3.5) |
+| 100 | Data-Riku | a Finish command in under 60 s (x5.0) |
+
+## Rewards
+
+- A letter floor's challenge met gives an avatar part, of the floor's avatar first (`InitRecordResultScreen_0206df40`). The floor
+  counts as cleared, and the next opens, whether or not the challenge was met.
+- SP: floors pay SP, tenth floors take a wager of 10, 30 or 50 %. Exit System Sector opens the shop
+  (`SetupResultsShopList_020be328`, some rows once only: a mask per stage group in the save); rows show as "???" until the floor they
+  need (`IsResultsShopEntryUnlocked_020bdb70`), up to D-Blizzaga (1,000,000 SP) for floor 100. Its last two rows redeem SP for EXP
+  (10 %) or munny (1 %).
+- Titles every ten floors, "Legend" at 100. Tag Mode offers more floor codes and challenges as floors are cleared (wiki).
+
+## Tag Mode: what needs wireless
+
+ov015 looks for other DS systems by turns as a parent and by scanning. An avatar arrives from (`PrepareOpponentProfile_020735bc`):
+
+1. another Re:coded player: that needs a second game;
+2. any other DS signal (PictoChat, a Wii): one of 50 fixed avatars;
+3. **nobody**: about twice a second `TickConnectState_02072a9c` rolls one in 5000 and makes one up, a fixed one (25 %) or one of 50
+   names with random parts, floor code and challenge (`GenerateRandomProfile_02072dd8`). Some 40 minutes a letter. (wiki: "an
+   hour or two".)
+
+So the whole sector can be had on one offline DS, slowly. Each letter opened gives its floor and a scratch card (stylus only;
+its items, puppies and parts work without wireless). It also raises the chance of a virus on the next floor played (a counter
+out of 200, `UpdatePlayerCounter_0206f5d8`).
+
+**In the port** the wireless manager is `port/runtime/khr_wm.c`: every request succeeds and nobody is ever found, so case 3 works
+as on a DS alone. Two settings (`docs/port/layouts.md` "Settings"), neither changing anything unless set:
+- `tag_letters=<seconds>`: a letter that often on average, 50 at least. The recommended stand-in for street passing: at 60, a
+  full sector takes about an hour and a half in Tag Mode instead of 60 hours. It is not in the settings menu yet;
+- `player_name=`, `player_message=`: the DS owner's nickname and message, which the avatar carries (default "Sora"; none in
+  headless runs). The game censors words in them, also inside others ("Hello").
+
+A real exchange between two copies of the port would need cards sent over a network: not attempted.
+
+## The clock
+
+`port/runtime/khr_rtc.c` answers the real-time clock (PXI tag 5): challenges 12-14 (weekend, day, night:
+`UpdateChallengeProgress_020bb57c`), the day a letter came, happiness (one point less every three hours,
+`UpdateElapsedIntervals_020273d4`). Play uses the host's time. Headless runs have a clock only with `KHR_RTC=<date>T<time>`: with
+one the game stamps the date into the save (P+0x277f-0x2784), which would change the older play tests' saves.
+
+## Native bugs fixed on the way
+
+| Where | Cause |
+|---|---|
+| opening the Avatar Menu crashed | the link left data globals without an address in their name (`gMenuStateTable`) outside their module's image, so the state table was one entry long; they now go where mwcc puts them (reverse source order) |
+| opening a letter stopped | `func_ov015_02075034` has no US C: gap fill from the EU source; also the scan routine `func_ov015_02073e1c` |
+| leaving Tag Mode stayed black | it waits for the wireless to end: `khr_wm.c` |
+| dates 0/0/2000, day/night challenges | no real-time clock: `khr_rtc.c` |
+
+## The save: `tools/savedit.py`
+
+64 KiB: four signatures, then two slots of two identical copies of 0x3c18 bytes: magic, SHA-1 of the data, 0x3760 bytes of data.
+`show`, `verify` and `edit IN OUT`: munny, EXP, level (Level Up chips put in the Stat Matrix), the room to resume in, chapter,
+finished story, any flag, and the sector (letters, codes, challenges, names, highest floor cleared, happiness). It never writes to its
+input. For a full sector:
+
+    python3 tools/savedit.py edit my.sav full.sav --avatar-letters 90
+
+## What was checked
+
+`tools/floorbot.py` (`docs/port/input_scripts.md` "Live sessions") played all 100 floors one at a time with `KHR_CHEAT=god,strong`,
+floor codes and challenges in turn, warping Sora where it found no way. 98 were cleared, among them every tenth floor and many of
+each code; on 25 and 59 the bot got stuck (no crash; the game went on). That shows that floors load, fight, end and count, not that
+every path can be walked, nor that fights are fair.
+
+Without warps, as ordinary scripts in the play-test chain (`avatar1` to `avatar6`): a letter from Tag Mode with its scratch card;
+floors 1-3, the rewards and a save; that save resumed for floors 4-6 (so each code once); 9 and 10; 95; 100. These use the same cheat.
+
+Not checked: challenges 12-14 by time of day, viruses, deleting floors, a 91st letter, the shop's items, sound, and any of it on
+the Vita. (The menus are drawn like the rest, and touch is given to the game there.)

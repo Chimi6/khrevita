@@ -112,3 +112,17 @@ def test_script_env_reads_directives_and_includes(tmp_path):
     (tmp_path / "c.txt").write_text("# env KHR_TELEPORT=1:0,0,0\n# env KHR_TELEPORT=2:enemy\n")
     (tmp_path / "d.txt").write_text("include c.txt\n# env KHR_TELEPORT=3:1,1,1\n")
     assert P.khrun.script_env(tmp_path / "d.txt") == {"KHR_TELEPORT": "1:0,0,0+2:enemy+3:1,1,1"}
+
+
+def test_savedit_directive_changes_the_copy_only(tmp_path):
+    from tools.tests.test_savedit import S, blank_save
+    src, dst, script = tmp_path / "in.sav", tmp_path / "out.sav", tmp_path / "s.txt"
+    src.write_bytes(blank_save().raw)
+    before = src.read_bytes()
+    script.write_text("# a floor\n# savedit --avatar-letters 9 --avatar-reached 8\n10 A\n")
+    P.khrun.prepare_save(script, src, dst)
+    slot = S.Save(dst.read_bytes()).slots[0]
+    assert slot.floor_count() == 10 and slot.bits(*S.BIT_FLOOR_REACHED) == 8 and src.read_bytes() == before
+    script.write_text("10 A\n")
+    P.khrun.prepare_save(script, src, dst)
+    assert dst.read_bytes() == before
