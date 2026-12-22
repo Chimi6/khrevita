@@ -42,6 +42,7 @@ class Blank(Exception):
 class Mash:
     def __init__(self, s, seed, frames):
         self.s, self.r, self.end = s, random.Random(seed), s.frame + frames
+        self.blanks = 0
         self.count, self.blank, self.rooms, self.last_dump = {}, None, set(), 0
 
     def tap(self, k, wait=None, held=None):
@@ -59,11 +60,11 @@ class Mash:
         s.hold(2)
         seen = blankcheck.collect(s.dump)
         if seen and all(seen.values()):
-            self.blank = self.blank or s.frame
-            if s.frame - self.blank > 900:
+            self.blank, self.blanks = self.blank or s.frame, self.blanks + 1
+            if s.frame - self.blank > 900 and self.blanks > 3:
                 raise Blank('blank from %d to %d %s' % (self.blank, s.frame, list(seen.values())[-1]))
         elif seen:
-            self.blank = None
+            self.blank, self.blanks = None, 0
 
     def place(self):
         """a warp to something, or none"""
@@ -77,7 +78,7 @@ class Mash:
         if k < .3 and any(l.startswith('TGT') and 'locked 0' in l for l in o):
             s.spec('%d:fight' % (s.frame + 1))
         elif k < .5 and s.trig:
-            t = r.choice(sorted(s.trig.items()))[1][0]
+            t = r.choice([a for a in sorted(s.trig.items()) if any(a[1][0])] or [(0, ((s.pos[0], s.pos[1], s.pos[2]),))])[1][0]
             s.warp(t[0], t[1] + .3, t[2], r.choice((1, 10, 30)))
         elif k < .75:
             at = sorted({tuple(map(float, l.split()[4:7])) for l in o if l.startswith('OBJ')} - {(0.0, 0.0, 0.0)})
@@ -117,6 +118,7 @@ class Mash:
         for _ in range(r.choice((0, 1, 4, 12, 30))):
             self.tap(r.choices(['A', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'B', 'X', 'Y', 'L', 'R', 'SELECT', 'START'],
                                [9, 4, 6, 4, 4, 3, 2, 2, 1, 1, 1, .7])[0], r.choice((4, 14, 26, 40)))
+            self.look()
         for _ in range(r.choice((0, 3, 8))):
             self.tap('B', 14)
 
@@ -158,9 +160,12 @@ class Mash:
         for i in range(60):
             if s.can():
                 return 'ok'
-            if s.fld == 8:  # an event: A, now and then START and its Skip
+            if s.fld == 8:  # an event: A until it ends (not once more: that would talk again), now and then START and its Skip
                 for k in ('A', 'A', 'UP', 'A', 'A') if i % 4 else ('START', 'DOWN', 'A'):
                     self.tap(k, 26, 4)
+                    s.state()
+                    if s.fld == 4:
+                        break
                 continue
             for k in ('B', 'B', 'A', 'A', 'UP', 'A') if i % 3 else ('A', 'START', 'A', 'B'):
                 self.tap(k, 26, 4)

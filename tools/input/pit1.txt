@@ -1,0 +1,11 @@
+# From the save of traverse27.txt: Agrabah's Gauntlet: Sora falls under the floor (a warp) along the door to the Hall of Beginnings, held toward it:
+# the fall leads to the room below, though the door was touched. The game crashed there. No save.
+# env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=2381:0.5,6.5,3.4
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2382-2441 DOWN
+2584-2643 UP
+# shot 2582 Fallen into the pit under a door
