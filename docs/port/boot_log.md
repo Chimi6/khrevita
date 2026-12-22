@@ -7,7 +7,7 @@ How far the native build gets, newest first. Build and run as in
 
 Run: `traverse31.txt` to `traverse42.txt`, each from the save of the one before, made with `tools/storybot.py`. No `KHR_GOTO`, no `KHR_SETBITS`;
 `KHR_CHEAT=god,strong`, warps inside rooms, and `KHR_HIT` in the Great Crest (Sora has no Keyblade): not a fair play-through.
-**No new stops, no game patch needed.**
+**No new stops; two faults that the checking builds found on this way are patched.**
 
 - `traverse31`: the last three emblem pieces (first library, upper Entrance Hall, Castle Gates), each behind its switches; step 13, a save;
 - `traverse32`: the entrance hall's door, the Great Crest's waves, the High Tower ("Go after Pete!", step 15), a save;
@@ -20,6 +20,16 @@ Run: `traverse31.txt` to `traverse42.txt`, each from the save of the one before,
 
 **Skipped by warps:** the walks and climbs in the rooms, the sectors' levels and nearly all of the side-scrolling escape (steps of 3.5 units along
 its checkpoints).
+
+**The two faults** (patches with the ROM's evidence; both for upstream):
+
+- `UpdateTriggerWallContact_0206ce78` (walking into a door) never sets the y of Sora's facing, nor does the ROM: with a normal that is not quite level,
+  what the stack held decided whether a door opens. With pattern-filled locals the High Tower's gate (gate23) stayed shut and the story
+  stopped there. Now 0.
+- `ResolveContactPushOut_020382b0` (pushed out of a box) keeps up to six axes in an array of four. On the DS entries 4 and 5 fall into a spent
+  temporary; GCC keeps other locals there. Now six long. Reached in the sectors of `traverse33`, `35` and `38`.
+
+`tools/bisect_init.py` now plays a script with its `# env` lines; without them it saw no difference.
 
 **What looked odd:** Sora is LV 1 with red numbers in Riku's data: its rooms start with a Stat Matrix at 0 % power, and the
 script's own commands (02:53, 02:54) run as the hub starts (read from the screen and the script, not compared with the ROM). Without a Keyblade the piercing hit of `KHR_HIT` does 1 HP to most sector enemies; his

@@ -40,7 +40,7 @@
 7922-7925 LEFT
 7962-7965 A
 # shot 3782 The fifth door: the Chapel
-# shot 3950 Data-Riku
+# shot 3950 Data-Riku is beaten (the white flash)
 # shot 5200 The scene after the fight
 # shot 7640 Escape
 # shot 8082 Save complete
