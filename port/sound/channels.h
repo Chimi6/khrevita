@@ -112,6 +112,10 @@ void khr_sound_hw_step(KhrSoundHw *hw, uint32_t cycles);
  * khr_sound_hw_step_channel); out[k] (NULL: none) is then its output, read between its samples (`smooth` 1: the cubic
  * of khr_sound_hw_smooth_sample; 2: linear between the same two samples) or held (0). The mixer's hot path: the setup once a block, the common samples inline. */
 void khr_sound_hw_render_channel(KhrSoundHw *hw, int n, const uint32_t *counts, int samples, int smooth, float *out);
+#if defined(__ARM_NEON)
+/* The same for a PCM or ADPCM channel read linearly, in 16-bit integers. */
+void khr_sound_hw_render_linear(KhrSoundHw *hw, int n, const uint32_t *counts, int samples, int16_t *out);
+#endif
 
 /* As khr_sound_hw_step_channel for the position, busy bit, end and loops, without decoding (nothing heard). */
 void khr_sound_hw_skip_channel(KhrSoundHw *hw, int n, uint32_t counts);

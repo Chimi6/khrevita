@@ -28,6 +28,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 #include "../sound/channels.h"
 #include "../sound/snd7_native.h"
@@ -259,6 +262,9 @@ static uint32_t block_counts[BLOCK + 1];
 static float block_l[BLOCK], block_r[BLOCK];
 
 static float block_x[BLOCK];
+#if defined(__ARM_NEON)
+static int16_t block_s[BLOCK];
+#endif
 
 static void mix_block(int samples, uint32_t tail_counts)
 {
@@ -270,6 +276,28 @@ static void mix_block(int samples, uint32_t tail_counts)
         const MixChannel *mc = m < mix_count && mixch[m].c == c ? &mixch[m++] : NULL;
         if (!c->playing && !(mc && c->sample))
             continue;
+#if defined(__ARM_NEON)
+        if (mc && mc->cubic == 2) {
+            /* four samples at a time: to float, times the two gains, onto the sums */
+            const float gl = mc->gl, gr = mc->gr;
+            int k;
+            khr_sound_hw_render_linear(&hw, n, block_counts, samples, block_s);
+            for (k = samples; k & 7; ++k)
+                block_s[k] = 0;
+            for (k = 0; k < samples; k += 8) {
+                const int16x8_t x = vld1q_s16(block_s + k);
+                const float32x4_t a = vcvtq_f32_s32(vmovl_s16(vget_low_s16(x)));
+                const float32x4_t b = vcvtq_f32_s32(vmovl_s16(vget_high_s16(x)));
+                vst1q_f32(block_l + k, vmlaq_n_f32(vld1q_f32(block_l + k), a, gl));
+                vst1q_f32(block_l + k + 4, vmlaq_n_f32(vld1q_f32(block_l + k + 4), b, gl));
+                vst1q_f32(block_r + k, vmlaq_n_f32(vld1q_f32(block_r + k), a, gr));
+                vst1q_f32(block_r + k + 4, vmlaq_n_f32(vld1q_f32(block_r + k + 4), b, gr));
+            }
+            if (tail_counts)
+                khr_sound_hw_step_channel(&hw, n, tail_counts);
+            continue;
+        }
+#endif
         khr_sound_hw_render_channel(&hw, n, block_counts, samples, mc ? mc->cubic : 0, mc ? block_x : NULL);
         if (mc) {
             const float gl = mc->gl, gr = mc->gr;
@@ -287,6 +315,39 @@ static void emit_block(int samples)
 {
     unsigned int w = ring_write, written = 0;
     const int to_wav = wav && khr_frame_number() >= wav_from && khr_frame_number() <= wav_to;
+#if defined(__ARM_NEON)
+    /* nothing for the limiter to do (as a rule): the samples straight to the ring, as the loop below makes them */
+    if (!to_wav && limiter_gain == 1.0f && output_on &&
+        w + (unsigned int)samples - ring_read < RING) {
+        float32x4_t top = vdupq_n_f32(0);
+        float32x2_t top2;
+        for (int k = samples; k & 3; ++k)
+            block_l[k] = block_r[k] = 0;
+        for (int k = 0; k < samples; k += 4)
+            top = vmaxq_f32(top, vmaxq_f32(vabsq_f32(vld1q_f32(block_l + k)), vabsq_f32(vld1q_f32(block_r + k))));
+        top2 = vpmax_f32(vget_low_f32(top), vget_high_f32(top));
+        if (vget_lane_f32(vpmax_f32(top2, top2), 0) <= 0.98f) {
+            int k = 0;
+            while (k < samples) {
+                const unsigned int at = (w + (unsigned int)k) & (RING - 1);
+                if (samples - k >= 4 && at + 4 <= RING) {
+                    int16x4x2_t s;
+                    s.val[0] = vmovn_s32(vcvtq_s32_f32(vmulq_n_f32(vld1q_f32(block_l + k), 32767.0f)));
+                    s.val[1] = vmovn_s32(vcvtq_s32_f32(vmulq_n_f32(vld1q_f32(block_r + k), 32767.0f)));
+                    vst2_s16(&ring[at][0], s);
+                    k += 4;
+                } else {
+                    ring[at][0] = (int16_t)(int)(block_l[k] * 32767.0f);
+                    ring[at][1] = (int16_t)(int)(block_r[k] * 32767.0f);
+                    k++;
+                }
+            }
+            __sync_synchronize();
+            ring_write = w + (unsigned int)samples;
+            return;
+        }
+    }
+#endif
     for (int k = 0; k < samples; ++k) {
         float l = block_l[k], r = block_r[k], peak, needed;
         int16_t s[2];

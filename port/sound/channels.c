@@ -460,6 +460,119 @@ void khr_sound_hw_render_channel(KhrSoundHw *hw, int n, const uint32_t *counts, 
     }
 }
 
+#if defined(__ARM_NEON)
+/* adpcm_step's difference and next index for each index and nibble. */
+static int32_t adpcm_diff[89][16];
+static uint8_t adpcm_next[89][16];
+
+static void adpcm_tables(void)
+{
+    for (int i = 0; i < 89; ++i)
+        for (int nibble = 0; nibble < 16; ++nibble) {
+            const int32_t step = adpcm_table[i];
+            const int32_t diff = (step >> 3) + (nibble & 1 ? step >> 2 : 0) + (nibble & 2 ? step >> 1 : 0) +
+                                 (nibble & 4 ? step : 0);
+            const int next = i + adpcm_index_table[nibble & 7];
+            adpcm_diff[i][nibble] = nibble & 8 ? -diff : diff;
+            adpcm_next[i][nibble] = (uint8_t)(next < 0 ? 0 : next > 88 ? 88 : next);
+        }
+}
+
+/* khr_sound_hw_render_channel for PCM and ADPCM with the linear reading (smooth 2), in integers and with the
+ * channel's state in registers between the samples advance() must take: 16-bit samples out, within one step
+ * of the float version's. */
+void khr_sound_hw_render_linear(KhrSoundHw *hw, int n, const uint32_t *counts, int samples, int16_t *out)
+{
+    KhrSoundChannel *c = khr_sound_hw_channel(hw, n);
+    const uint32_t reload = REG16(BASE(n) + 8), period = 0x10000u - reload;
+    const uint32_t inv = 0x40000000u / period; /* the place between two samples: 14 bits */
+    const uint32_t format = (control(hw, n) >> 29) & 3;
+    const uint8_t *data = NULL;
+    int32_t total = 0, loop_start = 0, k = 0;
+    if (!adpcm_diff[1][1])
+        adpcm_tables();
+    if (c->source < 0 && c->pnt + c->len >= 4) {
+        const uint32_t per_word = format == PCM8 ? 4u : format == PCM16 ? 2u : 8u;
+        data = memory(hw, c->sad, n);
+        total = (int32_t)((c->pnt + c->len) * per_word);
+        loop_start = (int32_t)(c->pnt * per_word);
+    }
+    while (k < samples && c->playing) {
+        /* up to the next sample that is not a plain one: the start delay, the sound's end, a loop start */
+        const int32_t first = format == ADPCM ? 7 : -1;
+        const int32_t stop = data == NULL || c->position < first ? c->position
+                             : format == ADPCM && !c->loop_saved && c->position < loop_start && loop_start < total
+                                 ? loop_start - 1
+                                 : total - 2;
+        uint32_t counter = c->counter;
+        int32_t position = c->position, sample = c->sample, h0 = c->history[0], h1 = c->history[1], h2 = c->history[2];
+        int32_t pcm = c->pcm, step = h0 - h1, special = 0;
+        uint32_t index = (uint32_t)c->index;
+        unsigned long taken = 0;
+        while (k < samples) {
+            counter += counts[k];
+            while (counter >= 0x10000u) {
+                if (position >= stop) {
+                    special = 1;
+                    break;
+                }
+                counter -= period;
+                ++taken;
+                ++position;
+                h2 = h1;
+                h1 = h0;
+                h0 = sample;
+                if (format == ADPCM) {
+                    const uint32_t nibble = (data[(uint32_t)position >> 1] >> ((position & 1) * 4)) & 0xf;
+                    pcm += adpcm_diff[index][nibble];
+                    index = adpcm_next[index][nibble];
+                    if (pcm > 0x7fff)
+                        pcm = 0x7fff;
+                    if (pcm < -0x7fff)
+                        pcm = -0x7fff;
+                    sample = pcm;
+                } else {
+                    sample = format == PCM8 ? (int32_t)(int8_t)data[position] * 256
+                                            : (int32_t)((const int16_t *)(const void *)data)[position];
+                }
+                step = h0 - h1;
+            }
+            if (special)
+                break;
+            {
+                const uint32_t past = counter > reload ? counter - reload : 0;
+                const uint32_t t = past >= period ? 0x4000u : (past * inv) >> 16;
+                out[k++] = (int16_t)(h1 + ((step * (int32_t)t) >> 14));
+            }
+        }
+        c->counter = counter;
+        c->position = position;
+        c->sample = sample;
+        c->history[0] = h0;
+        c->history[1] = h1;
+        c->history[2] = h2;
+        c->pcm = pcm;
+        c->index = (int32_t)index;
+        khr_sound_hw_advances += taken;
+        if (!special)
+            break;
+        /* output sample k: its counts are in, and at least one of the timer's samples is advance()'s */
+        while (c->counter >= 0x10000u && c->playing) {
+            c->counter = c->counter - 0x10000u + reload;
+            khr_sound_hw_advances++;
+            advance(hw, n);
+        }
+        if (c->playing) {
+            const uint32_t past = c->counter > reload ? c->counter - reload : 0;
+            const uint32_t t = past >= period ? 0x4000u : (past * inv) >> 16;
+            out[k++] = (int16_t)(c->history[1] + (((c->history[0] - c->history[1]) * (int32_t)t) >> 14));
+        }
+    }
+    for (; k < samples; ++k)
+        out[k] = (int16_t)c->sample;
+}
+#endif
+
 void khr_sound_hw_step_channel(KhrSoundHw *hw, int n, uint32_t counts)
 {
     khr_sound_hw_render_channel(hw, n, &counts, 1, 0, NULL);
