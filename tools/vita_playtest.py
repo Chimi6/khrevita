@@ -149,7 +149,9 @@ def run_one(name, linux, out, extra, poll=5.0, slowest=8.0):
     src = playtest.CHAIN[name]
     script = playtest.INPUT_DIR / (name + ".txt")
     end = last_frame(name)
-    env = {"KHR_FAST": "1", "KHR_WIDE": "0", "KHR_INTERP": "0", "KHR_MODS": "0", "KHR_SAVE": REMOTE + "/run.sav",
+    env = {"KHR_FAST": "1", "KHR_WIDE": "0", "KHR_INTERP": "0", "KHR_MODS": "0",
+           "KHR_SET_PLAYER_NAME": "",  # as headless runs have it: a new game puts the DS owner's name in the save
+           "KHR_SAVE": REMOTE + "/run.sav",
            "KHR_SETTINGS": REMOTE + "/settings.txt", "KHR_INPUT": "@%s/%s.txt" % (REMOTE, name),
            "KHR_EXIT_FRAME": str(end), "KHR_WATCHDOG": "40"}
     env.update(khrun.script_env(script))
