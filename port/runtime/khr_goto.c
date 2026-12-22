@@ -2,7 +2,10 @@
  *   KHR_GOTO=<frame>:<area>,<entry>[+...]        from that frame on, as soon as a field runs, its session is asked for
  *                                                another area as ScriptCmd_RequestAreaChange_02065920 asks
  *                                                (,<mode> as well: the progress block, 1 a replay, 2 a later visit)
- *   KHR_GOTO=<frame>:0,<room>[,<door>][+...]     the same for a room of the area it is in, as a door asks
+ *   KHR_GOTO=<frame>:0,<room>[,<door>[,<step>[,<event>]]][+...]  the same for a room of the area it is in, as a door asks, at
+ *                                                a step of the area's story (session bits 0x3300, 8 wide) and with an
+ *                                                event (0x361d, 8 wide): an area's room 40 or 98 shows that one and
+ *                                                goes on from it; a step or event of -1 is left as it is
  *   KHR_SETBITS=<frame>:<bit>[/<width>]=<value>[+...]  session bits (ReadSessionPackedBits_02064574's numbers) then
  * The area is the number of a mi/mi/<area> script file (100 Destiny Islands ... 800; <n>01 the later visits), the entry
  * one of the scripts in it. The game never makes some of these states: a bug seen in one needs a second look. */
@@ -14,7 +17,7 @@
 
 typedef struct {
     unsigned long frame;
-    int a, b, c;
+    int a, b, c, d, e;
 } Step;
 
 static int parse(const char *var, const char *format, Step *out, int max)
@@ -23,11 +26,19 @@ static int parse(const char *var, const char *format, Step *out, int max)
     int n = 0;
     while (p && *p) {
         int used = 0;
-        Step s = {0, 0, 1, 0};
+        Step s = {0, 0, 1, 0, -1, -1};
         if (*format == 'g') {
-            if (sscanf(p, "%lu:%d,%d,%d%n", &s.frame, &s.a, &s.b, &s.c, &used) != 4) {
-                used = 0;
-                sscanf(p, "%lu:%d,%d%n", &s.frame, &s.a, &s.b, &used);
+            sscanf(p, "%lu:%d,%d%n", &s.frame, &s.a, &s.b, &used);
+            if (used && p[used] == ',') {
+                int more = 0;
+                sscanf(p + used, ",%d%n", &s.c, &more);
+                used += more;
+                more = 0;
+                sscanf(p + used, ",%d%n", &s.d, &more);
+                used += more;
+                more = 0;
+                sscanf(p + used, ",%d%n", &s.e, &more);
+                used += more;
             }
         } else {
             if (sscanf(p, "%lu:%i/%d=%i%n", &s.frame, &s.a, &s.b, &s.c, &used) != 4) {
@@ -89,6 +100,10 @@ void khr_goto_vblank(void)
             ConfigureFieldTracks_0206317c(to[i].a, to[i].b, 1, to[i].c ? to[i].c : to[i].a % 100 == 1 ? 2 : -1);
         } else { /* what a door leaves (func_ov001_02063848): the door Sora comes out of and the next room */
             to[i].frame = now + 60; /* an opening event may come first: asked again until the room is there */
+            if (to[i].d >= 0) /* the area's story step, which most room scripts look at */
+                WriteSessionPackedBits_0206459c(0x3300, 8, (unsigned int)to[i].d);
+            if (to[i].e >= 0)
+                WriteSessionPackedBits_0206459c(0x361d, 8, (unsigned int)to[i].e);
             s[0x2744] = (unsigned char)(to[i].c ? to[i].c : 1);
             s[0x2745] = (unsigned char)to[i].b;
         }

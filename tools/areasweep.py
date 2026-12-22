@@ -3,7 +3,7 @@
 
     python3 tools/areasweep.py --save S [--areas 500 600:14,30 ...] [--frames N] [--jobs J] [--out DIR]
 
-Every (area, entry) script of the ROM's mi/mi folder (or the ones named) gets a run of its own: CONTINUE from a copy of
+Every room script of the ROM's mi/mi folder (or the ones named; --steps: at each step of the story) gets a run of its own: CONTINUE from a copy of
 the save, KHR_GOTO to the place, then a fixed mix of buttons (A to talk, choose and attack; the stick round and round;
 START now and then to leave a movie; X, Y and B), with the cheats on, for --frames frames. The run marks the functions
 it enters (KHR_COVERAGE) and dumps a picture every so often. A line per run says how it ended: ok, crash, stub, hang, or
@@ -52,24 +52,78 @@ def rom_files(rom, folder):
     return out
 
 
+def unpack(data):
+    """The game's LZ10 (the ".Z" files)."""
+    size = int.from_bytes(data[1:4], "little")
+    out, i = bytearray(), 4
+    while len(out) < size:
+        flags = data[i]
+        i += 1
+        for bit in range(8):
+            if len(out) >= size:
+                break
+            if flags & 0x80 >> bit:
+                n, back = (data[i] >> 4) + 3, ((data[i] & 15) << 8 | data[i + 1]) + 1
+                i += 2
+                for _ in range(n):
+                    out.append(out[-back])
+            else:
+                out.append(data[i])
+                i += 1
+    return bytes(out)
+
+
+def named(text, bits):
+    """The numbers a script sets eight session bits to (a command's operands: type 4, 8 << 16 | bits; type 1, number) or
+    compares them with (an expression: the same with the opcode of the second push, a 16-bit 0, between)."""
+    import struct
+    var = struct.pack("<II", 4, 8 << 16 | bits)
+    out, at = set(), text.find(var)
+    while at >= 0:
+        for skip in (8, 10):
+            kind, n = struct.unpack_from("<II", text.ljust(at + 20, b"\0"), at + skip)
+            if kind == 1 and n < 256:
+                out.add(n)
+        at = text.find(var, at + 2)
+    return out
+
+
 def entries(data):
-    """The script numbers in a mi/mi file (a P2 container with names)."""
+    """{room: (story steps, events its script names)} of a mi/mi file (a P2 container with names)."""
     import struct
     n = struct.unpack_from("<H", data, 2)[0] & 0x1ff
-    names = 16 + (n + 1) // 2 * 4 + n * 4
-    out = [data[names + i * 8:names + i * 8 + 8].rstrip(b"\0").decode("latin1") for i in range(n)]
-    return sorted(int(s[:-2]) for s in out if re.fullmatch(r"\d+\.Z", s))
+    base, = struct.unpack_from("<I", data, 12)
+    sizes = 16 + (n + 1) // 2 * 4
+    out = {}
+    for i in range(n):
+        name = data[sizes + n * 4 + i * 8:][:8].rstrip(b"\0").decode("latin1")
+        if not re.fullmatch(r"\d+\.Z", name):
+            continue
+        at = base + struct.unpack_from("<H", data, 16 + i * 2)[0] * 0x200
+        text = unpack(data[at:at + (struct.unpack_from("<I", data, sizes + i * 4)[0] & 0x7fffffff)])
+        out[int(name[:-2])] = named(text, 0x3300), named(text, 0x361d)
+    return dict(sorted(out.items()))
 
 
-def places(rom, wanted):
+def places(rom, wanted, steps):
+    """[(area, room, step, event)], -1 for a step or event left alone"""
     files = rom_files(rom, "mi/mi/")
     table = {int(k): entries(v) for k, v in files.items() if k.isdigit()}
-    if not wanted:
-        return [(a, e) for a in sorted(table) if a < 899 for e in table[a]]
     out = []
-    for w in wanted:
+    for w in wanted or [str(a) for a in sorted(table) if a < 899]:
         area, _, which = w.partition(":")
-        out += [(int(area), e) for e in ([int(x) for x in which.split(",")] if which else table[int(area)])]
+        area = int(area)
+        for e in which.split(",") if which else [str(x) for x in table[area]]:
+            m = re.fullmatch(r"(\d+)(?:@(\d+))?(?:e(\d+))?", e)
+            room = int(m.group(1))
+            if m.group(2) or m.group(3) or not steps:
+                out.append((area, room, int(m.group(2) or -1), int(m.group(3) or -1)))
+                continue
+            names, events = table[area][room]
+            if len(events) > 2:  # the area's hub: it looks at the event
+                out += [(area, room, -1, n) for n in sorted(events)]
+            else:
+                out += [(area, room, n, -1) for n in sorted({v for s in names for v in (s - 1, s) if v >= 0})]
     return out
 
 
@@ -85,9 +139,13 @@ def buttons(first, last, style):
                   "%d-%d/370*4 Y" % (first + 700, last), "%d-%d/1100*4 R" % (first + 730, last)]
 
 
+def name_of(place):
+    return "%d_%d" % place[:2] + ("" if place[2] < 0 else "_%d" % place[2]) + ("" if place[3] < 0 else "_e%d" % place[3])
+
+
 def one(a, place):
-    area, entry = place
-    d = a.out / ("%d_%d" % place)
+    area, room, step, event = place
+    d = a.out / name_of(place)
     shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)
     shutil.copyfile(a.save, d / "run.sav")
@@ -96,7 +154,7 @@ def one(a, place):
     shots = [GOTO_FRAME + a.frames * (i + 1) // a.shots for i in range(a.shots)]
     env = {"KHR_HEADLESS": "1", "KHR_SAVE": d / "run.sav", "KHR_INPUT": "@%s" % (d / "script.txt"), "KHR_DUMP_DIR": d,
            "KHR_DUMP_FRAME": ",".join(map(str, shots)), "KHR_CHEAT": "god,strong", "KHR_WATCHDOG": a.timeout,
-           "KHR_GOTO": "%d:%d,0+%d:0,%d" % (GOTO_FRAME, area, GOTO_FRAME + 200, entry), "KHR_COVERAGE": d / "cov.bin", "KHR_TRACE_OVERLAYS": 1,
+           "KHR_GOTO": "%d:%d,0+%d:0,%d,1,%d,%d" % (GOTO_FRAME, area, GOTO_FRAME + 200, room, step, event), "KHR_COVERAGE": d / "cov.bin", "KHR_TRACE_OVERLAYS": 1,
            "KHR_TRACE_PLAYER": 60}
     env.update(kv.split("=", 1) for kv in a.env)
     with open(d / "log.txt", "w") as log:
@@ -127,7 +185,9 @@ def one(a, place):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--save", required=True, type=Path)
-    ap.add_argument("--areas", nargs="+", metavar="AREA[:ENTRY,...]")
+    ap.add_argument("--areas", nargs="+", metavar="AREA[:ROOM[@STEP][eEVENT],...]")
+    ap.add_argument("--steps", action="store_true", help="each room once for every story step its script names, and the "
+                    "step before")
     ap.add_argument("--frames", type=int, default=9000)
     ap.add_argument("--shots", type=int, default=8)
     ap.add_argument("--style", choices=["mix", "talk"], default="mix")
@@ -140,13 +200,13 @@ def main():
     if not os.environ.get("CONTAINER_ID"):
         os.execv(REPO / "tools" / "container.sh", [str(REPO / "tools" / "container.sh"), "run", "python3", *sys.argv])
     a.out, a.save = a.out.resolve(), a.save.resolve()
-    todo = places(khrun.rom_path().read_bytes(), a.areas)
+    todo = places(khrun.rom_path().read_bytes(), a.areas, a.steps)
     a.out.mkdir(parents=True, exist_ok=True)
     bad = 0
     with ThreadPoolExecutor(a.jobs) as ex:
         for place, state, where, pos in ex.map(lambda p: one(a, p), todo):
             bad += state != "ok"
-            print("%d,%d\t%s\t%s\t%s" % (*place, state, "at " + " ".join(pos) if pos else "no field", where), flush=True)
+            print("%s\t%s\t%s\t%s" % (name_of(place), state, "at " + " ".join(pos) if pos else "no field", where), flush=True)
     print("%d places, %d not ok" % (len(todo), bad))
     return 0
 
