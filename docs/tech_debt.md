@@ -2,6 +2,21 @@
 
 Shortcuts taken and things left open, newest first.
 
+- The Keyhole's stages, the Guard Armor and Wonderland (branch keyhole, decomp us-abi2 6ef5a07b5, `docs/port/boot_log.md` stop 98):
+  - Decomp fix to send to the fork and upstream (wrong overlay in a name): `src/ov001/overlay_handling/OpenFieldSubScreenLayer_02071d6c.c`
+    names the ov045 layer descriptor `data_020c0800`; the relocation is ambiguous (overlays 34 and 45) and a native link takes ov034's
+    word (a NULL constructor after the Guard Armor). Its siblings (`OpenResultScreen_02071aac`, `ReopenFieldScoreScreen_02071be4`,
+    `OpenOverlayWidgets_02071cd4`) name `data_ov045_020c0800`. Port patch in `port/patches/ov001/`. Worth a scan: other data names
+    with no overlay for a relocation the DS marks `overlays(...)` (the ones checked here, in ov046 and ov081, are their own overlay's).
+  - Port debt: input scripts hold at most 512 steps (`SCRIPT_MAX` in `port/render/khr_display.c`, left alone while the Vita work owns
+    that file); `traverse9.txt` uses ~240 by searching periodic patterns per leg. Raising it (or an include) would let searches keep
+    finer patterns.
+  - Port debt: `traverse9.txt` ends with no save (none offered from the Keyhole to Wonderland's Clearing), so the next script needs
+    it extended to Wonderland's first save point; its fights (the Guard Armor at 7 HP at the lowest) hold only while the game plays
+    as it did when they were found.
+  - Debug hooks (not fixes): `port/patches/ov021/ApplyHitToTarget_020ac33c.patch`, `port/patches/ov052/ApplyIncomingHit_020ce2e8.patch`
+    (`KHR_TRACE_HITS`).
+
 - The pair blox floor, Louie and the Keyhole (branch traverse9, decomp us-abi 8e842b87d, `docs/port/boot_log.md` stop 97):
   - Done in the fork (`us-abi2`, 6ef5a07b5): the two chain walks that called `func_ov001_0208635c(pool, index)` with the pool
     alone (`func_ov017_020a51c8`, which froze the game entering the Keyhole, and `func_ov020_020a2878`) and

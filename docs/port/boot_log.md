@@ -3,6 +3,45 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-22: the Keyhole's stages 2 and 3, the Guard Armor and Wonderland (branch keyhole, decomp us-abi2 6ef5a07b5)
+
+Run: the chain to `traverse8.txt`, then with a copy of its save `KHR_INPUT=@tools/input/traverse9.txt` (now ends in Wonderland's
+Clearing at ~70,000, "Retrieve the Inkling!"; no save yet).
+
+**Stage 2's large Heartless is not a port bug.** New traces (`KHR_TRACE_HITS`, `KHR_TRACE_HP`, `KHR_TRACE_SCROLL`;
+`docs/port/input_scripts.md`) show Sora's strikes reaching it (a Large Body, 95 HP, about 6 a hit): most are blocked by its
+guarded front (`ApplyHitToEnemyGroup_020958f4`: `guardFront` with the hit in front of its facing), and its charges knock Sora
+down against the screen's right edge (x 25), where the earlier tries stood attacking. Patterns that roll and jump round it win
+(48 of 48 random ones). Its fall (trigger `dead_en1`) re-arms a dormant camera trigger (script command 02:2d,
+`ClearSceneEntry_020bb424`) that sets the camera to follow only upwards: the stage goes on as a climb on rising blox to the y 24
+level, where trigger `scr1` (shape 1, a cylinder of radius 5 at (20, 24)) restarts the scroll. Then the rooftops (pits cost
+12 HP, falling blox crush), the goal's Soldier waves (end ~36,550), stage 3 (short) and the Terminus: a stair of prize blox
+with Thunder Rain, Wind Spin and Blizzard Dart (the last taken is kept; the script takes Wind Spin, as the KH Wiki walkthrough
+advises for the Guard Armor, and walks back under the stair), then the Guard Armor (253 HP; ~39,620-55,200).
+Sources: https://khwiki.com/Walkthrough:Kingdom_Hearts_Re:coded/Traverse_Town, https://www.khwiki.com/Side-scrolling.
+
+**Stop 98: crash after the Guard Armor.** "World complete!" plays, then the event script's panel command
+(`ScriptCmd_OpenFieldPanelScreen_0208e7d0`, kind 4) called `OpenFieldSubScreenLayer_02071d6c`, which loads overlay 45 and
+constructs a layer from the descriptor at 0x020c0800: a call through NULL. The C names it `data_020c0800` (no overlay); the
+relocation is ambiguous (overlays 34 and 45) and the link took ov034's word. Its three siblings name `data_ov045_020c0800`.
+Patched (`port/patches/ov001/OpenFieldSubScreenLayer_02071d6c.patch`), listed for upstream. After it: the Wishing Star, the
+Keyhole sealed, the journal and Disney Castle scenes, Wonderland's Clearing ("Rescue the girl!": Shadows and Soldiers beaten
+attacking in place, Alice, the Cheshire Cat, "Retrieve the Inkling!", ~69,500).
+
+**The script.** Input scripts hold at most 512 steps (`SCRIPT_MAX`, `port/render/khr_display.c`), and no save is offered
+between the Keyhole and Wonderland, so `traverse9.txt` is one long script (~240 steps): the rooftops and the boss are legs of
+600 and 1,500 frames, each a few periodic lines from a parametric search (RIGHT/A/B/X/Y periods and phases) chained leg by leg
+on the best end state; the large Heartless and the climb are random-search segments. The harnesses (scored from the new traces)
+are not checked in. Sora is at 7 HP at the lowest in the Guard Armor fight: any change in how the game plays will need the
+fights searched again.
+
+The decomp is now the fork's `us-abi2`, which fixes the two chain walks of stop 97 in the C (and `func_ov001_020691d4`'s
+`ReleaseTaskNode_02069030(node)`); the port patches for them are gone. The saves of `awakening.txt` to `traverse8.txt` and their
+last frames are byte-identical before and after the bump, in both layouts. Two layouts (`build/linux`, `build/linux-a`) give
+the same pictures at all 302 play-test shots (32 in `traverse9.txt`, 19 before; the only shot changed from the last run is
+23,600, where the script now stops running right at 23,300), and the shift-trapping build runs `traverse9.txt` clean (the same
+last frame). Gallery: nothing broken seen in the new shots.
+
 ## 2026-12-21: the pair blox, Louie and the Keyhole (branch traverse9, decomp us-abi 8e842b87d)
 
 Run: the chain to `traverse7.txt`, then with a copy of its save `KHR_INPUT=@tools/input/traverse8.txt` (saves in the Second
