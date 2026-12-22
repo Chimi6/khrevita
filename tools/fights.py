@@ -28,7 +28,10 @@ CLOUD = "0x3713/16=80"
 # name: (what, area, room, step, event, end triggers, frames, {bits}, [warps (after frame, x, y, z)])
 FIGHTS = {
     "darkside": ("Darkside, three rounds", 100, 6, 14, -1, ["e0b", "e1b", "e2b"], 24000, [], []),
-    "guardarmor": ("Guard Armor", 200, 34, 38, -1, ["end_boss"], 14000, [], []),
+    "guardarmor": ("Guard Armor", 200, 34, 38, -1, ["end_boss"], 26000, [], []),
+    "trickmaster1": ("The Trickmaster, first stage", 300, 30, 10, -1, ["end_boss"], 16000, [], []),
+    "trickmaster2": ("The Trickmaster, second stage", 300, 31, 14, -1, ["end_boss"], 16000, [], []),
+    "trickmaster3": ("The Trickmaster, last stage", 300, 32, 18, -1, ["end_boss"], 16000, [], []),
     "cloud": ("Cloud, Layer 03", 400, 3, 7, -1, ["clo_end"], 16000, [HERCULES], [(4500, -4.5, 0.3, -27)]),
     "cloud2": ("Cloud, Layer 04", 400, 4, 10, -1, ["clo_end"], 16000, [HERCULES],
                [(4500, -11, 0.3, -18.5), (5500, -15.5, 0.3, -12), (6500, -20.5, 0.3, -14), (7500, -20, 0.3, 20)]),
@@ -51,23 +54,23 @@ FIGHTS = {
     "riku2": ("Riku, second", 600, 16, 19, -1, ["ed_riku2"], 14000, [], []),
     "riku3": ("Riku, third", 600, 16, 20, -1, ["ed_riku3"], 14000, [], []),
     "rikudata": ("Inside Riku's data", 700, 22, 9, -1, ["btl_end"], 14000, [], []),
-    "dragon": ("The Dragon", 700, 24, 11, -1, ["btl_end"], 16000, [], [(5500, 13, 0.3, 0)]),
+    "dragon": ("The Dragon", 700, 24, 11, -1, ["btl_end"], 30000, [], [(5500, 13, 0.3, 0)]),
     "dsi": ("Sora's Heartless, first", 700, 26, 14, -1, ["dead_dsi"], 14000, [], []),
     "so1": ("Sora's Heartless, second", 700, 26, 17, -1, ["dead_so1"], 14000, [], []),
     "so2": ("Sora's Heartless, third", 700, 26, 18, -1, ["dead_so2"], 14000, [], []),
     "so3": ("Sora's Heartless, fourth", 700, 26, 19, -1, ["dead_so3"], 14000, [], []),
-    "sha": ("Sora's Heartless, last", 700, 26, 21, -1, ["dead_sha"], 14000, [], []),
-    "lift": ("Agrabah, the Gauntlet's lift", 500, 9, 17, -1, ["ele_end1"], 20000, ["0x38a0/3=1"], []),
+    "sha": ("Sora's Heartless, last", 700, 26, 21, -1, ["dead_sha"], 40000, [], []),
+    "lift": ("Agrabah, the Gauntlet's lift, three waves", 500, 9, 17, -1, ["ele_btl1", "ele_btl2", "ele_btl3", "ele_end1"],
+             20000, [], [(6000, -8.5, 12, -59.5)]),
     "co_islands1": ("Castle Oblivion, Destiny Islands", 800, 1, 2, -1, ["dead_en1"], 12000, ["0x3894/3=1", "0x3888/4=2"], []),
     "co_islands2": ("the same, second wave", 800, 1, 2, -1, ["dead_en2"], 12000, ["0x3894/3=1", "0x3888/4=5"], []),
-    "co_tidus": ("the same, Tidus's", 800, 1, 2, -1, ["dead_tid"], 12000, ["0x3894/3=1", "0x388c/4=1"], []),
+    "co_tidus": ("the same, Tidus", 800, 1, 2, -1, ["dead_tid"], 12000, ["0x3894/3=1", "0x388c/4=1"], []),
     "co_town1": ("Castle Oblivion, Traverse Town", 800, 2, 4, -1, ["btl_end1"], 12000, ["0x3897/4=1", "0x38b5/3=1"], []),
     "co_town2": ("the same, last", 800, 2, 4, -1, ["btl_end2"], 12000, ["0x3897/4=6"], []),
-    "co_wonder": ("Castle Oblivion, Wonderland", 800, 3, 6, -1, ["btl_end"], 12000, ["0x389b/3=1", "0x38c3/3=2"], []),
-    "co_hades1": ("Castle Oblivion, Coliseum, first", 800, 4, 8, 42, ["btl_end1"], 20000, ["0x389e/4=1"], []),
-    "co_hades2": ("the same, second", 800, 4, 8, 44, ["btl_end2"], 20000, ["0x389e/4=3"], []),
-    "co_hades3": ("the same, third", 800, 4, 8, 46, ["btl_end3"], 20000, ["0x389e/4=5"], []),
-    "co_pete": ("Castle Oblivion, Hollow Bastion", 800, 6, 12, -1, ["btl_end1"], 14000, ["0x38a5/3=1"], []),
+    "co_hades1": ("Castle Oblivion, Coliseum, first round (30 s; ends on time)", 800, 40, 8, 42, ["t_over1"], 12000, ["0x389e/4=1"], []),
+    "co_hades2": ("the same, second round, in 30 s", 800, 40, 8, 44, ["btl_end1", "btl_end2"], 20000, ["0x389e/4=3"], []),
+    "co_hades3": ("the same, third round, five waves", 800, 40, 8, 46, ["btl_end3"], 20000, ["0x389e/4=7"], []),
+    "co_pete": ("Castle Oblivion, Hollow Bastion", 800, 6, 12, -1, ["btl_end2"], 20000, [], [(9000, 0, 0.3, 10), (9500, 0, 0.3, 2)]),
     "roxas": ("Roxas", 800, 9, 14, -1, ["end_rox"], 16000, [], []),
 }
 
@@ -75,7 +78,7 @@ FIGHTS = {
 def buttons(first, last, movie):
     turn = ["UP", "LEFT", "DOWN", "RIGHT"]
     return (["%d-%d/40*4 A" % (first, last), "%d-%d/170*4 X" % (first + 1500, last), "%d-%d/110*12 B" % (first + 1555, last)]
-            + ["%d-%d/400*4 START" % (first + k, first + movie) for k in (100, 220)]
+            + ["%d-%d/400*4 START" % (first + k, first + movie) for k in (100, 220) if movie]
             + ["%d-%d/960*90 %s" % (first + 1700 + 240 * i, last, k) for i, k in enumerate(turn)])
 
 
@@ -87,13 +90,14 @@ def run(a, name):
     shutil.copyfile(a.save, d / "run.sav")
     last = 2200 + frames + (8000 if area in (100, 600, 800) else 0)    # their opening movies
     (d / "script.txt").write_text("\n".join(["1700-1705 A", "2000-2003 A", "2100-2103 LEFT", "2140-2143 A"]
-                                            + buttons(2500, last, 5600 if area in (100, 600, 800) else 900)) + "\n")
+                                            + buttons(2500, last, 5600 if area in (100, 600) else 2300 if area == 800 else 0 if area == 300 else 900)) + "\n")
     shots = blankcheck.frames_to_dump(2600, last)
     env = {"KHR_HEADLESS": 1, "KHR_INPUT": "@%s" % (d / "script.txt"), "KHR_DUMP_DIR": d, "KHR_CHEAT": "god,strong",
            "KHR_WATCHDOG": a.timeout, "KHR_TRACE_PLAYER": 10, "KHR_TRACE_SCRIPT": 1, "KHR_TRACE_TRIGGERS": 1, "KHR_TRACE_HITS": 1,
            "KHR_GOTO": "2200:%d,0+2400:0,%d,1,%d,%d" % (area, room, step, event),
-           "KHR_TELEPORT": "+".join(["%d:%g,%g,%g" % w for w in warps] + ["%d-%d/150:enemy" % (
-               (warps[-1][0] if warps else 7400 if area in (100, 600, 800) else 3200) + 700, last)])}
+           "KHR_TELEPORT": "+".join(["%d:%g,%g,%g" % w for w in warps] + ["%d-%d/%d:fight" % (
+               (warps[-1][0] if warps else 7400 if area in (100, 600) else 4500 if area == 800 else 3200) + 700, last,
+               60 if name.startswith("co_hades") else 150)])}
     if area == 600:     # no Keyblade there
         env["KHR_HIT"] = "9000-%d/%d" % (last, 60 if name == "crest" else 150)
     if bits:
