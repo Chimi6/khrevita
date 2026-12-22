@@ -1,0 +1,19 @@
+# debug-hook: KHR_CHEAT=clock (port/runtime/khr_cheat.c) fills the clock gauge with every point gained; without the variable nothing changes.
+--- a/src/ov001/field_manager/AddGaugePoints_02073074.c
++++ b/src/ov001/field_manager/AddGaugePoints_02073074.c
+@@ -46,6 +46,7 @@
+ 
+ #define LEVEL_FILE(archive, index) ((((archive) + 0x8000) & 0xfffffc) << 7 | 0x80000000 | ((index) & 0x1ff))
+ 
++extern int khr_cheat_clock(int points);
+ void AddGaugePoints_02073074(int delta, BOOL loadNow)
+ {
+     GaugeContext *context = data_ov001_020a04a4.context;
+@@ -59,6 +60,7 @@
+     int i;
+     void *file;
+     u32 menuState;
++    delta = khr_cheat_clock(delta); /* KHR_CHEAT */
+ 
+     if (func_ov001_02064784() == 0 && func_ov001_020645c8(0x3708) != 0) {
+         return;
