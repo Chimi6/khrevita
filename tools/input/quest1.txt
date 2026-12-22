@@ -133,3 +133,4 @@
 # shot 12344 The teacup redeemed
 # shot 16786 The quest's reward: a Debug Device
 # shot 17798 Quest List: the teacup delivered
+# shot 18450 Save complete

@@ -83,3 +83,4 @@
 # shot 7300 Cid's lost wrench: a quest
 # shot 9266 Quest List
 # shot 10654 Shop: a chip sold
+# shot 11746 Save complete

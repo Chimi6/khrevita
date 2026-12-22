@@ -1,6 +1,6 @@
 # From the save of quest1.txt, without cheats: Sora falls to a system sector's Large Body (Critical, LV 7): the main menu from the game over
 # screen, Continue (the floor again), another fall, Load a Game, a save. A warp to the enemy every 200 frames.
-# env KHR_CHEAT= KHR_TRACE_PLAYER=10
+# env KHR_TRACE_PLAYER=10
 # env KHR_TELEPORT=2381:-4.4,0.3,-5.7
 # env KHR_TELEPORT=2561:14.5,0.2,-16.4
 # env KHR_TELEPORT=2693:15.7,0.2,-17.6

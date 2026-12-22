@@ -23,6 +23,9 @@ as `REG_DISPCNT_ADDR + 0x50`, a form the redirect did not know; it is the only p
 (`RefreshChoiceMenu_020c4d6c`). Cid's wrench is a reward of system sector 8, whose backdoor shows only with two Scan chips (session bits 0x1a0f, 3 wide,
 from `BuildAbilityTable_02050ea4`); Selphie's life preserver is the same (sector 2). Alice's teacup (sector 12) needs none.
 
+**Open:** under AddressSanitizer a floor challenge's start uploads a lower-screen BG3 picture (`func_02013ee4`, queued for the VBlank) that reads over a
+heap block's header: the buffer is freed first or the size is too long. It stays inside the arena, the picture is right; not looked into further.
+
 **Not reached:** Olympus's optional lower layers, a floor challenge won, Cheat Tuners other than these two, other worlds' Score Attacks, fusing at
 every level, selling at other shops. **Played fairly:** New Game to the Doorknob's save in Wonderland (`awakening.txt`, `islands.txt`, `traverse.txt` to
 `traverse10.txt` have no `# env` line: no cheats and no warps); everything after it has them.
