@@ -1,13 +1,14 @@
 /* The battery test (docs/port/vita.md "Battery"; tools/battery_test.py starts it and shows the result): with
  * KHR_BATTERY_TEST=<minutes>, once the Vita is off its charger, the scripted scene (KHR_INPUT, a loop) runs under each step
- * of KHR_BATTERY_STEPS in turn for that long, and one table says what each took from the battery. A step is its parts
+ * of KHR_BATTERY_STEPS in turn, and one table says what each took from the battery. A step ends when its figure is good to
+ * 5 % (LEAST_MINUTES at least), or after that many minutes. A step is its parts
  * joined by '/', steps by ',':
  *   performance, auto, balanced or saver     a power mode; or
  *   <CPU>/<GPU> (333/111)                    fixed clocks in MHz; or
  *   menu                                     the settings menu, still: what the screen and the system take by themselves
  *   30 or 60                                 pictures a second (a mode's own when left out; 60 with fixed clocks)
  *   1x, 2x or max                            the 3D's sharpness (the setting's when left out; 1x with fixed clocks)
- *   <minutes>m                               for this step alone
+ *   <minutes>m                               this step takes just that long
  * The default is the four modes. The table goes to KHR_BATTERY_FILE after each step, so a test cut short keeps what it
  * had; the readings, one every ten seconds, go beside it (.csv).
  *
@@ -26,7 +27,8 @@
 #define SETTLE_SECONDS 60 /* of each step's time, before its measurement starts */
 #define MOST_STEPS 24
 #define MOST_SAMPLES 4096
-#define AIM 0.05 /* a figure this good is called useful */
+#define AIM 0.05 /* a figure this good ends its step */
+#define LEAST_MINUTES 5.0
 
 typedef struct Step {
     char name[32];
@@ -193,6 +195,15 @@ static void begin_step(const Step *s)
         khr_menu_request = 1; /* (khr_battery_menu goes on from there) */
 }
 
+/* whether the step being measured has had its time */
+static int step_over(double for_seconds)
+{
+    if (steps[at].minutes)
+        return for_seconds >= steps[at].minutes * 60.0;
+    return for_seconds >= minutes * 60.0 ||
+           (for_seconds >= LEAST_MINUTES * 60 && gauge.moves >= 2 && gauge.move <= AIM * (gauge.first - gauge.now));
+}
+
 /* once a second; `pictures`: drawn so far. 1: a step ended here */
 static int tick(unsigned int pictures)
 {
@@ -234,7 +245,7 @@ static int tick(unsigned int pictures)
         gauge.now_at = t;
     }
     gauge.last = now.remaining_mah;
-    if (at < 0 || (measuring && t - since >= (steps[at].minutes ? steps[at].minutes : minutes) * 60.0)) {
+    if (at < 0 || (measuring && step_over(t - since))) {
         if (at >= 0) {
             Row *r = &rows[at];
             r->minutes = (t - since) / 60.0;

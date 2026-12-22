@@ -358,7 +358,7 @@ static int make_program(Program *p, const char *what, const char *vs, const char
 static const char *const attribs[] = {"a_pos", "a_col", "a_st", NULL};
 static const char *const qattribs[] = {"a_pos", "a_l0", "a_l1", "a_r0", "a_r1", "a_alpha", NULL};
 
-/* the sharper 3D's programs, made when it is first drawn */
+/* the sharper 3D's programs, made at the start with the others (on the Vita ~3 s each, the first time) */
 static void lean_setup(void)
 {
     static const char *const names[8] = {"3D lean", "3D lean fog", "3D lean solid", "3D lean solid fog", "3D lean quads",
@@ -478,6 +478,7 @@ static int setup(int scale)
     fog_tex = small_texture();
     white_tex = small_texture();
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, white);
+    lean_setup();
     if (!framebuffer(scale))
         return 0;
     state = 1;
@@ -2076,8 +2077,6 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
     if (!size_is(scale) && !framebuffer(scale))
         return 0;
     row_scale = (float)fb_h / (float)H;
-    if (want_w && lean_state == 0)
-        lean_setup();
     if (!prepared) {
         frame++;
         if (hash_always < 0) {

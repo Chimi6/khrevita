@@ -1117,6 +1117,7 @@ static int setup(void)
     }
     if (!obj_prog || !make_programs())
         return 0;
+    split_setup(); /* (without it a sharper 3D is composed as the DS's own is) */
     glUseProgram(obj_prog);
     glUniform1i(glGetUniformLocation(obj_prog, "u_mem"), 0);
     if (!make_ring())
@@ -1722,8 +1723,6 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     for (b = 0; b < 4; b++)
         kinds |= bg_kind(io, engine, b, tex3d != 0) << (4 * b);
     apart = want_split && engine == 0 && (kinds & 15) == K_3D && display == 1 && !(dispcnt & 0x80);
-    if (apart && split_state == 0)
-        split_setup();
     apart = apart && split_state == 1;
     if (apart) {
         const int hofs = rd16(io + 0x10) & 0x1ff;

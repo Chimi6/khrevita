@@ -125,6 +125,11 @@ int main(int argc, char **argv)
     charger = 0;
     CHECK(run(5000) == 1 && at == 4 && in_mode == KHR_POWER_SAVER && in_cpu == 0);
     CHECK(near(rows[0].ma, 520, 0.02) && near(rows[1].ma, 420, 0.02) && near(rows[3].ma, 330, 0.02));
+    CHECK(near(rows[0].minutes, 5, 0.01) && rows[3].minutes < 5.1); /* a fine gauge: the least time does */
+    coarse = 3;
+    again("performance,saver", "20");
+    CHECK(run(5000) == 1 && rows[0].minutes > 6.9 && rows[0].minutes < 8 && rows[1].minutes > 10.9 && rows[1].minutes < 12);
+    CHECK(near(rows[0].ma, 520, 0.02) && near(rows[1].ma, 330, 0.02) && rows[1].off <= 0.05);
 
     /* a list with clocks, the menu and minutes of its own, a coarse gauge */
     coarse = 10;
@@ -142,6 +147,7 @@ int main(int argc, char **argv)
         fclose(f);
     CHECK(strstr(text, "Done.") && strstr(text, "333/55/30/20m") && strstr(text, "moves by up to 10 mAh"));
 
+    CHECK(near(rows[0].minutes, 15, 0.01));
     /* a gauge too coarse for the time: no figure rather than a wrong one */
     coarse = 100;
     again("auto,saver", "5");

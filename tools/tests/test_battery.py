@@ -9,15 +9,15 @@ import battery_test  # noqa: E402
 
 
 def test_default_is_the_four_modes():
-    env, total = battery_test.test_env(battery_test.STEPS, 20)
-    assert total == 84
+    env, least, most = battery_test.test_env(battery_test.STEPS, 20)
+    assert (least, most) == (24, 84)
     assert "KHR_BATTERY_STEPS=performance,auto,balanced,saver\n" in env
     assert "test.sav" in env and "recoded.sav" not in env
 
 
 def test_steps_and_their_minutes():
-    env, total = battery_test.test_env("auto,333/111/60,444/222/60/2x,333/55/30/12m,menu/6m", 8)
-    assert total == 9 * 3 + 13 + 7
+    env, least, most = battery_test.test_env("auto,333/111/60,444/222/60/2x,333/55/30/12m,menu/6m", 8)
+    assert (least, most) == (6 * 3 + 13 + 7, 9 * 3 + 13 + 7)
     assert "KHR_BATTERY_TEST=8\n" in env
 
 
