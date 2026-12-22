@@ -1,11 +1,14 @@
-# Traverse Town's Keyhole, from the save that traverse8.txt writes (slot 1, the Second District's save point on the north
-# terrace (-4.7, 3.0, 30.3), "Take Louie back to Cid's place!"): gate02 to the First District (trigger boss, ~2,600): the
-# stranger, Louie, the four Mystery Pieces and the Keyhole ("You remember that Keyhole from the island?"), Sora enters it
-# (~5,300; this froze the game before boot log stop 97); the side-scrolling stages ("Trace the energy spike to its
+# Traverse Town's Keyhole and on to Wonderland, from the save that traverse8.txt writes (slot 1, the Second District's save
+# point on the north terrace (-4.7, 3.0, 30.3), "Take Louie back to Cid's place!"): gate02 to the First District (trigger boss,
+# ~2,600): the stranger, Louie, the four Mystery Pieces and the Keyhole ("You remember that Keyhole from the island?"), Sora
+# enters it (~5,300; this froze the game before boot log stop 97); the side-scrolling stages ("Trace the energy spike to its
 # source!", "Hostile interference in this zone prevents you from using the full extent of your powers."): stage 1 (the
 # Keyhole's 1st District, run right while attacking and jumping, ability pickups on X; three Shadow waves at the goal,
-# trigger end at ~20,980), the stage 2 intro (the 2nd District, "The blocks are getting denser...") and its start (~23,000).
-# Not finished: stage 2's large Heartless blocks the way at x 25 (no pattern found yet), stage 3 (the Guard Armor), no save.
+# trigger end at ~20,980), stage 2 (the 2nd District: the large Heartless, the climb, the rooftops and the goal's waves,
+# ~21,740-36,550), stage 3 (the 3rd District), the Terminus (Wind Spin) and the Guard Armor (~39,620-55,200), "World
+# complete!", Wonderland's Clearing to "Retrieve the Inkling!" (~69,500). No save yet (none is offered in the Keyhole; the
+# Clearing has none in reach). The fights are patterns from random and parametric searches (boot log, branch keyhole): they
+# hold only while the game plays exactly as it did when they were found. At most 512 steps a script (this one ~240).
 # Run with KHR_SAVE naming a copy of the save. Positions are KHR_TRACE_PLAYER's (x, y, z); in the stages x is the distance
 # run. Format: docs/port/input_scripts.md.
 1700-1705       A           # title screen: CONTINUE
@@ -25,26 +28,276 @@
 6857-21000/90*4 X
 7134-7170       LEFT
 21100-22900/40*4 A          # stage 2 (~21,740): "The blocks are getting denser..." and the rest of its intro
-22950-23600     RIGHT       # run right to the large Heartless at x 25 (~23,600)
-22950-23600/10*4 A
+22950-23299     RIGHT       # run right towards the large Heartless (x 25)
+22950-23299/10*4 A
+# Stage 2's large Heartless (a Large Body, 95 HP; KHR_TRACE_HITS): its guarded front blocks most hits, so the pattern (from a
+#   random search; every one of 48 tries won) rolls and jumps round it; it falls at ~24,850 (trigger dead_en1)
+23300-23304 B
+23308-23352/10*4 A
+23353-23411 RIGHT
+23353-23373 B
+23412-23426 LEFT
+23412-23426 B
+23427-23435 LEFT
+23428-23432 Y
+23460-23468 LEFT
+23461-23465 Y
+23544-23584 LEFT
+23544-23564 B
+23585-23593 LEFT
+23586-23590 Y
+23695-23699 X
+23781-23821 LEFT
+23781-23821/10*4 A
+23822-23833 RIGHT
+23822-23833 B
+23834-23874 RIGHT
+23834-23838 B
+23842-23874/10*4 A
+23875-23883 RIGHT
+23876-23880 Y
+23894-23973 LEFT
+23894-23914 B
+23974-23992 LEFT
+23974-23992/10*4 A
+23993-24003 RIGHT
+23993-24003/10*4 A
+24004-24058 LEFT
+24004-24024 B
+24059-24128 Y
+24129-24150/10*4 A
+24202-24276 LEFT
+24202-24276/10*4 A
+24277-24281 B
+24285-24308/10*4 A
+24309-24337/10*4 A
+24338-24387/10*4 A
+24388-24410 LEFT
+24388-24408 B
+24411-24485 LEFT
+24411-24415 B
+24419-24485/10*4 A
+24486-24490 X
+24533-24568/10*4 A
+24569-24647/10*4 A
+24648-24661 LEFT
+24648-24652 B
+24656-24661/10*4 A
+24662-24711 RIGHT
+24662-24666 B
+24670-24711/10*4 A
+24712-24716 X
+24792-24827 LEFT
+24792-24796 B
+24800-24827/10*4 A
+24828-24875/10*4 A
+24876-24884 RIGHT
+24877-24881 Y
+# The climb: the scroll stops after the fight and the camera follows only up (mode 2); rising blox carry Sora to the y 24
+#   level, where trigger scr1 (a cylinder of radius 5 at (20, 24)) restarts the scroll (~26,300). Random-search segments
+24900-24913 LEFT
+24900-24913 B
+24914-24918 X
+24944-25013 LEFT
+24944-25013/10*4 A
+25014-25018 X
+25034-25042 RIGHT
+25035-25039 Y
+25084-25155 LEFT
+25084-25088 B
+25092-25155/10*4 A
+25156-25241 LEFT
+25156-25241/10*4 A
+25242-25290 RIGHT
+25242-25262 B
+25384-25425 RIGHT
+25384-25425/10*4 A
+25426-25459 RIGHT
+25426-25430 B
+25434-25459/10*4 A
+25460-25464 X
+25544-25558 LEFT
+25544-25558/10*4 A
+25559-25572 RIGHT
+25559-25572/10*4 A
+25573-25577 B
+25581-25642/10*4 A
+25643-25651 RIGHT
+25644-25648 Y
+25712-25716 X
+25732-25793 LEFT
+25732-25752 B
+25794-25799 LEFT
+25795-25799 Y
+25800-25885 LEFT
+25800-25804 B
+25808-25885/10*4 A
+25886-25952 LEFT
+25886-25890 B
+25894-25952/10*4 A
+25953-25961 LEFT
+25954-25958 Y
+25983-26012 LEFT
+25983-26003 B
+26013-26021 LEFT
+26014-26018 Y
+26061-26069 LEFT
+26062-26066 Y
+26168-26172 X
+26215-26249 LEFT
+26215-26235 B
+26250-26299 RIGHT
+26250-26270 B
+# The rooftops (auto-scroll; pits cost 12 HP and falling blox crush): legs of 600 frames, each a RIGHT/A/B/X pattern from a
+#   parametric search; HP orbs refill. Trigger pop_en2 (~31,700): the goal's waves
+26300-26899 RIGHT
+26300-26899/10*4 A
+26347-26899/75*12 B
+26307-26899/45*4 X
+26900-27499 RIGHT
+26900-27499/6*4 A
+26902-27499/20*4 B
+26907-27499/45*4 X
+27500-28099 RIGHT
+27500-28099/10*4 A
+27516-28099/35*16 B
+27507-28099/90*4 X
+28100-28699/20*10 RIGHT
+28100-28699/12*4 A
+28100-28699/20*4 B
+28107-28699/45*4 X
+28700-29299/35*25 RIGHT
+28700-29299/12*4 A
+28733-29299/35*30 B
+29300-29899 RIGHT
+29300-29899/12*4 A
+29324-29899/90*30 B
+29307-29899/45*4 X
+29900-30499 RIGHT
+29900-30499/10*4 A
+29913-30499/15*14 B
+30500-31099 RIGHT
+30500-31099/10*4 A
+30524-31099/40*16 B
+30507-31099/45*4 X
+31100-31699/20*1 RIGHT
+31100-31699/12*4 A
+31111-31699/20*6 B
+31107-31699/90*4 X
+31700-32299 RIGHT
+31700-32299/8*4 A
+31702-32299/15*14 B
+32300-32899/60*50 RIGHT
+32300-32899/6*4 A
+32326-32899/60*2 B
+32307-32899/45*4 X
+32900-33499 RIGHT
+32900-33499/10*4 A
+32926-33499/75*6 B
+# The goal's waves: Sora turns every 173 frames while attacking, jumping, rolling and using the ability; end ~36,550
+33500-38299/346*173 RIGHT
+33673-38299/346*173 LEFT
+33500-38299/8*4 A
+33527-38299/60*4 B
+33507-38299/150*4 X
+33513-38299/80*4 Y
+# Stage 3 (the 3rd District, short: falling blox, end ~38,660)
+38300-38699 RIGHT
+38300-38699/10*4 A
+38328-38699/60*12 B
+38357-38699/90*4 X
+# The Terminus: dialogue, then the stair of prize blox with three abilities (yellow Thunder Rain, green Wind Spin, red
+#   Blizzard Dart; the last taken is kept): up to the green one, back down and under the stair to keep Wind Spin
+39162-39542/40*4 A
+39562-39806 RIGHT
+39582-39602 B
+39662-39682 B
+39742-39762 B
+39807-39902 LEFT
+39912-40700 RIGHT
+39912-40700/10*4 A
+# The Guard Armor (253 HP; pop_boss ~39,620): legs of 1,500 frames from a parametric search (direction turns, A, B, Wind
+#   Spin on X, rolls); it falls at ~55,200 (end_boss) with Sora at 7 HP at the lowest
+40700-42199 LEFT
+40700-42199/12*4 A
+40737-42199/90*4 B
+40707-42199/60*4 X
+42200-43699 LEFT
+42200-43699/10*4 A
+42226-43699/90*4 B
+42207-43699/45*4 X
+43700-45199/6*4 A
+43706-45199/90*12 B
+43707-45199/60*4 X
+43713-45199/40*4 Y+RIGHT
+45200-46699/12*4 A
+45207-46699/30*4 X
+45213-46699/80*4 Y+RIGHT
+46700-48199 LEFT
+46700-48199/8*4 A
+46713-48199/80*4 Y+LEFT
+48200-49699 LEFT
+48200-49699/10*4 A
+48205-49699/120*8 B
+48207-49699/30*4 X
+48213-49699/150*4 Y+LEFT
+49700-51199 LEFT
+49700-51199/12*4 A
+49721-51199/30*8 B
+49713-51199/150*4 Y+RIGHT
+51200-52699 RIGHT
+51200-52699/6*4 A
+51257-52699/90*4 B
+51207-52699/90*4 X
+51213-52699/80*4 Y+LEFT
+52700-54199/88*44 RIGHT
+52744-54199/88*44 LEFT
+52700-54199/8*4 A
+52720-54199/45*4 B
+52707-54199/45*4 X
+52713-54199/80*4 Y+RIGHT
+54200-55699/130*65 RIGHT
+54265-55699/130*65 LEFT
+54200-55699/10*4 A
+54230-55699/45*8 B
+54207-55699/30*4 X
+54213-55699/40*4 Y
+# World complete: the Wishing Star, the Keyhole sealed, the journal and Disney Castle scenes, Wonderland (~61,500)
+55700-63999/40*4 A
+# Wonderland: Clearing ("Rescue the girl!"): Shadows and Soldiers beaten attacking in place; Alice and the Cheshire Cat;
+#   "Retrieve the Inkling!" (~69,500; no save yet)
+64000-70000/10*4 A
 #
 # Screenshot checkpoints for tools/playtest.py (docs/port/playtest.md); the game ignores them.
-# shot 2350 The Second District's save point (continued)
 # shot 2800 The stranger and Louie
-# shot 3600 Mystery Pieces
 # shot 4000 The Keyhole
 # shot 4800 The Keyhole opens
 # shot 5200 Into the Keyhole
 # shot 6000 I feel...flat.
 # shot 6700 Trace the energy spike to its source
 # shot 7300 Stage 1: blox and Shadows
-# shot 8000 Stage 1
 # shot 9500 Stage 1: an ability pickup
 # shot 11000 Stage 1: metal blox
 # shot 13300 Stage 1: the goal's Shadows
-# shot 16500 Stage 1: the second wave
 # shot 20000 Stage 1: the third wave
 # shot 21500 Stage 1 cleared
-# shot 22500 The blocks are getting denser
 # shot 23300 Stage 2
 # shot 23600 Stage 2: the large Heartless
+# shot 24400 Stage 2: the large Heartless, behind it
+# shot 25700 Stage 2: the climb
+# shot 26280 Stage 2: the y 24 level
+# shot 27520 Stage 2: the rooftops
+# shot 33000 Stage 2: the goal
+# shot 36000 Stage 2: the goal's waves
+# shot 38200 Stage 3
+# shot 39500 The Terminus
+# shot 39800 The Terminus: Wind Spin
+# shot 41200 The Guard Armor
+# shot 48000 The Guard Armor
+# shot 55000 The Guard Armor falls
+# shot 55700 World complete
+# shot 56000 The Wishing Star
+# shot 63000 Wonderland
+# shot 65000 Wonderland: Clearing
+# shot 67000 The Cheshire Cat
+# shot 69900 Retrieve the Inkling
