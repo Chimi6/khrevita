@@ -116,11 +116,12 @@ def sound_names(r):
     def string(at):
         return d[symb + at:d.index(b"\0", symb + at)].decode("latin-1") if at else None
     out = []
-    at = symb + struct.unpack_from("<I", d, symb + 8)[0]
-    for k in range(struct.unpack_from("<I", d, at)[0]):
-        n = string(struct.unpack_from("<I", d, at + 4 + k * 4)[0])
-        if n:
-            out.append("seq/" + n)
+    for kind, word in (("seq/", 8), ("strm/", 0x24)):
+        at = symb + struct.unpack_from("<I", d, symb + word)[0]
+        for k in range(struct.unpack_from("<I", d, at)[0]):
+            n = string(struct.unpack_from("<I", d, at + 4 + k * 4)[0])
+            if n:
+                out.append(kind + n)
     at = symb + struct.unpack_from("<I", d, symb + 12)[0]
     for k in range(struct.unpack_from("<I", d, at)[0]):
         n_at, sub = struct.unpack_from("<2I", d, at + 4 + k * 8)

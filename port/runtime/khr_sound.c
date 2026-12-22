@@ -229,7 +229,7 @@ static void mods_gains(const int player[16], const int archive[16])
             channel_quiet[n] = (unsigned char)quiet[player[n]];
     for (n = 0; n < 4; ++n) {
         const uint8_t *sp = data_0205e6e0 + 0x17c * n;
-        const int on = (sp[280] & 5) == 5, count = sp[280] & 0x40 ? 1 : 2; /* active and started; one channel */
+        const int on = (sp[280] & 3) == 3, count = sp[280] & 0x40 ? 1 : 2; /* taken and playing; one channel */
         static unsigned int serial[4];
         static unsigned char was[4];
         const int first = sp[302] < 16 ? sp[302] : 0;
@@ -641,8 +641,16 @@ static void trace_players(void)
     for (int n = 0; n < 16; ++n) {
         const uint8_t *p = khr_snd7_native.player_record(n);
         const uint16_t t = (uint16_t)(p[0x18] | p[0x19] << 8);
-        if ((p[0] & 2) && t != tempo[n])
-            fprintf(stderr, "sound: %lu player %d tempo %u\n", khr_frame_number(), n, t);
+        if ((p[0] & 2) && t != tempo[n]) {
+            int k;
+            fprintf(stderr, "sound: %lu player %d tempo %u", khr_frame_number(), n, t);
+            for (k = 0; k < 16; ++k) { /* which sequence: its kind (1 seq, 2 seqarc), number, entry (khr_mods_sound_find) */
+                const uint8_t *sp = data_0205d8b8 + 0x44 * k;
+                if (*(const uint32_t *)(sp + 4) && sp[0x3c] == n)
+                    fprintf(stderr, ", kind %u number %u entry %u", sp[0x34], sp[0x38] | sp[0x39] << 8, sp[0x3a] | sp[0x3b] << 8);
+            }
+            fputc('\n', stderr);
+        }
         tempo[n] = t;
     }
 }
