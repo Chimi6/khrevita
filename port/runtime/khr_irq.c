@@ -67,6 +67,7 @@ int khr_fast_clock(void)
 void khr_clock_hold(int on)
 {
     static unsigned long long held_at;
+    khr_sound_hold(on);
     if (fast)
         return;
     if (on)
@@ -181,6 +182,7 @@ static void deliver(void)
         ticks_done = due;
     }
     khr_sound_alarms();
+    khr_sound_poll();
     khr_alarm_poll();
     delivering = 0;
 }

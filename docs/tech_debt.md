@@ -16,6 +16,15 @@ Shortcuts taken and things left open, newest first.
     as it did when they were found.
   - Debug hooks (not fixes): `port/patches/ov021/ApplyHitToTarget_020ac33c.patch`, `port/patches/ov052/ApplyIncomingHit_020ce2e8.patch`
     (`KHR_TRACE_HITS`).
+- Sound (branch sound, `docs/port/sound.md`):
+  - The mixer takes ~24 % of the Vita's third core in a battle (~90 cycles a channel sample); NEON over the block or
+    fixed point would cut it. Channels are read linearly between samples there (cubic on Linux).
+  - Not modelled: the capture units, SOUNDCNT's output selectors (channels 1 and 3 routed apart), READ_DRIVER_INFO (each
+    logged once if the game ever uses it); the voices past sixteen khdays-port can add are left off.
+  - The fast clock counts bus cycles at twice the VBlank rate's (`CYCLES_PER_VBLANK`), so headless sound (WAVs) runs at
+    half the frames' speed; the play tests' frames depend on it, so it stays.
+  - The volume categories rest on this ROM's sound archive player numbers and on NitroSystem's sequence player layout
+    (`data_0205d8b8`, `data_0205dcf8`).
 
 - The pair blox floor, Louie and the Keyhole (branch traverse9, decomp us-abi 8e842b87d, `docs/port/boot_log.md` stop 97):
   - Done in the fork (`us-abi2`, 6ef5a07b5): the two chain walks that called `func_ov001_0208635c(pool, index)` with the pool

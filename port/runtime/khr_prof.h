@@ -59,4 +59,7 @@ void khr_prof_report_hook(void (*fn)(void));
  * it, and its own figures, where that does not hold up the frame. */
 void khr_prof_report_writer(void (*fn)(const char *text));
 
+/* A line of the sound's own counts added to each report (runtime/khr_sound.c). */
+void khr_prof_sound_line(void (*fn)(char *line, unsigned int size));
+
 #endif

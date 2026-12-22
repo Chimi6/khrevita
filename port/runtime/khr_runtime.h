@@ -94,6 +94,26 @@ void khr_pxi_reply(unsigned int tag, unsigned int data, unsigned int err);
 /* Backup memory requests (tag 11, khr_backup.c). */
 void khr_backup_request(unsigned int data, unsigned int err);
 
+/* --- sound (khr_sound.c, docs/port/sound.md) ---------------------------------- */
+/* A word on the sound tag for the ARM7's sound driver; 0 when the driver is off (the stub answers). */
+int khr_sound_word(unsigned int data);
+/* The driver brought up to now (before a sound alarm reaches the game). */
+void khr_sound_sync(void);
+/* A delivery point: the driver brought up to now when nothing else keeps it up (fast clock, no output). */
+void khr_sound_poll(void);
+/* The game held (the settings menu): the sound stops advancing. */
+void khr_sound_hold(int on);
+/* The host's audio thread asks for `frames` stereo 16-bit frames. */
+void khr_sound_fill(short *out, unsigned int frames);
+/* The volume settings (volume, volume_music, volume_sfx, 0-100) read again. */
+void khr_sound_volumes(void);
+int khr_sound_active(void);
+/* One line of counts: buffers, underruns, the mixer's cost. */
+void khr_sound_stats(char *line, unsigned int size);
+/* The host: opens the audio device at `rate` Hz, stereo 16-bit, and starts a thread of its own that calls
+ * khr_sound_fill for each buffer. 0 when there is no output. */
+int khr_host_audio_open(unsigned int rate);
+
 /* --- DMA (khr_dma.c) --------------------------------------------------------- */
 /* A channel's control word was written (MIi_DmaSetParameters, patched). */
 void khr_dma_start(unsigned int channel);

@@ -70,6 +70,43 @@ int khr_host_sem_wait(void *sem, unsigned int timeout_us)
     return 0;
 }
 
+/* The sound output: SDL2 audio at `rate`, 512-frame buffers, its callback pulling from the runtime
+ * (runtime/khr_sound.c). KHR_SOUND_OUT=0: none. */
+static void audio_callback(void *userdata, Uint8 *stream, int len)
+{
+    (void)userdata;
+    khr_sound_fill((short *)stream, (unsigned int)len / 4u);
+}
+
+int khr_host_audio_open(unsigned int rate)
+{
+    SDL_AudioSpec want, have;
+    SDL_AudioDeviceID dev;
+    const char *env = getenv("KHR_SOUND_OUT");
+    if (env && *env && atoi(env) == 0)
+        return 0;
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
+        fprintf(stderr, "khrevita: no audio: %s\n", SDL_GetError());
+        return 0;
+    }
+    SDL_zero(want);
+    want.freq = (int)rate;
+    want.format = AUDIO_S16SYS;
+    want.channels = 2;
+    want.samples = 512;
+    want.callback = audio_callback;
+    dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+    if (!dev) {
+        fprintf(stderr, "khrevita: no audio device: %s\n", SDL_GetError());
+        return 0;
+    }
+    if (have.freq != want.freq || have.format != want.format || have.channels != 2)
+        fprintf(stderr, "khrevita: audio device took %d Hz, format 0x%x, %d channels\n", have.freq, have.format,
+                have.channels);
+    SDL_PauseAudioDevice(dev, 0);
+    return 1;
+}
+
 void khr_host_quit(void)
 {
     exit(0);

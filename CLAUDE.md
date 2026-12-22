@@ -249,12 +249,19 @@ then ask the user what to start.
   Fix: a crash after the Guard Armor (`OpenFieldSubScreenLayer_02071d6c` named ov045's descriptor without its overlay, and the link
   took ov034's): patched, listed for upstream. us-abi2 fixes stop 97's chain walks in the C (their port patches dropped; saves
   unchanged). 302 play-test shots, the same in two layouts.
+- Sound (branch `sound`, `docs/port/sound.md`): the ARM7 sound driver in C from khdays-port (`port/sound/`; Re:coded's
+  ARM7 driver checked to be the same code: protocol, records and routines, tables found at Re:coded's addresses and read
+  from the ROM), the DS's channels and a block mixer, bridged in `runtime/khr_sound.c`: music (sequences and streams),
+  effects, voices and the movies' audio, through SDL2 audio on Linux and sceAudioOut on a thread on the Vita's third
+  core. Headless runs stay deterministic (`KHR_SOUND_WAV` writes what would be heard); 289 play-test shots and the
+  saves the same as before. Vita: fields and battles still 59.8 fps, 0 underruns, the audio thread ~24 % of core 2, the
+  game's thread under 1 ms a second. Settings menu > Sound: master, music, effects and voices volumes.
 - Next: extend `traverse9.txt` in Wonderland to its first save point (the Inklings, "Rescue the girl!"), then a `traverse10.txt`
   from it. Raising the 512-step script limit (`port/render/khr_display.c`) would ease the long searched fights.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the OpenFieldSubScreenLayer overlay name among them). The Avatar Sector: find the code that fills the session's level/floorCount/layoutIndex/variant for stage 0x1a.
-  Also: real sound, overlay `.sinit`.
+  Also: overlay `.sinit`; sound on the device: listen to movie audio and sync, NEON mixer.
   Vita: margin for busier scenes (the 3D's vertex CPU and GL calls on the render thread, the geometry engine
   on the game's; `docs/port/vita.md` "60 in fields and battles"); the owner's review of the menu.
 
