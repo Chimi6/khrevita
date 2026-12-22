@@ -1,0 +1,25 @@
+# Sanitizer reports that were looked into and need no change (docs/port/sanitize.md has the longer reasons).
+# kind (a regex, the whole of it)   regex over "file:line function < caller < ..."   # reason
+
+# --- the decomp's data layout
+object-size-static  .                                      # static data: the module images keep the DS's layout, so a symbol's neighbour is where the DS has it
+bounds  src/arm9/audio/audio_flush_reserved_commands_0200f080\.c      # the ring has 9 slots (the ROM wraps after index 8); the C declares 8 and the image has the ninth
+bounds  src/arm9/unclassified_helpers/AcquireMapLayout_020506dc\.c    # groupCells is [12][16] in the ROM's layout; the C declares [6][16] and names the rest
+bounds  NNSi_G3dFuncSbcMAT_01ffe3d8\.c                     # the material cache is an array the C declares with one element
+bounds  FindStageLink(Index)?_0209                         # links[1] stands for the file's table
+
+# --- the ROM reads or writes the same bytes and nothing comes of it
+stack-buffer-overflow  MTX_Concat43_01ff98c0 < ApplyPartRotationToGeometry_02089724   # a 3x3 matrix read as 4x3: the caller puts its own translation back over the row made from the 12 bytes after it
+stack-buffer-overflow  GX_SendFifo48B_01ffa1c4 < G3_LoadMtx43_01ffa170 < NNSi_G3dFuncSbcNODEMIX_01ffec28   # the 3x3 vector matrix sent as 4x3 in mode 2: the position loaded next in mode 1 replaces the row
+stack-buffer-overflow  ActorEntry_Init_020357d8 < InitPlayerActorModel_020c7460       # 2 of 4 attribute bytes set; the ROM copies its stack's padding too, and only objects' bytes 2 and 3 are read
+use-after-poison  CacheStageEntrySlot_02098f64 < BeginStageEntries_02099aec           # slot 0 gives index 0xffff: the ROM writes 0 and 0x99a at the same offset (0x218a74) past the manager
+alignment  func_ov027_020ba2a8                             # message sizes at even addresses: the DS's rotated LDR puts the text's closing NUL in the top half, so it reads the same size
+alignment  TickCellAnimation_02015684                      # an index-only frame (2 bytes) through the SRT type; only the index is read
+stack-buffer-overflow  InitSequencer_020b4aac < InitStageObjectActor_02090d98        # CreateStageActor's 3-halfword record read as 4: the ROM copies the stack's padding too, and nothing reads header[3]
+use-after-poison  < GXS_LoadOAM_0200742c < func_02013ee4 < func_02014008             # the graphics queue uploads a buffer freed since it was queued, as on the DS: its bytes are still there at the VBlank
+
+# --- the C's types, not its arithmetic
+null  LoadEffectSlot_020d42a8                              # `params` is a player number: &params->loadContext is player + 8
+bounds  ApplyHitToEnemyGroup_020958f4                      # guardRates[guardIndex - 1] with guardIndex 0 reads the field before the table, as the ROM does
+bounds  FindStageObjectByOwner_020995c4                    # one-element array standing for a table
+bounds  PropagateMatrixNodeVisit_020c5778                  # one-element array standing for the grid
