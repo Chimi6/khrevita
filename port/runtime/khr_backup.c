@@ -83,6 +83,13 @@ static void commit(void)
         fprintf(stderr, "khrevita: the save %s could not be written (%s)\n", path, strerror(errno));
 }
 
+static unsigned long written_at; /* the frame of the last write, + 1 */
+
+int khr_backup_busy(void)
+{
+    return written_at && khr_frame_number() - (written_at - 1) < 30;
+}
+
 static int in_chip(uint32_t offset, uint32_t length)
 {
     return chip && offset <= chip_size && length <= chip_size - offset;
@@ -134,6 +141,7 @@ void khr_backup_request(uint32_t data, uint32_t err)
             chip[dst + i] = (data == 8 && chip_device == 2) ? (chip[dst + i] & v) : v;
         }
         commit();
+        written_at = khr_frame_number() + 1;
         break;
     case 9:
         if (!in_chip(dst, len))

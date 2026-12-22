@@ -653,6 +653,17 @@ static void mod_drop(Texture *t)
     t->mod_wait = 0;
 }
 
+/* At a frame's start: when mods were switched, each texture is hashed and looked up as it is next drawn. */
+static void mods_check(void)
+{
+    int i;
+    if (khr_mods_tex && khr_mods_tex_changed())
+        for (i = 0; i < TEXTURES; i++) {
+            textures[i].map = 0;
+            textures[i].hash = ~textures[i].hash;
+        }
+}
+
 /* A texture about to be uploaded: is there a mod's picture for it? Non-zero when it has that picture already. */
 static int mod_look(Texture *t, const KhrVramPages *vram)
 {
@@ -867,6 +878,7 @@ void khr_gl3d_prepare(const KhrG3dList *list, const uint8_t *io, const KhrVramPa
         hash_always = env && strcmp(env, "check") == 0;
     }
     check_map(vram);
+    mods_check();
     khr_prof_begin(KHR_PROF_TEXTURES);
     for (i = 0; list && i < list->npolys; i++) {
         const KhrG3dPolygon *p = &list->polys[i];
@@ -2084,6 +2096,7 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
             hash_always = env && strcmp(env, "check") == 0;
         }
         check_map(vram);
+        mods_check();
     }
     cur_io = io;
     band_mode();

@@ -5,6 +5,8 @@
  *     state [mesh]            the lines of KHR_TRACE_PLAYER and KHR_TRACE_ACTORS now; with every collision face
  *     probe X0 X1 Z0 Z1 Y S   floor heights under that box from height Y on a grid of S units (FLR lines)
  *     warp X Y Z              put Sora there (not a play-through from then on: a script cannot do it)
+ *     teleport WARP           a warp as KHR_TELEPORT writes it (FRAME:X,Y,Z): a script with that # env line plays the same
+ *     bits B/W                session bits (hexadecimal number, width) as "BITS <b>/<w> <value>"
  *     dump                    this frame's picture (to KHR_DUMP_DIR)
  *     quit                    leave (so does the end of stdin)
  * Only "hold" moves time on. The buttons add to KHR_INPUT's, so a script can lead up to the place, and on the fast
@@ -31,6 +33,8 @@ unsigned int khr_live_keys(unsigned long frame)
     static unsigned long until;
     static unsigned int keys;
     char line[256], word[64];
+    unsigned int bit, width;
+    extern unsigned int ReadSessionPackedBits_02064574(int bit, unsigned int width);
     if (!khr_live_on())
         return 0;
     while (frame >= until) {
@@ -51,6 +55,10 @@ unsigned int khr_live_keys(unsigned long frame)
             khr_trace_probe(b[0], b[1], b[2], b[3], b[4], b[5]);
         } else if (sscanf(line, "warp %lf %lf %lf", &b[0], &b[1], &b[2]) == 3) {
             khr_trace_warp(b);
+        } else if (sscanf(line, "teleport %63s", word) == 1) {
+            khr_trace_teleport(word);
+        } else if (sscanf(line, "bits %x/%u", &bit, &width) == 2) {
+            fprintf(stderr, "BITS %x/%u %u\n", bit, width, ReadSessionPackedBits_02064574((int)bit, width));
         } else if (!strncmp(line, "dump", 4)) {
             khr_display_dump_now();
         } else {

@@ -3,8 +3,12 @@
  * gets a place past the card's end (VIRT and up), the file table is answered with that place, and a read there
  * is made up from pieces: a mod's file, a buffer in memory, or a part of the card. A container with replaced
  * entries keeps the card's data and gets a header of its own with the new entries after the old data. The game's
- * code is not changed, files may grow or shrink, and a read of the card itself costs nothing more
- * (docs/port/mods.md). Our own code. */
+ * code is not changed and files may grow or shrink.
+ *
+ * Mods can be switched while the game runs (docs/port/mods.md, "Switching"). A place past the card's end always means the
+ * same bytes: what a file is with other mods gets another place, and the places given before go on being answered. So a
+ * header, a size or an open file that the game still holds fits whatever it reads by it, whenever that is. Only the
+ * file table changes, the game's copy of it with ours, in mods_rom_switch. Our own code. */
 #include "mods_int.h"
 
 #include <stdlib.h>
@@ -21,6 +25,7 @@ int khr_mods_rom;
 static KhrRomRead card;
 static uint32_t card_size, fat_at, fat_size;
 static uint8_t *fat; /* the file table as the game is to see it */
+static uint8_t *fat_game; /* where the game keeps its own copy (it reads the table once, at its start) */
 static uint32_t *fat_card; /* start, end: as the card has it */
 static int file_count;
 static char **names; /* by file id; NULL: an overlay */
@@ -114,6 +119,17 @@ static struct {
     uint32_t at;
 } open_files[OPEN];
 
+static void close_files(void)
+{
+    int i;
+    for (i = 0; i < OPEN; i++) {
+        if (open_files[i].f)
+            fclose(open_files[i].f);
+        open_files[i].f = NULL;
+        open_files[i].file = NULL;
+    }
+}
+
 static void file_read(const ModFile *file, uint32_t at, uint8_t *dst, uint32_t size)
 {
     static unsigned long turn;
@@ -196,27 +212,66 @@ static void src_read(const Src *s, uint32_t at, uint8_t *dst, uint32_t size)
 
 typedef struct Piece {
     uint32_t at, size, from; /* `size` bytes at `at` are the source's from `from` on */
+    int file; /* the card's file it is a part of */
     Src src;
 } Piece;
 static Piece *pieces;
 static int piece_count, piece_room;
 static uint32_t virt_end = VIRT;
+static int making, no_room; /* the file being made; no memory or place was left for one */
 
 static int piece(uint32_t at, uint32_t from, uint32_t size, const Src *src)
 {
     if (piece_count == piece_room) {
         const int room = piece_room ? piece_room * 2 : 128;
         Piece *grown = realloc(pieces, (size_t)room * sizeof *grown);
-        if (!grown)
+        if (!grown) {
+            no_room = 1;
             return 0;
+        }
         pieces = grown;
         piece_room = room;
     }
     pieces[piece_count].at = at;
     pieces[piece_count].from = from;
     pieces[piece_count].size = size;
+    pieces[piece_count].file = making;
     pieces[piece_count++].src = *src;
     return 1;
+}
+
+/* --- what the game has read ----------------------------------------------------------------------------
+ * Files that belong together must not be switched while the game may hold some of them, and what it read before its
+ * first scene it keeps for good. */
+
+static uint8_t *touched, *resident; /* by file id: read since the scene began; before the first one */
+static int *by_place;               /* the files in order of their places on the card */
+static int scene_now;               /* 0: none yet */
+static uint32_t touch_from, touch_to; /* the file read last */
+
+static int place_order(const void *a, const void *b)
+{
+    const uint32_t x = fat_card[*(const int *)a * 2], y = fat_card[*(const int *)b * 2];
+    return x < y ? -1 : x > y;
+}
+
+static void touch(uint32_t offset)
+{
+    int lo = 0, hi = file_count;
+    if (offset >= touch_from && offset < touch_to)
+        return;
+    while (lo < hi) { /* the first file that starts after `offset` */
+        const int mid = (lo + hi) / 2;
+        if (fat_card[by_place[mid] * 2] <= offset)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    if (lo && offset < fat_card[by_place[lo - 1] * 2 + 1]) {
+        touched[by_place[lo - 1]] = 1;
+        touch_from = fat_card[by_place[lo - 1] * 2];
+        touch_to = fat_card[by_place[lo - 1] * 2 + 1];
+    }
 }
 
 int khr_mods_rom_read(void *dst, unsigned int offset, unsigned int length)
@@ -236,6 +291,7 @@ int khr_mods_rom_read(void *dst, unsigned int offset, unsigned int length)
             const Piece *p = &pieces[lo];
             const uint32_t a = p->at > offset ? p->at : offset;
             const uint32_t b = p->at + p->size < offset + length ? p->at + p->size : offset + length;
+            touched[p->file] = 1;
             src_read(&p->src, p->from + (a - p->at), out + (a - offset), b - a);
         }
         return 1;
@@ -245,8 +301,11 @@ int khr_mods_rom_read(void *dst, unsigned int offset, unsigned int length)
         const uint32_t b = offset + length < fat_at + fat_size ? offset + length : fat_at + fat_size;
         card(dst, offset, length);
         memcpy(out + (a - offset), fat + (a - fat_at), b - a);
+        if (b - a > fat_size / 2) /* the game takes its copy (mods_rom_switch looks at it before it writes there) */
+            fat_game = out + (a - offset) - (a - fat_at);
         return 1;
     }
+    touch(offset);
     return 0;
 }
 
@@ -306,12 +365,18 @@ static int read_tables(void)
     fat_card = malloc(fat_size + 1);
     names = calloc((size_t)file_count + 1, sizeof *names);
     sorted = calloc((size_t)file_count + 1, sizeof *sorted);
-    if (!fnt || !fat || !fat_card || !names || !sorted)
+    by_place = calloc((size_t)file_count + 1, sizeof *by_place);
+    touched = calloc((size_t)file_count + 1, 1);
+    resident = calloc((size_t)file_count + 1, 1);
+    if (!fnt || !fat || !fat_card || !names || !sorted || !by_place || !touched || !resident)
         return 0;
     card(fnt, fnt_at, fnt_size);
     card(fat, fat_at, fat_size);
     for (i = 0; i < file_count * 2; i++)
         fat_card[i] = mods_u32(fat + i * 4);
+    for (i = 0; i < file_count; i++)
+        by_place[i] = i;
+    qsort(by_place, (size_t)file_count, sizeof *by_place, place_order);
     folder(fnt, fnt_size, 0xf000, "", 0);
     free(fnt);
     for (i = 0; i < file_count; i++)
@@ -364,7 +429,8 @@ typedef struct Target {
 } Target;
 #define SLOTS 4096
 static Target *targets;
-static int target_count, target_room;
+static int target_count, target_room, in_order, slots[SLOTS]; /* slots: by a hash, + 1; only while they are gathered */
+static int quiet; /* names are looked up again: what is wrong with them has been said */
 
 /* "<name>[#<entry>[.<anything>]]" of the card; 0 and a line when there is no such file. */
 static int target_name(const ModFile *f, const char *name, int *file, int *entry)
@@ -376,14 +442,16 @@ static int target_name(const ModFile *f, const char *name, int *file, int *entry
         char *end;
         const long n = strtol(hash + 1, &end, 10);
         if (end == hash + 1 || (*end && *end != '.') || n < 0 || n > 511) {
-            mods_log(f, "after '#' there must be an entry's number: not used");
+            if (!quiet)
+                mods_log(f, "after '#' there must be an entry's number: not used");
             return 0;
         }
         *hash = 0;
         *entry = (int)n;
     }
     if ((*file = find(path)) < 0) {
-        mods_log(f, "the game has no file \"%s\": not used", path);
+        if (!quiet)
+            mods_log(f, "the game has no file \"%s\": not used", path);
         return 0;
     }
     return 1;
@@ -397,7 +465,6 @@ static int by_target(const void *a, const void *b)
 
 static Target *target(int file, int entry, int make)
 {
-    static int in_order, slots[SLOTS]; /* by a hash, + 1; only while they are gathered */
     Target key;
     unsigned slot;
     int i;
@@ -416,8 +483,10 @@ static Target *target(int file, int entry, int make)
     if (target_count == target_room) {
         const int room = target_room ? target_room * 2 : 64;
         Target *grown = realloc(targets, (size_t)room * sizeof *grown);
-        if (!grown)
+        if (!grown) {
+            no_room = 1;
             return NULL;
+        }
         targets = grown;
         target_room = room;
     }
@@ -592,10 +661,11 @@ static uint8_t *decoded(const Src *s, int lz, uint32_t *size)
 
 typedef struct Change { /* a text or picture file, and what it is for */
     const ModFile *f;
-    int file, entry, sheet; /* sheet -1: text */
+    int file, entry, sheet; /* sheet -1: text; -2: it replaces the whole of it (targets have it too) */
+    int next;               /* the file's next, -1 */
 } Change;
 static Change *changes;
-static int change_count;
+static int change_count, *first_change; /* by file id: its first, -1 */
 
 /* The source with the mods' text and pictures in it; 0 when nothing changed. */
 static int apply_changes(int file, int entry, const Src *now, int lz, Src *out)
@@ -604,12 +674,12 @@ static int apply_changes(int file, int entry, const Src *now, int lz, Src *out)
     uint8_t *data;
     uint32_t size = 0;
     int i, any = 0, changed = 0;
-    for (i = 0; i < change_count; i++)
-        any |= changes[i].file == file && changes[i].entry == entry;
+    for (i = first_change[file]; i >= 0; i = changes[i].next)
+        any |= changes[i].entry == entry && changes[i].sheet > -2;
     if (!any || !now->size || !(data = decoded(now, lz, &size)))
         return 0;
-    for (i = 0; i < change_count; i++)
-        if (changes[i].file == file && changes[i].entry == entry) {
+    for (i = first_change[file]; i >= 0; i = changes[i].next)
+        if (changes[i].entry == entry && changes[i].sheet > -2) {
             if (changes[i].sheet < 0)
                 mods_text_read(&edits, changes[i].f);
             else
@@ -643,11 +713,21 @@ static uint32_t up(uint32_t v, uint32_t to)
     return (v + to - 1) / to * to;
 }
 
-static void place(int file, uint32_t size)
+static uint32_t placed_at, placed_size; /* where make_file put the file; size 0: nowhere, it is the original */
+
+static void place(uint32_t size)
 {
-    mods_put32(fat + file * 8, virt_end);
-    mods_put32(fat + file * 8 + 4, virt_end + size);
+    placed_at = virt_end;
+    placed_size = size;
     virt_end += up(size, SECTOR) + SECTOR;
+}
+
+static int room_for(uint32_t size)
+{
+    if (virt_end < VIRT_END && size < VIRT_END - virt_end)
+        return 1;
+    no_room = 1;
+    return 0;
 }
 
 /* The files that a container's entries, or the file itself, are replaced in. */
@@ -685,15 +765,15 @@ static void make_file(int file, int first_target, int end_target)
         for (i = first_target; i < end_target; i++)
             if (targets[i].entry >= 0 && targets[i].by)
                 mods_log(targets[i].by, "%s is no container, it has no entries: not used", names[file]);
-        if (whole && src_size(&base) < VIRT_END - virt_end && piece(virt_end, 0, src_size(&base), &base))
-            place(file, src_size(&base));
+        if (whole && room_for(src_size(&base)) && piece(virt_end, 0, src_size(&base), &base))
+            place(src_size(&base));
         return;
     }
     end = up(base.size, SECTOR);
     {
         const int first = piece_count;
         Src head;
-        if (!piece(virt_end, 0, pack.head, &base) || !piece(virt_end + pack.head, pack.head, base.size - pack.head, &base))
+        if (!room_for(end) || !piece(virt_end, 0, pack.head, &base) || !piece(virt_end + pack.head, pack.head, base.size - pack.head, &base))
             return;
         for (i = first_target; i < end_target; i++) {
             Src now, out;
@@ -737,7 +817,9 @@ static void make_file(int file, int first_target, int end_target)
             }
             if (!changed)
                 continue;
-            if ((end - pack.data) / SECTOR > 0xffff || src_size(&now) > VIRT_END - virt_end - end) {
+            if (!room_for(end + src_size(&now)))
+                break;
+            if ((end - pack.data) / SECTOR > 0xffff) {
                 fprintf(stderr, "khrevita: mods: %s has grown past 32 MiB: entry %d is the original\n", names[file], entry);
                 continue;
             }
@@ -751,8 +833,8 @@ static void make_file(int file, int first_target, int end_target)
         if (!repacked) {
             piece_count = first;
             free(pack.tables);
-            if (whole && src_size(&base) < VIRT_END - virt_end && piece(virt_end, 0, src_size(&base), &base))
-                place(file, src_size(&base));
+            if (whole && room_for(src_size(&base)) && piece(virt_end, 0, src_size(&base), &base))
+                place(src_size(&base));
             return;
         }
         memset(&head, 0, sizeof head);
@@ -760,7 +842,7 @@ static void make_file(int file, int first_target, int end_target)
         head.memory = pack.tables;
         head.size = pack.head;
         pieces[first].src = head;
-        place(file, end);
+        place(end);
     }
 }
 
@@ -771,7 +853,8 @@ static int sheet_name(const ModFile *f, const char *in, char *name, size_t size,
     char *end;
     if (!last || last - in < 5 || strncasecmp(last - 4, "/chr", 4) || !ends(in, ".png") ||
         (*n = (int)strtol(last + 1, &end, 10), end == last + 1 || strcasecmp(end, ".png") || *n < 0)) {
-        mods_log(f, "a 2D picture goes in graphics/<file>#<entry>/chr/<number>.png: not used");
+        if (!quiet)
+            mods_log(f, "a 2D picture goes in graphics/<file>#<entry>/chr/<number>.png: not used");
         return 0;
     }
     chr = last - 4;
@@ -779,63 +862,295 @@ static int sheet_name(const ModFile *f, const char *in, char *name, size_t size,
     return 1;
 }
 
-void mods_rom_start(KhrRomRead read, unsigned int size)
+/* What a mod's file is for: the card's file and entry, and which picture, -1 text, -2 the whole. 0: nothing. */
+static int purpose(const ModFile *f, int *file, int *entry, int *sheet)
 {
-    int i, k, files = 0, want = 0;
-    card = read;
-    card_size = size;
-    for (i = 0; i < mods_file_count; i++)
-        want += mods_in(&mods_files[i], "files") || mods_in(&mods_files[i], "text") || mods_in(&mods_files[i], "graphics");
-    if (!want)
-        return;
-    if (!read_tables()) {
-        fprintf(stderr, "khrevita: mods: the ROM's file table cannot be read: no files are replaced\n");
-        return;
+    const char *in;
+    char name[400];
+    *sheet = -1;
+    if ((in = mods_in(f, "files")) != NULL) {
+        *sheet = -2;
+        return target_name(f, in, file, entry);
     }
-    changes = calloc((size_t)want, sizeof *changes);
-    for (i = 0; changes && i < mods_file_count; i++) {
-        const ModFile *f = &mods_files[i];
-        const char *in;
-        char name[400];
-        int file, entry, sheet = -1;
-        Target *t;
-        if ((in = mods_in(f, "files")) != NULL) {
-            if (!target_name(f, in, &file, &entry) || !(t = target(file, entry, 1)))
-                continue;
-            if (t->by)
-                mods_log(f, "is used instead of [%s]'s", mods_list[t->by->mod].folder);
-            t->by = f;
-            continue;
-        }
-        if ((in = mods_in(f, "text")) != NULL) {
-            if (!ends(in, ".txt")) {
+    if ((in = mods_in(f, "text")) != NULL) {
+        if (!ends(in, ".txt")) {
+            if (!quiet)
                 mods_log(f, "a text file's name ends in .txt: not used");
-                continue;
-            }
-            snprintf(name, sizeof name, "%.*s", (int)strlen(in) - 4, in);
-        } else if ((in = mods_in(f, "graphics")) != NULL) {
-            if (!sheet_name(f, in, name, sizeof name, &sheet))
-                continue;
-        } else {
-            continue;
+            return 0;
         }
-        if (!target_name(f, name, &file, &entry) || !target(file, entry, 1))
-            continue;
-        changes[change_count].f = f;
-        changes[change_count].file = file;
-        changes[change_count].entry = entry;
-        changes[change_count++].sheet = sheet;
+        snprintf(name, sizeof name, "%.*s", (int)strlen(in) - 4, in);
+    } else if ((in = mods_in(f, "graphics")) != NULL) {
+        if (!sheet_name(f, in, name, sizeof name, sheet))
+            return 0;
+    } else {
+        return 0;
     }
+    return target_name(f, name, file, entry);
+}
+
+/* What a mod changes on the card, found once: its files there, and whether they belong together: a model and its
+ * motions, say, which must not be of two minds. Texts and pictures keep to the original's form, one by one. */
+static void know(Mod *m)
+{
+    const int was = quiet;
+    int i, whole = 0, file, entry, sheet;
+    if (m->target_count >= 0)
+        return;
+    quiet = 1;
+    m->target_count = 0;
+    if (!(m->targets = malloc(((size_t)m->file_count + 1) * sizeof *m->targets))) {
+        m->target_count = -1;
+        quiet = was;
+        return;
+    }
+    for (i = 0; i < m->file_count; i++)
+        if (purpose(&m->files[i], &file, &entry, &sheet)) {
+            if (!m->target_count || m->targets[m->target_count - 1] != file)
+                m->targets[m->target_count++] = file;
+            if (sheet == -2) {
+                uint8_t head[2] = {0, 0};
+                if (fat_card[file * 2 + 1] - fat_card[file * 2] >= 2)
+                    card(head, fat_card[file * 2], 2);
+                whole += entry < 0 && head[0] == 'P' && head[1] == '2' ? 2 : 1;
+            }
+        }
+    m->set = whole > 1;
+    quiet = was;
+}
+
+/* A file of the card as some mods make it. */
+typedef struct Variant {
+    struct Variant *next; /* the file's others */
+    uint32_t at, size;    /* size 0: the original */
+    int count;
+    const ModFile *by[]; /* the mods' files for it, in load order */
+} Variant;
+static int *last_change;
+static int full; /* arrange has found no place */
+static int lost; /* the game's file table cannot be changed any more */
+static Variant **variants, **chosen; /* by file id; chosen: with the mods wanted now */
+
+/* `m->want`: the mods to count. Every file is chosen, and made where it was not yet; 0 when one could not be. */
+static int arrange(void)
+{
+    int i, k, n, want = 0;
+    const ModFile **of; /* what is gathered, for each change */
+    memset(chosen, 0, (size_t)file_count * sizeof *chosen);
+    memset(slots, 0, sizeof slots);
+    memset(first_change, 0xff, (size_t)file_count * sizeof *first_change);
+    target_count = change_count = in_order = no_room = 0;
+    for (i = 0; i < mods_count; i++)
+        want += mods_list[i]->want ? mods_list[i]->file_count : 0;
+    free(changes);
+    if (!(changes = calloc((size_t)want + 1, sizeof *changes)) || !(of = calloc((size_t)want + 1, sizeof *of)))
+        return 0;
+    for (i = 0; i < mods_count; i++)
+        for (k = 0; mods_list[i]->want && k < mods_list[i]->file_count; k++) {
+            ModFile *f = &mods_list[i]->files[k];
+            Change *c = &changes[change_count];
+            Target *t;
+            if (!purpose(f, &c->file, &c->entry, &c->sheet) || !(t = target(c->file, c->entry, 1)))
+                continue;
+            c->f = f;
+            c->next = -1;
+            if (first_change[c->file] < 0)
+                first_change[c->file] = change_count;
+            else
+                changes[last_change[c->file]].next = change_count;
+            last_change[c->file] = change_count++;
+            if (c->sheet > -2)
+                continue;
+            if (t->by && !quiet)
+                mods_log(f, "is used instead of [%s]'s", t->by->mod->folder);
+            t->by = f;
+        }
     if (target_count)
         target(0, 0, 0); /* sorted: a file's targets are together */
-    for (i = 0; i < target_count; i = k) {
-        const int before = piece_count;
-        for (k = i; k < target_count && targets[k].file == targets[i].file; k++)
+    for (i = 0; i < target_count && !no_room; i = k) {
+        const int file = targets[i].file, before = piece_count;
+        const uint32_t end = virt_end;
+        Variant *v;
+        for (k = i; k < target_count && targets[k].file == file; k++)
             ;
-        make_file(targets[i].file, i, k);
-        files += piece_count > before;
+        for (n = first_change[file], want = 0; n >= 0; n = changes[n].next)
+            of[want++] = changes[n].f;
+        for (v = variants[file]; v && (v->count != want || memcmp(v->by, of, (size_t)want * sizeof *of)); v = v->next)
+            ;
+        if (!v) {
+            making = file;
+            placed_size = 0;
+            if (!(v = calloc(1, sizeof *v + (size_t)want * sizeof *of))) {
+                no_room = 1;
+                break;
+            }
+            make_file(file, i, k);
+            if (!placed_size || no_room) {
+                piece_count = before;
+                virt_end = end;
+            }
+            if (no_room) {
+                free(v);
+                break;
+            }
+            v->at = placed_at;
+            v->size = placed_size;
+            v->count = want;
+            memcpy(v->by, of, (size_t)want * sizeof *of);
+            v->next = variants[file];
+            variants[file] = v;
+        }
+        chosen[file] = v;
     }
-    khr_mods_rom = files > 0;
-    if (files)
-        fprintf(stderr, "khrevita: mods: %d of the game's files are changed\n", files);
+    free(of);
+    if (no_room && !full)
+        fprintf(stderr, "khrevita: mods: no memory or place left for the changed files: they wait for the next scene or a restart\n");
+    full |= no_room;
+    return !no_room;
+}
+
+/* Between two scenes the game holds nothing: every place given may be taken back, for mods switched again and again (a
+ * container is as large anew each time). Not when a mod's file is among those the game keeps for good. */
+static void take_back(void)
+{
+    int i;
+    for (i = 0; i < file_count; i++)
+        if (resident[i] && variants[i])
+            return;
+    for (i = 0; i < file_count; i++)
+        while (variants[i]) {
+            Variant *v = variants[i];
+            variants[i] = v->next;
+            free(v);
+        }
+    for (i = 0; i < piece_count; i++)
+        if (pieces[i].src.from == MEMORY)
+            free((void *)pieces[i].src.memory); /* each is one piece's */
+    piece_count = 0;
+    virt_end = VIRT;
+    full = 0;
+}
+
+/* The file table says what was chosen, the game's copy too once it has one. */
+static void commit(void)
+{
+    int i, changed = 0;
+    for (i = 0; i < file_count; i++) {
+        const Variant *v = chosen[i] && chosen[i]->size ? chosen[i] : NULL;
+        mods_put32(fat + i * 8, v ? v->at : fat_card[i * 2]);
+        mods_put32(fat + i * 8 + 4, v ? v->at + v->size : fat_card[i * 2 + 1]);
+        changed += v != NULL;
+    }
+    if (fat_game)
+        memcpy(fat_game, fat, fat_size);
+    close_files();
+    for (i = 0; i < mods_count; i++)
+        mods_list[i]->in_rom = mods_list[i]->want;
+    if (changed || scene_now)
+        fprintf(stderr, "khrevita: mods: %d of the game's files are changed\n", changed);
+}
+
+/* The game's copy of the file table is where it was read to, as we left it. */
+static int table_there(void)
+{
+    if (!lost && (!fat_game || memcmp(fat_game, fat, fat_size))) {
+        lost = 1;
+        fprintf(stderr, "khrevita: mods: the game's copy of the file table is not where it was: switched files count after a restart\n");
+    }
+    return !lost;
+}
+
+int mods_rom_start(KhrRomRead read, unsigned int size)
+{
+    int i;
+    card = read;
+    card_size = size;
+    if (!read_tables() || !(variants = calloc((size_t)file_count + 1, sizeof *variants)) ||
+        !(chosen = calloc((size_t)file_count + 1, sizeof *chosen)) ||
+        !(first_change = calloc((size_t)file_count + 1, sizeof *first_change)) ||
+        !(last_change = calloc((size_t)file_count + 1, sizeof *last_change))) {
+        fprintf(stderr, "khrevita: mods: the ROM's file table cannot be read: no files are replaced\n");
+        return 0;
+    }
+    for (i = 0; i < mods_count; i++)
+        mods_list[i]->want = mods_used(mods_list[i]) && (mods_list[i]->kinds & MODS_ROM);
+    khr_mods_rom = 1;
+    if (arrange())
+        commit();
+    quiet = 1;
+    return 1;
+}
+
+/* Whether a mod's files can change now: no when the game keeps one of them for good, or holds some of a set. */
+static int can_switch(Mod *m, int new_scene)
+{
+    int i;
+    know(m);
+    if (m->target_count < 0 || lost)
+        return 0;
+    for (i = 0; i < m->target_count; i++)
+        if (resident[m->targets[i]] || (full && !new_scene) || (m->set && !new_scene && touched[m->targets[i]]))
+            return 0;
+    return 1;
+}
+
+/* Asks for what `scene` allows (as mods_rom_switch); how many mods change. */
+static int wanted(int new_scene)
+{
+    int i, n = 0;
+    for (i = 0; i < mods_count; i++) {
+        Mod *m = mods_list[i];
+        m->want = m->in_rom;
+        if (mods_used(m) != m->in_rom && (m->kinds & MODS_ROM) && can_switch(m, new_scene)) {
+            m->want = !m->in_rom;
+            n++;
+        }
+    }
+    return n;
+}
+
+#define FIELD_SCENE 2 /* the field session: its rooms come and go within it */
+
+int mods_rom_when(Mod *m)
+{
+    return khr_mods_rom && can_switch(m, scene_now != FIELD_SCENE) ? MODS_ROOM : MODS_RESTART;
+}
+
+void mods_rom_prepare(void)
+{
+    if (khr_mods_rom && wanted(scene_now != FIELD_SCENE)) {
+        const int was = quiet;
+        quiet = 0; /* what is wrong with the names of a mod just switched on */
+        arrange();
+        quiet = was;
+    }
+}
+
+void mods_rom_switch(int scene)
+{
+    int i;
+    if (!khr_mods_rom)
+        return;
+    if (scene && !scene_now) { /* the first: what was read so far is read once */
+        memcpy(resident, touched, (size_t)file_count);
+        scene_now = scene;
+    }
+    if (!table_there())
+        return;
+    if (scene && (full || virt_end > VIRT + (VIRT_END - VIRT) / 2)) {
+        take_back(); /* what stays on is made again too: arrange below, even with nothing switched */
+        wanted(1);
+        if (!arrange()) { /* it did not fit even so: all of it off */
+            for (i = 0; i < mods_count; i++)
+                mods_list[i]->want = 0;
+            arrange();
+        }
+        commit();
+    } else if (wanted(scene != 0) && arrange()) {
+        commit();
+    }
+    if (scene) {
+        scene_now = scene;
+        memset(touched, 0, (size_t)file_count);
+        touch_from = touch_to = 0;
+    }
 }

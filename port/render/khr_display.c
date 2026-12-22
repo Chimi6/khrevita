@@ -47,6 +47,7 @@
 #include "khr_gl2d.h"
 #include "khr_layout.h"
 #include "khr_menu.h"
+#include "../mods/khr_mods.h"
 #include "khr_script.h"
 #include "khr_gl3d.h"
 #include <GLES2/gl2.h>
@@ -1070,6 +1071,10 @@ static void menu_loop(void)
         if (++polls % 300 == 0)
             khr_prof_note("khrevita: settings menu open\n");
     }
+    if (khr_menu_quit_chosen() == 2) {
+        fprintf(stderr, "khrevita: restart (menu)\n");
+        khr_host_restart(-2); /* to the title */
+    }
     if (khr_menu_quit_chosen()) {
         fprintf(stderr, "khrevita: exit (menu)\n");
         fflush(stderr);
@@ -1139,10 +1144,11 @@ void khr_display_vblank(void)
 
     /* input for the frame that starts now */
     host_keys = host_buttons(host_poll());
-    if (khr_menu_request) {
+    if (khr_menu_request && !khr_backup_busy()) { /* (a save under way ends first: one can quit from the menu) */
         menu_loop();
         host_keys = host_buttons(host_poll()); /* what is held as it closes is kept from the game until released */
     }
+    khr_mods_shake(frame_no);
     {
         /* KHR_MENU_TEST=N: the settings menu shown over frame N only (dumps of it, headless) */
         static long menu_test = -1;

@@ -1,5 +1,5 @@
-/* Mods (docs/mods.md, docs/port/mods.md): what the rest of the port calls. The mods folder is looked through
- * once, when the game card is opened; with no mod on, every entry point here is one test of a variable.
+/* Mods (docs/mods.md, docs/port/mods.md): what the rest of the port calls. The mods folder is looked through when the
+ * game card is opened and when the menu's Mods page is; with no mods every entry point here is one test of a variable.
  * Folder layout and file naming follow khdays-port's (README.md "HD graphics from mods", "Mods made for the DS
  * game", "Replacing sounds"); the code is our own. */
 #ifndef KHR_MODS_H
@@ -19,12 +19,23 @@ extern const char *khr_mods_folder; /* set by the host before the card is opened
 int khr_mods_count(void);
 const char *khr_mods_name(int i);
 const char *khr_mods_info(int i); /* its description, or its author */
-int khr_mods_on(int i);           /* as the settings have it: counts from the next start */
-void khr_mods_toggle(int i);      /* saved at once */
-int khr_mods_changed(void);       /* a mod is on or off otherwise than when the game started */
+int khr_mods_on(int i);           /* as the settings have it */
+void khr_mods_toggle(int i);      /* saved at once; used from khr_mods_apply on */
+/* When a change made to it counts, for the menu's line; NULL when there is none to wait for. */
+const char *khr_mods_when(int i);
+int khr_mods_restart(void);       /* some change waits for a restart */
+void khr_mods_keep(void);         /* before a restart on a host without a settings file: which are on goes along */
+void khr_mods_look(void);         /* the Mods page is opened: folders copied in since are found */
+void khr_mods_apply(void);        /* the menu is closed: the changes count, each from when it can */
+
+/* --- where the game's files may change (port/patches: AdvancePendingScene, EnterPendingRoom) --- */
+void khr_mods_scene(int scene); /* a scene is about to begin, the one before is gone with its heap */
+void khr_mods_room(void);       /* the field session enters a room */
+/* KHR_MODS_SHAKE=<seed>[,<frames>] (testing): mods switched at random, every <frames> frames on average (300). */
+void khr_mods_shake(unsigned long frame);
 
 /* --- game files, text and 2D art: the card's reads (khr_mods_rom.c) --- */
-extern int khr_mods_rom; /* some read must be answered by a mod */
+extern int khr_mods_rom; /* mods were installed when the game started: its files can be theirs, its memory is larger */
 /* The game reads its scripts (events, sessions, subtitles) into buffers of a fixed size, unchecked: with mods' files the
  * buffers are this much larger (runtime/khr_arena.c), and no script may grow by more. */
 #define KHR_MODS_SCRIPT_MORE 0x4000u
@@ -39,6 +50,8 @@ typedef struct {
     uint32_t texels, palette;
 } KhrTexId;
 
+/* The mods that are on have changed since the last call: every texture is to be looked up anew (the drawing side). */
+int khr_mods_tex_changed(void);
 KhrTexId khr_mods_tex_id(const KhrVramPages *vram, uint32_t param, uint32_t pltt);
 /* The replacement's number for it, -1 for none. */
 int khr_mods_tex_find(KhrTexId id);

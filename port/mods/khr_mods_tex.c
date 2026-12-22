@@ -1,5 +1,6 @@
 /* 3D textures from mods: textures/<any folders>/<any name>-<texels>_<palette>.png, or -<texels>.png for whatever
- * palette (docs/mods.md). The index is made at the start; a picture is read and decoded on a thread of its own when the
+ * palette (docs/mods.md). The index is made at the start and when the mods that are on change: the drawing side takes the
+ * new one before its next list, and a picture stays where it is in memory for the decoder's sake. A picture is read and decoded on a thread of its own when the
  * game first draws the texture it replaces (the original shows until it is ready), and let go of once the GL renderer
  * has it (render/khr_gl3d.c keeps a bounded number of bytes there). Headless runs decode at once, so that their
  * pictures do not depend on the thread. Our own code. */
@@ -27,14 +28,21 @@ typedef struct Picture {
     uint32_t texels, palette;
     int any; /* whatever palette */
     const ModFile *file;
-    volatile int state; /* below */
+    volatile int wanted; /* its mod is on */
+    volatile int state;  /* below */
     int width, height, alpha; /* the original's, as asked */
     int w, h;
     uint8_t *rgba;
 } Picture;
-enum { IDLE, ASKED, READY, BAD };
-static Picture *pictures;
-static int picture_count, threaded;
+enum { IDLE, ASKED, READY, BAD, TAKEN };
+static Picture **volatile pictures; /* every one there ever was, by number; a longer list takes the place of a full one */
+static int picture_count, picture_room, threaded;
+typedef struct Index {
+    int count;
+    int n[]; /* in order of the names */
+} Index;
+static Index *index_now;            /* the drawing side's */
+static Index *volatile index_next;  /* put there by the game's thread, taken by the drawing side */
 static const char *dump;
 
 /* --- names and checksums --- */
@@ -138,29 +146,67 @@ static int named(const char *path, Picture *p)
 
 static int by_id(const void *a, const void *b)
 {
-    const Picture *x = a, *y = b;
+    const Picture *x = pictures[*(const int *)a], *y = pictures[*(const int *)b];
     if (x->texels != y->texels)
         return x->texels < y->texels ? -1 : 1;
     if (x->any != y->any)
         return x->any - y->any;
     if (x->palette != y->palette)
         return x->palette < y->palette ? -1 : 1;
-    return x->file < y->file ? -1 : x->file > y->file; /* load order */
+    return mods_by_load(x->file, y->file);
 }
 
 static int find(uint32_t texels, uint32_t palette, int any)
 {
-    int lo = 0, hi = picture_count;
+    const int count = index_now ? index_now->count : 0;
+    int lo = 0, hi = count;
     while (lo < hi) {
         const int mid = (lo + hi) / 2;
-        const Picture *p = &pictures[mid];
+        const Picture *p = pictures[index_now->n[mid]];
         const int less = p->texels != texels ? p->texels < texels : p->any != any ? p->any < any : p->palette < palette;
         if (less)
             lo = mid + 1;
         else
             hi = mid;
     }
-    return lo < picture_count && pictures[lo].texels == texels && pictures[lo].any == any && pictures[lo].palette == palette ? lo : -1;
+    if (lo < count) {
+        const Picture *p = pictures[index_now->n[lo]];
+        if (p->texels == texels && p->any == any && p->palette == palette)
+            return index_now->n[lo];
+    }
+    return -1;
+}
+
+/* A decoded picture belongs to whoever changes READY: the drawing side to TAKEN, or the decoder back to ASKED when its mod is
+ * off by then. Each frees only what it changed. */
+static void let_go(Picture *p)
+{
+    free(p->rgba);
+    p->rgba = NULL;
+    __sync_synchronize();
+    p->state = IDLE;
+}
+
+static int take(Picture *p)
+{
+    return __sync_bool_compare_and_swap(&p->state, READY, TAKEN);
+}
+
+int khr_mods_tex_changed(void)
+{
+    Index *next = index_next;
+    int i;
+    if (!next || !__sync_bool_compare_and_swap(&index_next, next, NULL))
+        return 0;
+    for (i = 0; index_now && i < index_now->count; i++)
+    {
+        Picture *p = pictures[index_now->n[i]];
+        if (!p->wanted && (p->state == TAKEN || take(p)))
+            let_go(p);
+    }
+    free(index_now);
+    index_now = next;
+    return 1;
 }
 
 int khr_mods_tex_find(KhrTexId id)
@@ -208,7 +254,12 @@ static void edges(uint8_t *t, int w, int h, int alpha)
 static void decode(Picture *p)
 {
     int w = 0, h = 0, times;
-    uint8_t *rgba = mods_png(p->file, &w, &h);
+    uint8_t *rgba;
+    if (!p->wanted) { /* switched off since it was asked for */
+        p->state = IDLE;
+        return;
+    }
+    rgba = mods_png(p->file, &w, &h);
     if (rgba) {
         times = w / p->width;
         if (w != times * p->width || h != times * p->height || times < 1 || times > MAX_TIMES || (times & (times - 1)) ||
@@ -226,11 +277,14 @@ static void decode(Picture *p)
     p->h = h;
     __sync_synchronize();
     p->state = rgba ? READY : BAD;
+    __sync_synchronize();
+    if (!p->wanted && __sync_bool_compare_and_swap(&p->state, READY, ASKED))
+        let_go(p);
 }
 
 /* The thread: one picture at a time, asleep when none is asked for. */
 #define QUEUE 512
-static int queue[QUEUE];
+static Picture *queue[QUEUE];
 static volatile unsigned int asked, taken;
 #ifdef __vita__
 static void *wake;
@@ -240,7 +294,8 @@ static int decoder(SceSize size, void *arg)
     (void)arg;
     for (;;) {
         while (taken != asked) {
-            Picture *p = &pictures[queue[taken % QUEUE]];
+            Picture *p = queue[taken % QUEUE];
+            __sync_synchronize();
             taken++;
             decode(p);
         }
@@ -259,9 +314,9 @@ static int start_thread(void)
     return t >= 0 && sceKernelStartThread(t, 0, NULL) >= 0;
 }
 
-static void ask(int n)
+static void ask(Picture *p)
 {
-    queue[asked % QUEUE] = n;
+    queue[asked % QUEUE] = p;
     __sync_synchronize();
     asked++;
     khr_host_sem_post(wake);
@@ -277,7 +332,7 @@ static void *decoder(void *arg)
         Picture *p;
         while (taken == asked)
             pthread_cond_wait(&wake, &lock);
-        p = &pictures[queue[taken++ % QUEUE]];
+        p = queue[taken++ % QUEUE];
         pthread_mutex_unlock(&lock);
         decode(p);
         pthread_mutex_lock(&lock);
@@ -291,10 +346,10 @@ static int start_thread(void)
     return pthread_create(&t, NULL, decoder, NULL) == 0;
 }
 
-static void ask(int n)
+static void ask(Picture *p)
 {
     pthread_mutex_lock(&lock);
-    queue[asked++ % QUEUE] = n;
+    queue[asked++ % QUEUE] = p;
     pthread_cond_signal(&wake);
     pthread_mutex_unlock(&lock);
 }
@@ -302,7 +357,7 @@ static void ask(int n)
 
 const uint8_t *khr_mods_tex_get(int n, int width, int height, int alpha, int *w, int *h, int *state)
 {
-    Picture *p = &pictures[n];
+    Picture *p = pictures[n];
     *state = 0;
     if (p->state == IDLE) {
         if (threaded && asked - taken >= QUEUE)
@@ -312,11 +367,11 @@ const uint8_t *khr_mods_tex_get(int n, int width, int height, int alpha, int *w,
         p->alpha = alpha;
         p->state = ASKED;
         if (threaded)
-            ask(n);
+            ask(p);
         else
             decode(p);
     }
-    if (p->state == ASKED)
+    if (!take(p) && p->state != TAKEN && p->state != BAD)
         return NULL;
     __sync_synchronize();
     if (p->state == BAD) {
@@ -331,9 +386,7 @@ const uint8_t *khr_mods_tex_get(int n, int width, int height, int alpha, int *w,
 
 void khr_mods_tex_done(int n)
 {
-    free(pictures[n].rgba);
-    pictures[n].rgba = NULL;
-    pictures[n].state = IDLE;
+    let_go(pictures[n]);
 }
 
 /* --- the dump --- */
@@ -407,45 +460,88 @@ void khr_mods_tex_seen(KhrTexId id, const uint8_t *rgba, int width, int height)
     free(z);
 }
 
-void mods_tex_start(void)
+/* A mod's pictures join the list, the first time it is on. */
+static void add_mod(Mod *m)
 {
-    const char *render = getenv("KHR_RENDER3D");
-    int i, n = 0;
-    dump = getenv("KHR_TEX_DUMP");
-    if (dump && !*dump)
-        dump = NULL;
-    for (i = 0; i < mods_file_count; i++)
-        n += mods_in(&mods_files[i], "textures") != NULL;
-    if (n)
-        pictures = calloc((size_t)n, sizeof *pictures);
-    for (i = 0; pictures && i < mods_file_count; i++) {
-        Picture *p = &pictures[picture_count];
-        const char *in = mods_in(&mods_files[i], "textures");
+    int i;
+    for (i = 0; i < m->file_count; i++) {
+        const char *in = mods_in(&m->files[i], "textures");
+        Picture *p;
         if (!in)
             continue;
-        memset(p, 0, sizeof *p);
+        if (!(p = calloc(1, sizeof *p)))
+            return;
         if (!named(in, p)) {
-            mods_log(&mods_files[i], "a texture's name ends in its number (...-1a2b3c4d_5e6f7a8b.png): not used");
+            mods_log(&m->files[i], "a texture's name ends in its number (...-1a2b3c4d_5e6f7a8b.png): not used");
+            free(p);
             continue;
         }
-        p->file = &mods_files[i];
+        p->file = &m->files[i];
+        if (picture_count == picture_room) {
+            const int room = picture_room ? picture_room * 2 : 64;
+            Picture **grown = calloc((size_t)room, sizeof *grown);
+            if (!grown) {
+                free(p);
+                return;
+            }
+            if (picture_count)
+                memcpy(grown, pictures, (size_t)picture_count * sizeof *grown);
+            __sync_synchronize();
+            pictures = grown; /* (the old list is not freed: the drawing side may be reading it) */
+            picture_room = room;
+        }
+        pictures[picture_count] = p;
+        __sync_synchronize();
         picture_count++;
     }
-    if (picture_count) {
-        qsort(pictures, (size_t)picture_count, sizeof *pictures, by_id);
-        for (i = 1, n = 0; i < picture_count; i++) { /* of the same texture's the last stays */
-            Picture *p = &pictures[n], *q = &pictures[i];
-            if (p->texels == q->texels && p->any == q->any && p->palette == q->palette)
-                mods_log(q->file, "is used instead of [%s]'s", mods_list[p->file->mod].folder);
-            else
-                n++;
-            pictures[n] = *q;
-        }
-        picture_count = n + 1;
-        threaded = mods_threads() && start_thread();
-        fprintf(stderr, "khrevita: mods: %d textures\n", picture_count);
-        if (render && (!strcmp(render, "soft") || !strcmp(render, "check")))
-            fprintf(stderr, "khrevita: mods: the software 3D (KHR_RENDER3D=%s) draws the game's own textures, not the mods'\n", render);
+}
+
+void mods_tex_update(void)
+{
+    const char *render = getenv("KHR_RENDER3D");
+    static int started;
+    Index *next, *old;
+    int i, k, n = 0;
+    if (!started) {
+        dump = getenv("KHR_TEX_DUMP");
+        if (dump && !*dump)
+            dump = NULL;
+        khr_mods_tex = dump != NULL;
     }
-    khr_mods_tex = picture_count > 0 || dump;
+    started = 1;
+    for (i = 0; i < mods_count; i++) {
+        Mod *m = mods_list[i];
+        if (mods_used(m) && (m->kinds & MODS_TEXTURES & ~m->listed)) {
+            m->listed |= MODS_TEXTURES;
+            add_mod(m);
+        }
+    }
+    if (!picture_count || !(next = malloc(sizeof *next + (size_t)picture_count * sizeof next->n[0])))
+        return;
+    for (i = 0; i < picture_count; i++) {
+        pictures[i]->wanted = mods_used(pictures[i]->file->mod);
+        if (pictures[i]->wanted)
+            next->n[n++] = i;
+    }
+    qsort(next->n, (size_t)n, sizeof next->n[0], by_id);
+    for (i = k = 0; i < n; i++) { /* of the same texture's the last stays */
+        const Picture *p = k ? pictures[next->n[k - 1]] : NULL, *q = pictures[next->n[i]];
+        if (p && p->texels == q->texels && p->any == q->any && p->palette == q->palette) {
+            mods_log(q->file, "is used instead of [%s]'s", p->file->mod->folder);
+            k--;
+        }
+        next->n[k++] = next->n[i];
+    }
+    next->count = k;
+    if (!khr_mods_tex || !threaded)
+        threaded = mods_threads() && start_thread();
+    fprintf(stderr, "khrevita: mods: %d textures\n", next->count);
+    if (render && (!strcmp(render, "soft") || !strcmp(render, "check")))
+        fprintf(stderr, "khrevita: mods: the software 3D (KHR_RENDER3D=%s) draws the game's own textures, not the mods'\n", render);
+    __sync_synchronize();
+    do
+        old = index_next;
+    while (!__sync_bool_compare_and_swap(&index_next, old, next));
+    free(old); /* one the drawing side never took */
+    khr_mods_tex = 1; /* from now on: what was replaced must be looked up to be put back */
 }

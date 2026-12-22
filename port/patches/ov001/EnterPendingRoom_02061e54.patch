@@ -1,0 +1,19 @@
+# mods-hook: mods switched in the menu may change the game's files as a room is entered (port/mods/khr_mods.c); without mods nothing changes.
+--- a/src/ov001/field_manager/EnterPendingRoom_02061e54.c
++++ b/src/ov001/field_manager/EnterPendingRoom_02061e54.c
+@@ -44,6 +44,7 @@
+ extern void func_ov001_02064364(int id);
+ extern void func_ov001_020645e8(int flag);
+ 
++extern void khr_mods_room(void);
+ int EnterPendingRoom_02061e54(void) {
+     SessionState *state = data_ov001_020a0460;
+     char name[32];
+@@ -52,6 +53,7 @@
+     RoomSlots *room = &state->room;
+ 
+     changed = TRUE;
++    khr_mods_room();
+ 
+     if (room->next == state->room.current) {
+         changed = FALSE;

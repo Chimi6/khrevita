@@ -25,6 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(1, str(Path(__file__).resolve().parent.parent))
+import khrun  # noqa: E402
 import playtest  # noqa: E402
 
 REPO = playtest.REPO
@@ -79,10 +80,11 @@ def cmd_run(args):
         save = wd / "run.sav"
         if src:
             base = Path(args.saves_from).resolve() if args.saves_from else out
-            save.write_bytes((base / src / "run.sav").read_bytes())
+            khrun.prepare_save(playtest.INPUT_DIR / (n + ".txt"), base / src / "run.sav", save)
         env = {"KHR_HEADLESS": "1", "KHR_SAVE": str(save), "KHR_DUMP_DIR": str(wd),
                "KHR_INPUT": "@" + str(playtest.INPUT_DIR / (n + ".txt")),
                "KHR_DUMP_FRAME": ",".join(map(str, shots)), "ASAN_OPTIONS": ASAN, "UBSAN_OPTIONS": UBSAN}
+        env.update(khrun.script_env(playtest.INPUT_DIR / (n + ".txt")))    # cheats and warps: without them it plays elsewhere
         env.update({k: v.replace("{script}", n).replace("{dir}", str(wd)) for k, v in extra.items()})
         t = time.time()
         with open(wd / "log.txt", "wb") as log:

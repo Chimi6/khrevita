@@ -1,0 +1,32 @@
+# Hollow Bastion from the save that traverse29.txt writes (slot 1, the Castle Gates): the lift to the Waterway, Donald (step 11), "ev_010" (step
+# 12), the lift back and a save at the Castle Gates. Made with cheats and warps: not a fair play-through. Skipped by warps: the
+# walks through both rooms and the Waterway's gates; the lifts are used the game's way.
+# env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=2381:42.3,0.1,19.5
+# env KHR_TELEPORT=3255:6,0.3,-18.5
+# env KHR_TELEPORT=6109:4,0.1,17.5
+# env KHR_TELEPORT=6817:3.7,2.1,-19.8
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2410-2417 RIGHT
+2458-2461 A
+2492-2495 A
+2622-2625 UP
+2652-3195/30*4 A
+3274-3637/40*4 A
+3676-6049/30*4 A
+6128-6139 UP
+6170-6173 A
+6304-6307 UP
+6334-6727/30*4 A
+6836-6845 RIGHT
+6886-7009/60*4 A
+7066-7069 LEFT
+7106-7109 A
+# shot 3252 The Waterway
+# shot 3674 Donald
+# shot 6106 Donald joins
+# shot 6784 The Castle Gates
+# shot 7226 Save complete

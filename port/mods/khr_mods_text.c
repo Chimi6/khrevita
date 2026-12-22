@@ -160,7 +160,7 @@ static TextEdit *edit_for(TextEdits *edits, const char *key)
     for (i = 0; i < edits->count; i++)
         if (!strcasecmp(edits->e[i].key, key)) {
             if (found && found->file->mod != edits->e[i].file->mod)
-                mods_log(edits->e[i].file, "\"%s\" is used instead of [%s]'s", key, mods_list[found->file->mod].folder);
+                mods_log(edits->e[i].file, "\"%s\" is used instead of [%s]'s", key, found->file->mod->folder);
             found = &edits->e[i];
             found->used = 1;
         }

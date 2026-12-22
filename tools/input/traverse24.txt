@@ -1,0 +1,60 @@
+# From the save that traverse23.txt writes (slot 1, Agrabah's Plaza): Main Street and its west door to the Alley: Jasmine and Jafar, the
+# fight (steps 3 and 5), "Find Aladdin!", back to the Plaza and a save there. Made with cheats and warps (docs/port/input_scripts.md
+# "Cheats"): not a fair play-through. Skipped by warps: the walks inside the rooms and Main Street's enemies; the doors are walked through.
+# env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=2381:1.7,0.3,-6.4
+# env KHR_TELEPORT=2551:-10.4,0.3,0.5
+# env KHR_TELEPORT=4485:fight
+# env KHR_TELEPORT=9879:4.4,0.3,0.7
+# env KHR_TELEPORT=10049:-1.5,0.3,10.4
+# env KHR_TELEPORT=10251:-6,0.1,0.7
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2400-2429 UP
+2570-2599 LEFT
+2740-3423/40*4 A
+3460-3475 DOWN
+3476-3491 LEFT
+3492-3507 UP
+3508-3523 RIGHT
+3524-5407/40*4 A
+5444-5459 DOWN
+5460-5475 LEFT
+5476-5491 UP
+5492-5507 RIGHT
+5508-6191/40*4 A
+6228-6243 DOWN
+6244-6259 LEFT
+6260-6275 UP
+6276-6291 RIGHT
+6292-6975/40*4 A
+7012-7027 DOWN
+7028-7043 LEFT
+7044-7059 UP
+7060-7075 RIGHT
+7076-7759/40*4 A
+7796-7811 DOWN
+7812-7827 LEFT
+7828-7843 UP
+7844-7859 RIGHT
+7860-8543/40*4 A
+8580-8595 DOWN
+8596-8611 LEFT
+8612-8627 UP
+8628-8643 RIGHT
+8644-9807/40*4 A
+9844-9859 DOWN
+9860-9875 LEFT
+9898-9927 RIGHT
+10068-10097 RIGHT
+10270-10279 DOWN
+10320-10443/60*4 A
+10500-10503 LEFT
+10540-10543 A
+# shot 3140 The Alley: Jasmine and Jafar
+# shot 4340 Jafar
+# shot 9876 Find Aladdin!
+# shot 10218 Plaza
+# shot 10660 Save complete

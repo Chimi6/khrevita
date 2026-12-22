@@ -182,6 +182,7 @@ int khr_live_on(void);
 unsigned int khr_live_keys(unsigned long frame);
 void khr_display_dump_now(void);
 void khr_trace_now(int mesh); /* the state KHR_TRACE_ACTORS prints, now; mesh: every collision face as well */
+void khr_trace_teleport(const char *warp); /* one more warp, as KHR_TELEPORT writes it */
 void khr_trace_warp(const double to[3]); /* the field's player to that place (world units) */
 void khr_trace_probe(double x0, double x1, double z0, double z1, double y, double step);
 void khr_trace_sync(void); /* KHR_TRACE_SYNC=<file>: the oracle's state line (khr_synctrace.c) */
@@ -197,6 +198,8 @@ extern int khr_menu_request;
 void khr_host_quit(void);
 /* The game's soft reset: start the program again with that boot parameter (runtime/khr_reset.c). */
 void khr_host_restart(int param);
+/* The game wrote to its save within the last half second: more of the same save may follow (runtime/khr_backup.c). */
+int khr_backup_busy(void);
 void khr_reset_init(void);
 /* The host: handles pending events; returns the DS buttons held (KHR_KEY_*). */
 unsigned int khr_host_poll(void);

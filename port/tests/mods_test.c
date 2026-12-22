@@ -1,6 +1,6 @@
 /* Tests of port/mods: a small made-up card (its own file table, a container, compressed files, a sound archive's
  * names) and mods folders written for each case, good and bad. Every case runs in a process of its own, since the
- * mods are looked through once a run. No game data. Usage: mods_test <scratch folder>. */
+ * mods' state lasts as long as the program. No game data. Usage: mods_test <scratch folder>. */
 #include "../mods/mods_int.h"
 
 #include <dirent.h>
@@ -14,6 +14,7 @@
 
 static const char *off_mod; /* turned off in the settings */
 int khr_headless(void) { return 1; }
+unsigned long khr_frame_number(void) { return 0; }
 unsigned long long khr_host_counter(void) { return 0; }
 unsigned long long khr_host_counter_hz(void) { return 1; }
 static char saved[100];
@@ -252,6 +253,7 @@ static int failed_here;
 static void begin(void)
 {
     khr_mods_start(rom_read, sizeof rom);
+    khr_mods_tex_changed(); /* as the drawing side does before each list */
 }
 
 static int is_original(int id, const uint8_t *want, uint32_t size)
@@ -266,7 +268,7 @@ static int is_original(int id, const uint8_t *want, uint32_t size)
 static void no_mods(void)
 {
     begin();
-    CHECK(!khr_mods_rom && !khr_mods_tex && !khr_mods_sound && khr_mods_count() == 0 && !khr_mods_changed());
+    CHECK(!khr_mods_rom && !khr_mods_tex && !khr_mods_sound && khr_mods_count() == 0 && !khr_mods_restart());
     CHECK(is_original(2, plain, sizeof plain));
 }
 
@@ -339,11 +341,12 @@ static void turned_off(void)
     put_file("A/files/b/plain", a, 300);
     off_mod = "A";
     begin();
-    CHECK(!khr_mods_rom && khr_mods_count() == 1 && !khr_mods_on(0));
+    CHECK(khr_mods_count() == 1 && !khr_mods_on(0) && !khr_mods_when(0));
+    CHECK(is_original(2, plain, sizeof plain));
     khr_mods_toggle(0);
-    CHECK(khr_mods_on(0) && khr_mods_changed() && !strcmp(saved, "mod:A=1"));
+    CHECK(khr_mods_on(0) && khr_mods_when(0) && !strcmp(saved, "mod:A=1"));
     khr_mods_toggle(0);
-    CHECK(!khr_mods_changed());
+    CHECK(!khr_mods_when(0) && !strcmp(saved, "mod:A=0"));
 }
 
 static void broken_manifest(void)
@@ -408,7 +411,7 @@ static void missing(void)
     put_text("A/sounds/seq/none.wav", "x");
     put_text("A/textures/noname.png", "x");
     begin();
-    CHECK(!khr_mods_rom && !khr_mods_tex && !khr_mods_sound);
+    CHECK(!khr_mods_tex && !khr_mods_sound);
     CHECK(is_original(2, plain, sizeof plain));
 }
 
@@ -428,7 +431,7 @@ static void outside(void)
     put_text("B/files/..#0", "x");
     put_text("B/files/b/..\\..\\plain", "x");
     begin();
-    CHECK(!khr_mods_rom && !khr_mods_tex);
+    CHECK(!khr_mods_tex);
     CHECK(is_original(2, plain, sizeof plain));
     snprintf(to, sizeof to, "%s/../outside_plain", root);
     unlink(to);
@@ -659,6 +662,282 @@ static void sounds_bad(void)
     CHECK(khr_mods_sound_find(KHR_MODS_SEQ, 0, 0) < 0 && khr_mods_sound_find(KHR_MODS_SEQARC, 0, 0) < 0);
 }
 
+/* --- switching while the game runs --- */
+
+static uint8_t game_fat[FILES * 8]; /* the game's own copy of the file table */
+static void game_starts(void)
+{
+    begin();
+    card_read(game_fat, FAT, sizeof game_fat);
+    khr_mods_scene(1); /* the title */
+}
+static uint32_t game_at(int id, uint32_t *size)
+{
+    *size = mods_u32(game_fat + id * 8 + 4) - mods_u32(game_fat + id * 8);
+    return mods_u32(game_fat + id * 8);
+}
+static int game_reads(int id, int byte) /* whether the file, as the game finds it now, begins with `byte` */
+{
+    uint32_t n;
+    const uint32_t at = game_at(id, &n);
+    uint8_t b[2];
+    card_read(b, at, 2);
+    return b[0] == byte && b[1] == byte;
+}
+static void press(int mod) /* the menu opened, the mod switched, the menu closed */
+{
+    khr_mods_look();
+    khr_mods_toggle(mod);
+    khr_mods_apply();
+}
+static int says(int mod, const char *what)
+{
+    const char *w = khr_mods_when(mod);
+    return what ? w && strstr(w, what) != NULL : w == NULL;
+}
+
+static void switch_file(void)
+{
+    uint8_t a[400];
+    uint32_t n, first, second;
+    memset(a, 7, sizeof a);
+    put_file("A/files/b/plain", a, sizeof a);
+    off_mod = "A";
+    game_starts();
+    khr_mods_scene(2);
+    first = game_at(2, &n);
+    CHECK(n == sizeof plain);
+    press(0);
+    CHECK(says(0, "next room") && !khr_mods_restart());
+    CHECK(game_at(2, &n) == first); /* not before the room */
+    khr_mods_room();
+    CHECK(says(0, NULL) && game_reads(2, 7));
+    second = game_at(2, &n);
+    CHECK(n == 400 && second != first);
+    press(0);
+    CHECK(game_reads(2, 7) && says(0, "next room"));
+    khr_mods_room();
+    CHECK(game_at(2, &n) == first && n == sizeof plain);
+    card_read(a, second, 400); /* a file the game still has open */
+    CHECK(a[0] == 7 && a[399] == 7);
+    press(0), press(0); /* there and back: nothing waits */
+    CHECK(says(0, NULL));
+    press(0);
+    khr_mods_room();
+    CHECK(game_at(2, &n) == second); /* made once */
+}
+
+/* A header the game holds goes with the entries it was read with. */
+static void switch_held(void)
+{
+    uint8_t big[3000], head[0x100], *d;
+    uint32_t n, at, size;
+    memset(big, 9, sizeof big);
+    memcpy(big, btx, 16);
+    mods_put32(big + 8, sizeof big);
+    put_file("A/files/a/pack.p2#2.nsbtx", big, sizeof big);
+    game_starts();
+    khr_mods_scene(2);
+    at = game_at(0, &n);
+    card_read(head, at, sizeof head);
+    press(0);
+    khr_mods_room();
+    CHECK(game_at(0, &n) != at);
+    size = mods_u32(head + 0x10 + 4 + 4 + 2 * 4) & 0x7fffffff; /* three entries: two words of places */
+    CHECK(size == sizeof big);
+    d = malloc(size);
+    card_read(d, at + mods_u32(head + 12) + mods_u16(head + 0x10 + 4) * 0x200, size);
+    CHECK(!memcmp(d, big, size));
+}
+
+static void switch_set(void)
+{
+    uint8_t a[400], b[2];
+    uint32_t n;
+    memset(a, 7, sizeof a);
+    put_file("A/files/b/plain", a, sizeof a);
+    put_file("A/files/a/z.z", a, sizeof a);
+    off_mod = "A";
+    game_starts();
+    press(0);
+    CHECK(says(0, "next room")); /* at the title: the field session is a scene of its own */
+    press(0);
+    khr_mods_scene(2);
+    card_read(b, game_at(2, &n), 2); /* the game has read one of the two */
+    press(0);
+    CHECK(says(0, "restart") && khr_mods_restart());
+    khr_mods_room();
+    CHECK(!game_reads(2, 7) && says(0, "restart"));
+    khr_mods_scene(1);
+    CHECK(game_reads(2, 7) && says(0, NULL) && !khr_mods_restart());
+}
+
+static void switch_resident(void)
+{
+    uint8_t a[400], b[2];
+    uint32_t n;
+    memset(a, 7, sizeof a);
+    put_file("A/files/b/plain", a, sizeof a);
+    off_mod = "A";
+    begin();
+    card_read(game_fat, FAT, sizeof game_fat);
+    card_read(b, game_at(2, &n), 2); /* before the first scene: kept for good */
+    khr_mods_scene(1);
+    press(0);
+    CHECK(says(0, "restart"));
+    khr_mods_scene(2), khr_mods_room(), khr_mods_scene(1);
+    CHECK(!game_reads(2, 7) && says(0, "restart"));
+}
+
+static void switch_new(void)
+{
+    static uint8_t p[40000];
+    uint8_t a[400];
+    memset(a, 7, sizeof a);
+    game_starts(); /* no mods: the game's memory is the DS's */
+    CHECK(!khr_mods_rom);
+    khr_mods_scene(2);
+    put_file("A/files/b/plain", a, sizeof a);
+    put_file("B/textures/00000001.png", p, png(p, 32, 0));
+    CHECK(khr_mods_count() == 0);
+    khr_mods_look();
+    CHECK(khr_mods_count() == 2 && khr_mods_on(0) && khr_mods_on(1));
+    CHECK(says(0, "restart") && says(1, "now"));
+    khr_mods_apply();
+    khr_mods_room(), khr_mods_scene(1);
+    CHECK(game_reads(2, plain[0]) || !game_reads(2, 7));
+    CHECK(khr_mods_tex && khr_mods_tex_changed() && texture_state(1, 0) == 1);
+}
+
+static void switch_gone(void)
+{
+    uint8_t a[400];
+    char path[700];
+    memset(a, 7, sizeof a);
+    put_file("B/files/b/plain", a, sizeof a);
+    game_starts();
+    put_file("A/files/a/z.z", a, sizeof a); /* comes before B */
+    khr_mods_look();
+    CHECK(khr_mods_count() == 2 && !strcmp(khr_mods_name(0), "A") && khr_mods_on(0));
+    khr_mods_apply();
+    khr_mods_scene(2);
+    CHECK(says(0, NULL) && game_reads(2, 7));
+    snprintf(path, sizeof path, "%s/B", root);
+    empty(path), rmdir(path);
+    khr_mods_look();
+    CHECK(!khr_mods_on(1) && says(1, "next room"));
+    khr_mods_apply();
+    khr_mods_room();
+    CHECK(!game_reads(2, 7) && says(1, NULL));
+}
+
+/* Mods switched at random while a made-up game opens containers, keeps their headers and reads entries by them later:
+ * each entry must be what the header says, of one mod or of the card, and complete. */
+static void switch_random(void)
+{
+    static const int sizes[3] = {500, 3000, 90000};
+    static uint8_t big[90000], got[90000 + 0x200];
+    struct {
+        uint8_t head[0x40];
+        uint32_t at;
+    } held[8];
+    int i, k, m, kinds = 0;
+    for (m = 0; m < 3; m++) {
+        char path[60];
+        memset(big, m + 1, sizeof big);
+        memcpy(big, btx, 16);
+        mods_put32(big + 8, (uint32_t)sizes[m]);
+        snprintf(path, sizeof path, "%c/files/a/pack.p2#2", 'A' + m);
+        put_file(path, big, (size_t)sizes[m]);
+        snprintf(path, sizeof path, "%c/text/a/pack.p2#0.txt", 'A' + m);
+        put_text(path, m == 0 ? "0 = One\n" : m == 1 ? "1 = Two and more\n" : "0 = Three\n2 = c\n");
+    }
+    game_starts();
+    srand(1);
+    for (k = 0; k < 8; k++) {
+        uint32_t n;
+        held[k].at = game_at(0, &n);
+        card_read(held[k].head, held[k].at, 0x40);
+    }
+    for (i = 0; i < 20000 && !failed_here; i++) {
+        const int what = rand() % 10;
+        uint32_t size, n, at;
+        k = rand() % 8;
+        if (what < 2)
+            press(rand() % 3);
+        else if (what < 4)
+            khr_mods_room();
+        else if (what == 4)
+            khr_mods_scene(1 + rand() % 3);
+        else if (what < 7) {
+            held[k].at = game_at(0, &n);
+            card_read(held[k].head, held[k].at, 0x40);
+        }
+        size = mods_u32(held[k].head + 0x18 + 2 * 4) & 0x7fffffff;
+        at = held[k].at + mods_u32(held[k].head + 12) + mods_u16(held[k].head + 0x14) * 0x200;
+        CHECK(size == sizeof btx || size == 500 || size == 3000 || size == 90000);
+        if (failed_here)
+            break;
+        card_read(got, at, size);
+        if (size == sizeof btx) {
+            CHECK(!memcmp(got, btx, size));
+        } else {
+            m = size == 500 ? 1 : size == 3000 ? 2 : 3;
+            CHECK(mods_u32(got + 8) == size && got[16] == m && got[size / 2] == m && got[size - 1] == m);
+        }
+        kinds |= size == sizeof btx ? 1 : size == 500 ? 2 : size == 3000 ? 4 : 8;
+    }
+    CHECK(kinds == 15);
+}
+
+/* Textures and sounds switched at random with their threads at work. */
+static void switch_threads(void)
+{
+    static uint8_t p[40000], w[600000];
+    static float l[512], r[512];
+    int i, k, shown = 0, heard = 0;
+    setenv("KHR_MODS_THREADS", "1", 1);
+    for (k = 0; k < 40; k++) {
+        char path[60];
+        snprintf(path, sizeof path, "%c/textures/%08x.png", 'A' + k % 3, k / 2);
+        put_file(path, p, png(p, 32, 0));
+    }
+    put_file("A/sounds/seq/tune.wav", w, wav(w, 200000, 16));
+    put_file("B/sounds/seqarc/box/CLICK.wav", w, wav(w, 700, 16));
+    put_file("C/sounds/seq/tune.wav", w, wav(w, 150000, 16));
+    game_starts();
+    srand(2);
+    for (i = 0; i < 6000; i++) {
+        const KhrTexId id = {(uint32_t)(rand() % 20), 5};
+        int n, width, height, state;
+        if (rand() % 4 == 0)
+            press(rand() % 3);
+        khr_mods_tex_changed();
+        n = khr_mods_tex_find(id);
+        if (n >= 0 && khr_mods_tex_get(n, 16, 16, 0, &width, &height, &state)) {
+            CHECK(width == 32 && height == 32);
+            shown++;
+            if (rand() % 3) /* else there was no room for it */
+                khr_mods_tex_done(n);
+        }
+        khr_mods_sound_drive(0, khr_mods_sound_find(KHR_MODS_SEQ, 0, 0), (unsigned)(i / 50), 1, 0, 0, 1.0f);
+        khr_mods_sound_drive(1, khr_mods_sound_find(KHR_MODS_SEQARC, 0, 0), (unsigned)(i / 7), 1, 0, 0, 1.0f);
+        memset(l, 0, sizeof l), memset(r, 0, sizeof r);
+        khr_mods_sound_mix(l, r, 512, 48000);
+        heard += l[511] > 0.12f;
+        if (i % 4 == 0)
+            usleep(200);
+    }
+    CHECK(shown > 300 && heard > 300);
+    for (k = 0; k < 3; k++) /* all off: the originals */
+        if (khr_mods_on(k))
+            press(k);
+    khr_mods_tex_changed();
+    for (k = 0; k < 20; k++)
+        CHECK(texture_state((uint32_t)k, 5) == -2);
+    CHECK(khr_mods_sound_drive(0, khr_mods_sound_find(KHR_MODS_SEQ, 0, 0), 9999, 1, 0, 0, 1.0f) == 0);
+}
+
 /* Files with bytes changed at random: whatever is made of them, nothing may stop the program. */
 static void damaged(void)
 {
@@ -739,7 +1018,8 @@ int main(int argc, char **argv)
         void (*test)(void);
     } tests[] = {T(no_mods), T(whole_file), T(entries), T(conflict), T(conflict_same_order), T(turned_off), T(broken_manifest),
                  T(wrong_sizes), T(wrong_kind), T(missing), T(outside), T(odd_names), T(text), T(text_nowhere),
-                 T(compressed_already), T(textures), T(sounds_play), T(threads), T(sounds_bad)};
+                 T(compressed_already), T(textures), T(sounds_play), T(threads), T(sounds_bad), T(switch_file),
+                 T(switch_held), T(switch_set), T(switch_resident), T(switch_new), T(switch_gone), T(switch_random), T(switch_threads)};
     const int n = (int)(sizeof tests / sizeof *tests);
     int i, bad = 0;
     char scratch[256];

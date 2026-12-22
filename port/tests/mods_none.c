@@ -2,6 +2,7 @@
 #include "../mods/khr_mods.h"
 
 int khr_mods_tex;
+int khr_mods_tex_changed(void) { return 0; }
 
 KhrTexId khr_mods_tex_id(const KhrVramPages *vram, uint32_t param, uint32_t pltt)
 {

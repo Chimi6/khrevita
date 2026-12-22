@@ -14,7 +14,22 @@ Each mod is **one folder** inside the `mods` folder:
 A mod you got as a `.zip` must be unpacked first, so that you have `mods/<the mod>/mod.ini`.
 
 Open the settings menu (Start and Select together on the Vita, F2 on Linux), choose **Mods**, and turn each mod on or
-off. A change counts from the next time you start khReVita; the menu says so.
+off. The line below the list says when the change counts:
+
+| What the mod has | The change counts |
+|---|---|
+| 3D textures, music and sounds | now: as soon as you close the menu. Music starts again from its beginning |
+| text, 2D pictures, one file of the game | from the next room, or the next event |
+| several files of the game that belong together (a model and its movements) | from the next room if the game holds none of them, else after a restart |
+
+What is on the screen stays as it is until the game loads it anew. When a change needs a restart, **Restart now**
+appears at the end of the list. It asks first: progress since your last save is lost. You need not use it: the change
+also counts the next time you start khReVita, and often earlier (the game loads everything anew when you go to another
+world or into a system sector).
+
+You may copy a new mod in while the game runs: open the Mods page and it is there, switched on. Do not change or delete
+the files of a mod that is on while the game runs; switch it off and go to another room first. If there was no mod at all
+when the game started, a new one that changes files, text or 2D pictures needs a restart.
 
 If a mod seems to do nothing, look in the log (`ux0:data/khrevita/log.txt`; on Linux the terminal) for lines that begin
 with `khrevita: mods:`. They name the mod, the file and what is wrong. A file that cannot be used is left out, and the
@@ -139,7 +154,7 @@ smaller. A replaced model must have the same bones for the game's animations to 
 | Mods at once | 64 |
 | 3D textures shown at once | 24 MiB on the Vita (six of 1024 x 1024, or 96 of 256 x 256), 128 MiB on Linux; past that the game's own show |
 | Sounds kept ready | up to 2 seconds long, 8 MiB together on the Vita; longer ones are read while they play |
-| The game's memory | 4 MiB more than on the DS when files are replaced |
+| The game's memory | 4 MiB more than on the DS when any mod is installed |
 
 Textures are read from the card when the game first draws them, so the original can show for a moment.
 Models cannot be glTF or FBX, and mods cannot carry code.

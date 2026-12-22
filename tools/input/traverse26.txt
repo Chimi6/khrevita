@@ -1,0 +1,57 @@
+# From the save that traverse25.txt writes (slot 1, the Cave of Wonders' entrance): the strange portal, its system sector (one floor, the
+# rewards for munny), "Enter the Cave of Wonders!", the Hall of Beginnings with the Genie (step 17), its walled-off north door ("Find the
+# backdoor!") and a save there. Made with cheats and warps: not a fair play-through. Skipped by warps: the walks through the
+# rooms and their enemies; the doors and portals are entered the game's way.
+# env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=2381:-9.16,0.3,-8.8
+# env KHR_TELEPORT=3317:-3,0.3,-4.5
+# env KHR_TELEPORT=3367:4.5,0.3,0
+# env KHR_TELEPORT=3417:-6,0.3,0
+# env KHR_TELEPORT=3467:-3,0.3,-4.5
+# env KHR_TELEPORT=3517:4.5,0.3,0
+# env KHR_TELEPORT=3567:enemy
+# env KHR_TELEPORT=3617:enemy
+# env KHR_TELEPORT=3667:enemy
+# env KHR_TELEPORT=3717:enemy
+# env KHR_TELEPORT=4067:1.5,3.3,-9.2
+# env KHR_TELEPORT=5473:0.9,0.32,-6.3
+# env KHR_TELEPORT=6567:23.5,0.3,-86
+# env KHR_TELEPORT=6919:28.5,0.3,-84.3
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2400-2407 UP+LEFT
+2418-2421 A
+2558-2561 A
+2638-2641 A
+2758-2761 UP
+2788-2791 A
+2894-3217/40*4 A
+3566-3759/10*4 A
+4086-4091 DOWN
+4106-4109 A
+4220-4223 UP
+4254-4257 A
+4740-4743 A
+4940-4943 UP
+5000-5003 A
+5080-5083 LEFT
+5120-5123 A
+5240-5403/40*4 A
+5492-5561 UP
+5702-5865/40*4 A
+5904-6507/30*4 A
+6586-6829/30*4 A
+6938-6947 UP
+6988-7111/60*4 A
+7168-7171 LEFT
+7208-7211 A
+# shot 2892 The strange portal
+# shot 3314 System sector, floor 1
+# shot 4738 Rewards
+# shot 5470 Enter the Cave of Wonders!
+# shot 5902 The Genie
+# shot 6564 Hall of Beginnings
+# shot 6886 Find the backdoor!
+# shot 7328 Save complete
