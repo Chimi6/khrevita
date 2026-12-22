@@ -873,9 +873,21 @@ static const char *fs_source =
     "    gl_FragColor = vec4(t.rgb, t.a * u_opacity * (1.0 - h));\n"
     "}\n";
 
+/* the same without keys (most shapes): one texture read a pixel of the 960x544 screen, where the keyed
+ * program's comparisons cost the GPU several milliseconds a frame; the same colour when no key is in use */
+static const char *fs_plain_source =
+    "precision mediump float;\n"
+    "uniform sampler2D u_tex;\n"
+    "uniform float u_opacity;\n"
+    "varying vec2 v_uv;\n"
+    "void main() {\n"
+    "    vec4 t = texture2D(u_tex, v_uv);\n"
+    "    gl_FragColor = vec4(t.rgb, t.a * u_opacity);\n"
+    "}\n";
+
 static int gl_state;
-static GLuint gl_prog;
-static GLint u_key[4], u_opacity, u_tex;
+static GLuint gl_prog, gl_plain;
+static GLint u_key[4], u_opacity, u_tex, u_plain_opacity, u_plain_tex;
 
 static int gl_setup(void)
 {
@@ -894,6 +906,16 @@ static int gl_setup(void)
     }
     u_opacity = glGetUniformLocation(gl_prog, "u_opacity");
     u_tex = glGetUniformLocation(gl_prog, "u_tex");
+    {
+        const char *const fsp[] = {fs_plain_source, NULL};
+        gl_plain = khr_gl_program("layout plain", vs, fsp, attribs); /* without it, the keyed program does all */
+        u_plain_opacity = gl_plain ? glGetUniformLocation(gl_plain, "u_opacity") : -1;
+        u_plain_tex = gl_plain ? glGetUniformLocation(gl_plain, "u_tex") : -1;
+        if (gl_plain) {
+            glUseProgram(gl_plain);
+            glUniform1i(u_plain_tex, 0);
+        }
+    }
     gl_state = 1;
     return 1;
 }
@@ -971,9 +993,11 @@ static void draw(int upper_engine, GLuint fb, int dw, int dh)
     glDisable(GL_CULL_FACE);
     glDisable(GL_SCISSOR_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glViewport(0, 0, dw, dh);
-    glClearColor(0, 0, 0, 1);
-    glClear(GL_COLOR_BUFFER_BIT);
+    if (vw != dw || vh != dh) { /* black around the picture (the fill below covers it all otherwise) */
+        glViewport(0, 0, dw, dh);
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
     glViewport(vx, vy, vw, vh);
     glEnable(GL_SCISSOR_TEST);
     glScissor(vx, vy, vw, vh);
@@ -1014,13 +1038,19 @@ static void draw(int upper_engine, GLuint fb, int dw, int dh)
         glBindTexture(GL_TEXTURE_2D, tex);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, s->smooth && !s->nkeys ? GL_LINEAR : GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, s->smooth && !s->nkeys ? GL_LINEAR : GL_NEAREST);
-        for (k = 0; k < 4; k++)
-            if (k < s->nkeys)
-                glUniform4f(u_key[k], (float)(s->key[k] & 255), (float)((s->key[k] >> 8) & 255),
-                            (float)((s->key[k] >> 16) & 255), 1);
-            else
-                glUniform4f(u_key[k], 0, 0, 0, 0);
-        glUniform1f(u_opacity, s->opacity);
+        if (!s->nkeys && gl_plain) {
+            glUseProgram(gl_plain);
+            glUniform1f(u_plain_opacity, s->opacity);
+        } else {
+            glUseProgram(gl_prog);
+            for (k = 0; k < 4; k++)
+                if (k < s->nkeys)
+                    glUniform4f(u_key[k], (float)(s->key[k] & 255), (float)((s->key[k] >> 8) & 255),
+                                (float)((s->key[k] >> 16) & 255), 1);
+                else
+                    glUniform4f(u_key[k], 0, 0, 0, 0);
+            glUniform1f(u_opacity, s->opacity);
+        }
         glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, v);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         /* back to nearest for the compositor's own reads */
