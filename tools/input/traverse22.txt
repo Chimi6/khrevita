@@ -1,0 +1,33 @@
+# Olympus Coliseum's Layer 05 from the save that traverse21.txt writes (slot 1, the Save Room): the gate and the bridge (ev_door,
+# ev_boss), Cerberus (cer_btl1 to cer_end), Hades (had_btl, had_end), the world's end, the Vestibule's scene, the movie (played
+# whole), Agrabah's Plaza and a save there in slot 1 (~18,780). Made with cheats and warps (docs/port/input_scripts.md
+# "Cheats"): not a fair play-through. Skipped by warps: parts of the bridge and the walk to the Plaza's save point. Run with
+# KHR_SAVE naming a copy of the save.
+# env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=2400:0.0,0.1,-1.2
+# env KHR_TELEPORT=4600:0.0,0.5,28.0
+# env KHR_TELEPORT=5200:0.0,0.5,12.0
+# env KHR_TELEPORT=7000:0.0,0.5,-6.0
+# env KHR_TELEPORT=18500:-6.0,0.1,-0.5
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2420-2440 UP
+2480-17900/40*4 A
+2500-2700/40*4 UP
+18560-18563 A
+18620-18623 A
+18680-18683 A
+18740-18743 LEFT
+18780-18783 A
+# shot 3400 Layer 05
+# shot 5400 The bridge
+# shot 7000 Cerberus
+# shot 8600 The turn battle with Cerberus
+# shot 11400 The turn battle with Hades
+# shot 11800 World complete
+# shot 13800 The Vestibule
+# shot 15800 The movie
+# shot 17800 Agrabah
+# shot 18900 Save complete (Agrabah: Plaza)
