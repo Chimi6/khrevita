@@ -114,9 +114,11 @@ set(KHR_PORT_SOURCES
   port/gpu/texdecode.c
   port/gpu/vram_map.c
   port/hal/bios.c
+  port/hal/g2d_canvas.c
   port/hal/gx_mtx.c
   port/hal/math_qsort.c
   port/hal/math_sha1.c
+  port/hal/menu_state.c
   port/hal/mi_copy.c
   port/hal/msl_rt.c
   port/hal/os_context.c
