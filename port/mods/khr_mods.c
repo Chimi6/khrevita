@@ -504,6 +504,19 @@ int khr_mods_restart(void)
     return 0;
 }
 
+void khr_mods_keep(void)
+{
+    int i, k;
+    for (i = 0; i < mods_count; i++) { /* as khr_setting looks for it */
+        char key[80], name[96];
+        setting_key(mods_list[i], key, sizeof key);
+        snprintf(name, sizeof name, "KHR_SET_%s", key);
+        for (k = 8; name[k]; k++)
+            name[k] = (char)toupper((unsigned char)name[k]);
+        setenv(name, mods_list[i]->on ? "1" : "0", 1);
+    }
+}
+
 void khr_mods_look(void)
 {
     int i, n;
@@ -544,13 +557,22 @@ void khr_mods_apply(void)
         mods_rom_prepare();
 }
 
+/* KHR_TRACE_CARD (runtime/khr_card.c): between the reads, where scenes and rooms begin. */
+static void trace(const char *what, int n)
+{
+    if (getenv("KHR_TRACE_CARD"))
+        fprintf(stderr, "khrevita: card: %s %d (frame %lu)\n", what, n, khr_frame_number());
+}
+
 void khr_mods_scene(int scene)
 {
+    trace("scene", scene);
     mods_rom_switch(scene);
 }
 
 void khr_mods_room(void)
 {
+    trace("room", 0);
     mods_rom_switch(0);
 }
 

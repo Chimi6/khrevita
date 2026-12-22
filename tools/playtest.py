@@ -620,6 +620,8 @@ def main(argv=None):
                     "(KHR_COVERAGE; docs/port/coverage.md)")
     ap.add_argument("--mods", metavar="FOLDER",
                     help="play with the mods in FOLDER (docs/mods.md); each script's log is kept beside its pictures")
+    ap.add_argument("--mods-shake", metavar="SEED[,FRAMES]",
+                    help="with --mods: switch them on and off at random while the scripts play (KHR_MODS_SHAKE)")
     ap.add_argument("--wide", action="store_true", help="also run every script with the widened camera (the Vita's "
                     "Widescreen mode) for _wide.png views: not frame-deterministic against the 4:3 chain (each "
                     "starts from the chain's save, but the widened view tests change how the game plays)")
@@ -658,6 +660,8 @@ def main(argv=None):
     results, awork, wwork = {}, {}, {}
 
     mods = {"KHR_MODS": str(Path(args.mods).resolve())} if args.mods else {}
+    if args.mods and args.mods_shake:
+        mods["KHR_MODS_SHAKE"] = args.mods_shake
 
     def job(n, which, b):
         src = CHAIN[n]

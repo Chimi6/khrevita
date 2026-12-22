@@ -14,6 +14,7 @@
 
 static const char *off_mod; /* turned off in the settings */
 int khr_headless(void) { return 1; }
+unsigned long khr_frame_number(void) { return 0; }
 unsigned long long khr_host_counter(void) { return 0; }
 unsigned long long khr_host_counter_hz(void) { return 1; }
 static char saved[100];

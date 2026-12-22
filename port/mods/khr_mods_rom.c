@@ -724,7 +724,7 @@ static void place(uint32_t size)
 
 static int room_for(uint32_t size)
 {
-    if (size < VIRT_END - virt_end)
+    if (virt_end < VIRT_END && size < VIRT_END - virt_end)
         return 1;
     no_room = 1;
     return 0;
@@ -773,7 +773,7 @@ static void make_file(int file, int first_target, int end_target)
     {
         const int first = piece_count;
         Src head;
-        if (!piece(virt_end, 0, pack.head, &base) || !piece(virt_end + pack.head, pack.head, base.size - pack.head, &base))
+        if (!room_for(end) || !piece(virt_end, 0, pack.head, &base) || !piece(virt_end + pack.head, pack.head, base.size - pack.head, &base))
             return;
         for (i = first_target; i < end_target; i++) {
             Src now, out;
@@ -926,6 +926,8 @@ typedef struct Variant {
     const ModFile *by[]; /* the mods' files for it, in load order */
 } Variant;
 static int *last_change;
+static int full; /* arrange has found no place */
+static int lost; /* the game's file table cannot be changed any more */
 static Variant **variants, **chosen; /* by file id; chosen: with the mods wanted now */
 
 /* `m->want`: the mods to count. Every file is chosen, and made where it was not yet; 0 when one could not be. */
@@ -966,6 +968,7 @@ static int arrange(void)
         target(0, 0, 0); /* sorted: a file's targets are together */
     for (i = 0; i < target_count && !no_room; i = k) {
         const int file = targets[i].file, before = piece_count;
+        const uint32_t end = virt_end;
         Variant *v;
         for (k = i; k < target_count && targets[k].file == file; k++)
             ;
@@ -981,8 +984,10 @@ static int arrange(void)
                 break;
             }
             make_file(file, i, k);
-            if (!placed_size)
+            if (!placed_size || no_room) {
                 piece_count = before;
+                virt_end = end;
+            }
             if (no_room) {
                 free(v);
                 break;
@@ -997,19 +1002,38 @@ static int arrange(void)
         chosen[file] = v;
     }
     free(of);
-    if (no_room)
-        fprintf(stderr, "khrevita: mods: no memory or place left for the changed files: they count after a restart\n");
+    if (no_room && !full)
+        fprintf(stderr, "khrevita: mods: no memory or place left for the changed files: they wait for the next scene or a restart\n");
+    full |= no_room;
     return !no_room;
 }
 
+/* Between two scenes the game holds nothing: every place given may be taken back, for mods switched again and again (a
+ * container is as large anew each time). Not when a mod's file is among those the game keeps for good. */
+static void take_back(void)
+{
+    int i;
+    for (i = 0; i < file_count; i++)
+        if (resident[i] && variants[i])
+            return;
+    for (i = 0; i < file_count; i++)
+        while (variants[i]) {
+            Variant *v = variants[i];
+            variants[i] = v->next;
+            free(v);
+        }
+    for (i = 0; i < piece_count; i++)
+        if (pieces[i].src.from == MEMORY)
+            free((void *)pieces[i].src.memory); /* each is one piece's */
+    piece_count = 0;
+    virt_end = VIRT;
+    full = 0;
+}
+
 /* The file table says what was chosen, the game's copy too once it has one. */
-static int commit(void)
+static void commit(void)
 {
     int i, changed = 0;
-    if (scene_now && (!fat_game || memcmp(fat_game, fat, fat_size))) {
-        fprintf(stderr, "khrevita: mods: the game's copy of the file table is not where it was: nothing is switched\n");
-        return 0;
-    }
     for (i = 0; i < file_count; i++) {
         const Variant *v = chosen[i] && chosen[i]->size ? chosen[i] : NULL;
         mods_put32(fat + i * 8, v ? v->at : fat_card[i * 2]);
@@ -1023,7 +1047,16 @@ static int commit(void)
         mods_list[i]->in_rom = mods_list[i]->want;
     if (changed || scene_now)
         fprintf(stderr, "khrevita: mods: %d of the game's files are changed\n", changed);
-    return 1;
+}
+
+/* The game's copy of the file table is where it was read to, as we left it. */
+static int table_there(void)
+{
+    if (!lost && (!fat_game || memcmp(fat_game, fat, fat_size))) {
+        lost = 1;
+        fprintf(stderr, "khrevita: mods: the game's copy of the file table is not where it was: switched files count after a restart\n");
+    }
+    return !lost;
 }
 
 int mods_rom_start(KhrRomRead read, unsigned int size)
@@ -1052,10 +1085,10 @@ static int can_switch(Mod *m, int new_scene)
 {
     int i;
     know(m);
-    if (m->target_count < 0)
+    if (m->target_count < 0 || lost)
         return 0;
     for (i = 0; i < m->target_count; i++)
-        if (resident[m->targets[i]] || (m->set && !new_scene && touched[m->targets[i]]))
+        if (resident[m->targets[i]] || (full && !new_scene) || (m->set && !new_scene && touched[m->targets[i]]))
             return 0;
     return 1;
 }
@@ -1094,14 +1127,27 @@ void mods_rom_prepare(void)
 
 void mods_rom_switch(int scene)
 {
+    int i;
     if (!khr_mods_rom)
         return;
     if (scene && !scene_now) { /* the first: what was read so far is read once */
         memcpy(resident, touched, (size_t)file_count);
         scene_now = scene;
     }
-    if (wanted(scene != 0) && arrange())
+    if (!table_there())
+        return;
+    if (scene && (full || virt_end > VIRT + (VIRT_END - VIRT) / 2)) {
+        take_back(); /* what stays on is made again too: arrange below, even with nothing switched */
+        wanted(1);
+        if (!arrange()) { /* it did not fit even so: all of it off */
+            for (i = 0; i < mods_count; i++)
+                mods_list[i]->want = 0;
+            arrange();
+        }
         commit();
+    } else if (wanted(scene != 0) && arrange()) {
+        commit();
+    }
     if (scene) {
         scene_now = scene;
         memset(touched, 0, (size_t)file_count);

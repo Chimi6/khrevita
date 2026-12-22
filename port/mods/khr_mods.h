@@ -24,6 +24,7 @@ void khr_mods_toggle(int i);      /* saved at once; used from khr_mods_apply on 
 /* When a change made to it counts, for the menu's line; NULL when there is none to wait for. */
 const char *khr_mods_when(int i);
 int khr_mods_restart(void);       /* some change waits for a restart */
+void khr_mods_keep(void);         /* before a restart on a host without a settings file: which are on goes along */
 void khr_mods_look(void);         /* the Mods page is opened: folders copied in since are found */
 void khr_mods_apply(void);        /* the menu is closed: the changes count, each from when it can */
 

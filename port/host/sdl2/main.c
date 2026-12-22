@@ -17,6 +17,7 @@
 
 #include "khr_context.h"
 #include "khr_runtime.h"
+#include "../../mods/khr_mods.h"
 #include "../../render/khr_power.h"
 #include "stub_support.h"
 
@@ -203,6 +204,7 @@ void khr_host_restart(int param)
     }
     snprintf(text, sizeof text, "%d", param);
     setenv("KHR_RESET_PARAM", text, 1);
+    khr_mods_keep();
     fflush(NULL);
     SDL_Quit();
     closefrom(3);
