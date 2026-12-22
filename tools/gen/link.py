@@ -413,6 +413,13 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
 
     ranges = {m: mod.range() for m, mod in modules.items()}
 
+    def reloc_modules(text: str) -> list[str]:
+        if text == "main":
+            return ["arm9"]
+        if text in ("itcm", "dtcm"):
+            return [text]
+        return [f"ov{int(n):03d}" for n in re.findall(r"\d+", text) if text.startswith("overlay")]
+
     def reloc_hints(u: Unit, candidates: tuple[int, ...]) -> list[str]:
         if u.kind != "c" or u.address is None or not u.size:
             return []
@@ -421,14 +428,21 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
         for site in range(u.address, u.address + u.size, 2):
             r = mod.relocs.get(site)
             if r and r[0] in candidates:
-                text = r[1]
-                if text == "main":
-                    found.append("arm9")
-                elif text in ("itcm", "dtcm"):
-                    found.append(text)
-                else:
-                    nums = re.findall(r"\d+", text)
-                    found += [f"ov{int(n):03d}" for n in nums if text.startswith("overlay")]
+                found += reloc_modules(r[1])
+        return [m for m in dict.fromkeys(found) if m in modules]
+
+    module_targets: dict[str, dict[int, list[str]]] = {}
+
+    def module_hints(module: str, candidates: tuple[int, ...]) -> list[str]:
+        # The relocation list has gaps (ov041's literal in UpdateStageShadowActor): what the
+        # rest of the module's references to the same address say, the ones naming the fewest
+        # modules first (overlay(35) before overlays(35,38)).
+        if module not in module_targets:
+            seen = module_targets[module] = defaultdict(list)
+            for target, text in modules[module].relocs.values():
+                seen[target].append(text)
+        texts = {t for c in candidates for t in module_targets[module].get(c, ())}
+        found = [m for t in sorted(texts, key=lambda t: (len(reloc_modules(t)), t)) for m in reloc_modules(t)]
         return [m for m in dict.fromkeys(found) if m in modules]
 
     def coresident(here: str, m: str) -> bool:
@@ -480,6 +494,12 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
             if m in modules and ranges[m][0] <= address < ranges[m][1]:
                 return m
         holders = [m for m, (lo, hi) in ranges.items() if lo <= address < hi]
+        if len(holders) > 1:
+            holders = [m for m in holders if coresident(u.module, m)] or holders
+        if len(holders) > 1 and u.module in modules:
+            told = [m for m in module_hints(u.module, candidates) if m in holders]
+            if told:
+                return told[0]
         if len(holders) == 1:
             return holders[0]
         if holders:
