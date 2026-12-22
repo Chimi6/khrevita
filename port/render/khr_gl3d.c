@@ -24,6 +24,7 @@
 
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -222,6 +223,23 @@ static GLuint fbo, color_tex, depth_rb, toon_tex, fog_tex, white_tex;
 static int has_stencil;
 static int fb_scale, fb_cols, want_cols; /* columns drawn beyond the DS's 256 on each side (widescreen) */
 
+/* What the DS does that GL does not do by itself, each with a bit of KHR_3D_DS (default: all) to leave it out for
+ * comparing and measuring (docs/port/render.md, "Like the DS"). */
+enum {
+    DS_OPAQUE_TEXELS = 1, /* a translucent polygon's pixels of alpha 31 are opaque ones */
+    DS_FRONT_WINS = 2,    /* a front covers an opaque back at the same depth */
+    DS_OWN_SHADOW = 4,    /* a shadow leaves opaque pixels of its own polygon ID alone */
+    DS_TWISTED = 8,       /* the depth inside a quad whose corners are not on one plane */
+    DS_ROWS = 16,         /* a polygon between two rows of pixels is still drawn, on the row the DS draws it */
+};
+static int like_ds = -1;
+
+static void ds_mode(void)
+{
+    if (like_ds < 0)
+        like_ds = getenv("KHR_3D_DS") ? atoi(getenv("KHR_3D_DS")) : 31;
+}
+
 /* The two programs (fans, and the quad interpolation) and their uniforms. */
 typedef struct Program {
     GLuint name;
@@ -230,7 +248,7 @@ typedef struct Program {
     int nattr;
     /* the batch uniforms' values as last sent (known: they were) */
     int known;
-    float st_scale[2], textured, mode, fog[4];
+    float st_scale[2], textured, mode, fog[4], alpharef;
 } Program;
 /* progs[quad * 4 + general * 2 + fog]: GENERAL for decal and toon/highlight (else modulate and shadow),
  * FOG for fogged polygons; a variant per case, as the Vita's compiler cannot take branches on uniforms
@@ -330,6 +348,7 @@ static int setup(int scale)
     static const uint8_t white[4] = {255, 255, 255, 255};
     int i;
     state = -1;
+    ds_mode();
     {
         static const char *const attribs[] = {"a_pos", "a_col", "a_st", NULL};
         static const char *const qattribs[] = {"a_pos", "a_l0", "a_l1", "a_r0", "a_r1", "a_alpha", NULL};
@@ -398,6 +417,7 @@ typedef struct Texture {
     int width, height;
     unsigned int wrap; /* the wrap bits GL has for it, + 1 (0: unknown) */
     int solid;         /* no texel is transparent */
+    int full, partial; /* it has texels of alpha 31; of alpha 1 to 30 */
 } Texture;
 
 /* A texture's bytes are hashed again only when a write path marked a granule it reads (khr_vram_written),
@@ -411,7 +431,7 @@ static unsigned long unannounced;
 
 #define TEXTURES 512
 static Texture textures[TEXTURES];
-static unsigned long frame, uploads;
+static unsigned long frame, uploads, twice;
 
 /* FNV-1a over `length` bytes of an area's pages from `address`. */
 static uint32_t hash_area(const KhrVramPages *vram, int area, uint32_t address, uint32_t length, uint32_t wrap,
@@ -586,10 +606,13 @@ upload:
     khr_tex_decode(vram, key, pltt, decoded);
     n = t->width * t->height;
     t->solid = 1;
+    t->full = t->partial = 0;
     for (i = 0; i < n; i++) {
         const uint32_t c = decoded[i];
-        t->solid &= ((c >> 16) & 31) == 31;
         const int r = (int)(c & 31), g = (int)((c >> 5) & 31), b = (int)((c >> 10) & 31), a = (int)((c >> 16) & 31);
+        t->solid &= a == 31;
+        t->full |= a == 31;
+        t->partial |= a != 0 && a != 31;
         /* 6-bit colour (X*2+1) and 5-bit alpha, as the shader reads them back */
         rgba[i * 4 + 0] = (uint8_t)((r ? r * 2 + 1 : 0) * 255 / 63);
         rgba[i * 4 + 1] = (uint8_t)((g ? g * 2 + 1 : 0) * 255 / 63);
@@ -673,6 +696,11 @@ void khr_gl3d_prepare(const KhrG3dList *list, const uint8_t *io, const KhrVramPa
     khr_prof_end(KHR_PROF_TEXTURES);
 }
 
+unsigned long khr_gl3d_twice(void)
+{
+    return twice;
+}
+
 unsigned long khr_gl3d_uploads(void)
 {
     return uploads;
@@ -696,11 +724,64 @@ typedef struct Batch {
     uint32_t tex, pltt;
     uint32_t attr_bits; /* mode, depth-equal, depth write, fog, ID (translucent and shadow) */
     int translucent, wire, textured;
+    int full, partial; /* it has polygons of alpha 31 (or wire-frame); of alpha 1 to 30 */
     int quad; /* drawn by the quad program, from qverts */
     int first, count; /* vertices */
 } Batch;
 
-#define BATCH_ATTR(p) ((p)->attr & (0x30u | 0x4000u | 0x800u | 0x8000u | ((p)->translucent || (((p)->attr >> 4) & 3) == 3 ? 0x3f000000u : 0)))
+#define ALL_IDS 0x3f000000u
+
+/* The ID of an opaque polygon counts only where a shadow (always ID 63 in this game) may fall on it: `shadows`. */
+static inline uint32_t batch_attr(const KhrG3dPolygon *p, int shadows)
+{
+    const uint32_t rest = p->attr & (0x30u | 0x4000u | 0x800u | 0x8000u);
+    if (p->translucent || (p->attr & 0x30u) == 0x30u)
+        return rest | (p->attr & ALL_IDS);
+    return shadows && (p->attr & ALL_IDS) == ALL_IDS ? rest | ALL_IDS : rest;
+}
+
+/* Whether shadows of polygon ID 63 are in the list (they come last, with the translucent ones). */
+static int has_shadows(const KhrG3dList *list)
+{
+    int i;
+    for (i = list->npolys - 1; i >= 0 && list->polys[i].translucent; i--)
+        if ((list->polys[i].attr & (ALL_IDS | 0x30u)) == (ALL_IDS | 0x30u))
+            return 1;
+    return 0;
+}
+
+/* The rows a polygon gets, as the DS and gpu3d.c have them, where GL gives it none: a polygon between two rows of pixel
+ * centres is drawn on one all the same (made a pixel thick), and a row whose centre lies exactly on the upper edge is
+ * the polygon's (GL's rule for such ties is the other way round in a picture stored bottom row first; the edge goes up
+ * by a 128th of a pixel, two steps of the rasteriser). The stripes of the side-scrolling stages need both.
+ * 0: `v` is good as it is; else the vertices go to `fixed`. */
+static int fix_rows(const KhrG3dPolygon *p, const KhrG3dVertex *v, KhrG3dVertex *fixed)
+{
+    const float scale = fb_scale > 1 ? (float)fb_scale : 1.0f;
+    const float top = p->ymin * scale + 0.5f, height = (p->ymax - p->ymin) * scale;
+    const float below = top - (float)(int)top; /* how far the edge is below the last centre above or on it, 0-1 */
+    float f, up;
+    int k;
+    if (below == 0.0f || below > 1.0f - 1.0f / 512.0f) { /* on a centre, or so little above that the rasteriser rounds it there */
+        memcpy(fixed, v, sizeof *v * (size_t)p->count);
+        for (k = 0; k < p->count; k++)
+            if (v[k].y == p->ymin)
+                fixed[k].y -= 1.0f / (128.0f * scale);
+        return 1;
+    }
+    if (height >= 1.0f || height <= 0.0f || below + height > 1.0f)
+        return 0;
+    f = 1.0f / height;
+    up = p->ymin - 0.5f / scale;
+    memcpy(fixed, v, sizeof *v * (size_t)p->count);
+    for (k = 0; k < p->count; k++)
+        fixed[k].y = up + (v[k].y - p->ymin) * f;
+    return 1;
+}
+
+/* A back is drawn this much farther (z/w; a 64th of a step of the DS's 15-bit depth), so that a front at the same
+ * depth passes GL_LESS over it. */
+#define BACK_FARTHER (1.0f / 1048576.0f)
 
 /* Screen x of a polygon of the HUD in widescreen (`hud` the columns drawn on each side; 0: not of the HUD). */
 static inline float hud_x(float x, int hud)
@@ -1161,6 +1242,24 @@ static inline void section_ow(const Ow *v, int n, const Ow *at, Ow *work, const 
     *right = r;
 }
 
+/* How many bands a section (between rows l0-r0 and l1-r1) is cut into for its depth. The quad program finds the
+ * colours by edge and row, but GL's depth test takes the depth from the section's two triangles: where its four
+ * corners are not on one plane (Sora's clothes), that is off by up to a quarter of the fourth corner's distance from
+ * the others' plane, and what lies close on it (his belt chain) went under. n bands make it n times less. */
+#define TWIST_STEP 4.0f /* left alone: steps of the DS's 15-bit depth */
+static inline int twist_bands(const Ow *l0, const Ow *r0, const Ow *l1, const Ow *r1)
+{
+    const float span = r0->x - l0->x, h = l1->py - l0->py;
+    float off;
+    int n, most;
+    if (span < 1.0f || h < 2.0f)
+        return 1;
+    off = l1->z - r1->z + (r0->z - l0->z) * ((r1->x - l1->x) / span);
+    n = (int)(fabsf(off) * (16384.0f / 4.0f) / TWIST_STEP) + 1;
+    most = (int)h < 16 ? (int)h : 16;
+    return n < most ? n : most;
+}
+
 /* A row's two corners: their places and the left and right edges' values there. */
 static inline void quad_row(QuadVertex *lc, const Ow *l, const Ow *r, float alpha, int hud)
 {
@@ -1305,7 +1404,27 @@ static Texture *batch_texture(const Batch *b, const KhrVramPages *vram)
     return t;
 }
 
-static void draw_batch(const Batch *b, Texture *t, uint32_t disp3dcnt)
+/* A batch, or a part of it (`part`): a translucent polygon's pixels of alpha 31 are opaque ones to the DS (they write
+ * depth, cover pixels of its own ID and belong to no translucent ID); PART_OPAQUE draws those alone, as an opaque
+ * batch, and PART_REST after it finds their depth there and leaves them. `ref`: the alpha test's. */
+enum { PART_REST, PART_OPAQUE };
+
+/* The parts a batch is drawn in: 1 << PART_*. An opaque polygon's batch is all PART_OPAQUE. */
+static int batch_parts(const Batch *b, const Texture *t)
+{
+    const unsigned mode = (b->attr_bits >> 4) & 3;
+    const int by_texel = t && mode != 1; /* a decal's alpha is its polygon's */
+    int parts;
+    if (!b->translucent && mode != 3)
+        return 1 << PART_OPAQUE;
+    if (mode == 3 || !(like_ds & DS_OPAQUE_TEXELS))
+        return 1 << PART_REST;
+    parts = (b->full && (!by_texel || t->full) ? 1 << PART_OPAQUE : 0) |
+            (b->partial || (by_texel && t->partial) ? 1 << PART_REST : 0);
+    return parts ? parts : 1 << PART_REST;
+}
+
+static void draw_batch(const Batch *b, Texture *t, uint32_t disp3dcnt, int part, float ref)
 {
     const unsigned mode = (b->attr_bits >> 4) & 3;
     const unsigned id = (b->attr_bits >> 24) & 63;
@@ -1345,6 +1464,11 @@ static void draw_batch(const Batch *b, Texture *t, uint32_t disp3dcnt)
     }
     if (cur->u_fog >= 0 && (!cur->known || memcmp(cur->fog, fog, sizeof fog) != 0))
         glUniform4f(cur->u_fog, fog[0], fog[1], fog[2], fog[3]);
+    if (part == PART_OPAQUE && b->translucent && ref < 30.0f && (b->partial || (t && t->partial)))
+        ref = 30.0f;
+    if (cur->u_alpharef >= 0 && (!cur->known || cur->alpharef != ref))
+        glUniform1f(cur->u_alpharef, ref);
+    cur->alpharef = ref;
     cur->st_scale[0] = sscale;
     cur->st_scale[1] = tscale;
     cur->textured = b->textured ? 1.0f : 0.0f;
@@ -1354,7 +1478,7 @@ static void draw_batch(const Batch *b, Texture *t, uint32_t disp3dcnt)
     if (gs.depth_func != depth_func)
         glDepthFunc(depth_func);
     gs.depth_func = depth_func;
-    gs.marked |= mode == 3 || b->translucent;
+    gs.marked |= mode == 3 || part == PART_REST;
     if (mode == 3 && has_stencil) {
         set_stencil(1);
         if (id == 0) { /* the mask: where the volume's face is behind what is drawn */
@@ -1366,9 +1490,10 @@ static void draw_batch(const Batch *b, Texture *t, uint32_t disp3dcnt)
             set_color(1);
             set_depth_write((b->attr_bits & 0x800) != 0);
             set_blend((disp3dcnt & 8) != 0);
-            set_stencil_how(0x80, GL_EQUAL, 0x80, 0x80, GL_KEEP, GL_ZERO);
+            /* bit 6: a pixel of ID 63, translucent (63 + 1) or opaque (0x7f), which its shadows leave alone */
+            set_stencil_how(0x80, GL_EQUAL, 0x80, (like_ds & DS_OWN_SHADOW) && id == 63 ? 0xc0 : 0x80, GL_KEEP, GL_ZERO);
         }
-    } else if (b->translucent) {
+    } else if (part == PART_REST) {
         set_color(1);
         set_depth_write((b->attr_bits & 0x800) != 0);
         set_blend((disp3dcnt & 8) != 0);
@@ -1380,7 +1505,11 @@ static void draw_batch(const Batch *b, Texture *t, uint32_t disp3dcnt)
         set_color(1);
         set_depth_write(1);
         set_blend(0);
-        if (has_stencil && !gs.marked) { /* nothing has marked the stencil yet: it is 0 as the opaque would make it */
+        if (has_stencil && id == 63 && (like_ds & DS_OWN_SHADOW)) { /* no shadow of ID 63 falls on it */
+            gs.marked = 1;
+            set_stencil(1);
+            set_stencil_how(0x7f, GL_ALWAYS, 0x7f, 0x7f, GL_KEEP, GL_REPLACE);
+        } else if (has_stencil && !gs.marked) { /* nothing has marked the stencil yet: it is 0 as the opaque would make it */
             set_stencil(0);
         } else if (has_stencil) { /* an opaque pixel is no translucent polygon's */
             set_stencil(1);
@@ -1432,9 +1561,13 @@ static int expand5(int c)
 static int build_vertices(struct KhrGl3dBuilt *t, const KhrG3dList *list, int textures_on, int cols)
 {
     int nb = 0, nv = 0, nq = 0, nqi = 0, i, k;
-    Ow ow[16], work[16];
+    Ow ow[16], work[2][16];
+    KhrG3dVertex fixed[16];
     uint8_t row_at[17];
+    int shadows;
     band_mode();
+    ds_mode();
+    shadows = (like_ds & DS_OWN_SHADOW) && has_shadows(list);
     for (i = 0; i < list->npolys; i++) {
         const KhrG3dPolygon *p = &list->polys[i];
         const KhrG3dVertex *v = &list->verts[p->first];
@@ -1442,6 +1575,7 @@ static int build_vertices(struct KhrGl3dBuilt *t, const KhrG3dList *list, int te
         const int wire = alpha == 0;
         const int textured = textures_on && ((p->tex >> 26) & 7) != 0;
         int rows = 0, banded, need, quad = 0, hud;
+        uint32_t attr_bits;
         Batch *b;
         if (i + 3 < list->npolys) { /* the lists are not in the cache: asked for early */
             const char *ahead = (const char *)&list->verts[list->polys[i + 3].first];
@@ -1453,6 +1587,18 @@ static int build_vertices(struct KhrGl3dBuilt *t, const KhrG3dList *list, int te
             continue; /* the DS's RAM would not have held it */
         if (p->count < 3 && !wire)
             continue; /* lines and dots: not drawn (approximated) */
+        attr_bits = batch_attr(p, shadows);
+        if (p->count <= 16) {
+            if ((like_ds & DS_ROWS) && !wire && fix_rows(p, v, fixed))
+                v = fixed;
+            if ((like_ds & DS_FRONT_WINS) && (alpha == 31 || wire) && (p->attr & 0x30) != 0x30 && khr_g3d_back_facing(p, v)) {
+                if (v != fixed)
+                    memcpy(fixed, v, sizeof *v * (size_t)p->count);
+                for (k = 0; k < p->count; k++)
+                    fixed[k].z += BACK_FARTHER;
+                v = fixed;
+            }
+        }
         banded = wire ? 0 : band_count(v, p->count, &rows);
         if (!wire && banding == 2 && p->count >= 4 && p->count <= 16) {
             for (k = 0; k < p->count; k++)
@@ -1479,14 +1625,15 @@ static int build_vertices(struct KhrGl3dBuilt *t, const KhrG3dList *list, int te
         }
         b = nb > 0 ? &t->batches[nb - 1] : NULL;
         if (!b || b->quad != quad || b->wire != wire || b->textured != textured || b->translucent != p->translucent ||
-            b->attr_bits != BATCH_ATTR(p) || (textured && (b->tex != p->tex || b->pltt != p->pltt))) {
+            b->attr_bits != attr_bits || (textured && (b->tex != p->tex || b->pltt != p->pltt))) {
             if (nb == MAX_BATCHES || (nb >= t->batch_capacity && !grow((void **)&t->batches, &t->batch_capacity, nb + 1,
                                                                        sizeof(Batch), 0)))
                 break;
             b = &t->batches[nb++];
             b->tex = p->tex;
             b->pltt = p->pltt;
-            b->attr_bits = BATCH_ATTR(p);
+            b->attr_bits = attr_bits;
+            b->full = b->partial = 0;
             b->translucent = p->translucent;
             b->wire = wire;
             b->textured = textured;
@@ -1494,6 +1641,8 @@ static int build_vertices(struct KhrGl3dBuilt *t, const KhrG3dList *list, int te
             b->first = quad ? nqi : nv;
             b->count = 0;
         }
+        b->full |= wire || alpha == 31;
+        b->partial |= !wire && alpha != 31;
         /* widescreen: a polygon drawn with an orthographic projection (the same w at every vertex, 1.0 or
          * the 1024.0 the game's HUD uses: its screen-space 3D, e.g. the command deck's backings) stays at
          * its DS place in the middle, unstretched */
@@ -1505,23 +1654,40 @@ static int build_vertices(struct KhrGl3dBuilt *t, const KhrG3dList *list, int te
                     hud = 0;
         }
         if (quad) {
-            const Ow *l, *r;
+            const Ow *l, *r, *above_l = NULL, *above_r = NULL;
             for (k = 0; k < 6; k++)
                 __builtin_prefetch((const char *)&t->qverts[nq + 2 * rows] + 32 * k, 1);
             for (k = 0; k < rows; k++) {
-                section_ow(ow, p->count, &ow[row_at[k]], work, &l, &r);
-                quad_row(&t->qverts[nq], l, r, (float)alpha, hud);
-                nq += 2;
-                if (k > 0) { /* the section above this row: top left, top right, bottom right, bottom left */
-                    const uint16_t tl = (uint16_t)(nq - 4), tr = (uint16_t)(nq - 3), bl = (uint16_t)(nq - 2),
-                                   br = (uint16_t)(nq - 1);
-                    t->qindex[nqi++] = tl;
-                    t->qindex[nqi++] = tr;
-                    t->qindex[nqi++] = br;
-                    t->qindex[nqi++] = tl;
-                    t->qindex[nqi++] = br;
-                    t->qindex[nqi++] = bl;
+                int bands = 1, j;
+                section_ow(ow, p->count, &ow[row_at[k]], work[k & 1], &l, &r);
+                if (k > 0 && (like_ds & DS_TWISTED)) {
+                    bands = twist_bands(above_l, above_r, l, r);
+                    if (bands > 1 && !reserve_quads(t, nq + 2 * (rows - k + bands), nqi + 6 * (rows - k + bands)))
+                        bands = 1;
                 }
+                for (j = 1; j <= bands; j++) {
+                    if (j < bands) {
+                        Ow bl, br;
+                        ow_between(above_l, l, (float)j / (float)bands, &bl);
+                        ow_between(above_r, r, (float)j / (float)bands, &br);
+                        quad_row(&t->qverts[nq], &bl, &br, (float)alpha, hud);
+                    } else {
+                        quad_row(&t->qverts[nq], l, r, (float)alpha, hud);
+                    }
+                    nq += 2;
+                    if (k > 0) { /* the section above this row: top left, top right, bottom right, bottom left */
+                        const uint16_t tl = (uint16_t)(nq - 4), tr = (uint16_t)(nq - 3), bl = (uint16_t)(nq - 2),
+                                       br = (uint16_t)(nq - 1);
+                        t->qindex[nqi++] = tl;
+                        t->qindex[nqi++] = tr;
+                        t->qindex[nqi++] = br;
+                        t->qindex[nqi++] = tl;
+                        t->qindex[nqi++] = br;
+                        t->qindex[nqi++] = bl;
+                    }
+                }
+                above_l = l;
+                above_r = r;
             }
         } else if (wire) {
             for (k = 0; k < p->count; k++) {
@@ -1786,8 +1952,10 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
         const unsigned mode = (batches[i].attr_bits >> 4) & 3;
         const int general = mode == 1 || mode == 2, fog = (disp3dcnt & 0x80) && (batches[i].attr_bits & 0x8000);
         const float ref = (disp3dcnt & 4) ? (float)(io16(io, 0x340) & 31) : 0.0f;
-        const int plain = batches[i].count > 0 && !batches[i].translucent && !batches[i].wire && mode == 0 && ref < 31.0f && !simple;
         Texture *tex = batches[i].count > 0 ? batch_texture(&batches[i], vram) : NULL;
+        const int parts = batch_parts(&batches[i], tex);
+        const int plain = batches[i].count > 0 && parts == 1 << PART_OPAQUE && !batches[i].partial && !batches[i].wire &&
+                          mode == 0 && ref < 31.0f && !simple;
         Program *want = plain && (!tex || tex->solid) ? &solid_progs[batches[i].quad * 2 + fog]
                                                       : &progs[batches[i].quad * 4 + general * 2 + fog];
         if (want != cur) {
@@ -1819,14 +1987,21 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
             }
             if (cur->u_wbuffer >= 0) glUniform1f(cur->u_wbuffer, (list->swap_params & 2) ? 1.0f : 0.0f);
             if (cur->u_highlight >= 0) glUniform1f(cur->u_highlight, (disp3dcnt & 2) ? 1.0f : 0.0f);
-            if (cur->u_alpharef >= 0) glUniform1f(cur->u_alpharef, ref);
             {
                 const uint32_t fc = (uint32_t)io16(io, 0x358) | (uint32_t)io16(io, 0x35a) << 16;
                 if (cur->u_fogcolor >= 0) glUniform4f(cur->u_fogcolor, (float)expand5(fc & 31), (float)expand5((fc >> 5) & 31),
                             (float)expand5((fc >> 10) & 31), (float)((fc >> 16) & 31));
             }
         }
-        draw_batch(&batches[i], tex, disp3dcnt);
+        if (parts == (1 << PART_REST | 1 << PART_OPAQUE)) {
+            khr_prof_count(KHR_COUNT_BATCHES, 1);
+            twice++;
+            /* (a depth test that passes at equal depth would draw the opaque pixels again after themselves) */
+            draw_batch(&batches[i], tex, disp3dcnt, (batches[i].attr_bits & 0x4000) ? PART_REST : PART_OPAQUE, ref);
+            draw_batch(&batches[i], tex, disp3dcnt, (batches[i].attr_bits & 0x4000) ? PART_OPAQUE : PART_REST, ref);
+        } else {
+            draw_batch(&batches[i], tex, disp3dcnt, parts == 1 << PART_OPAQUE ? PART_OPAQUE : PART_REST, ref);
+        }
     }
     if (cur)
         for (k = 0; k < cur->nattr; k++)

@@ -17,6 +17,7 @@ Everything it writes is game data and stays under build/ and docs/generated/ (gi
 import argparse
 import html
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -140,8 +141,9 @@ def cmd_redraw(names, jobs, tag, soft):
         gone = [f for f in rows if not (d / ("gx_%05d.bin" % int(f))).exists()]
         jobs_in = "".join("%s %s %s\n" % (d / ("state_%05d.bin" % int(f)), d / ("gx_%05d.bin" % int(f)),
                                           out / name / ("%05d.ppm" % int(f))) for f in rows if f not in gone)
-        p = subprocess.run(playtest.game_command("build/linux/draw_replay", {}, "soft" if soft else "gl"), input=jobs_in,
-                           capture_output=True, text=True, check=True)
+        switches = {k: v for k, v in os.environ.items() if k.startswith("KHR_3D")}
+        p = subprocess.run(playtest.game_command("build/linux/draw_replay", switches, "soft" if soft else "gl"),
+                           input=jobs_in, capture_output=True, text=True, check=True)
         (out / (name + ".txt")).write_text(p.stdout)
         new = {}
         for f in rows:

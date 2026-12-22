@@ -1,7 +1,7 @@
 /* Draws dumped frames again (KHR_DUMP_STATE=1 KHR_DUMP_GX=8, docs/port/oracle.md) with this build's renderers, without the
  * game: a change to the drawing is seen over all the play tests' frames in seconds (tools/oracle.py redraw).
  *   draw_replay gl|soft < list      a line per frame: state_N.bin gx_N.bin out.ppm (both screens, 256x384)
- * Prints a line per frame: the 3D list's polygons, the renderer's batches and draw calls. */
+ * Prints a line per frame: the 3D list's polygons, the batches GL drew in two parts. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -107,6 +107,7 @@ int main(int argc, char **argv)
 {
     static uint32_t layer[W * H], out[2 * W * H], blank[W * H];
     static uint8_t rgb[2 * W * H * 3];
+    unsigned long twice = 0;
     char state[1024], gx[1024], ppm[1024];
     const int gl = argc > 1 && strcmp(argv[1], "gl") == 0;
     if (argc != 2 || (!gl && strcmp(argv[1], "soft") != 0)) {
@@ -160,7 +161,8 @@ int main(int argc, char **argv)
         fprintf(f, "P6\n%d %d\n255\n", W, 2 * H);
         fwrite(rgb, 1, sizeof rgb, f);
         fclose(f);
-        printf("%s polys %d swap %u\n", ppm, list ? list->npolys : 0, list ? list->swap_params : 0);
+        printf("%s polys %d, batches drawn twice %lu\n", ppm, list ? list->npolys : 0, khr_gl3d_twice() - twice);
+        twice = khr_gl3d_twice();
     }
     return 0;
 }
