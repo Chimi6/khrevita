@@ -369,7 +369,7 @@ typedef struct Frame {
     KhrVramPages pages;   /* the 2D's */
     KhrVramPages pages3d; /* the textures', once the game has loaded them */
     KhrGpu2dState state[2]; /* the windows' state at the frame's start */
-    int top_is_a, cols, want_pixels, between, dump;
+    int top_is_a, cols, sharp, want_pixels, between, dump;
     int threaded; /* drawn on the render thread */
     int present_only; /* the picture presented again as it is (the settings menu over it) */
     unsigned long dump_menu; /* with present_only: the picture written as a menu dump at this host poll (KHR_MENU_DUMP) */
@@ -598,6 +598,14 @@ static void frame_draw(Frame *f)
     st[0] = f->state[0];
     st[1] = f->state[1];
     khr_gl3d_set_columns(f->cols);
+    if (khr_sharp_size(f->sharp, !f->top_is_a, f->cols, &w3d, &h3d)) { /* a sharper 3D, the 2D laid over it (khr_gl2d_lay) */
+        khr_gl3d_set_size(w3d, h3d);
+        khr_gl2d_set_split(1);
+    } else {
+        khr_gl3d_set_size(0, 0);
+        khr_gl2d_set_split(0);
+    }
+    w3d = h3d = 0;
     if (rd32_io(f->io) & 8) { /* DISPCNT: BG0 is the 3D */
         const KhrG3dList *list = list_to_draw(f);
         if (trace_motion < 0)
@@ -737,6 +745,18 @@ static void helper_start(void)
     helper = 1;
 }
 
+/* The settings menu is open and the sharpness was changed there: the picture held is drawn anew with it. */
+static int redrawn_sharp(void)
+{
+    if (render2d != R2D_GPU || !fr.frame || fr.sharp == khr_sharp())
+        return 0;
+    fr.sharp = khr_sharp();
+    fr.ahead = NULL;
+    fr.between = fr.dump = fr.want_pixels = 0;
+    frame_draw(&fr);
+    return 1;
+}
+
 static void render_thread(void)
 {
     for (;;) {
@@ -746,6 +766,7 @@ static void render_thread(void)
         khr_host_sem_wait(sem_go, 0);
         khr_prof_end(KHR_PROF_IDLE);
         if (fr.present_only) {
+            redrawn_sharp(); /* (reads the textures: the game waits, in the menu) */
             khr_host_sem_post(sem_taken);
             if (fr.dump_menu) {
                 static uint32_t one[KHR_LAYOUT_W * KHR_LAYOUT_H];
@@ -859,6 +880,7 @@ static void gpu_vblank(int last_dump)
     khr_gpu2d_skip_frame(&in, &state[1], 1);
     f->top_is_a = top_is_a;
     f->cols = cols;
+    f->sharp = render2d == R2D_GPU ? khr_sharp() : KHR_SHARP_ORIGINAL;
     f->between = interp_on && changed && list_gap == 2;
     f->ahead = helper && shown ? &ahead[last_serial & 1] : NULL;
     ahead_cols = cols;
@@ -1024,6 +1046,7 @@ static void menu_loop(void)
             if (menu_dump_due() && !(render2d != R2D_SOFT && khr_host_gl_current()))
                 menu_dump_soft();
             if (render2d != R2D_SOFT && khr_host_gl_current()) {
+                redrawn_sharp();
                 if (menu_dump_due()) {
                     static uint32_t one[KHR_LAYOUT_W * KHR_LAYOUT_H];
                     if (khr_layout_read_gl(top_is_a ? 0 : 1, one))

@@ -210,6 +210,55 @@ static const char *quad_vertex_source =
     "    gl_Position = vec4(a_pos.x / 128.0 - 1.0, 1.0 - a_pos.y / 96.0, clamp(z, -1.0, 1.0), 1.0);\n"
     "}\n";
 
+/* The sharper 3D (khr_gl3d_set_size) has many times the pixels, so it has programs of its own for what most polygons
+ * are (modulate and shadow): the same colours without the DS's steps between them (its 6-bit integers cost most of the
+ * full program's time), and the fog's density read ready mixed, at a place the vertex shader makes. */
+static const char *lean_vertex_source =
+    "attribute vec4 a_pos;\n"
+    "attribute vec4 a_col;\n"
+    "attribute vec2 a_st;\n"
+    "uniform vec2 u_st_scale;\n"
+    "uniform float u_wbuffer;\n"
+    "uniform vec4 u_fog;\n"
+    "varying vec4 v_col;\n"
+    "varying vec2 v_st;\n"
+    "varying vec2 v_fog;\n"
+    "void main() {\n"
+    "    float w = max(a_pos.w, 1.0) / 4096.0;\n"
+    "    float wb = step(0.5, u_wbuffer);\n"
+    "    float z = mix(a_pos.z, clamp(a_pos.w / 16777215.0, 0.0, 1.0) * 2.0 - 1.0, wb);\n"
+    "    float d = mix(a_pos.z * 16384.0 + 16383.0, a_pos.w, wb);\n"
+    "    v_col = a_col / vec4(63.0, 63.0, 63.0, 31.0);\n"
+    "    v_st = a_st * u_st_scale;\n"
+    "    v_fog = vec2(((d - u_fog.x) / max(u_fog.y, 1.0) - 0.5) / 32.0, 0.5);\n"
+    "    gl_Position = vec4((a_pos.x / 128.0 - 1.0) * w, (1.0 - a_pos.y / 96.0) * w, clamp(z, -1.0, 1.0) * w, w);\n"
+    "}\n";
+static const char *lean_plain =
+    "varying vec4 v_col;\n"
+    "varying vec2 v_st;\n"
+    "varying vec2 v_fog;\n"
+    "void main() {\n"
+    "    vec4 c = texture2D(u_tex, v_st) * v_col;\n"
+    "#if FOG\n"
+    "    float density = texture2D(u_fogtab, v_fog).r * 255.0 / 127.0;\n"
+    "#endif\n";
+static const char *lean_quad =
+    "    vec4 c = texture2D(u_tex, vst) * (vcol / vec4(63.0, 63.0, 63.0, 31.0));\n"
+    "#if FOG\n"
+    "    float density = texture2D(u_fogtab, vec2(((vdepth - u_fog.x) / max(u_fog.y, 1.0) - 0.5) / 32.0, 0.5)).r * 255.0 / 127.0;\n"
+    "#endif\n";
+static const char *lean_body =
+    "#if SOLID\n"
+    "    c.a = 1.0;\n"
+    "#else\n"
+    "    if (c.a * 31.0 < u_alpharef + 0.5) discard;\n"
+    "#endif\n"
+    "#if FOG\n"
+    "    c = mix(c, u_fogcolor / vec4(63.0, 63.0, 63.0, 31.0), density);\n"
+    "#endif\n"
+    "    gl_FragColor = vec4(c.rgb * c.a, c.a);\n"
+    "}\n";
+
 void khr_gl3d_sources(const char **vertex, const char **fragment)
 {
     static char text[16384];
@@ -226,7 +275,9 @@ static int state; /* 0 not set up, 1 ready, -1 failed */
 static GLuint vbo[2], qvbo[2], qibo[2];
 static GLuint fbo, color_tex, depth_rb, toon_tex, fog_tex, white_tex;
 static int has_stencil;
-static int fb_scale, fb_cols, want_cols; /* columns drawn beyond the DS's 256 on each side (widescreen) */
+static int fb_cols, want_cols; /* columns drawn beyond the DS's 256 on each side (widescreen) */
+static int fb_w, fb_h, want_w, want_h; /* the picture's size (khr_gl3d_set_size); wanted 0: by the scale */
+static float row_scale = 1.0f; /* its rows to a DS row */
 
 /* What the DS does that GL does not do by itself, each with a bit of KHR_3D_DS (default: all) to leave it out for
  * comparing and measuring (docs/port/render.md, "Like the DS"). */
@@ -264,6 +315,8 @@ static const char *const variant_defines[6] = {
     "#define GENERAL 0\n#define FOG 0\n#define SOLID 0\n", "#define GENERAL 0\n#define FOG 1\n#define SOLID 0\n",
     "#define GENERAL 1\n#define FOG 0\n#define SOLID 0\n", "#define GENERAL 1\n#define FOG 1\n#define SOLID 0\n",
     "#define GENERAL 0\n#define FOG 0\n#define SOLID 1\n", "#define GENERAL 0\n#define FOG 1\n#define SOLID 1\n"};
+static Program lean_progs[8]; /* [quad * 4 + solid * 2 + fog]: the sharper 3D's */
+static int lean_state;        /* 0 not made, 1 ready, -1 not to be had (or KHR_3D_LEAN=0): the full ones do */
 static Program *cur;
 static int simple; /* KHR_3D_SIMPLE: the slots share programs, so no uniform is remembered per slot */
 
@@ -275,10 +328,11 @@ static void sampler(GLuint prog, const char *name, int unit)
 }
 
 static int make_program(Program *p, const char *what, const char *vs, const char *inputs,
-                        const char *const *attribs, int variant)
+                        const char *const *attribs, int variant, int lean)
 {
     const char *const vsrc[] = {vs, NULL};
-    const char *const fsrc[] = {variant_defines[variant], fragment_head, fragment_helpers, inputs, fragment_body, NULL};
+    const char *const fsrc[] = {variant_defines[variant], fragment_head, fragment_helpers, inputs,
+                                lean == 2 ? lean_quad : lean ? lean_body : fragment_body, lean == 2 ? lean_body : NULL, NULL};
     int i;
     p->name = khr_gl_program(what, vsrc, fsrc, attribs);
     if (!p->name)
@@ -301,6 +355,25 @@ static int make_program(Program *p, const char *what, const char *vs, const char
     return 1;
 }
 
+static const char *const attribs[] = {"a_pos", "a_col", "a_st", NULL};
+static const char *const qattribs[] = {"a_pos", "a_l0", "a_l1", "a_r0", "a_r1", "a_alpha", NULL};
+
+/* the sharper 3D's programs, made when it is first drawn */
+static void lean_setup(void)
+{
+    static const char *const names[8] = {"3D lean", "3D lean fog", "3D lean solid", "3D lean solid fog", "3D lean quads",
+                                         "3D lean quads fog", "3D lean solid quads", "3D lean solid quads fog"};
+    int i;
+    lean_state = -1;
+    if (simple || (getenv("KHR_3D_LEAN") && !atoi(getenv("KHR_3D_LEAN"))))
+        return;
+    for (i = 0; i < 8; i++)
+        if (!make_program(&lean_progs[i], names[i], i < 4 ? lean_vertex_source : quad_vertex_source,
+                          i < 4 ? lean_plain : fragment_quad, i < 4 ? attribs : qattribs, (i & 2 ? 4 : 0) + (i & 1), i < 4 ? 1 : 2))
+            return;
+    lean_state = 1;
+}
+
 static GLuint small_texture(void)
 {
     GLuint t;
@@ -316,7 +389,7 @@ static GLuint small_texture(void)
 static int framebuffer(int scale)
 {
     const char *ext = (const char *)glGetString(GL_EXTENSIONS);
-    const int w = (W + 2 * want_cols) * scale, h = H * scale;
+    const int w = want_w ? want_w : (W + 2 * want_cols) * scale, h = want_w ? want_h : H * scale;
     if (fbo) {
         glDeleteFramebuffers(1, &fbo);
         glDeleteTextures(1, &color_tex);
@@ -343,8 +416,9 @@ static int framebuffer(int scale)
         fprintf(stderr, "khrevita: 3D framebuffer incomplete\n");
         return 0;
     }
-    fb_scale = scale;
     fb_cols = want_cols;
+    fb_w = w;
+    fb_h = h;
     return 1;
 }
 
@@ -355,8 +429,6 @@ static int setup(int scale)
     state = -1;
     ds_mode();
     {
-        static const char *const attribs[] = {"a_pos", "a_col", "a_st", NULL};
-        static const char *const qattribs[] = {"a_pos", "a_l0", "a_l1", "a_r0", "a_r1", "a_alpha", NULL};
         if (getenv("KHR_3D_SIMPLE") && atoi(getenv("KHR_3D_SIMPLE"))) {
             /* measuring only: the texel times the colour, nothing else (the GPU's cost of the rest) */
             static const char *simple_body =
@@ -389,12 +461,12 @@ static int setup(int scale)
                                                  "3D quads fog", "3D quads general", "3D quads general fog"};
             for (i = 0; i < 8; i++)
                 if (!make_program(&progs[i], names[i], i < 4 ? vertex_source : quad_vertex_source,
-                                  i < 4 ? fragment_plain : fragment_quad, i < 4 ? attribs : qattribs, i & 3))
+                                  i < 4 ? fragment_plain : fragment_quad, i < 4 ? attribs : qattribs, i & 3, 0))
                     return 0;
             for (i = 0; i < 4; i++) {
                 static const char *const solid[4] = {"3D solid", "3D solid fog", "3D solid quads", "3D solid quads fog"};
                 if (!make_program(&solid_progs[i], solid[i], i < 2 ? vertex_source : quad_vertex_source,
-                                  i < 2 ? fragment_plain : fragment_quad, i < 2 ? attribs : qattribs, 4 + (i & 1)))
+                                  i < 2 ? fragment_plain : fragment_quad, i < 2 ? attribs : qattribs, 4 + (i & 1), 0))
                     return 0;
             }
         }
@@ -869,9 +941,8 @@ static int has_shadows(const KhrG3dList *list)
  * the polygon's (GL's rule for such ties is the other way round in a picture stored bottom row first; the edge goes up
  * by a 128th of a pixel, two steps of the rasteriser). The stripes of the side-scrolling stages need both.
  * 0: `v` is good as it is; else the vertices go to `fixed`. */
-static int fix_rows(const KhrG3dPolygon *p, const KhrG3dVertex *v, KhrG3dVertex *fixed)
+static int fix_rows(const KhrG3dPolygon *p, const KhrG3dVertex *v, KhrG3dVertex *fixed, float scale)
 {
-    const float scale = fb_scale > 1 ? (float)fb_scale : 1.0f;
     const float top = p->ymin * scale + 0.5f, height = (p->ymax - p->ymin) * scale;
     const float below = top - (float)(int)top; /* how far the edge is below the last centre above or on it, 0-1 */
     float f, up;
@@ -1112,6 +1183,7 @@ struct KhrGl3dBuilt {
     int nb, nv, nq, nqi;
     uint32_t serial;         /* the list's (0: nothing built) */
     int textures_on, cols;   /* what it was built for */
+    float row_scale;
 };
 static struct KhrGl3dBuilt own; /* what the draw builds for itself */
 
@@ -1630,10 +1702,14 @@ static void draw_batch(const Batch *b, Texture *t, uint32_t disp3dcnt, int part,
             set_stencil_how(0x7f, GL_ALWAYS, 0, 0x7f, GL_KEEP, GL_REPLACE);
         }
     }
+    if (b->wire && want_w)
+        glLineWidth(row_scale); /* as thick as the DS's */
     if (b->quad)
         glDrawElements(GL_TRIANGLES, b->count, GL_UNSIGNED_SHORT, (void *)(sizeof(uint16_t) * (size_t)b->first));
     else
         glDrawArrays(b->wire ? GL_LINES : GL_TRIANGLES, b->first, b->count);
+    if (b->wire && want_w)
+        glLineWidth(1.0f);
 }
 
 static uint16_t io16(const uint8_t *io, uint32_t off)
@@ -1643,6 +1719,7 @@ static uint16_t io16(const uint8_t *io, uint32_t off)
 
 static void tables(const uint8_t *io)
 {
+    static int mixed; /* the fog's table read between its entries (the lean programs) */
     uint8_t toon[32 * 4], fog[32 * 4];
     int i;
     for (i = 0; i < 32; i++) {
@@ -1661,6 +1738,11 @@ static void tables(const uint8_t *io)
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, fog_tex);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 32, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, fog);
+    if (mixed != (want_w && lean_state == 1)) {
+        mixed = !mixed;
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mixed ? GL_LINEAR : GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mixed ? GL_LINEAR : GL_NEAREST);
+    }
     glActiveTexture(GL_TEXTURE0);
 }
 
@@ -1679,6 +1761,7 @@ static int build_vertices(struct KhrGl3dBuilt *t, const KhrG3dList *list, int te
     KhrG3dVertex fixed[16];
     uint8_t row_at[17];
     int shadows;
+    const float scale = row_scale;
     band_mode();
     ds_mode();
     shadows = (like_ds & DS_OWN_SHADOW) && has_shadows(list);
@@ -1703,7 +1786,7 @@ static int build_vertices(struct KhrGl3dBuilt *t, const KhrG3dList *list, int te
             continue; /* lines and dots: not drawn (approximated) */
         attr_bits = batch_attr(p, shadows);
         if (p->count <= 16) {
-            if ((like_ds & DS_ROWS) && !wire && fix_rows(p, v, fixed))
+            if ((like_ds & DS_ROWS) && !wire && fix_rows(p, v, fixed, scale))
                 v = fixed;
             if ((like_ds & DS_FRONT_WINS) && (alpha == 31 || wire) && (p->attr & 0x30) != 0x30 && khr_g3d_back_facing(p, v)) {
                 if (v != fixed)
@@ -1840,6 +1923,7 @@ static int build_vertices(struct KhrGl3dBuilt *t, const KhrG3dList *list, int te
     t->serial = list->serial;
     t->textures_on = textures_on;
     t->cols = cols;
+    t->row_scale = scale;
     return 1;
 }
 
@@ -1965,6 +2049,13 @@ void khr_gl3d_bench_report(FILE *out)
                 bench_polys / bench_lists, bench_verts / bench_lists, bench_batches / bench_lists);
 }
 
+/* Whether the picture has the size and columns wanted. */
+static int size_is(int scale)
+{
+    return want_cols == fb_cols && (want_w ? fb_w == want_w && fb_h == want_h
+                                           : fb_w == (W + 2 * want_cols) * scale && fb_h == H * scale);
+}
+
 static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPages *vram, int scale, uint32_t *out)
 {
     const uint32_t disp3dcnt = io16(io, 0x60);
@@ -1982,8 +2073,11 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
         setup(scale);
     if (state != 1)
         return 0;
-    if ((scale != fb_scale || want_cols != fb_cols) && !framebuffer(scale))
+    if (!size_is(scale) && !framebuffer(scale))
         return 0;
+    row_scale = (float)fb_h / (float)H;
+    if (want_w && lean_state == 0)
+        lean_setup();
     if (!prepared) {
         frame++;
         if (hash_always < 0) {
@@ -1995,7 +2089,8 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
     cur_io = io;
     band_mode();
     khr_prof_begin(KHR_PROF_VERTICES);
-    if (!t || t->serial == 0 || t->serial != list->serial || t->textures_on != (int)(disp3dcnt & 1) || t->cols != fb_cols) {
+    if (!t || t->serial == 0 || t->serial != list->serial || t->textures_on != (int)(disp3dcnt & 1) || t->cols != fb_cols ||
+        t->row_scale != row_scale) {
         t = &own;
         build_vertices(t, list, disp3dcnt & 1, fb_cols);
     }
@@ -2012,7 +2107,7 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
     khr_prof_begin(KHR_PROF_SUBMIT);
 
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-    glViewport(0, 0, (W + 2 * fb_cols) * scale, H * scale);
+    glViewport(0, 0, fb_w, fb_h);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_CULL_FACE);
     glDisable(GL_DITHER);
@@ -2072,6 +2167,8 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
                           mode == 0 && ref < 31.0f && !simple;
         Program *want = plain && (!tex || tex->solid) ? &solid_progs[batches[i].quad * 2 + fog]
                                                       : &progs[batches[i].quad * 4 + general * 2 + fog];
+        if (want_w && lean_state == 1 && !general && !batches[i].wire && !(fog && (disp3dcnt & 0x40)))
+            want = &lean_progs[batches[i].quad * 4 + (plain && (!tex || tex->solid)) * 2 + fog];
         if (want != cur) {
             /* the program, its vertices and the frame's uniforms */
             if (cur)
@@ -2127,7 +2224,7 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
     glDepthMask(GL_TRUE);
     khr_prof_end(KHR_PROF_SUBMIT);
 
-    if (out && fb_cols == 0) {
+    if (out && fb_cols == 0 && !want_w) {
         static uint8_t *readback;
         static int readback_size;
         const int rw = W * scale, rh = H * scale;
@@ -2183,7 +2280,7 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
     int ok;
     if (state == 1 && prepared && !out && list->serial != 0 && list->serial == last.serial &&
         last.uploads == uploads && last.map == map_serial && last.scale == scale && last.cols == want_cols &&
-        scale == fb_scale && want_cols == fb_cols && memcmp(last.cnt, io + 0x60, 2) == 0 &&
+        size_is(scale) && memcmp(last.cnt, io + 0x60, 2) == 0 &&
         memcmp(last.regs, io + 0x330, sizeof last.regs) == 0) {
         prepared = 0;
         built = NULL;
@@ -2207,6 +2304,12 @@ unsigned int khr_gl3d_version(void)
     return drawn_version;
 }
 
+void khr_gl3d_set_size(int w, int h)
+{
+    want_w = w > 0 && h > 0 ? w : 0;
+    want_h = want_w ? h : 0;
+}
+
 void khr_gl3d_set_columns(int columns)
 {
     want_cols = columns < 0 ? 0 : columns;
@@ -2215,8 +2318,8 @@ void khr_gl3d_set_columns(int columns)
 unsigned int khr_gl3d_texture(int *width, int *height)
 {
     if (width)
-        *width = (W + 2 * fb_cols) * fb_scale;
+        *width = fb_w;
     if (height)
-        *height = H * fb_scale;
+        *height = fb_h;
     return state == 1 ? color_tex : 0;
 }

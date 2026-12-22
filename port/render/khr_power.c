@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "khr_layout.h"
 #include "khr_runtime.h"
 
 static const int cpu_steps[] = {333, 444};
@@ -60,6 +61,64 @@ const char *khr_power_title(int m)
 int khr_power_native_rate(void)
 {
     return khr_power_mode() == KHR_POWER_SAVER;
+}
+
+static const char *const sharp_names[KHR_SHARP_COUNT] = {"original", "sharp", "sharpest"};
+static const char *const sharp_titles[KHR_SHARP_COUNT] = {"Original", "Sharp", "Sharpest"};
+static int sharp = -1, sharp_forced = -1, sharp_w, sharp_h;
+
+int khr_sharp_setting(void)
+{
+    if (sharp < 0) {
+        const char *v = khr_setting("sharpness", sharp_names[KHR_SHARP_ORIGINAL]), *env = getenv("KHR_SHARP");
+        int i;
+        sharp = KHR_SHARP_ORIGINAL;
+        for (i = 0; i < KHR_SHARP_COUNT; i++)
+            if (!strcmp(v, sharp_names[i]))
+                sharp = i;
+        if (env && sscanf(env, "%dx%d", &sharp_w, &sharp_h) == 2)
+            sharp_forced = KHR_SHARP_TWICE;
+        else if (env && *env)
+            sharp_forced = atoi(env) < 0 || atoi(env) >= KHR_SHARP_COUNT ? 0 : atoi(env);
+    }
+    return sharp;
+}
+
+void khr_sharp_set(int level)
+{
+    khr_sharp_setting();
+    if (level < 0 || level >= KHR_SHARP_COUNT)
+        return;
+    sharp = level;
+    khr_setting_set("sharpness", sharp_names[level]);
+}
+
+void khr_sharp_use(int level)
+{
+    khr_sharp_setting();
+    sharp_forced = level;
+}
+
+const char *khr_sharp_title(int level)
+{
+    return level >= 0 && level < KHR_SHARP_COUNT ? sharp_titles[level] : "?";
+}
+
+int khr_sharp(void)
+{
+    const int level = khr_sharp_setting();
+    return sharp_forced >= 0 ? sharp_forced : khr_power_mode() == KHR_POWER_SAVER ? KHR_SHARP_ORIGINAL : level;
+}
+
+int khr_sharp_size(int level, int lower, int cols, int *w, int *h)
+{
+    if (level <= 0 || !khr_layout_sharp_size(lower, cols, level, w, h))
+        return 0;
+    if (sharp_w > 0 && sharp_h > 0) {
+        *w = sharp_w;
+        *h = sharp_h;
+    }
+    return 1;
 }
 
 static void to_steps(int c, int g)

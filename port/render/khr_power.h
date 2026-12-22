@@ -10,6 +10,18 @@ void khr_power_set_mode(int mode);
 void khr_power_use_mode(int mode); /* without keeping it in the settings */
 const char *khr_power_title(int mode);
 
+/* The 3D's sharpness (docs/port/render.md "Sharper 3D"): 0 the DS's own size, 1 twice that, 2 the screen's. The
+ * `sharpness` setting, as it is chosen (khr_sharp_setting) and as it is drawn (khr_sharp: Battery saver has the DS's own);
+ * KHR_SHARP=<0-2> or <width>x<height> for a run (measuring). khr_sharp_use: without keeping it, -1 back to the setting. */
+enum { KHR_SHARP_ORIGINAL, KHR_SHARP_TWICE, KHR_SHARP_SCREEN, KHR_SHARP_COUNT };
+int khr_sharp(void);
+int khr_sharp_setting(void);
+void khr_sharp_set(int level);
+void khr_sharp_use(int level);
+const char *khr_sharp_title(int level);
+/* The size of the 3D picture: 1 and it, or 0 for the DS's own. `lower`: the 3D is on the lower screen. */
+int khr_sharp_size(int level, int lower, int cols, int *w, int *h);
+
 /* 1: no pictures between the game's own, and only its own are shown (Battery saver). */
 int khr_power_native_rate(void);
 

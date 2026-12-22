@@ -42,6 +42,10 @@ extern void (*khr_gl3d_stream_free)(void *memory);
  * read-back then. 0: the DS's 256. */
 void khr_gl3d_set_columns(int columns);
 
+/* The sharper 3D (docs/port/render.md "Sharper 3D"): the pictures drawn from now on are `w` x `h` pixels, whatever the
+ * scale, their colours without the DS's steps; no read-back then. 0 0: by the scale (1: the DS's own). */
+void khr_gl3d_set_size(int w, int h);
+
 /* The last picture as a GL texture (RGBA, premultiplied alpha, rows bottom up), 0 before the first;
  * for a compositor that draws the 2D layers over it on the GPU. */
 unsigned int khr_gl3d_texture(int *width, int *height);
