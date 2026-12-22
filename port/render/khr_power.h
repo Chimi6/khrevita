@@ -41,4 +41,8 @@ typedef struct KhrBattery {
 int khr_host_battery(KhrBattery *b);
 void khr_battery_vblank(unsigned int pictures); /* the battery test (khr_battery.c) */
 
+/* For the map's lines: a 3D picture unlike the one before (KHR_TRACE_MOTION), VBlanks the game's thread came too late for. */
+void khr_power_moved(void);
+void khr_power_late(unsigned int vblanks);
+
 #endif

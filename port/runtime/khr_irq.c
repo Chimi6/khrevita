@@ -21,6 +21,7 @@
 
 #include "khr_hw.h"
 #include "khr_prof.h"
+#include "../render/khr_power.h"
 
 /* the ARM7 clock over 263 lines of 2130 cycles: 59.8261 Hz */
 #define VBLANK_HZ (33513982.0 / (263.0 * 2130.0))
@@ -178,6 +179,8 @@ static void deliver(void)
     switch_clock();
     due = ticks_due();
     if (due > ticks_done) {
+        if (due > ticks_done + 1)
+            khr_power_late((unsigned int)(due - ticks_done - 1));
         khr_prof_ticks((unsigned long)(due - ticks_done));
         vblank(due - ticks_done);
         ticks_done = due;

@@ -90,6 +90,17 @@ void khr_power_set_mode(int m)
 }
 
 static volatile unsigned int frames_drawn, frames_us;
+static volatile unsigned int frames_moved, vblanks_late;
+
+void khr_power_moved(void)
+{
+    frames_moved++;
+}
+
+void khr_power_late(unsigned int vblanks)
+{
+    vblanks_late += vblanks;
+}
 
 void khr_power_frame(unsigned int us)
 {
@@ -157,7 +168,7 @@ static int clocks_fixed(void)
 /* a VBlank with the clocks fixed */
 static void fixed_vblank(unsigned int lists, unsigned int missed)
 {
-    static unsigned int vblanks, lists0, missed0, drawn0, gpu_n, gpu_max;
+    static unsigned int vblanks, lists0, missed0, drawn0, moved0, late0, gpu_n, gpu_max;
     static unsigned long long idle0[3], at0, gpu_sum;
     unsigned long long idle_now[3], now;
     if (khr_fast_clock())
@@ -169,6 +180,8 @@ static void fixed_vblank(unsigned int lists, unsigned int missed)
         lists0 = lists;
         missed0 = missed;
         drawn0 = frames_drawn;
+        moved0 = frames_moved;
+        late0 = vblanks_late;
         gpu_n = gpu_max = 0;
         gpu_sum = 0;
         longest = 0;
@@ -190,10 +203,10 @@ static void fixed_vblank(unsigned int lists, unsigned int missed)
         const double us = (double)(now - at0) * 1e6 / (double)khr_host_counter_hz();
         int granted[4] = {0, 0, 0, 0};
         khr_host_get_clocks(granted);
-        fprintf(stderr, "khrevita: map CPU %d bus %d GPU %d xbar %d: %.1f pictures/s, %.1f game frames/s, missed %u; cores %d%% %d%% %d%%; "
+        fprintf(stderr, "khrevita: map CPU %d bus %d GPU %d xbar %d: %.1f pictures/s (%.1f moved), %.1f game frames/s, missed %u, late VBlanks %u; cores %d%% %d%% %d%%; "
                         "longest frame %.1f ms; GPU %.1f ms a picture, at most %.1f\n",
-                granted[0], granted[1], granted[2], granted[3], (frames_drawn - drawn0) * 1e6 / us, (lists - lists0) * 1e6 / us,
-                missed - missed0, (int)(100.5 - 100.0 * (double)(idle_now[0] - idle0[0]) / us),
+                granted[0], granted[1], granted[2], granted[3], (frames_drawn - drawn0) * 1e6 / us,
+                (frames_moved - moved0) * 1e6 / us, (lists - lists0) * 1e6 / us, missed - missed0, vblanks_late - late0, (int)(100.5 - 100.0 * (double)(idle_now[0] - idle0[0]) / us),
                 (int)(100.5 - 100.0 * (double)(idle_now[1] - idle0[1]) / us),
                 (int)(100.5 - 100.0 * (double)(idle_now[2] - idle0[2]) / us), longest / 1000.0,
                 gpu_n ? (double)gpu_sum / gpu_n / 1000.0 : 0.0, gpu_max / 1000.0);
