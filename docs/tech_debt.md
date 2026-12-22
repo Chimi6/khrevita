@@ -25,16 +25,21 @@ Shortcuts taken and things left open, newest first.
   - `band_ys` (`khr_gl3d.c`) is shared by the helper and the drawing's own builds; it is used only with `KHR_BAND=1`.
   - A CPU below 333 MHz is the owner's decision (what it takes is in the same section); its figures there are predictions.
 
+- The route on ARM (branch arm-route, `docs/port/arm.md` "The whole route"): port patches where the C leaves open what the ROM does, for the fork to look at:
+  `FindNearestCommandEntry_02096a04` (`best` unset: the caller's r5 in the ROM), `ResolveCollisionTreeContacts_01ffb4f8` (a contact's `time` after a static test: the
+  stack's, in the ROM too), `SetStageOrbPhase_020cdfe4` (two random numbers in one argument list: the ROM draws the yaw first).
+  `func_02014008` is a hook of the port's (when the textures of a VBlank are loaded). `ChooseEntryMainTarget_020c3ae8` leaves `target` unset for an action of kind 2 by
+  an entry not of kind 0x17: the ROM's own, not met on the route, not patched.
+
 - Coverage (branch coverage, decomp us-abi2 6ef5a07b5, `docs/port/coverage.md`, boot log stops 112-117):
   - Decomp fixes to send to the fork and upstream, each a port patch: `src/ov021/data/Rodata_ov021_020b4ff4.c` (0x020d8549 is
     ov066's `CreateOv066SceneObject`, not ov061's bytes), `src/ov051/data/Rodata_ov051_020c73d0.c` (0x020d21e0 is
     `func_ov054_020d21e0`), `src/ov001/unclassified_helpers/func_ov001_02062bf4.c` (0x020baadc is ov029's
     `InstallOv029SceneHandlers`). US units for `func_ov077_020c5c1c`, `func_02016cac` and `func_02017a58` from the EU sources (their
     inline CLZ keeps two from compiling natively).
-  - Port bug, open, in `port/render`: the 3D list swapped at a VBlank is drawn before the game's VBlank handler has loaded the
-    textures and palettes that belong to it, so an event's pose change shows a black silhouette for one frame (800:40 event 28,
-    frame 5,200: `KHR_GOTO=2200:800,0+2400:0,40,1,-1,28`). Drawing the list shown so far, or drawing after the handler, would match
-    the DS; either moves every dumped picture by a frame.
+  - The 2D of a picture is that of the frame before the VBlank, the 3D beside it the list that VBlank shows: by the DS's order of
+    things the 2D of after the VBlank belongs to that list, so ours should be a frame late against the 3D. Not checked on the oracle, never
+    seen as a fault; moving it moves every dumped picture's 2D by a frame.
   - The Vita has no `khr_host_restart` (`port/runtime/khr_reset.c`): "Title Screen" leaves the game there. `sceAppMgrLoadExec`
     with the parameter would do.
   - `KHR_GOTO` and the sweeps make states the story does not; the 21 places that stop are listed in `docs/port/coverage.md`.

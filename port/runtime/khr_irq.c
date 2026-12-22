@@ -175,9 +175,10 @@ static void vblank(unsigned long long count)
 static int delivering; /* in deliver(): the display and the alarms read the tick themselves */
 
 /* the VBlanks and alarms that fell due raise their flags (and the display draws) */
-static void deliver(void)
+static int deliver(void)
 {
     unsigned long long due;
+    int ticked = 0;
     delivering = 1;
     switch_clock();
     due = ticks_due();
@@ -187,21 +188,34 @@ static void deliver(void)
         khr_prof_ticks((unsigned long)(due - ticks_done));
         vblank(due - ticks_done);
         ticks_done = due;
+        ticked = 1;
     }
     khr_sound_alarms();
     khr_sound_poll();
     khr_alarm_poll();
     delivering = 0;
+    return ticked;
 }
 
+static int waiting; /* in khr_irq_wait: the game sleeps until an interrupt */
+
+extern unsigned int khr_cpsr; /* hal/os_cpu.c */
 void khr_irq_poll(void)
 {
+    const int slept = waiting;
+    int ticked;
+    waiting = 0; /* (a handler may switch to a thread that polls for itself) */
     khr_prof_count(KHR_COUNT_POLLS, 1);
-    deliver();
+    ticked = deliver();
     /* every pending source, as the DS re-enters the handler at once while IE &
      * IF is non-zero (one per poll let VBlank starve the higher bits); a handler may switch threads */
     for (int i = 0; i < 32 && khr_irq_take(); i++)
         ;
+    /* The VBlank's picture waits for the textures that the game loads in it: a game that slept until this VBlank sends
+     * them once it wakes (func_02014008, patched to call khr_display_loaded); one that was at work does not get to it
+     * before the DS draws. */
+    if (ticked && !slept && (khr_cpsr & 0x1f) != 0x12)
+        khr_display_loaded();
 }
 
 /* A place where the DS would take a due interrupt by itself (khr_runtime.h): on the host clock, a delivery
@@ -211,7 +225,6 @@ void khr_irq_poll(void)
  * waits for the fade the VBlank moves on, with no delivery point left in it: the game froze there on the
  * real clock. Reads of the OS tick (khr_tick.c) call it too, for loops timed by the tick. On the fast clock
  * it does nothing (time there moves only when the game waits), so scripted runs keep their frames. */
-extern unsigned int khr_cpsr; /* hal/os_cpu.c */
 void khr_irq_async(void)
 {
     if (fast || delivering || (khr_cpsr & 0x80u))
@@ -223,7 +236,9 @@ void khr_irq_async(void)
 
 void khr_irq_wait(void)
 {
-    unsigned long long due = ticks_due();
+    unsigned long long due;
+    khr_display_loaded(); /* the last VBlank's picture, if nothing was loaded for it */
+    due = ticks_due();
     /* an interrupt already pending (a PXI reply queued while the thread went
      * to sleep) wakes the CPU at once */
     int pending = IO32(0x208) && (IO32(0x210) & IO32(0x214));
@@ -252,6 +267,7 @@ void khr_irq_wait(void)
             khr_prof_end(KHR_PROF_WAIT);
         }
     }
+    waiting = 1;
     khr_irq_poll();
 }
 

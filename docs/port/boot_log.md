@@ -35,10 +35,8 @@ references" of older notes are the port's own GL and EGL names: since `wonderlan
 **The key on the START-GOAL bar blinks by design.** It is a sprite of the map screen (ov023, `ResetMapMenuCursor_020b69bc`) with a
 running animation; no code hides it. Over 512 frames of stage 3 it is shown for 40 and gone for 44, without a break.
 
-**Open: a pose change can flash black.** In Castle Oblivion's event 28 Sora is a black silhouette for one VBlank
-(5,200) as his picture changes. `khr_display_vblank` draws at the start of the VBlank with the 3D list swapped at that moment,
-but before the game's VBlank handler has loaded the new palette; the DS draws the new list after it. Any texture or palette sent
-in the VBlank is one frame late in this way. Left alone: the fix is in `port/render` and changes every picture by a frame.
+**Fixed: a pose change could flash black** (branch `arm-route`; `docs/port/render.md` "When a picture is drawn"). In Castle Oblivion's
+event 28 Sora was a black silhouette for one VBlank (5,200) as his picture changed.
 
 ## 2026-12-21: the route under checking builds (branch sanitize, decomp us-abi2 6ef5a07b5)
 

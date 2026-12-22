@@ -25,6 +25,24 @@ reference). Speed: about 600 frames/s under qemu (awakening.txt's 34,800 frames 
 `image` uses `podman run` + `podman commit` (under `podman build` apt-get stopped without a message,
 exit 100) and drops the Debian base tag afterwards (its layers stay in the image).
 
+## The whole route beside x86
+
+    python3 tools/playtest.py --arm [--out build/armtest] [--scripts traverse3 ...]     # tools/arm.sh build first
+
+runs every script on x86 and then on armhf from the x86 run's save of the script before (so the scripts do not depend on each other and
+one that parts does not spoil the next), both with the software 3D, and prints for each: the save, the first frame at which the state parts
+(`KHR_TRACE_SYNC`: scene, room, event, Sora, camera, both random states, HP, turns) and which of the fields, the shots that differ. The gallery shows the
+armhf pictures as build A. A script that parts leaves its log beside the pictures (`<script>_arm.log`). About 2 minutes for x86 and 13 for armhf
+(`--jobs 4`; the longest, `islands` and `traverse9`, take 3).
+
+To find the cause of a difference, two builds that record calls (`-DKHR_CALLTRACE=ON`, 330 MB each):
+
+    tools/container.sh run cmake -S . -B build/calls -G Ninja -DKHR_CALLTRACE=ON                    # then ninja, both
+    tools/arm.sh sh cmake -S . -B build/arm-calls -G Ninja -DCMAKE_TOOLCHAIN_FILE=tools/arm/armhf.cmake -DKHR_CALLTRACE=ON
+    KHR_CALLLOG=<file>:<first>-<last>                      # in both runs: every call of those frames, in order
+    python3 tools/sansweep.py part build/calls <x86 file> build/arm-calls <armhf file>     # the first call only one of them makes
+    python3 tools/sansweep.py order build/calls build/arm-calls     # no run needed: calls GCC makes in another order on x86 than on ARM
+
 ## Build
 
 `tools/arm/armhf.cmake` (toolchain file) sets the cross compilers, `qemu-arm` as the emulator and the
@@ -118,3 +136,38 @@ x86, and the same frames but for up to 33 pixels (276 in one title card, `awaken
 
 Stack use measured under qemu (`KHR_STACK_REPORT`): 8 context stacks, 5,184 KiB of the 24 MiB pool,
 the deepest at about 9 KiB of its 1 MiB.
+
+## The whole route (2026-12-22, branch `arm-route`)
+
+All 51 scripts, 737 shots, armhf from the x86 saves. First run: 50 saves the same, 47 scripts with the same state on every frame, 712 shots the
+same. After the fixes below: 51 saves the same, 50 scripts with the same state on every frame (the other is
+`olympus1`, see the end), 737 shots the same, pixel for pixel.
+
+| Script | First run: save, state, shots that differ | Cause | Now |
+|---|---|---|---|
+| `traverse16` | save differs (70 bytes), state parts at 21,905 (random seed), 14 of 29 | `FindNearestCommandEntry_02096a04`, an unset local (1) | same |
+| `traverse3` | save same, state parts at 10,628 to 10,743 (Sora's place), 0 of 24 | a contact's order from stack leftovers (2) | same |
+| `olympus1` | save same, 4 of 10 (up to 134 pixels: orbs and HP); 8,096 to 8,099 the camera's target | random numbers in another order (3); an unset camera target, below | shots same |
+| `traverse17` | save and state same, 2 of 17 (21 pixels: an orb) | the same (3) | same |
+| `menus1` | ended at the soft reset | qemu-user cannot start an ARM program from itself (`KHR_EMULATOR` now names it); not a game fault | same |
+| the other 46 | save, state and all shots the same | | same |
+
+No shot differs by rounding any more: the 3D differences noted above (up to 276 pixels) are gone in the software 3D.
+
+1. **Enemies that wander never found their nearest companion.** `best` is compared before it is set. In the ROM it is the caller's r5,
+   the actor's address (0x02......), larger than any distance, so the first entry is always taken; on a host with addresses above
+   0x80000000 the leftover is negative and nothing is ever nearer. **On the Vita too**: enemies of that kind walked at random only, and every
+   random number after such a choice was another one. Patch: the ROM's values (0 for the distances, 0x18ed2 in the script's search).
+2. **A contact's rank from the stack** (`ResolveCollisionTreeContacts_01ffb4f8`): where Sora touches a moving target, the static shape tests leave
+   `time` in the contact as it was, in the ROM as well, and `ResolvePlaneContacts_020322f0` takes the contacts in its order. Logged at the ROM's call
+   (0x01ffc128) over `traverse8` (to 11,266) and `traverse12`: 0x101 twenty times, addresses and small numbers, all positive, five times
+   -1. An address on the Vita is negative, so another contact came first and Sora slid another way (up to 0.08 units here). Patch: 0x101. A fixed value
+   is not right every time, as with the ground mover's byte (`oracle.md`).
+3. **The turn battles' orbs flew another way on x86, not on ARM** (`SetStageOrbPhase_020cdfe4`): two random numbers in one argument list. The ROM
+   draws the yaw first, as GCC does on ARM; on x86 the pitch came first. They reach another fighter or another frame, so HP differed. Patch: yaw first.
+   `sansweep.py order` compared every unit: 64 functions make calls in another order on the two; going by the callees
+   (names; the unclear dozen read), only this one's have effects on each other: the rest are getters and vector arithmetic. Loads against calls
+   (`f(x->a, g(x))`) are not compared by it.
+
+Left: in `olympus1` 8,096 to 8,099 the camera's target x holds an address, before the room's script places the camera (whatever the heap held): another
+address on every host, and no effect seen.

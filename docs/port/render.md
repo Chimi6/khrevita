@@ -125,6 +125,24 @@ colour precision.
 khdays-port's rasteriser of the same lists, GBATEK's arithmetic. It draws the 3D when there is no
 GL ES context, and it is what the tests and `KHR_RENDER3D=check` compare the GL renderer with.
 
+## When a picture is drawn
+
+On the DS a SwapBuffers takes effect at the next VBlank (line 192), and the list is drawn from line 214 on with the texture and
+palette memory of then. Between the two the game loads what the list needs: its main loop sleeps in `OS_WaitVBlankIntr` and, woken,
+empties the queue of VRAM loads (`func_02014008`; not its VBlank interrupt handler, as was thought first). The port drew at line 192,
+before both, so what came in that VBlank was a frame late: in Castle Oblivion's event 28 Sora was a black silhouette for one frame.
+
+Now `khr_display_vblank` only begins the picture (registers, 2D memory, the list), and `khr_display_loaded` draws it: called at the
+end of `func_02014008` (a patch), right after the handler when the game was at work and not asleep as the VBlank came (it does not get
+to its loads before the DS draws either), and otherwise at the game's next sleep or the next VBlank. The 2D stays that of the VBlank, so no
+picture moves: 0 of 737 play-test shots changed, and of event 28's frames 5190-5215 only 5,200. With the render thread the game
+hands over twice, the 2D and the list at the VBlank, the textures after the loads; the thread sleeps in between (42 us on average on a PC,
+host clock; the Vita's is not measured).
+
+Checked on the oracle: the ROM, sent to the same event by writing what `KHR_GOTO` writes, changes Sora's picture from one frame to
+the next without a black one, and in the 3,500 frames from there on no frame is darker than both its neighbours by 400 pixels.
+To see it: `KHR_GOTO=2200:800,0+2400:0,40,1,-1,28` with `oblivion2.txt`'s keys from the save of `traverse16.txt`, frames 5199 to 5201.
+
 ## Contexts and switches
 
 - Window: `host/sdl2/video.c` asks SDL for a GL ES 2.0 window context; the 3D draws with it and

@@ -26,6 +26,7 @@ spread to the next and all of them run at once. A run's logs, frames and saves a
 | `KHR_AUTO_INIT=pattern` and `=zero` | reads of uninitialised locals: the two builds must play the same | `sansweep.py compare`, then `bisect_init.py` |
 | `KHR_CALLTRACE=ON` | results taken from `void` functions, arguments never passed; indirect calls as the route made them, direct ones (`--static`) in all of the code | `sansweep.py calls` |
 | the `KHR_CALLTRACE` build | 64-bit arguments one side declares as words (the ARM EABI places them elsewhere); `--narrow`: parameters declared wider by the caller | `sansweep.py prototypes calls` |
+| the `KHR_CALLTRACE` builds of x86 and armhf | calls GCC makes in another order on the two (`order`); where two runs part (`part`, with `KHR_CALLLOG`; `docs/port/arm.md`) | `sansweep.py order`, `part` |
 | any plain build | GCC's flow warnings, which the build hides, for every game unit | `sansweep.py warnings linux` |
 
 `tools/romdis.py <function>` prints the ROM's code of a function with the C names of what it calls (needs capstone and a
@@ -72,6 +73,8 @@ leaves the right value in r0 there, by luck of the last call.
 | The random seed after every results screen, from the wrong registers | `CloseResultsSession_020bae34` | r1, r2 | right on x86 | wrong: (u32, u64) puts the u64 in r2, r3. Every fight's random numbers after it |
 | A message tag's frame time from the wrong stack word | `func_ov027_020b7828` | sp + 4 | right on x86 | wrong: the callee looks at sp + 8 (the "next" cursor's animation) |
 | Uninitialised byte decides how an actor meets a moving target | `MoveActorAndSnapToGround_02037870` (first query, +0x3e) | the stack's byte, not set by the ROM either | the stack's byte: with other garbage `traverse3`, `traverse8` and `traverse9` play differently | same risk; now 0, the value the second query sets |
+| Enemies find no nearest companion, and draw other random numbers after it (branch `arm-route`) | `FindNearestCommandEntry_02096a04` (`best` unset) | the caller's r5, an address or 0x18ed2: larger than any distance | right on x86 | wrong: an address above 0x80000000 is less than any distance |
+| The order of contacts at a moving target, from the stack (branch `arm-route`) | `ResolveCollisionTreeContacts_01ffb4f8` (`time` after a static test) | the stack's word, positive or -1 | the stack's word (8 where seen) | an address there is negative: another contact first |
 | Enemy gauges update with a garbage owner | `func_ov059_020cbe80` | owner in r1 | one argument passed | r1 is whatever the address computation left |
 | Model archives shrunk with a missing size | `NNS_SndPlayerPause_0202a280` (really the heap's resize) | size in r2 | works only as a tail jump | same |
 | Party size, movie counter | `func_ov025_020b6310`, `func_ov040_020bda6c` | r0 | garbage | r0 by luck |

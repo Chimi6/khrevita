@@ -8,6 +8,7 @@ are game data and are never committed or uploaded).
 
     python3 tools/playtest.py --rom <rom.nds>            # everything
     python3 tools/playtest.py --rom <rom> --scripts islands --diff --with-a build/linux-a
+    python3 tools/playtest.py --rom <rom> --arm              # the armhf build beside the x86 one (docs/port/arm.md)
 
 Standard library only.
 """
@@ -20,6 +21,7 @@ import os
 import re
 import shutil
 import struct
+import subprocess
 import sys
 import time
 import zlib
@@ -200,9 +202,25 @@ def png_pixels(path):
 
 # ---------------------------------------------------------------- running the game
 
+QEMU = ["qemu-arm", "-L", "/usr/arm-linux-gnueabihf"]  # KHR_EMULATOR: for a program that starts itself again
+
+
+def is_arm(binary):
+    """Whether an ELF file is for ARM (e_machine 40)."""
+    try:
+        with open(binary, "rb") as f:
+            head = f.read(20)
+    except OSError:
+        return False
+    return head[:4] == b"\x7fELF" and head[18:20] == b"\x28\x00"
+
+
 def game_command(binary, env, rom):
     """Command line to run the game with the given environment, inside the build container."""
     envl = ["%s=%s" % kv for kv in env.items()]
+    if is_arm(binary):  # under qemu-arm in the armhf image, which is not the build container
+        return [str(REPO / "tools" / "arm.sh"), "sh", "env", *envl, "KHR_EMULATOR=" + " ".join(QEMU),
+                *QEMU, str(binary), str(rom)]
     cmd = ["env", *envl, str(binary), str(rom)]
     if os.environ.get("CONTAINER_ID"):  # already inside the container
         return cmd
@@ -263,7 +281,13 @@ def run_script(name, shots, binary, rom, workdir, savein, render3d, timeout, ren
         env["KHR_RENDER2D"] = "gpu"
         env["KHR_WIDE"] = "2"
     t0 = time.time()
-    proc = khrun.bounded(game_command(binary, env, rom), timeout)
+    try:
+        proc = khrun.bounded(game_command(binary, env, rom), timeout)
+    except subprocess.TimeoutExpired as e:
+        if not is_arm(binary):
+            raise
+        # one slow or hung script under qemu does not cost the others' results
+        proc = subprocess.CompletedProcess(e.cmd, 124, e.stdout or "", e.stderr or "")
     log = proc.stdout + proc.stderr
     (workdir / "log.txt").write_text(log)
     checks = summarize_checks(log)
@@ -286,6 +310,68 @@ def convert_dumps(workdir, frames, outdir, prefix, suffix="", out_suffix=None):
         (outdir / fn).write_bytes(write_png(w, h, rgb))
         out[f] = fn
     return out
+
+
+# ---------------------------------------------------------------- two builds of the same script
+
+SYNC_FIELDS = ("frame", "scene", "pending scene", "session state", "room", "event phase", "event cursor", "player x",
+               "player y", "player z", "eye x", "eye y", "eye z", "target x", "target y", "target z", "random seed",
+               "HP", "turns", "random state")
+
+
+def first_parting(a, b):
+    """Where two KHR_TRACE_SYNC files part: (frame, [names of the fields that differ]), or None. A file that ends
+    earlier parts at its end."""
+    with open(a) as fa, open(b) as fb:
+        while True:
+            la, lb = fa.readline(), fb.readline()
+            if la == lb:
+                if not la:
+                    return None
+                continue
+            wa, wb = la.split(), lb.split()
+            if not wa or not wb:
+                return int((wa or wb)[0]), ["end of the run"]
+            return int(wa[0]), [n for n, x, y in zip(SYNC_FIELDS, wa, wb) if x != y]
+
+
+def largest_step(a, b):
+    """The largest difference of a colour channel between two RGB byte strings of equal size (0-255)."""
+    return max((abs(x - y) for x, y in zip(a, b) if x != y), default=0)
+
+
+def compare_builds(name, main, other, rundir, shots):
+    """What parts a script's run on another build from the main one's: the exit code, the save, the state trace and
+    the pictures (already converted, "png" and "png_a" of its shots)."""
+    out = {"seconds": round(other["seconds"]), "exit": other["returncode"], "shots": len(shots), "frames_differ": 0,
+           "worst": 0, "worst_frame": None, "largest": 0, "missing": 0}
+    saves = [r["save"].read_bytes() if r["save"].exists() else b"" for r in (main, other)]
+    out["save_same"] = saves[0] == saves[1]
+    out["save_bytes"] = sum(x != y for x, y in zip(*saves)) + abs(len(saves[0]) - len(saves[1]))
+    out["parts"] = first_parting(main["dir"] / "sync.txt", other["dir"] / "sync.txt")
+    for s in shots:
+        if not s.get("png_a"):
+            out["missing"] += 1
+        elif s["vs_a"]:
+            out["frames_differ"] += 1
+            out["largest"] = max(out["largest"], largest_step(png_pixels(rundir / s["png"]),
+                                                              png_pixels(rundir / s["png_a"])))
+            if s["vs_a"] > out["worst"]:
+                out["worst"], out["worst_frame"] = s["vs_a"], s["frame"]
+    return out
+
+
+def comparison_line(name, c):
+    """One line of the --arm report."""
+    line = "%s: exit %d, save %s, state %s, frames " % (
+        name, c["exit"], "same" if c["save_same"] else "DIFFERS (%d bytes)" % c["save_bytes"],
+        "same" if not c["parts"] else "PARTS at %d (%s)" % (c["parts"][0], ", ".join(c["parts"][1])))
+    if c["frames_differ"]:
+        line += "%d of %d differ, worst %d px at %s, largest step %d" % (
+            c["frames_differ"], c["shots"], c["worst"], c["worst_frame"], c["largest"])
+    else:
+        line += "same (%d)" % (c["shots"] - c["missing"])
+    return line + (", %d MISSING" % c["missing"] if c["missing"] else "") + ", %d s" % c["seconds"]
 
 
 # ---------------------------------------------------------------- gallery
@@ -509,6 +595,10 @@ def main(argv=None):
     ap.add_argument("--binary", default="build/linux/khrevita")
     ap.add_argument("--with-a", metavar="BUILD_DIR_OR_BINARY", nargs="?", const="build/linux-a",
                     help="also run this comparison build (default build/linux-a) and flag shots that differ")
+    ap.add_argument("--arm", metavar="BINARY", nargs="?", const="build/arm/khrevita",
+                    help="also run the armhf build (tools/arm.sh build) under qemu-arm, each script from the main run's "
+                    "save, and report which saves, states and shots differ; both sides draw the 3D in software unless "
+                    "--render3d says otherwise (docs/port/arm.md)")
     ap.add_argument("--render3d", choices=["soft", "check"], help="KHR_RENDER3D mode ('check' reports the "
                     "GL/software 3D differences per shot)")
     ap.add_argument("--render2d", choices=["soft", "gpu", "check"], help="KHR_RENDER2D mode: the 2D composed in "
@@ -539,13 +629,17 @@ def main(argv=None):
         if not shotlist[n] and n in (args.scripts or names):
             print("warning: %s has no '# shot' lines" % n, file=sys.stderr)
 
+    if args.arm:
+        if args.with_a:
+            sys.exit("--arm and --with-a both fill the gallery's build A: use one")
+        args.render3d = args.render3d or "soft"
     binary = REPO / args.binary
-    rom = Path(args.rom)
+    rom = Path(args.rom).resolve()
     if not rom.exists():
         sys.exit("ROM not found: %s (use --rom)" % rom)
     abin = None
-    if args.with_a:
-        abin = Path(args.with_a)
+    if args.with_a or args.arm:
+        abin = Path(args.with_a or args.arm)
         if abin.is_dir():
             abin = abin / "khrevita"
         abin = abin if abin.is_absolute() else REPO / abin
@@ -563,12 +657,17 @@ def main(argv=None):
         src = CHAIN[n]
         wd = work / (n if which == "main" else n + "_" + which)
         # the wide runs start from the 4:3 chain's saves
-        savein = (awork if which == "a" else results)[src]["save"] if src else None
+        savein = (awork if which == "a" and not args.arm else results)[src]["save"] if src else None
+        more = {**mods, "KHR_TRACE_SYNC": str(wd / "sync.txt")} if args.arm else mods
         if which == "wide":
             return run_script(n, shotlist[n], b, rom, wd, savein, None, args.timeout, wide=True, extra=mods)
-        return run_script(n, shotlist[n], b, rom, wd, savein, args.render3d, args.timeout, args.render2d,
-                          extra={"KHR_COVERAGE": str(Path(args.coverage).resolve()), **mods}
-                          if args.coverage and which == "main" else mods)
+        r = run_script(n, shotlist[n], b, rom, wd, savein, args.render3d, args.timeout, args.render2d,
+                       extra={"KHR_COVERAGE": str(Path(args.coverage).resolve()), **more}
+                       if args.coverage and which == "main" else more)
+        if args.arm and which == "a":
+            for ppm in wd.glob("*_one.ppm"):
+                ppm.unlink()  # the same picture in the one-screen layout: 1.5 MB each that nothing shows
+        return r
 
     for runs, which, b in ((results, "main", binary), (awork, "a", abin), (wwork, "wide", binary)):
         if which == "a" and not abin:
@@ -577,13 +676,13 @@ def main(argv=None):
             continue
         pending = list(names)
         while pending:
-            ready = [n for n in pending if not CHAIN[n] or CHAIN[n] in (results if which == "wide" else runs)]
+            ready = [n for n in pending if not CHAIN[n] or CHAIN[n] in (results if which == "wide" or args.arm else runs)]
             with ThreadPoolExecutor(args.jobs) as ex:
                 futs = {n: ex.submit(job, n, which, b) for n in ready}
                 for n, fu in futs.items():
                     runs[n] = fu.result()
                     r = runs[n]
-                    print("%s%s: %.0fs, exit %d" % (n, {"main": "", "a": " (build A)", "wide": " (wide)"}[which], r["seconds"],
+                    print("%s%s: %.0fs, exit %d" % (n, {"main": "", "a": " (armhf)" if args.arm else " (build A)", "wide": " (wide)"}[which], r["seconds"],
                                                     r["returncode"]), flush=True)
             pending = [n for n in pending if n not in runs]
 
@@ -613,6 +712,13 @@ def main(argv=None):
                 print("warning: no frame dumped for %s @ %d (%s)" % (n, f, label), file=sys.stderr)
             shots.append(s)
 
+    versus = {}
+    if args.arm:
+        for n in names:
+            versus[n] = compare_builds(n, results[n], awork[n], rundir, [s for s in shots if s["script"] == n])
+            if not versus[n]["save_same"] or versus[n]["parts"] or versus[n]["exit"] or versus[n]["missing"]:
+                shutil.copyfile(awork[n]["dir"] / "log.txt", rundir / (n + "_arm.log"))
+
     prev = None
     if args.diff or args.diff_against:
         prev = Path(args.diff_against) if args.diff_against else previous_run(root, rundir)
@@ -620,7 +726,7 @@ def main(argv=None):
 
     meta = {"title": "khReVita play tests", "run": rundir.name, "previous": prev.name if prev else None,
             "binary": str(args.binary), "render3d": args.render3d, "wide": bool(args.wide),
-            "seconds": round(time.time() - t0, 1), "scripts": names,
+            "seconds": round(time.time() - t0, 1), "scripts": names, "arm": versus,
             "render3d_check": {n: results[n]["checks"] for n in names if results[n]["checks"]},
             "render2d": args.render2d,
             "render2d_check": {n: results[n]["checks2d"] for n in names if results[n]["checks2d"]}}
@@ -640,6 +746,12 @@ def main(argv=None):
     for n, c in meta["render2d_check"].items():
         print("2D check %s: %d engine frames, %d differ (worst %d px, largest difference %d of 255)" % (
             n, c["frames"], c["with_diff"], c["worst_differ"], c["largest"]))
+    for n, c in versus.items():
+        print("armhf " + comparison_line(n, c))
+    if versus:
+        print("armhf: %d of %d scripts with the same save, %d with the same state on every frame, %d of %d shots the same" % (
+            sum(c["save_same"] for c in versus.values()), len(versus), sum(not c["parts"] for c in versus.values()),
+            sum(1 for s in shots if s["png_a"] and s["vs_a"] == 0), len(shots)))
     ok = sum(1 for s in shots if s["png"])
     chg = sum(1 for s in shots if s.get("changed"))
     print("%d shots (%d with images), %.0fs%s" % (len(shots), ok, time.time() - t0,

@@ -352,7 +352,8 @@ Now (`render/khr_display.c`): the drawing, the in-between list and presenting ru
 second core (`khr_host_render_thread`; the game's runtime thread is pinned to the first). At each VBlank the game
 copies the registers, palettes and OAM (20 KiB) and the VRAM page table into the frame, hands over the 3D list
 (no copy: `khr_g3d_take_shown`), and waits only while the render thread takes what reads the game's memory: the
-2D memory sync and the 3D textures (`khr_gl3d_prepare`), ~1 ms. A VBlank that finds the thread still drawing (after
+2D memory sync and the 3D textures (`khr_gl3d_prepare`), ~1 ms. (Since branch `arm-route` in two parts: the textures once the game
+has loaded them, `render.md` "When a picture is drawn".) A VBlank that finds the thread still drawing (after
 waiting up to 8 ms, `KHR_RENDER_WAIT`) is not drawn; the game never waits longer. `KHR_RENDER_THREAD=0` draws on
 the game's thread as before; `KHR_RENDER_SYNC=1` hands over but waits for the whole frame (measuring). Other cuts:
 polygons inside the view volume skip clipping (the game's lists and the in-between ones: the play tests run ~35 %
@@ -505,6 +506,10 @@ load then read a NULL model. Ids are now recognised by the container they unpack
 The GPU's time does not tell them apart (within 1 ms either way). The cost is the helper's (0.3 to 0.8 ms a VBlank, from the bands of twisted quads and the rows), 4 to 7 % of core 2 in the field; the second draws are 3 to 5 calls here. 60 holds
 at 333 with all of them, and Auto settles where it did. **Proposal: 31 in every mode** (it is so): turning bits off would save nothing the clocks could use. The scenes with 40 more draw calls (sectors with many
 translucent textures) were not reached.
+
+**To measure** (branch `arm-route`): the render thread now sleeps from the VBlank until the game has made its VRAM loads. Pictures skipped and
+the game's handoff time in the field walk and a system sector, against the build before; the picture at the end of the thread's 16.7 ms is what
+could suffer. Checked only with a render and a helper thread put in the Linux build for a test (event 28's 26 frames the same as without).
 
 ### Power modes
 

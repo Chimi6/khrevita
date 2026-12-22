@@ -143,7 +143,7 @@ unsigned long khr_frame_number(void)
     return frame_no;
 }
 
-static void build_pages(void)
+static void build_pages_of(KhrVramPages *to)
 {
     static const uint32_t direct[4] = {0x00000, 0xa0000, 0x80000, 0xe0000}; /* ABG, AOBJ, BBG, BOBJ */
     uint8_t cnt[KHR_VRAM_BANKS];
@@ -154,11 +154,61 @@ static void build_pages(void)
         cnt[b] = khr_hw_io[khr_vram_cnt_reg[b]];
         memory[b] = khr_hw_vram + 0x100000 + khr_vram_bank_offset[b];
     }
-    khr_vram_build_pages(cnt, memory, &pages);
+    khr_vram_build_pages(cnt, memory, to);
     for (area = KHR_AREA_ABG; area <= KHR_AREA_BOBJ; area++)
         for (p = 0; p < khr_vram_area_size[area] / KHR_VRAM_PAGE; p++)
+            if (to->page[area][p])
+                to->page[area][p] = khr_hw_vram + direct[area] + p * KHR_VRAM_PAGE;
+}
+
+static void build_pages(void)
+{
+    build_pages_of(&pages);
+}
+
+/* --- A VBlank's picture: begun, and drawn when its textures are loaded ----------------------------------
+ * A VBlank's picture is the 2D as the frame that ended left it, with the 3D list that this VBlank shows. The DS draws
+ * that list from line 214 on, 22 lines into the VBlank, with the texture memory of then: the game's VBlank handler has
+ * run, and its main loop, woken by the VBlank, has sent the textures and palettes queued for the list (func_02014008).
+ * So the 3D waits for that here (khr_display_loaded; runtime/khr_irq.c says when else). Drawn at once, a character
+ * whose palette comes in that VBlank was a black silhouette for a frame. The 2D stays as it was at the VBlank: the GPU
+ * has its own copy of its memory by then (khr_gl2d_sync), the software engines draw from `kept`. */
+typedef struct Kept {
+    uint8_t io[KHR_IO_SIZE], pal[KHR_PAL_SIZE], oam[KHR_OAM_SIZE], vram[KHR_VRAM_SIZE];
+    KhrVramPages pages;
+    int last_dump;
+} Kept;
+static Kept *kept;      /* not with a render thread */
+static enum { NOTHING, BEGUN_SOFT, BEGUN_GPU } begun; /* this VBlank's picture waits for its textures */
+
+static void keep_memory(int last_dump)
+{
+    int area, p;
+    if (!kept && !(kept = malloc(sizeof *kept))) {
+        fprintf(stderr, "khrevita: no memory for the display\n");
+        exit(1);
+    }
+    memcpy(kept->io, khr_hw_io, KHR_IO_SIZE);
+    memcpy(kept->pal, khr_hw_pal, KHR_PAL_SIZE);
+    memcpy(kept->oam, khr_hw_oam, KHR_OAM_SIZE);
+    memcpy(kept->vram, khr_hw_vram, KHR_VRAM_SIZE);
+    kept->pages = pages;
+    for (area = 0; area < KHR_AREA_COUNT; area++)
+        for (p = 0; p < KHR_AREA_MAX_PAGES; p++)
             if (pages.page[area][p])
-                pages.page[area][p] = khr_hw_vram + direct[area] + p * KHR_VRAM_PAGE;
+                kept->pages.page[area][p] = kept->vram + (pages.page[area][p] - khr_hw_vram);
+    kept->last_dump = last_dump;
+}
+
+/* the software 2D engines' memory: what was kept */
+static void kept_input(KhrGpuInput *in)
+{
+    int i;
+    in->palette = kept->pal;
+    in->oam = kept->oam;
+    in->vram = &kept->pages;
+    for (i = 0; i < 4; i++)
+        in->bank[i] = kept->vram + 0x100000 + khr_vram_bank_offset[i];
 }
 
 /* KHR_DUMP_POLYS=1: beside each dumped frame, the 3D list shown as text (polygons, vertices). */
@@ -207,7 +257,7 @@ static void dump(void)
     {
         /* the one-screen view (layouts/), as the host presents it */
         static uint32_t one[KHR_LAYOUT_W * KHR_LAYOUT_H];
-        const unsigned int top_is_a = (*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) != 0;
+        const unsigned int top_is_a = (kept->io[0x305] & 0x80) != 0;
         /* by GL when the frame was composed on the GPU (widescreen and filtering as shown), else in software */
         if (!(last_gpu_frame && khr_layout_read_gl(top_is_a ? 0 : 1, one)))
             khr_layout_render(pixels, pixels + W * H, one);
@@ -235,10 +285,18 @@ static void dump(void)
     if (getenv("KHR_DUMP_STATE")) { /* registers, palettes, OAM and VRAM as they are (debugging) */
         snprintf(path, sizeof path, "%s/state_%05lu.bin", dump_dir, frame_no);
         if ((f = fopen(path, "wb"))) {
-            fwrite(khr_hw_io, 1, KHR_IO_SIZE, f);
-            fwrite(khr_hw_pal, 1, KHR_PAL_SIZE, f);
-            fwrite(khr_hw_oam, 1, KHR_OAM_SIZE, f);
-            fwrite(khr_hw_vram, 1, KHR_VRAM_SIZE, f);
+            /* what the picture was drawn from: the memory kept, its textures as they are now */
+            KhrVramPages now;
+            int area, p;
+            build_pages_of(&now);
+            for (area = KHR_AREA_TEX; area <= KHR_AREA_TEXPAL; area++)
+                for (p = 0; p < KHR_AREA_MAX_PAGES; p++)
+                    if (now.page[area][p])
+                        memcpy(kept->vram + (now.page[area][p] - khr_hw_vram), now.page[area][p], KHR_VRAM_PAGE);
+            fwrite(kept->io, 1, KHR_IO_SIZE, f);
+            fwrite(kept->pal, 1, KHR_PAL_SIZE, f);
+            fwrite(kept->oam, 1, KHR_OAM_SIZE, f);
+            fwrite(kept->vram, 1, KHR_VRAM_SIZE, f);
             fclose(f);
         }
     }
@@ -295,12 +353,12 @@ static uint32_t rd32_io(const uint8_t *io)
 }
 
 /* --- Frames drawn with GL ---------------------------------------------------------------------------
- * A frame goes in two steps. Its inputs: the 2D memory brought up to date for the GPU (khr_gl2d_sync), the
- * 3D list taken (a copy, when a new one is shown) and its textures checked and sent (khr_gl3d_prepare) --
- * all of it reads the game's memory, so the game waits meanwhile. Then the drawing, from the frame's own
- * copy of the registers, palettes and OAM: the 3D (the in-between list at 60 fps), both engines' 2D and the
+ * A frame goes in three steps. Its inputs at the VBlank: the 2D memory brought up to date for the GPU (khr_gl2d_sync)
+ * and the 3D list taken (a copy, when a new one is shown). Its textures checked and sent (khr_gl3d_prepare) when the
+ * game has loaded them in this VBlank. Both read the game's memory, so the game waits meanwhile. Then the drawing,
+ * from the frame's own copy of the registers, palettes and OAM: the 3D (the in-between list at 60 fps), both engines' 2D and the
  * presentation. With a render thread (the Vita: khr_host_render_thread; KHR_RENDER_THREAD=0 turns it off)
- * both steps run on it, the drawing while the game goes on with its next frame; a VBlank that finds the
+ * all of them run on it, the drawing while the game goes on with its next frame; a VBlank that finds the
  * thread still drawing (after waiting up to KHR_RENDER_WAIT microseconds, default 8000) is not drawn (the
  * game is never held back longer). Without one, both run here at the VBlank. Dumps and the 2D check draw
  * here. */
@@ -308,7 +366,8 @@ typedef struct Ahead Ahead;
 typedef struct Frame {
     unsigned long frame;
     uint8_t io[KHR_IO_SIZE], pal[KHR_PAL_SIZE], oam[KHR_OAM_SIZE];
-    KhrVramPages pages;
+    KhrVramPages pages;   /* the 2D's */
+    KhrVramPages pages3d; /* the textures', once the game has loaded them */
     KhrGpu2dState state[2]; /* the windows' state at the frame's start */
     int top_is_a, cols, want_pixels, between, dump;
     int threaded; /* drawn on the render thread */
@@ -351,8 +410,14 @@ static void frame_inputs(Frame *f)
             else
                 khr_g3d_list_copy(&rlists[rcur], shown);
         }
-        khr_gl3d_prepare(&rlists[rcur], f->io, &f->pages);
     }
+}
+
+/* the frame's textures (the game waits; it has loaded them) */
+static void frame_textures(Frame *f)
+{
+    if (rd32_io(f->io) & 8)
+        khr_gl3d_prepare(&rlists[rcur], f->io, &f->pages3d);
 }
 
 /* --- The 3D made ready ahead of its VBlank ------------------------------------------------------------
@@ -553,12 +618,12 @@ static void frame_draw(Frame *f)
         }
         khr_prof_begin(KHR_PROF_3D);
         if (list)
-            tex3d = khr_render3d_gl(list, f->io, &f->pages, gl_scale, render2d == R2D_CHECK ? layer3d : NULL, &w3d,
+            tex3d = khr_render3d_gl(list, f->io, &f->pages3d, gl_scale, render2d == R2D_CHECK ? layer3d : NULL, &w3d,
                                     &h3d);
         if (!tex3d || render2d == R2D_CHECK) {
             if (!tex3d) {
                 if (list)
-                    khr_render3d(list, f->io, &f->pages, layer3d);
+                    khr_render3d(list, f->io, &f->pages3d, layer3d);
                 else
                     memset(layer3d, 0, sizeof layer3d);
             }
@@ -597,13 +662,19 @@ static void frame_draw(Frame *f)
         drew_last[e] = ok && khr_gl2d_drew(e);
         redrawn |= !ok || drew_last[e];
         if (!ok) {
+            KhrGpuInput soft = in;
+            if (!f->threaded)
+                kept_input(&soft);
+            soft.layer3d = in.layer3d;
             st[e] = before;
-            khr_gpu2d_frame(&in, &st[e], e, dst, NULL);
+            khr_gpu2d_frame(&soft, &st[e], e, dst, NULL);
             khr_gl2d_set_pixels(e, dst);
         } else if (render2d == R2D_CHECK) {
             static uint32_t soft[W * H];
             KhrGpu2dState s = before;
-            khr_gpu2d_frame(&in, &s, e, soft, NULL);
+            KhrGpuInput from = in;
+            kept_input(&from);
+            khr_gpu2d_frame(&from, &s, e, soft, NULL);
             khr_gl2d_read(e, dst);
             check2d(e, dst, soft);
         } else if (f->want_pixels) {
@@ -690,6 +761,15 @@ static void render_thread(void)
         frame_inputs(&fr);
         khr_prof_end(KHR_PROF_INPUTS);
         khr_host_sem_post(sem_taken);
+        {
+            const unsigned long long from = khr_host_counter();
+            khr_host_sem_wait(sem_go, 0); /* until the game has loaded the textures (gpu_loaded) */
+            frame_start += khr_host_counter() - from; /* not this thread's work (khr_power_frame) */
+        }
+        khr_prof_begin(KHR_PROF_INPUTS);
+        frame_textures(&fr);
+        khr_prof_end(KHR_PROF_INPUTS);
+        khr_host_sem_post(sem_taken);
         frame_draw(&fr);
         khr_power_frame((unsigned int)((khr_host_counter() - frame_start) * 1000000ull / khr_host_counter_hz()));
         __sync_synchronize();
@@ -698,7 +778,7 @@ static void render_thread(void)
     }
 }
 
-/* The frame of this VBlank, as the game leaves it (the game's thread). */
+/* The frame of this VBlank, as the game leaves it (the game's thread); gpu_loaded does the rest. */
 static void gpu_vblank(int last_dump)
 {
     static uint32_t last_serial;
@@ -794,6 +874,24 @@ static void gpu_vblank(int last_dump)
     if (threaded) {
         khr_host_sem_post(sem_go);
         khr_host_sem_wait(sem_taken, 0);
+        khr_prof_end(KHR_PROF_HANDOFF);
+        begun = BEGUN_GPU;
+        return;
+    }
+    frame_inputs(f);
+    keep_memory(last_dump);
+    begun = BEGUN_GPU;
+}
+
+/* The game has loaded this VBlank's textures: they are taken, and the frame is drawn. */
+static void gpu_loaded(void)
+{
+    Frame *f = &fr;
+    build_pages_of(&f->pages3d);
+    if (threaded) {
+        khr_prof_begin(KHR_PROF_HANDOFF);
+        khr_host_sem_post(sem_go);
+        khr_host_sem_wait(sem_taken, 0);
         if (render_sync) { /* KHR_RENDER_SYNC=1 (measuring): the game waits for the whole frame, as without the thread */
             khr_host_sem_wait(sem_free, 0);
             khr_host_sem_post(sem_free);
@@ -801,9 +899,9 @@ static void gpu_vblank(int last_dump)
         khr_prof_end(KHR_PROF_HANDOFF);
         return;
     }
-    frame_inputs(f);
+    frame_textures(f);
     frame_draw(f);
-    if (headless && dump_count && last_dump) {
+    if (headless && dump_count && kept->last_dump) {
         fprintf(stderr, "khrevita: last frame dumped, exiting\n");
         exit(0);
     }
@@ -958,13 +1056,15 @@ static void menu_loop(void)
     khr_clock_hold(0);
 }
 
+static void picture_begin(int last_dump);
+
 void khr_display_vblank(void)
 {
-    KhrGpuInput in;
-    unsigned int host_keys, keys, top_is_a;
+    unsigned int host_keys, keys;
     int i, last_dump = 1;
     if (headless < 0)
         setup();
+    khr_display_loaded(); /* the last VBlank's, if the game has had its interrupts off all the while */
     frame_no++;
     khr_trace_player();
     khr_trace_sync();
@@ -1045,6 +1145,14 @@ void khr_display_vblank(void)
     for (i = 0; i < dump_count; i++)
         if (dump_frames[i] > frame_no)
             last_dump = 0;
+    picture_begin(last_dump);
+}
+
+/* This VBlank's picture: the registers, the 2D's memory and the 3D list. */
+static void picture_begin(int last_dump)
+{
+    KhrGpuInput in;
+    int i;
     if (headless) {
         int wanted = 0;
         for (i = 0; i < dump_count; i++)
@@ -1066,18 +1174,25 @@ void khr_display_vblank(void)
         return;
     }
 
-    memset(&in, 0, sizeof in);
     build_pages();
-    in.io = khr_hw_io;
-    in.palette = khr_hw_pal;
-    in.oam = khr_hw_oam;
-    in.vram = &pages;
-    for (i = 0; i < 4; i++)
-        in.bank[i] = khr_hw_vram + 0x100000 + khr_vram_bank_offset[i];
-    top_is_a = (*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) != 0;
-    if (*(volatile uint32_t *)khr_hw_io & 8) { /* DISPCNT: BG0 is the 3D */
+    keep_memory(last_dump);
+    begun = BEGUN_SOFT;
+}
+
+/* the same in software: all of it is drawn once the textures are loaded */
+static void soft_loaded(void)
+{
+    KhrGpuInput in;
+    unsigned int top_is_a;
+    int i;
+    memset(&in, 0, sizeof in);
+    in.io = kept->io;
+    kept_input(&in);
+    top_is_a = (kept->io[0x305] & 0x80) != 0;
+    if (rd32_io(kept->io) & 8) { /* DISPCNT: BG0 is the 3D */
+        build_pages(); /* the textures' pages as they are now */
         khr_prof_begin(KHR_PROF_3D);
-        khr_render3d(khr_g3d_shown(), khr_hw_io, &pages, layer3d);
+        khr_render3d(khr_g3d_shown(), kept->io, &pages, layer3d);
         khr_prof_end(KHR_PROF_3D);
         in.layer3d = layer3d;
     }
@@ -1091,7 +1206,7 @@ void khr_display_vblank(void)
         if (dump_frames[i] == frame_no)
             dump();
     if (headless) {
-        if (dump_count && last_dump) {
+        if (dump_count && kept->last_dump) {
             fprintf(stderr, "khrevita: last frame dumped, exiting\n");
             exit(0);
         }
@@ -1102,4 +1217,14 @@ void khr_display_vblank(void)
         khr_host_present(pixels, W, H * 2);
     khr_prof_end(KHR_PROF_PRESENT);
     khr_prof_frame();
+}
+
+void khr_display_loaded(void)
+{
+    const int how = begun;
+    begun = NOTHING;
+    if (how == BEGUN_GPU)
+        gpu_loaded();
+    else if (how == BEGUN_SOFT)
+        soft_loaded();
 }
