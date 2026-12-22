@@ -128,6 +128,7 @@ typedef struct LayerCache {
 static LayerCache layer_cache[2][5];
 static struct {
     int valid, scale, cols, blank, soft;
+    unsigned int version3d; /* the 3D picture composed in (khr_gl3d_version) */
     Rec rec;
     uint8_t lines[W][2];
 } compose_cache[2];
@@ -1163,6 +1164,13 @@ int khr_gl2d_drew(int engine)
     return drew[engine & 1];
 }
 
+static unsigned int version3d;
+
+void khr_gl2d_set_3d_version(unsigned int version)
+{
+    version3d = version;
+}
+
 static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigned int tex3d, int w3d, int h3d,
                     int scale, int cols);
 
@@ -1358,7 +1366,8 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     {
         int same = caching && compose_cache[engine].valid && !compose_cache[engine].blank && !redrawn &&
                    !showing_soft[engine] && compose_cache[engine].scale == scale && compose_cache[engine].cols == cols &&
-                   !(engine == 0 && (dispcnt & 8) && tex3d) && rec_same(&compose_cache[engine].rec);
+                   (!(engine == 0 && (dispcnt & 8) && tex3d) || compose_cache[engine].version3d == version3d) &&
+                   rec_same(&compose_cache[engine].rec);
         for (y = 0; y < H && same; y++)
             same = compose_cache[engine].lines[y][0] == lines[engine][y][0] &&
                    compose_cache[engine].lines[y][1] == lines[engine][y][1];
@@ -1374,6 +1383,7 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
         compose_cache[engine].scale = scale;
         compose_cache[engine].cols = cols;
         compose_cache[engine].rec = rec;
+        compose_cache[engine].version3d = version3d;
         for (y = 0; y < H; y++) {
             compose_cache[engine].lines[y][0] = lines[engine][y][0];
             compose_cache[engine].lines[y][1] = lines[engine][y][1];

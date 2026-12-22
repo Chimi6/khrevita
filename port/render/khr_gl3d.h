@@ -37,4 +37,8 @@ void khr_gl3d_sources(const char **vertex, const char **fragment);
 /* Textures decoded and uploaded so far (for the tests and traces). */
 unsigned long khr_gl3d_uploads(void);
 
+/* Counts the pictures drawn: the same number, the same picture (a list shown again with the same registers and
+ * textures is not drawn again). */
+unsigned int khr_gl3d_version(void);
+
 #endif

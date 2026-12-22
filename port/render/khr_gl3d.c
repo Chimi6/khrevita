@@ -213,6 +213,9 @@ typedef struct Program {
     GLint u_st_scale, u_wbuffer, u_textured, u_mode, u_highlight, u_alpharef, u_fog, u_fogcolor;
     GLint attr[6];
     int nattr;
+    /* the batch uniforms' values as last sent (known: they were) */
+    int known;
+    float st_scale[2], textured, mode, fog[4];
 } Program;
 /* progs[quad * 4 + general * 2 + fog]: GENERAL for decal and toon/highlight (else modulate and shadow),
  * FOG for fogged polygons; a variant per case, as the Vita's compiler cannot take branches on uniforms
@@ -220,7 +223,8 @@ typedef struct Program {
 static Program progs[8];
 static const char *const variant_defines[4] = {"#define GENERAL 0\n#define FOG 0\n", "#define GENERAL 0\n#define FOG 1\n",
                                                "#define GENERAL 1\n#define FOG 0\n", "#define GENERAL 1\n#define FOG 1\n"};
-static const Program *cur;
+static Program *cur;
+static int simple; /* KHR_3D_SIMPLE: the slots share programs, so no uniform is remembered per slot */
 
 static void sampler(GLuint prog, const char *name, int unit)
 {
@@ -333,6 +337,7 @@ static int setup(int scale)
                 pr->u_textured = pr->u_mode = pr->u_highlight = pr->u_alpharef = pr->u_fog = pr->u_fogcolor = -1;
                 glUniform1i(glGetUniformLocation(pr->name, "u_tex"), 0);
             }
+            simple = 1;
             progs[4] = progs[1];
             for (i = 1; i < 8; i++)
                 if (i != 4)
@@ -367,6 +372,7 @@ typedef struct Texture {
     unsigned long checked, used, hashed; /* frames */
     unsigned int writes, map; /* khr_vram_writes and map_serial when last hashed */
     int width, height;
+    unsigned int wrap; /* the wrap bits GL has for it, + 1 (0: unknown) */
 } Texture;
 
 /* A texture's bytes are hashed again only when a write path marked a granule it reads (khr_vram_written),
@@ -567,6 +573,7 @@ upload:
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, t->width, t->height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    t->wrap = 0;
     uploads++;
     return t;
 }
@@ -1038,86 +1045,169 @@ static int vertex_rows(const Ow *v, int n, float *ys)
 
 static const uint8_t *cur_io; /* the rendering registers of the list being drawn */
 
+/* The GL state the batches share, as last set: a call that would change nothing is left out (each costs
+ * the Vita's CPU, and a field draws ~260 batches). Forgotten at each list's start. */
+static struct {
+    int valid;
+    GLuint texture;
+    GLenum depth_func;
+    int color, depth_write, blend, stencil;
+    GLuint stencil_mask;
+    GLenum stencil_func, stencil_pass, stencil_zfail;
+    GLint stencil_ref;
+    GLuint stencil_read;
+} gs;
+
+static void set_color(int on)
+{
+    if (gs.color != on)
+        glColorMask((GLboolean)on, (GLboolean)on, (GLboolean)on, (GLboolean)on);
+    gs.color = on;
+}
+
+static void set_depth_write(int on)
+{
+    if (gs.depth_write != on)
+        glDepthMask((GLboolean)on);
+    gs.depth_write = on;
+}
+
+static void set_blend(int on)
+{
+    if (gs.blend != on) {
+        if (on)
+            glEnable(GL_BLEND);
+        else
+            glDisable(GL_BLEND);
+    }
+    gs.blend = on;
+}
+
+static void set_stencil(int on)
+{
+    if (gs.stencil != on) {
+        if (on)
+            glEnable(GL_STENCIL_TEST);
+        else
+            glDisable(GL_STENCIL_TEST);
+    }
+    gs.stencil = on;
+}
+
+static void set_stencil_how(GLuint mask, GLenum func, GLint ref, GLuint read, GLenum zfail, GLenum pass)
+{
+    if (!gs.valid || gs.stencil_mask != mask)
+        glStencilMask(mask);
+    if (!gs.valid || gs.stencil_func != func || gs.stencil_ref != ref || gs.stencil_read != read)
+        glStencilFunc(func, ref, read);
+    if (!gs.valid || gs.stencil_zfail != zfail || gs.stencil_pass != pass)
+        glStencilOp(GL_KEEP, zfail, pass);
+    gs.stencil_mask = mask;
+    gs.stencil_func = func;
+    gs.stencil_ref = ref;
+    gs.stencil_read = read;
+    gs.stencil_zfail = zfail;
+    gs.stencil_pass = pass;
+    gs.valid = 1;
+}
+
+static void forget_state(void)
+{
+    memset(&gs, 0, sizeof gs);
+    gs.color = gs.depth_write = gs.blend = gs.stencil = -1;
+}
+
 static void draw_batch(const Batch *b, const KhrVramPages *vram, uint32_t disp3dcnt)
 {
     const unsigned mode = (b->attr_bits >> 4) & 3;
     const unsigned id = (b->attr_bits >> 24) & 63;
-    float sscale = 0, tscale = 0;
+    const GLenum depth_func = (b->attr_bits & 0x4000) ? GL_LEQUAL : GL_LESS;
+    float sscale = 0, tscale = 0, fog[4] = {0, 0, 0, 0};
+    GLuint name = white_tex;
     if (b->count == 0)
         return;
-    glActiveTexture(GL_TEXTURE0);
     if (b->textured) {
         Texture *t;
         khr_prof_begin(KHR_PROF_TEXTURES);
         t = prepared ? prepared_find(b->tex, b->pltt) : NULL;
-        if (!t)
+        if (!t) {
             t = texture_for(vram, b->tex, b->pltt);
+            gs.texture = 0; /* it may have bound others */
+        }
         khr_prof_end(KHR_PROF_TEXTURES);
-        glBindTexture(GL_TEXTURE_2D, t->name);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap_mode((b->tex >> 16) & 1, (b->tex >> 18) & 1));
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_mode((b->tex >> 17) & 1, (b->tex >> 19) & 1));
+        name = t->name;
+        if (gs.texture != name)
+            glBindTexture(GL_TEXTURE_2D, name);
+        gs.texture = name;
+        if (t->wrap != ((b->tex >> 16) & 15) + 1) {
+            t->wrap = ((b->tex >> 16) & 15) + 1;
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap_mode((b->tex >> 16) & 1, (b->tex >> 18) & 1));
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_mode((b->tex >> 17) & 1, (b->tex >> 19) & 1));
+        }
         sscale = 1.0f / (16.0f * (float)t->width);
         tscale = 1.0f / (16.0f * (float)t->height);
     } else {
-        glBindTexture(GL_TEXTURE_2D, white_tex);
+        if (gs.texture != name)
+            glBindTexture(GL_TEXTURE_2D, name);
+        gs.texture = name;
     }
-    if (cur->u_st_scale >= 0) glUniform2f(cur->u_st_scale, sscale, tscale);
-    if (cur->u_textured >= 0) glUniform1f(cur->u_textured, b->textured ? 1.0f : 0.0f);
-    if (cur->u_mode >= 0) glUniform1f(cur->u_mode, (float)mode);
-    if (cur->u_fog >= 0) glUniform4f(cur->u_fog, 0, 0, 0, 0);
+    if (cur->u_st_scale >= 0 && (!cur->known || cur->st_scale[0] != sscale || cur->st_scale[1] != tscale))
+        glUniform2f(cur->u_st_scale, sscale, tscale);
+    if (cur->u_textured >= 0 && (!cur->known || cur->textured != (b->textured ? 1.0f : 0.0f)))
+        glUniform1f(cur->u_textured, b->textured ? 1.0f : 0.0f);
+    if (cur->u_mode >= 0 && (!cur->known || cur->mode != (float)mode))
+        glUniform1f(cur->u_mode, (float)mode);
     if ((disp3dcnt & 0x80) && (b->attr_bits & 0x8000)) {
-        const float step = (float)(0x400 >> ((disp3dcnt >> 8) & 15));
-        const float offset = (float)((cur_io[0x35c] | cur_io[0x35d] << 8) & 0x7fff);
-        if (cur->u_fog >= 0) glUniform4f(cur->u_fog, offset, step, 1.0f, (disp3dcnt & 0x40) ? 1.0f : 0.0f);
+        fog[0] = (float)((cur_io[0x35c] | cur_io[0x35d] << 8) & 0x7fff);
+        fog[1] = (float)(0x400 >> ((disp3dcnt >> 8) & 15));
+        fog[2] = 1.0f;
+        fog[3] = (disp3dcnt & 0x40) ? 1.0f : 0.0f;
     }
-    glDepthFunc((b->attr_bits & 0x4000) ? GL_LEQUAL : GL_LESS);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    if (cur->u_fog >= 0 && (!cur->known || memcmp(cur->fog, fog, sizeof fog) != 0))
+        glUniform4f(cur->u_fog, fog[0], fog[1], fog[2], fog[3]);
+    cur->st_scale[0] = sscale;
+    cur->st_scale[1] = tscale;
+    cur->textured = b->textured ? 1.0f : 0.0f;
+    cur->mode = (float)mode;
+    memcpy(cur->fog, fog, sizeof fog);
+    cur->known = !simple;
+    if (gs.depth_func != depth_func)
+        glDepthFunc(depth_func);
+    gs.depth_func = depth_func;
     if (mode == 3 && has_stencil) {
-        glEnable(GL_STENCIL_TEST);
+        set_stencil(1);
         if (id == 0) { /* the mask: where the volume's face is behind what is drawn */
-            glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-            glDepthMask(GL_FALSE);
-            glDisable(GL_BLEND);
-            glStencilMask(0x80);
-            glStencilFunc(GL_ALWAYS, 0x80, 0x80);
-            glStencilOp(GL_KEEP, GL_REPLACE, GL_KEEP);
+            set_color(0);
+            set_depth_write(0);
+            set_blend(0);
+            set_stencil_how(0x80, GL_ALWAYS, 0x80, 0x80, GL_REPLACE, GL_KEEP);
         } else { /* the shadow: where the mask is, and its depth test passes; the mark is used up */
-            glDepthMask((b->attr_bits & 0x800) ? GL_TRUE : GL_FALSE);
-            if (disp3dcnt & 8)
-                glEnable(GL_BLEND);
-            else
-                glDisable(GL_BLEND);
-            glStencilMask(0x80);
-            glStencilFunc(GL_EQUAL, 0x80, 0x80);
-            glStencilOp(GL_KEEP, GL_KEEP, GL_ZERO);
+            set_color(1);
+            set_depth_write((b->attr_bits & 0x800) != 0);
+            set_blend((disp3dcnt & 8) != 0);
+            set_stencil_how(0x80, GL_EQUAL, 0x80, 0x80, GL_KEEP, GL_ZERO);
         }
     } else if (b->translucent) {
-        glDepthMask((b->attr_bits & 0x800) ? GL_TRUE : GL_FALSE);
-        if (disp3dcnt & 8)
-            glEnable(GL_BLEND);
-        else
-            glDisable(GL_BLEND);
+        set_color(1);
+        set_depth_write((b->attr_bits & 0x800) != 0);
+        set_blend((disp3dcnt & 8) != 0);
         if (has_stencil) { /* not over a translucent pixel of its own ID */
-            glEnable(GL_STENCIL_TEST);
-            glStencilMask(0x7f);
-            glStencilFunc(GL_NOTEQUAL, (GLint)(id + 1), 0x7f);
-            glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+            set_stencil(1);
+            set_stencil_how(0x7f, GL_NOTEQUAL, (GLint)(id + 1), 0x7f, GL_KEEP, GL_REPLACE);
         }
     } else {
-        glDepthMask(GL_TRUE);
-        glDisable(GL_BLEND);
+        set_color(1);
+        set_depth_write(1);
+        set_blend(0);
         if (has_stencil) { /* an opaque pixel is no translucent polygon's */
-            glEnable(GL_STENCIL_TEST);
-            glStencilMask(0x7f);
-            glStencilFunc(GL_ALWAYS, 0, 0x7f);
-            glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+            set_stencil(1);
+            set_stencil_how(0x7f, GL_ALWAYS, 0, 0x7f, GL_KEEP, GL_REPLACE);
         }
     }
     if (b->quad)
         glDrawElements(GL_TRIANGLES, b->count, GL_UNSIGNED_SHORT, (void *)(sizeof(uint16_t) * (size_t)b->first));
     else
         glDrawArrays(b->wire ? GL_LINES : GL_TRIANGLES, b->first, b->count);
-    glDisable(GL_STENCIL_TEST);
 }
 
 static uint16_t io16(const uint8_t *io, uint32_t off)
@@ -1361,10 +1451,12 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(sizeof(uint16_t) * (size_t)nqi), qindex, GL_STREAM_DRAW);
     }
     cur = NULL;
+    forget_state();
+    glActiveTexture(GL_TEXTURE0);
     for (i = 0; i < nb; i++) {
         const unsigned mode = (batches[i].attr_bits >> 4) & 3;
         const int general = mode == 1 || mode == 2, fog = (disp3dcnt & 0x80) && (batches[i].attr_bits & 0x8000);
-        const Program *want = &progs[batches[i].quad * 4 + general * 2 + fog];
+        Program *want = &progs[batches[i].quad * 4 + general * 2 + fog];
         if (want != cur) {
             /* the program, its vertices and the frame's uniforms */
             if (cur)
@@ -1406,6 +1498,7 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
     if (cur)
         for (k = 0; k < cur->nattr; k++)
             glDisableVertexAttribArray((GLuint)cur->attr[k]);
+    glDisable(GL_STENCIL_TEST);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -1452,11 +1545,43 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
     return 1;
 }
 
+static unsigned int drawn_version;
+
 int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages *vram, int scale, uint32_t *out)
 {
-    const int ok = draw_list(list, io, vram, scale, out);
+    /* The list drawn last again (30 lists a second on 60 VBlanks, with no picture between them), with the
+     * same rendering registers and textures: the picture is there already. */
+    static struct {
+        uint32_t serial;
+        unsigned long uploads;
+        unsigned int map;
+        int scale, cols;
+        uint8_t cnt[2], regs[0x90]; /* DISP3DCNT; 0x04000330-0x040003bf */
+    } last;
+    int ok;
+    if (state == 1 && prepared && !out && list->serial != 0 && list->serial == last.serial &&
+        last.uploads == uploads && last.map == map_serial && last.scale == scale && last.cols == want_cols &&
+        scale == fb_scale && want_cols == fb_cols && memcmp(last.cnt, io + 0x60, 2) == 0 &&
+        memcmp(last.regs, io + 0x330, sizeof last.regs) == 0) {
+        prepared = 0;
+        return 1;
+    }
+    ok = draw_list(list, io, vram, scale, out);
     prepared = 0; /* what khr_gl3d_prepare found was for this draw */
+    drawn_version++;
+    last.serial = ok ? list->serial : 0;
+    last.uploads = uploads;
+    last.map = map_serial;
+    last.scale = scale;
+    last.cols = want_cols;
+    memcpy(last.cnt, io + 0x60, 2);
+    memcpy(last.regs, io + 0x330, sizeof last.regs);
     return ok;
+}
+
+unsigned int khr_gl3d_version(void)
+{
+    return drawn_version;
 }
 
 void khr_gl3d_set_columns(int columns)

@@ -357,6 +357,7 @@ static const KhrG3dList *list_to_draw(const Frame *f)
     }
     khr_prof_end(KHR_PROF_INTERP);
     khr_prof_count(KHR_COUNT_BETWEEN, 1);
+    between.serial = newer->serial | 0x80000000u; /* not the list itself (khr_gl3d_draw draws a list once) */
     return &between;
 }
 
@@ -412,6 +413,7 @@ static void frame_draw(Frame *f)
             }
             in.layer3d = layer3d;
         }
+        khr_gl2d_set_3d_version(khr_gl3d_version());
         if (gpu_timing)
             glFinish(); /* KHR_PROF_GPU: the GPU's time counted where its work is sent */
         khr_prof_end(KHR_PROF_3D);
@@ -536,7 +538,8 @@ static void gpu_vblank(int last_dump)
         cols = khr_layout_wide_columns(); /* KHR_WIDE=2 forces it headless too (pictures to look at; the run differs) */
     khr_projection_aspect = (unsigned int)(0x1555 * (KHR_SCREEN_W + 2 * cols) / KHR_SCREEN_W);
     /* whether this VBlank shows a new list, two VBlanks after the one before (then drawn in between) */
-    if (shown && shown->serial != last_serial) {
+    /* (khr_g3d_take_shown leaves an older list behind once the render thread has taken the new one) */
+    if (shown && shown->serial > last_serial) {
         gap = frame_no - last_change;
         last_change = frame_no;
         last_serial = shown->serial;
