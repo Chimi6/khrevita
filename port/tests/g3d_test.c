@@ -646,6 +646,8 @@ static void test_arithmetic(void)
     }
     CHECK(wrong_quotients == 0, "%d wrong quotients", wrong_quotients);
     CHECK(wrong_roots == 0, "%d wrong roots", wrong_roots);
+}
+
 /* A quad over the screen's middle at depth z, one texture coordinate a corner, in the current attributes. */
 static void flat_quad(uint32_t attr, uint32_t color, int32_t size, int32_t z, int back)
 {
