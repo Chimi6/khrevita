@@ -1,0 +1,6 @@
+# void-result: the ROM's function is a bare return, so r0 comes back as it was handed in; the ov075-077 item menus call it as an identity (ReadRecordGaugeValue takes its result as the gauge value). Fix candidate for the fork.
+--- a/src/arm9/library_msl_c/_fp_init_02029570.c
++++ b/src/arm9/library_msl_c/_fp_init_02029570.c
+@@ -1 +1 @@
+-void _fp_init_02029570(void) {}
++int _fp_init_02029570(int value) { return value; }

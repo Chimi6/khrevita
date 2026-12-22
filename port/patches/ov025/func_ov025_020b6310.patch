@@ -1,0 +1,12 @@
+# void-result: the ROM jumps to CountActiveSlots_020b74d8, whose count GetPartySize_0207b590 returns (the gauge points, the menu level, the party's icons); the C defined it void. Fix candidate for the fork.
+--- a/src/ov025/constant_variants/func_ov025_020b6310.c
++++ b/src/ov025/constant_variants/func_ov025_020b6310.c
+@@ -3,6 +3,6 @@
+ extern u32 data_ov001_020b7760;
+ extern u32 data_ov033_020b74d8;
+ 
+-void func_ov025_020b6310(void) {
+-    ((void (*)(u32))&data_ov033_020b74d8)(data_ov001_020b7760 + 25844);
++int func_ov025_020b6310(void) {
++    return ((int (*)(u32))&data_ov033_020b74d8)(data_ov001_020b7760 + 25844);
+ }

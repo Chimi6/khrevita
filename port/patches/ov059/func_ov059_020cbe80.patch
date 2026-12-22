@@ -1,0 +1,10 @@
+# dropped-argument: the ROM jumps to GaugePanel_Update_020cfd1c(panel, owner) with the owner, whose panel it is, left in r1 from computing the panel's address; the C passed the panel only, so every update of an enemy's gauge read its owner through garbage. Fix candidate for the fork.
+--- a/src/ov059/constant_variants/func_ov059_020cbe80.c
++++ b/src/ov059/constant_variants/func_ov059_020cbe80.c
+@@ -4,5 +4,5 @@
+ extern u32 data_ov033_020cfd1c;
+ 
+ void func_ov059_020cbe80(void) {
+-    ((void (*)(u32))&data_ov033_020cfd1c)(data_ov001_020cffa4 + 5412);
++    ((void (*)(u32, u32))&data_ov033_020cfd1c)(data_ov001_020cffa4 + 5412, data_ov001_020cffa4);
+ }
