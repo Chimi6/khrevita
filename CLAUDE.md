@@ -236,13 +236,18 @@ then ask the user what to start.
   and its side-scrolling stage 1 to stage 2's large Heartless (~23,600; no save). Fix: the game froze entering the Keyhole (a
   register pass-through in ov017's stage-object chain walk; ov020 has the same one): patched, listed for upstream. 289 play-test
   shots, the same in two layouts.
+- 60 on the Vita (branch `vita-60`; `docs/port/vita.md` "60 in fields and battles"): the First District field and the
+  backdoor sector's first battle, both in Widescreen with the minimap, draw every VBlank (59.8 fps; were 50.0 and
+  51.4): the present's colour-key program ran on every screen pixel (now a keyless one), and the profile's report
+  stalled the render thread ~0.4 s every 5 s (now written by a thread of its own). Linux frames, checks and
+  g3d_test unchanged.
 - Next: the Keyhole's stage 2 (a large Heartless at x 25 stops the patterns tried) and stage 3 (the Guard Armor), then Wonderland.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the chain-walk pass-throughs among them). The Avatar Sector: find the code that fills the session's level/floorCount/layoutIndex/variant for stage 0x1a.
   Also: real sound, overlay `.sinit`.
-  Vita: 60 fps in fields (50.8 now: the 3D's vertex CPU, 5 ms, then
-  the GPU wait at present and the in-between list; `docs/port/vita.md` "Toward 60 in fields"); the owner's review of the menu.
+  Vita: margin for busier scenes (the 3D's vertex CPU and GL calls on the render thread, the geometry engine
+  on the game's; `docs/port/vita.md` "60 in fields and battles"); the owner's review of the menu.
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from

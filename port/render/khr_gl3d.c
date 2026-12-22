@@ -1281,6 +1281,9 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
     }
     khr_prof_count(KHR_COUNT_VERTS, (unsigned long)(nv + nq));
     khr_prof_end(KHR_PROF_VERTICES);
+    khr_prof_count(KHR_COUNT_BATCHES, (unsigned long)nb);
+    khr_prof_count(KHR_COUNT_POLYS, (unsigned long)list->npolys);
+    khr_prof_begin(KHR_PROF_SUBMIT);
 
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
     glViewport(0, 0, (W + 2 * fb_cols) * scale, H * scale);
@@ -1364,6 +1367,7 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDepthMask(GL_TRUE);
+    khr_prof_end(KHR_PROF_SUBMIT);
 
     if (out && fb_cols == 0) {
         static uint8_t *readback;

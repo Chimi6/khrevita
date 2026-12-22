@@ -181,10 +181,21 @@ int khr_gx_block(const volatile void *dst, const void *src, uint32_t words, int 
     if (!khr_gx_target(dst, &off))
         return 0;
     khr_gx_flush();
+    if (off < 0x440) {
+        /* GXFIFO (0x400-0x43f): every word feeds the FIFO, a copy walking through it too; sent to the geometry
+         * engine in runs rather than one call a word (the same words in the same order) */
+        uint32_t run[256];
+        for (i = 0; i < words;) {
+            const uint32_t n = words - i < 256 ? words - i : 256;
+            memcpy(run, s + 4 * i, 4 * n);
+            khr_g3d_words(run, n);
+            i += n;
+        }
+        return 1;
+    }
     for (i = 0; i < words; i++) {
         memcpy(&w, s + 4 * i, 4);
-        /* GXFIFO is 0x400-0x43f: a copy walking through it still feeds the FIFO */
-        deliver(fixed || off < 0x440 ? off : off + 4 * i, w);
+        deliver(fixed ? off : off + 4 * i, w);
     }
     return 1;
 }

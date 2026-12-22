@@ -16,6 +16,7 @@
 #include <vitashark.h>
 
 #include "khr_runtime.h"
+#include "../../runtime/khr_prof.h"
 #include "../../render/khr_gl3d.h"
 #include "../../render/khr_render3d.h"
 #include "../../render/khr_layout.h"
@@ -202,6 +203,8 @@ int khr_host_present_gl(int upper_engine, const unsigned int *pixels)
 {
     if (!khr_layout_present_gl(upper_engine, pixels, 960, 544))
         return 0;
+    khr_prof_begin(KHR_PROF_SWAP);
     vglSwapBuffers(GL_FALSE);
+    khr_prof_end(KHR_PROF_SWAP);
     return 1;
 }
