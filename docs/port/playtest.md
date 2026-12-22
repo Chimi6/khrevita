@@ -7,7 +7,7 @@ so broken graphics are easy to spot. Screenshots are game data: the output is un
 
 ## Run
 
-    python3 tools/playtest.py --rom "<rom.nds>"        # all scripts, about 5 minutes, 697 shots
+    python3 tools/playtest.py --rom "<rom.nds>"        # all scripts, about 6 minutes, 737 shots
 
 The script calls the game through `tools/container.sh run` (the binary is `build/linux/khrevita`;
 build it first, `docs/port/build.md`). The ROM defaults to `$KHR_ROM` or the `.nds` beside the repository.
@@ -19,7 +19,7 @@ document portal the PNGs beside `index.html` cannot load and show black).
 
 Options:
 - `--scripts islands traverse`: only these (the scripts whose save they need run too: `traverse` needs
-  `islands`, which needs `awakening`; the chain is `awakening -> continue_awakening, islands -> traverse -> traverse2 -> traverse3 -> traverse4 -> traverse5 -> traverse6 -> traverse7 -> traverse8 -> traverse9 -> traverse10 -> ... -> traverse17`, and `awakening -> avatar1, avatar2 -> avatar3, avatar4, avatar5, avatar6`, and `traverse16 ->` the nineteen scripts
+  `islands`, which needs `awakening`; the chain is `awakening -> continue_awakening, islands -> traverse -> traverse2 -> traverse3 -> traverse4 -> traverse5 -> traverse6 -> traverse7 -> traverse8 -> traverse9 -> traverse10 -> ... -> traverse17`, and `awakening -> avatar1, avatar2 -> avatar3, avatar4, avatar5, avatar6`, and `traverse16 ->` the twenty-two scripts
   of single places (`reports1` ... `ending1`)).
 - `--keep-saves DIR` keeps each script's save (under `build/`); `--coverage FILE` marks the functions the runs enter
   (`docs/port/coverage.md`).
@@ -38,6 +38,8 @@ Options:
   Frames dumped on the Vita: `tools/vita_gallery.py`.
 - `--render3d check|soft`: set `KHR_RENDER3D`; `check` reports how often the GL and software 3D
   differ (a summary in the page header; the game counts 3D frames, so it cannot be tied to one shot).
+- `--mods FOLDER`: play with the mods in that folder (docs/mods.md); each script's log is kept beside its pictures. Without it
+  the runs have no mods, whatever lies in the player's own folder.
 - `--jobs N` (scripts at once, default 4), `--timeout`, `--binary`, `--out`.
 
 ## Checkpoints

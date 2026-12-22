@@ -2,6 +2,20 @@
 
 Shortcuts taken and things left open, newest first.
 
+- Mods (branch mods, `docs/port/mods.md`):
+  - Never run on the Vita: the start's time with many files, a PNG's decoding beside the game, long sounds from the card.
+  - 2D pictures stay at the DS's size and are tile sheets as they lie in the file; higher resolutions would need the GPU 2D to look tiles up
+    (khdays-port's `tiles2d.c`), and whole screens would need the dump to put the tiles together.
+  - What a model, map or script holds past its header is not checked: a wrong one can stop the game.
+  - Textures the game makes while it runs (13 of 519 seen in the play tests) are not in the dump; `KHR_TEX_DUMP` has them.
+  - Text lengths are limited by rules that held in the play tests (`docs/port/mods.md` "Text"); each message's own buffer and box are not looked up.
+  - Letters outside ASCII in a mod's name show as "?" on the Mods page (the menu's font).
+
+- The decomp submodule is on `us-port-fixes` (153233a04, `docs/PORT_FIXES_US.md` there): the port's own corrections now live in the decomp, which
+  still builds the ROM byte for byte. 72 patches and 6 gap fills removed; entries below that say "to send to the fork" for these are done in the fork, not upstream. Still patches here, as they
+  change the ROM's bytes: shifts of 32 or more, `MoveActorAndSnapToGround_02037870`, `UpdatePanelEditInput_0206d2e8`'s out-parameter (not looked at there yet).
+  106 `PXI_Init` names in the decomp are not reviewed. The redirect pass reads `external/kh-recoded-decomp/include` whatever `KHR_DECOMP` says.
+
 - Coverage (branch coverage, decomp us-abi2 6ef5a07b5, `docs/port/coverage.md`, boot log stops 112-117):
   - Decomp fixes to send to the fork and upstream, each a port patch: `src/ov021/data/Rodata_ov021_020b4ff4.c` (0x020d8549 is
     ov066's `CreateOv066SceneObject`, not ov061's bytes), `src/ov051/data/Rodata_ov051_020c73d0.c` (0x020d21e0 is

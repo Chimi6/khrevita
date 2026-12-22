@@ -3,6 +3,12 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-22: every fight to its end (branch coverage2, decomp us-abi2 6ef5a07b5)
+
+Run: `tools/fights.py`, `tools/areasweep.py --blank`, `tools/blankcheck.py`. No new stops in the game. The 39 boss and forced fights end and
+the game goes on; the play test that stayed white after the Behemoth had come in at the wrong step of the story
+(`docs/port/coverage.md` "Fights", "Blank screens").
+
 ## 2026-12-22: every room of the game, started one by one (branch coverage, decomp us-abi2 6ef5a07b5)
 
 Run: `tools/areasweep.py` (rooms at each step of their story, every scripted event), random menu, touch and battle runs, and

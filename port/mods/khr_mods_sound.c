@@ -1,0 +1,632 @@
+/* Sounds from mods: sounds/seq/<sequence>, sounds/seqarc/<archive>/<entry>, sounds/strm/<stream>, .wav or .ogg
+ * (khdays-port's names; the dump lists them). The original goes on unheard, so the game waits for it, pauses, fades
+ * and stops it as ever, and the file plays in its place at the volume the game gives that player.
+ *
+ * A short sound (an effect) is kept decoded; a longer one is read and decoded as it plays, by a thread of its own,
+ * into a ring of about two thirds of a second. Files are looked at by that thread after the start; until then, and
+ * when a file cannot be used, the original is heard. On the fast clock (headless) everything is done at once
+ * instead. Our own code; Ogg Vorbis is read by stb_vorbis. */
+#include "mods_int.h"
+
+#include "khr_runtime.h"
+
+#include <ctype.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#ifdef __vita__
+#include <psp2/kernel/threadmgr.h>
+#else
+#include <pthread.h>
+#endif
+
+#define STB_VORBIS_NO_PUSHDATA_API
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wall"
+#pragma GCC diagnostic ignored "-Wunused-value"
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#include "../third_party/stb_vorbis.c"
+#pragma GCC diagnostic pop
+#undef L
+#undef C
+#undef R
+
+#define SHORT_FRAMES 96000u /* two seconds at 48 kHz: kept decoded */
+#ifdef __vita__
+#define KEPT_BYTES (8u << 20) /* all of them together */
+#else
+#define KEPT_BYTES (64u << 20)
+#endif
+#define RING 32768u /* frames */
+#define VOICES 20
+
+int khr_mods_sound;
+
+typedef struct Sound {
+    int kind, number, entry;
+    const ModFile *file;
+    volatile int state; /* 0 not looked at, 1 good, -1 not usable */
+    int ogg, channels, bits;
+    uint32_t rate, frames, data; /* data: where a WAV's samples start */
+    uint32_t loop_start, loop_end; /* loop_end 0: no loop points */
+    int16_t *kept; /* decoded whole, `channels` a frame */
+} Sound;
+static Sound *sounds;
+static int sound_count, threaded;
+
+/* What reads a file as it plays (the thread's). */
+typedef struct Reader {
+    const Sound *s;
+    FILE *f;
+    stb_vorbis *v;
+    uint32_t at; /* the next frame */
+    int again;   /* times it started over */
+} Reader;
+
+typedef struct Voice {
+    /* the audio side's */
+    int sound; /* -1: silent */
+    unsigned int serial;
+    int over, paused, playing;
+    float gain, now; /* `now` follows `gain`, so that a change does not click */
+    uint32_t frame, fraction; /* a kept sound's place */
+    /* between the two: the audio side asks (want), the thread answers (have) */
+    volatile unsigned int want, have;
+    volatile int want_sound;
+    volatile uint32_t read, written; /* frames */
+    volatile int at_end, passes;
+    int16_t (*ring)[2];
+    /* the thread's */
+    Reader reader;
+} Voice;
+static Voice voices[VOICES];
+
+/* --- names --- */
+
+static int by_number(const void *a, const void *b)
+{
+    const Sound *x = a, *y = b;
+    if (x->kind != y->kind)
+        return x->kind - y->kind;
+    if (x->number != y->number)
+        return x->number - y->number;
+    return x->entry != y->entry ? x->entry - y->entry : x->file < y->file ? -1 : x->file > y->file;
+}
+
+int khr_mods_sound_find(int kind, int number, int entry)
+{
+    int lo = 0, hi = sound_count;
+    while (lo < hi) {
+        const int mid = (lo + hi) / 2;
+        const Sound *s = &sounds[mid];
+        if (s->kind < kind || (s->kind == kind && (s->number < number || (s->number == number && s->entry < entry))))
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    if (lo < sound_count && sounds[lo].kind == kind && sounds[lo].number == number && sounds[lo].entry == entry &&
+        sounds[lo].state > 0)
+        return lo;
+    return -1;
+}
+
+/* The archive's names (its SYMB block): the number of `name` in the list at `list`, -1. `step`: 4, or 8 in the list
+ * of sequence archives (*sub gets the place of the entries' list). */
+static uint8_t *symbols;
+static uint32_t symbols_size;
+
+static int name_number(uint32_t list, int step, const char *name, size_t length, uint32_t *sub)
+{
+    uint32_t n, i;
+    if (list == 0 || list > symbols_size - 4 || (n = mods_u32(symbols + list)) > (symbols_size - list - 4) / (uint32_t)step)
+        return -1;
+    for (i = 0; i < n; i++) {
+        const uint32_t at = mods_u32(symbols + list + 4 + i * (uint32_t)step);
+        if (at && at < symbols_size && strlen((const char *)symbols + at) == length &&
+            !strncasecmp((const char *)symbols + at, name, length)) {
+            if (sub)
+                *sub = mods_u32(symbols + list + 8 + i * 8);
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+static int read_symbols(KhrRomRead read, unsigned int size)
+{
+    uint32_t at, length;
+    uint8_t head[0x40];
+    if (!mods_card_file(read, size, "sd/sound_data.sdat", &at, &length) || length < sizeof head)
+        return 0;
+    read(head, at, sizeof head);
+    symbols_size = mods_u32(head + 0x14);
+    if (memcmp(head, "SDAT", 4) || symbols_size < 0x40 || symbols_size > 0x400000 || mods_u32(head + 0x10) > length - symbols_size ||
+        !(symbols = malloc(symbols_size + 1)))
+        return 0;
+    read(symbols, at + mods_u32(head + 0x10), symbols_size);
+    symbols[symbols_size] = 0;
+    return 1;
+}
+
+/* --- reading files --- */
+
+static int comment_number(const char *c, const char *key, uint32_t *v)
+{
+    const size_t n = strlen(key);
+    if (strncasecmp(c, key, n) || c[n] != '=' || !isdigit((unsigned char)c[n + 1]))
+        return 0;
+    *v = (uint32_t)strtoul(c + n + 1, NULL, 10);
+    return 1;
+}
+
+static stb_vorbis *open_ogg(const ModFile *f)
+{
+    FILE *in = mods_open(f);
+    int error;
+    stb_vorbis *v = in ? stb_vorbis_open_file(in, 1, &error, NULL) : NULL; /* (closes the file itself, also when it fails) */
+    return v;
+}
+
+/* Looks at a file: its format, length and loop. */
+static const char *look(Sound *s)
+{
+    if (s->ogg) {
+        stb_vorbis *v = open_ogg(s->file);
+        stb_vorbis_comment c;
+        stb_vorbis_info info;
+        uint32_t start = 0, length = 0;
+        int i, has = 0;
+        if (!v)
+            return "is no Ogg Vorbis file that can be read";
+        info = stb_vorbis_get_info(v);
+        c = stb_vorbis_get_comment(v);
+        for (i = 0; i < c.comment_list_length; i++) {
+            has |= comment_number(c.comment_list[i], "LOOPSTART", &start);
+            comment_number(c.comment_list[i], "LOOPLENGTH", &length);
+        }
+        s->rate = info.sample_rate;
+        s->channels = info.channels;
+        s->frames = stb_vorbis_stream_length_in_samples(v);
+        stb_vorbis_close(v);
+        if (has && start < s->frames) {
+            s->loop_start = start;
+            s->loop_end = length && length < s->frames - start ? start + length : s->frames;
+        }
+    } else {
+        FILE *f = mods_open(s->file);
+        uint8_t b[64];
+        uint32_t at = 12, bytes = 0;
+        int format = 0;
+        if (!f)
+            return "cannot be read";
+        if (fread(b, 1, 12, f) != 12 || memcmp(b, "RIFF", 4) || memcmp(b + 8, "WAVE", 4)) {
+            fclose(f);
+            return "is no WAV file";
+        }
+        while (fseek(f, (long)at, SEEK_SET) == 0 && fread(b, 1, 8, f) == 8) {
+            const uint32_t n = mods_u32(b + 4);
+            if (!memcmp(b, "fmt ", 4) && n >= 16 && fread(b, 1, n < 40 ? 16 : 40, f) >= 16) {
+                format = (int)mods_u16(b);
+                if (format == 0xfffe && n >= 40)
+                    format = (int)mods_u16(b + 24);
+                s->channels = (int)mods_u16(b + 2);
+                s->rate = mods_u32(b + 4);
+                s->bits = (int)mods_u16(b + 14);
+            } else if (!memcmp(b, "data", 4)) {
+                s->data = at + 8;
+                bytes = n < s->file->size - s->data ? n : s->file->size - s->data;
+            } else if (!memcmp(b, "smpl", 4) && n >= 60 && fread(b, 1, 60, f) == 60 && mods_u32(b + 28) >= 1) {
+                s->loop_start = mods_u32(b + 44);
+                s->loop_end = mods_u32(b + 48) + 1;
+            }
+            if (n > s->file->size || at + 8 + n + (n & 1) >= s->file->size)
+                break;
+            at += 8 + n + (n & 1);
+        }
+        fclose(f);
+        if (format != 1 || (s->bits != 8 && s->bits != 16 && s->bits != 24) || !s->data)
+            return "is no WAV of plain 8, 16 or 24 bit samples";
+        if (s->channels >= 1 && s->channels <= 2)
+            s->frames = bytes / (uint32_t)(s->channels * s->bits / 8);
+        if (s->loop_end > s->frames)
+            s->loop_end = s->frames;
+        if (s->loop_start >= s->loop_end)
+            s->loop_start = s->loop_end = 0;
+    }
+    if (s->channels < 1 || s->channels > 2)
+        return "has more than two channels";
+    if (s->rate < 4000 || s->rate > 96000 || s->frames < 16)
+        return "has no sound in it, or a rate outside 4000 to 96000 Hz";
+    return NULL;
+}
+
+static void reader_close(Reader *r)
+{
+    if (r->f)
+        fclose(r->f);
+    if (r->v)
+        stb_vorbis_close(r->v);
+    memset(r, 0, sizeof *r);
+}
+
+static int reader_open(Reader *r, const Sound *s)
+{
+    reader_close(r);
+    r->s = s;
+    if (s->ogg) {
+        r->v = open_ogg(s->file);
+        return r->v != NULL;
+    }
+    r->f = mods_open(s->file);
+    return r->f && fseek(r->f, (long)s->data, SEEK_SET) == 0;
+}
+
+/* Up to `frames` frames as the file has them, `channels` samples each; 0 at the end or on an error. */
+static uint32_t reader_take(Reader *r, int16_t *out, uint32_t frames)
+{
+    const Sound *s = r->s;
+    const uint32_t end = s->loop_end ? s->loop_end : s->frames;
+    uint32_t got;
+    if (r->at >= end)
+        return 0;
+    if (frames > end - r->at)
+        frames = end - r->at;
+    if (s->ogg) {
+        const int n = stb_vorbis_get_samples_short_interleaved(r->v, s->channels, out, (int)frames * s->channels);
+        got = n > 0 ? (uint32_t)n : 0;
+    } else {
+        const int size = s->bits / 8, count = s->channels;
+        uint8_t raw[1536];
+        uint32_t i;
+        got = 0;
+        while (got < frames) {
+            uint32_t n = (uint32_t)sizeof raw / (uint32_t)(size * count);
+            n = n < frames - got ? n : frames - got;
+            n = (uint32_t)fread(raw, (size_t)(size * count), n, r->f);
+            if (!n)
+                break;
+            for (i = 0; i < n * (uint32_t)count; i++)
+                out[got * (uint32_t)count + i] = size == 1   ? (int16_t)((raw[i] - 128) * 256)
+                                                 : size == 2 ? (int16_t)mods_u16(raw + i * 2)
+                                                             : (int16_t)mods_u16(raw + i * 3 + 1);
+            got += n;
+        }
+    }
+    r->at += got;
+    return got;
+}
+
+static int reader_seek(Reader *r, uint32_t frame)
+{
+    r->at = frame;
+    if (r->s->ogg)
+        return stb_vorbis_seek(r->v, frame);
+    return fseek(r->f, (long)(r->s->data + frame * (uint32_t)(r->s->channels * r->s->bits / 8)), SEEK_SET) == 0;
+}
+
+/* --- the thread's work --- */
+
+static uint32_t kept_bytes;
+
+static void look_at(Sound *s)
+{
+    const char *wrong = look(s);
+    if (wrong) {
+        mods_log(s->file, "%s: the original is heard", wrong);
+        s->state = -1;
+        return;
+    }
+    if (s->frames <= SHORT_FRAMES && kept_bytes + s->frames * 2u * (uint32_t)s->channels <= KEPT_BYTES) {
+        Reader r;
+        const uint32_t end = s->loop_end ? s->loop_end : s->frames;
+        uint32_t at = 0, n;
+        int16_t *kept = malloc(end * 2u * (uint32_t)s->channels);
+        memset(&r, 0, sizeof r);
+        if (kept && reader_open(&r, s)) {
+            while (at < end && (n = reader_take(&r, kept + at * (uint32_t)s->channels, end - at)) > 0)
+                at += n;
+            memset(kept + at * (uint32_t)s->channels, 0, (end - at) * 2u * (uint32_t)s->channels);
+            kept_bytes += end * 2u * (uint32_t)s->channels;
+            s->kept = kept;
+        } else {
+            free(kept);
+        }
+        reader_close(&r);
+    }
+    __sync_synchronize();
+    s->state = 1;
+}
+
+/* Fills a voice's ring; 1 when there was something to do. */
+static int fill(Voice *v)
+{
+    static int16_t part[2048];
+    const unsigned int want = v->want;
+    uint32_t room, i;
+    int did = 0;
+    if (want != v->have) { /* another sound, or the same from its start */
+        const int n = v->want_sound;
+        if (!v->ring)
+            v->ring = malloc(RING * sizeof *v->ring);
+        v->read = v->written = 0;
+        v->passes = 0;
+        v->at_end = !v->ring || n < 0 || !reader_open(&v->reader, &sounds[n]);
+        if (v->at_end)
+            reader_close(&v->reader);
+        did = 1;
+    }
+    while (!v->at_end && (room = RING - (v->written - v->read)) >= 1024 && want == v->want) {
+        const Sound *s = v->reader.s;
+        const uint32_t got = reader_take(&v->reader, part, 1024);
+        did = 1;
+        for (i = 0; i < got; i++) {
+            int16_t *to = v->ring[(v->written + i) & (RING - 1)];
+            to[0] = part[i * (uint32_t)s->channels];
+            to[1] = part[i * (uint32_t)s->channels + (uint32_t)s->channels - 1];
+        }
+        __sync_synchronize();
+        v->written += got;
+        if (!got) { /* the loop, or music without one from the start again (while the game keeps it on) */
+            if ((!s->loop_end && s->kind == KHR_MODS_SEQARC) || v->reader.again > 1000000 ||
+                !reader_seek(&v->reader, s->loop_end ? s->loop_start : 0)) {
+                v->at_end = 1;
+                reader_close(&v->reader);
+            } else {
+                v->reader.again++;
+                v->passes++;
+            }
+        }
+        if (want != v->have && v->written >= RING / 4) /* enough to begin with */
+            v->have = want;
+    }
+    v->have = want;
+    return did;
+}
+
+static void work(void)
+{
+    int i, again = 1;
+    while (again)
+        for (i = again = 0; i < VOICES; i++)
+            if (voices[i].want != voices[i].have || (!voices[i].at_end && voices[i].written - voices[i].read < RING / 2))
+                again |= fill(&voices[i]);
+}
+
+static void *sound_wake;
+#ifdef __vita__
+static int sound_thread(SceSize size, void *arg)
+#else
+static pthread_mutex_t sound_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t sound_cond = PTHREAD_COND_INITIALIZER;
+static volatile int sound_asked;
+static void *sound_thread(void *arg)
+#endif
+{
+    int i;
+#ifdef __vita__
+    (void)size;
+#endif
+    (void)arg;
+    for (i = 0; i < sound_count; i++) {
+        look_at(&sounds[i]);
+        work(); /* what plays already comes first */
+    }
+    for (;;) {
+        work();
+#ifdef __vita__
+        khr_host_sem_wait(sound_wake, 0);
+#else
+        pthread_mutex_lock(&sound_lock);
+        while (!sound_asked)
+            pthread_cond_wait(&sound_cond, &sound_lock);
+        sound_asked = 0;
+        pthread_mutex_unlock(&sound_lock);
+#endif
+    }
+    return 0;
+}
+
+static void ask(void)
+{
+    if (!threaded) {
+        work();
+        return;
+    }
+#ifdef __vita__
+    khr_host_sem_post(sound_wake);
+#else
+    pthread_mutex_lock(&sound_lock);
+    sound_asked = 1;
+    pthread_cond_signal(&sound_cond);
+    pthread_mutex_unlock(&sound_lock);
+#endif
+}
+
+static int begin_thread(void)
+{
+#ifdef __vita__
+    SceUID t;
+    /* above the textures' decoder, below the drawing's helper: a ring lasts two thirds of a second */
+    if (!(sound_wake = khr_host_sem(0)))
+        return 0;
+    t = sceKernelCreateThread("khr mod sounds", sound_thread, 0x10000100 + 10, 128 * 1024, 0, 0, NULL);
+    return t >= 0 && sceKernelStartThread(t, 0, NULL) >= 0;
+#else
+    pthread_t t;
+    (void)sound_wake;
+    return pthread_create(&t, NULL, sound_thread, NULL) == 0;
+#endif
+}
+
+/* --- the audio side --- */
+
+int khr_mods_sound_drive(int voice, int sound, unsigned int serial, int playing, int stopped, int paused, float gain)
+{
+    Voice *v = &voices[voice];
+    if (playing && sound >= 0 && (v->sound < 0 || v->serial != serial || v->sound != sound)) {
+        v->sound = sound;
+        v->serial = serial;
+        v->over = 0;
+        v->now = gain;
+        v->frame = v->fraction = 0;
+        if (!sounds[sound].kept) {
+            v->want_sound = sound;
+            __sync_synchronize();
+            v->want++;
+            ask();
+        }
+    }
+    if (v->sound < 0)
+        return 0;
+    if (v->serial != serial || (playing && sound != v->sound)) { /* something else plays there now */
+        v->sound = -1;
+        return 0;
+    }
+    v->playing = playing;
+    v->paused = paused;
+    v->gain = gain;
+    if (!playing && (stopped || sounds[v->sound].loop_end || (!sounds[v->sound].kept && v->passes))) {
+        v->sound = -1; /* stopped, or a loop whose original has ended; a longer file plays on to its end */
+        return 1;
+    }
+    return 1;
+}
+
+void khr_mods_sound_mix(float *l, float *r, int samples, unsigned int rate)
+{
+    int i, k, low = 0;
+    for (i = 0; i < VOICES; i++) {
+        Voice *v = &voices[i];
+        const Sound *s;
+        uint32_t step, whole;
+        float slide;
+        if (v->sound < 0 || v->over || v->paused)
+            continue;
+        s = &sounds[v->sound];
+        if (!s->kept && v->have != v->want)
+            continue; /* not read yet */
+        whole = s->rate / rate;
+        step = (uint32_t)(((uint64_t)(s->rate % rate) << 32) / rate);
+        slide = (v->gain - v->now) / (float)samples;
+        for (k = 0; k < samples; k++) {
+            const float t = (float)(v->fraction >> 8) * (1.0f / 16777216.0f);
+            const float g = v->now * (1.0f / 32768.0f);
+            const int16_t *a, *b;
+            const uint32_t before = v->fraction;
+            uint32_t on;
+            if (s->kept) {
+                const uint32_t end = s->loop_end ? s->loop_end : s->frames;
+                uint32_t next = v->frame + 1;
+                if (v->frame >= end) {
+                    v->over = 1;
+                    break;
+                }
+                if (next >= end)
+                    next = s->loop_end ? s->loop_start : v->frame;
+                a = s->kept + v->frame * (uint32_t)s->channels;
+                b = s->kept + next * (uint32_t)s->channels;
+            } else {
+                if (v->written - v->read < 2 + whole) {
+                    if (v->at_end)
+                        v->over = 1;
+                    break; /* the thread is late: silence for a moment */
+                }
+                a = v->ring[v->read & (RING - 1)];
+                b = v->ring[(v->read + 1) & (RING - 1)];
+            }
+            v->now += slide;
+            l[k] += ((float)a[0] + (float)(b[0] - a[0]) * t) * g;
+            if (s->kept && s->channels == 1)
+                r[k] += ((float)a[0] + (float)(b[0] - a[0]) * t) * g;
+            else
+                r[k] += ((float)a[1] + (float)(b[1] - a[1]) * t) * g;
+            v->fraction += step;
+            on = whole + (v->fraction < before);
+            if (s->kept) {
+                v->frame += on;
+                if (s->loop_end && v->frame >= s->loop_end)
+                    v->frame = s->loop_start + (v->frame - s->loop_end) % (s->loop_end - s->loop_start);
+            } else {
+                v->read += on;
+            }
+        }
+        if (!s->kept && !v->at_end && v->written - v->read < RING / 2)
+            low = 1;
+    }
+    if (low)
+        ask();
+}
+
+/* --- the start --- */
+
+void mods_sound_start(KhrRomRead read, unsigned int size)
+{
+    int i, n = 0;
+    for (i = 0; i < VOICES; i++) {
+        voices[i].sound = -1;
+        voices[i].at_end = 1;
+    }
+    for (i = 0; i < mods_file_count; i++)
+        n += mods_in(&mods_files[i], "sounds") != NULL;
+    if (!n)
+        return;
+    if (!read_symbols(read, size) || !(sounds = calloc((size_t)n, sizeof *sounds))) {
+        fprintf(stderr, "khrevita: mods: the game's sound archive cannot be read: no sounds are replaced\n");
+        return;
+    }
+    for (i = 0; i < mods_file_count; i++) {
+        const ModFile *f = &mods_files[i];
+        const char *in = mods_in(f, "sounds"), *dot, *slash;
+        Sound *s = &sounds[sound_count];
+        uint32_t sub = 0;
+        if (!in)
+            continue;
+        dot = strrchr(in, '.');
+        if (!dot || (strcasecmp(dot, ".wav") && strcasecmp(dot, ".ogg"))) {
+            mods_log(f, "a sound is a .wav or an .ogg file: not used");
+            continue;
+        }
+        memset(s, 0, sizeof *s);
+        s->file = f;
+        s->ogg = !strcasecmp(dot, ".ogg");
+        s->number = -1;
+        s->entry = 0;
+        if (!strncasecmp(in, "seq/", 4)) {
+            s->kind = KHR_MODS_SEQ;
+            s->number = name_number(mods_u32(symbols + 0x08), 4, in + 4, (size_t)(dot - in - 4), NULL);
+        } else if (!strncasecmp(in, "strm/", 5)) {
+            s->kind = KHR_MODS_STRM;
+            s->number = name_number(mods_u32(symbols + 0x24), 4, in + 5, (size_t)(dot - in - 5), NULL);
+        } else if (!strncasecmp(in, "seqarc/", 7) && (slash = strchr(in + 7, '/')) != NULL && slash < dot) {
+            s->kind = KHR_MODS_SEQARC;
+            s->number = name_number(mods_u32(symbols + 0x0c), 8, in + 7, (size_t)(slash - in - 7), &sub);
+            if (s->number >= 0 && (s->entry = name_number(sub, 4, slash + 1, (size_t)(dot - slash - 1), NULL)) < 0)
+                s->number = -1;
+        }
+        if (s->number < 0) {
+            mods_log(f, "the game has no sound with that name (tools/mods.py dump lists them): not used");
+            continue;
+        }
+        sound_count++;
+    }
+    free(symbols);
+    symbols = NULL;
+    if (!sound_count)
+        return;
+    qsort(sounds, (size_t)sound_count, sizeof *sounds, by_number);
+    for (i = 1, n = 0; i < sound_count; i++) { /* of the same sound's the last stays */
+        Sound *a = &sounds[n], *b = &sounds[i];
+        if (a->kind == b->kind && a->number == b->number && a->entry == b->entry)
+            mods_log(b->file, "is used instead of [%s]'s", mods_list[a->file->mod].folder);
+        else
+            n++;
+        sounds[n] = *b;
+    }
+    sound_count = n + 1;
+    threaded = mods_threads() && begin_thread();
+    if (!threaded)
+        for (i = 0; i < sound_count; i++)
+            look_at(&sounds[i]);
+    fprintf(stderr, "khrevita: mods: %d sounds\n", sound_count);
+    khr_mods_sound = 1;
+}

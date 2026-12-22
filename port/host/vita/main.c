@@ -26,6 +26,7 @@
 /* render/khr_gl3d.c: the renderer's CPU work on a list, timed (its GL ES header clashes with vitaGL.h) */
 void khr_gl3d_bench_list(const KhrG3dList *list, void *arg);
 void khr_gl3d_bench_report(FILE *out);
+#include "../../mods/khr_mods.h"
 #include "khr_runtime.h"
 extern volatile int khr_gl_compiling; /* render/khr_glcache.h (its GL ES header clashes with vitaGL.h) */
 #include "stub_support.h"
@@ -669,6 +670,8 @@ static int runtime_thread(SceSize len, void *argp)
     fprintf(stderr, "khrevita: placed data in\n");
     khr_code_tables_init();
     khr_shared_init(rom);
+    sceIoMkdir(DIR "/mods", 0777);
+    khr_mods_folder = DIR "/mods";
     if (khr_card_open(rom) != 0)
         fprintf(stderr, "khrevita: no ROM at %s\n", rom);
     khr_time_start();

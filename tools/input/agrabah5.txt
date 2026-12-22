@@ -1,0 +1,28 @@
+# Agrabah's Cave: the lift's three waves.
+# Not a play-through: the room is reached by KHR_GOTO from the save of traverse16.txt, with cheats and warps.
+# env KHR_GOTO=2200:500,0+2400:0,9,1,17 KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10 KHR_TELEPORT=6000:-8.5,12,-59.5+6700-14500/150:fight
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2500-14500/40*4 A
+4000-14500/170*4 X
+4055-14500/110*12 B
+2600-3400/400*4 START
+2720-3400/400*4 START
+4200-14500/960*90 UP
+4440-14500/960*90 LEFT
+4680-14500/960*90 DOWN
+4920-14500/960*90 RIGHT
+# shot 2900 Agrabah's Cave 1
+# shot 3954 Agrabah's Cave 2
+# shot 5009 Agrabah's Cave 3
+# shot 6400 Agrabah's Cave 4
+# shot 7118 Agrabah's Cave 5
+# shot 8172 Agrabah's Cave 6
+# shot 9227 Agrabah's Cave 7
+# shot 10281 Agrabah's Cave 8
+# shot 11700 Agrabah's Cave 9
+# shot 12390 Agrabah's Cave 10
+# shot 13445 Agrabah's Cave 11
+# shot 14500 Agrabah's Cave 12

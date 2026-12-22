@@ -1,25 +1,28 @@
-# Olympus Coliseum's Layer 25: the Behemoth.
+# Olympus Coliseum's Layer 25: the Behemoth beaten, and on to the next step.
 # Not a play-through: the room is reached by KHR_GOTO from the save of traverse16.txt, with cheats and warps.
-# env KHR_GOTO=2200:400,0+2400:0,25,1,-1,34 KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10 KHR_TELEPORT=4400-9000/500:enemy
+# env KHR_GOTO=2200:400,0+2400:0,25,1,36 KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10 KHR_TELEPORT=4500:0,6,28+6500:0,6,-11+7200-11000/150:fight KHR_SETBITS=2700:0x3703/16=80+2700:0x3713/16=80
 1700-1705 A
 2000-2003 A
 2100-2103 LEFT
 2140-2143 A
-2500-9000/40*4 A
-2600-4100/400*4 START
-2720-4100/400*4 START
-4200-9000/960*100 UP
-4440-9000/960*100 LEFT
-4680-9000/960*100 DOWN
-4920-9000/960*100 RIGHT
-4300-9000/170*4 X
-# shot 3300 Olympus Coliseum's Layer 25 1
-# shot 3870 Olympus Coliseum's Layer 25 2
-# shot 4440 Olympus Coliseum's Layer 25 3
-# shot 5010 Olympus Coliseum's Layer 25 4
-# shot 5580 Olympus Coliseum's Layer 25 5
-# shot 6150 Olympus Coliseum's Layer 25 6
-# shot 6720 Olympus Coliseum's Layer 25 7
-# shot 7290 Olympus Coliseum's Layer 25 8
-# shot 7860 Olympus Coliseum's Layer 25 9
-# shot 8430 Olympus Coliseum's Layer 25 10
+2500-11000/40*4 A
+4000-11000/170*4 X
+4055-11000/110*12 B
+2600-3400/400*4 START
+2720-3400/400*4 START
+4200-11000/960*90 UP
+4440-11000/960*90 LEFT
+4680-11000/960*90 DOWN
+4920-11000/960*90 RIGHT
+# shot 2900 Olympus Coliseum's Layer 25 1
+# shot 3636 Olympus Coliseum's Layer 25 2
+# shot 4372 Olympus Coliseum's Layer 25 3
+# shot 5109 Olympus Coliseum's Layer 25 4
+# shot 5845 Olympus Coliseum's Layer 25 5
+# shot 6581 Olympus Coliseum's Layer 25 6
+# shot 7318 Olympus Coliseum's Layer 25 7
+# shot 8054 Olympus Coliseum's Layer 25 8
+# shot 8790 Olympus Coliseum's Layer 25 9
+# shot 9527 Olympus Coliseum's Layer 25 10
+# shot 10263 Olympus Coliseum's Layer 25 11
+# shot 11000 Olympus Coliseum's Layer 25 12

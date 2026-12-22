@@ -184,6 +184,12 @@ set(KHR_PORT_SOURCES
   port/hal/os_context.c
   port/hal/os_cpu.c
   port/hal/os_irq.c
+  port/mods/khr_mods.c
+  port/mods/khr_mods_rom.c
+  port/mods/khr_mods_sheet.c
+  port/mods/khr_mods_sound.c
+  port/mods/khr_mods_tex.c
+  port/mods/khr_mods_text.c
   port/movie/khr_movie.c
   port/movie/mobiclip_frame_core.cpp
   port/movie/mobiclip_reference.cpp
@@ -281,6 +287,7 @@ endif()
 set_source_files_properties(port/gpu/gpu2d.c port/gpu/vram_map.c port/gfx/g3d_geometry.c port/gfx/g3d_interp.c port/gpu/gpu3d.c
   port/gpu/texdecode.c port/render/khr_gl3d.c port/render/khr_gx.c port/render/khr_gl2d.c port/render/khr_layout.c
   port/movie/mobiclip_frame_core.cpp port/movie/mobiclip_reference.cpp
+  port/mods/khr_mods_sheet.c port/mods/khr_mods_sound.c port/mods/khr_mods_tex.c
   port/sound/channels.c port/sound/snd7_channel.c port/sound/snd7_seq.c port/runtime/khr_sound.c
   PROPERTIES COMPILE_OPTIONS -O2)
 target_include_directories(port PRIVATE port/include port/runtime port/hal)
@@ -419,6 +426,7 @@ endif()
 enable_testing()
 add_executable(g3d_test
   port/tests/g3d_test.c
+  port/tests/mods_none.c
   port/gfx/g3d_geometry.c
   port/gpu/gpu3d.c
   port/gpu/texdecode.c
@@ -442,6 +450,7 @@ add_test(NAME g3d_test COMMAND g3d_test)
 # Dumped frames drawn again by either renderer, without the game (port/tests/draw_replay.c, tools/oracle.py redraw).
 add_executable(draw_replay
   port/tests/draw_replay.c
+  port/tests/mods_none.c
   port/gfx/g3d_geometry.c
   port/gpu/gpu2d.c
   port/gpu/gpu3d.c
@@ -481,6 +490,15 @@ target_compile_options(script_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
 target_include_directories(script_test PRIVATE port/include port/runtime)
 target_link_options(script_test PRIVATE ${KHR_ARCH_FLAGS})
 add_test(NAME script_test COMMAND script_test ${CMAKE_CURRENT_BINARY_DIR})
+
+# The mods' tests (port/tests/mods_test.c): a made-up card and mods, good and bad.
+add_executable(mods_test port/tests/mods_test.c port/gpu/texdecode.c port/mods/khr_mods.c port/mods/khr_mods_rom.c
+  port/mods/khr_mods_sheet.c port/mods/khr_mods_sound.c port/mods/khr_mods_tex.c port/mods/khr_mods_text.c)
+target_compile_options(mods_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall ${KHR_MODS_TEST_FLAGS})
+target_include_directories(mods_test PRIVATE port/include port/runtime)
+target_link_options(mods_test PRIVATE ${KHR_ARCH_FLAGS} ${KHR_MODS_TEST_FLAGS})
+target_link_libraries(mods_test PRIVATE m pthread)
+add_test(NAME mods_test COMMAND mods_test ${CMAKE_CURRENT_BINARY_DIR})
 
 # The SDK quicksort's tests (port/tests/qsort_test.c).
 add_executable(qsort_test port/tests/qsort_test.c port/hal/math_qsort.c)

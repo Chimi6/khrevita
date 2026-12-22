@@ -1,0 +1,3 @@
+# The same two, in the deck
+name.90 = Swift Strike
+name.91 = Glide Cut

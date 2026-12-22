@@ -6,8 +6,6 @@
 2100-2103 LEFT
 2140-2143 A
 2500-9000/40*4 A
-2600-4100/400*4 START
-2720-4100/400*4 START
 4200-9000/960*100 UP
 4440-9000/960*100 LEFT
 4680-9000/960*100 DOWN
@@ -17,7 +15,7 @@
 # shot 3870 Olympus Coliseum's Layer 22 2
 # shot 4440 Olympus Coliseum's Layer 22 3
 # shot 5010 Olympus Coliseum's Layer 22 4
-# shot 5580 Olympus Coliseum's Layer 22 5
+# shot 5700 Olympus Coliseum's Layer 22 5
 # shot 6150 Olympus Coliseum's Layer 22 6
 # shot 6720 Olympus Coliseum's Layer 22 7
 # shot 7290 Olympus Coliseum's Layer 22 8
