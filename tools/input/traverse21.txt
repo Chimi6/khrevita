@@ -1,0 +1,33 @@
+# Olympus Coliseum's Layer 04 from the save that traverse20.txt writes (slot 1, the Save Room): Cloud among the Heartless
+# (clo_atc1), clo_none, Cloud again and the upper answer to his question (the lower one leaves him and the scene repeats), the turn
+# battle with him and Hercules (clo_btl, clo_end), the door (ev_door) and a save in the Save Room in slot 1 (~16,410). Made with
+# cheats and warps (docs/port/input_scripts.md "Cheats"): not a fair play-through. Skipped by warps: the walks between these
+# places and the colour walls. Run with KHR_SAVE naming a copy of the save.
+# env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=2400:0.0,0.1,-1.2
+# env KHR_TELEPORT=5500:-11.0,0.3,-18.5
+# env KHR_TELEPORT=7600:-20.5,4.8,-14.0
+# env KHR_TELEPORT=9600:-20.0,0.5,20.0
+# env KHR_TELEPORT=15000:0.0,0.5,-24.5
+# env KHR_TELEPORT=16130:2.5,0.1,0.0
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2420-2440 UP
+2480-15930/40*4 A
+2500-2700/40*4 UP
+9700-10020/40*4 UP
+15140-15700/40*4 UP
+16190-16193 A
+16250-16253 A
+16310-16313 A
+16370-16373 LEFT
+16410-16413 A
+# shot 3000 Hades
+# shot 3800 Layer 04
+# shot 6200 Cloud and the Heartless
+# shot 10400 The turn battle with Cloud and Hercules
+# shot 12000 After the battle
+# shot 15200 The door
+# shot 16550 Save complete (Olympus Coliseum: Save Room)
