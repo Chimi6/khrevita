@@ -1,0 +1,56 @@
+# Hollow Bastion's end from the save that traverse33.txt writes (slot 1, the High Tower): the gate at the tower's foot (step 16), Donald and
+# Goofy's scene, the Keyblade back, Pete, his second round, Riku's three rounds, the world's end, the movie and Riku's data: the Destiny
+# Islands' Side with its five doors (world 700, step 1) and a save there. Made with cheats and warps: not a fair play-through. Skipped by
+# warps: only the steps to the gate.
+# env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=2381:0,0.3,-1
+# env KHR_TELEPORT=10663:fight
+# env KHR_TELEPORT=11605:fight
+# env KHR_TELEPORT=11845:fight
+# env KHR_TELEPORT=12085:fight
+# env KHR_TELEPORT=12325:fight
+# env KHR_TELEPORT=15517:fight
+# env KHR_TELEPORT=16357:fight
+# env KHR_TELEPORT=17109:fight
+# env KHR_TELEPORT=25365:2,0.1,3.4
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2410-2469 UP
+2470-10243/30*4 A
+10300-10603/30*4 A
+10662-10745/40*4 A
+11484-13247/40*4 A
+13284-13299 DOWN
+13300-13315 LEFT
+13316-13331 UP
+13332-13347 RIGHT
+13348-14031/40*4 A
+14068-14083 DOWN
+14084-14099 LEFT
+14100-14115 UP
+14116-14131 RIGHT
+14132-14815/40*4 A
+14852-14867 DOWN
+14868-14883 LEFT
+14884-14899 UP
+14900-14915 RIGHT
+14916-16479/40*4 A
+16506-17049/30*4 A
+17108-17311/40*4 A
+17350-17913/40*4 A
+18352-20715/40*4 A
+20742-24735/30*4 A
+24792-25275/30*4 A
+25384-25393 UP
+25434-25557/60*4 A
+25614-25617 LEFT
+25654-25657 A
+# shot 10660 Defeat Pete!
+# shot 11482 Pete, second round
+# shot 17106 Riku
+# shot 17348 Riku is beaten
+# shot 18350 The movie
+# shot 25332 Riku's data
+# shot 25774 Save complete
