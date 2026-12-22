@@ -774,7 +774,55 @@ at the Guard Armor (16.8, longest 21.9, one missed). To choose it in the menu it
 | Balanced | 333 / 166 | 60 | Sharp | holds (one picture missed in one run) |
 | Battery saver | follows the work, down to 333 / 55 | 30 | Original | the least GPU time |
 
-The first start makes 13 programs more (~3 s each, ~40 s once, with a black screen as for the others).
+The first start made 13 programs more; the package now carries them all ("The first start" below).
+
+### More fights and rooms, as a player has them (2026-12-22, branch `polish`)
+
+90 to 110 s each on the real clock, Widescreen, sharpness Auto (Sharp in Auto, Sharpest in Performance), reached with `KHR_GOTO`, `KHR_SETBITS` and warps from
+test saves. Distinct pictures of 300 in each 5 s (`KHR_TRACE_MOTION=1`), once the scene is loaded; the cores (0 / 1 / 2) busy in %.
+
+| Scene | Auto | its clocks | cores | Performance (444 / 222) | cores |
+|---|---|---|---|---|---|
+| Behemoth with Hercules (400:25) | 294 to 300 | 333 / 83 to 111 | 26 / 39 / 48 | 300 | 19 / 31 / 36 |
+| Jafar as a genie (500:30) | 292 to 300 | 333 / 111 to 166 | 32 / 61 / 69 | 297 to 300 | 23 / 45 / 49 |
+| Great Crest with Donald and Goofy (600:13) | 288 to 300 | 333 to 444 / 111 to 166 | 50 / 58 / 77 | 297 to 300 | 33 / 53 / 59 |
+| the Dragon (700:24, from the side) | 291 to 300 | 333 / 83 | 31 / 53 / 69 | 298 to 300 | 23 / 40 / 46 |
+| Castle Oblivion, Traverse Town (800:2) | 290 to 300 | 333 / 111 to 222 | 41 / 57 / 71 | 296 to 300 | 29 / 42 / 50 |
+| Agrabah's Plaza, time stopped (green) | 291 to 298 | 333 / 111 to 166 | 46 / 70 / 55 | 296 to 298 | 29 / 61 / 43 |
+| Avatar Sector, floor 10 (30 Soldiers) | 290 to 300 | 333 / 111 | 22 / 39 / 50 | 298 to 300 | 20 / 30 / 36 |
+| Trickmaster, shooter stage (300:30) | 293 to 300 | 333 / 111 to 222 | 31 / 50 / 65 | 293 to 300 | 24 / 39 / 49 |
+
+- All hold 60 but for single pictures (the first 5 s after a load left out). Most of those, two or three every 5 to 10 s, are lost by the measurement itself: the warps need `KHR_TRACE_PLAYER`, and each line of it waits 22 to 35 ms
+  for the card (seen with the checking build; at 10 frames a line the green room fell to 230 of 300). The Great Crest under Auto loses up to 12 in 5 s, more than that explains.
+- No scene is short of the GPU at the clocks Auto finds, or of a core. In the Great Crest Auto goes up to 444 now and then for single slow game frames; it was left so.
+
+### Loading a battle (2026-12-22, branch `polish`)
+
+What stops the picture as the Lotus Forest's fight (300:4) loads, by the checking build (`-DKHR_STALLS=ON`), at 444, the long game frames in turn:
+
+| | before | after |
+|---|---|---|
+| the files of the fight | 108 + 38 ms | 77 + under 33 ms |
+| more files, 534 KiB in 638 reads | 226 ms | 162 ms |
+| the first picture's textures | 90 ms | 44 ms |
+| Sora's part of it, 200 frames on | 133 ms | 89 ms |
+
+- **The card is no longer it** (17 of 226 ms, `khr_card.c`'s blocks). The game reads files 512 bytes at a time, each read handed to the SDK's card thread and back: 240 us
+  a read, 7 of them the data. In each read the SDK lifts its interrupt mask 44 times, and every time is a delivery point (`runtime/khr_irq.c`) that worked out the clock, the
+  VBlank due and the alarms due, with system calls and 64-bit divisions. On the host clock the clock is now read at every eighth and the rest done at most every 0.1 ms;
+  the places that wait look every time, and a raised interrupt is taken at once as before. The fast clock (scripted runs) is untouched. `getenv` takes 5.7 us there: two debugging switches were looked up
+  at each thread switch and one at each read. Now 175 us a read (some 25 of them the checking build's own).
+- **Textures**: a loaded room's come in one picture, and the game waits while they are decoded (it may write to VRAM). `khr_tex_decode` looked up the format, the pages and
+  the palette for each texel; now once for each texture (`tex_test`: 3,072 textures of all formats and sizes, the same texels).
+- What is left is the game's own way of reading, the unpacking (single gaps of 2 to 9 ms) and the 32 ms of textures. To hand a file over in one piece would change the SDK's calls; not tried.
+
+### The first start
+
+The 39 shader programs took 19.4 s to compile with a black screen. The package carries them compiled (`app0:shaders`, 78 KiB) if they are in `port/host/vita/shaders` when it is
+built; they are not in the repository. None is then compiled on a first start. `tools/vita_shaders.py make` renews them after a change to a shader (their names are the hashes of the sources, so an old one is never taken for
+another program), and `put` sends them to an installed copy: replacing `eboot.bin` alone does not. A program that is missing is compiled and kept in `ux0:data/khrevita/shaders`
+as before, now with "Preparing the graphics" and a bar on the screen (drawn by the CPU and given to the display directly). The picture was looked at on Linux; on the device the
+display took it without an error, but nobody has seen it there yet.
 
 ### Battery
 

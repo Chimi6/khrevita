@@ -339,6 +339,9 @@ then ask the user what to start.
 - Hollow Bastion to Castle Oblivion's second room (branch `story3`, `docs/port/boot_log.md`): `traverse31.txt` to `traverse42.txt`, without `KHR_GOTO`:
   the emblem pieces, Pete, Riku, Riku's data, the Dragon, Sora's Heartless, the first card (cheats and warps inside rooms). Patched, for upstream: a door that opened
   or not by what the stack held, and a write past an array as Sora is pushed out of a box.
+- Polish on the Vita (branch `polish`; `docs/port/vita.md` "More fights and rooms", "Loading a battle", "The first start"; `docs/port/layouts.md` "Widescreen"): the story's talk
+  scenes have black bars in Widescreen (they are 2D; the blue was their backdrop colour); eight more fights and rooms hold 60 in Auto and Performance; a loading battle stops the
+  picture for about two thirds of the time it did; a package built with the compiled shaders beside it (not in the repository) spares a first start 20 s (`tools/vita_shaders.py` after a change to a shader).
 - Next: play the story on from Castle Oblivion's Entrance Hall (`traverse42.txt`'s save, step 4: the Traverse Town card; what follows has only been started by jumps).
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
