@@ -1,0 +1,50 @@
+# Traverse Town's Keyhole, from the save that traverse8.txt writes (slot 1, the Second District's save point on the north
+# terrace (-4.7, 3.0, 30.3), "Take Louie back to Cid's place!"): gate02 to the First District (trigger boss, ~2,600): the
+# stranger, Louie, the four Mystery Pieces and the Keyhole ("You remember that Keyhole from the island?"), Sora enters it
+# (~5,300; this froze the game before boot log stop 97); the side-scrolling stages ("Trace the energy spike to its
+# source!", "Hostile interference in this zone prevents you from using the full extent of your powers."): stage 1 (the
+# Keyhole's 1st District, run right while attacking and jumping, ability pickups on X; three Shadow waves at the goal,
+# trigger end at ~20,980), the stage 2 intro (the 2nd District, "The blocks are getting denser...") and its start (~23,000).
+# Not finished: stage 2's large Heartless blocks the way at x 25 (no pattern found yet), stage 3 (the Guard Armor), no save.
+# Run with KHR_SAVE naming a copy of the save. Positions are KHR_TRACE_PLAYER's (x, y, z); in the stages x is the distance
+# run. Format: docs/port/input_scripts.md.
+1700-1705       A           # title screen: CONTINUE
+2000-2003       A           # slot 1 ("Traverse Town: Second District"): "Load the data in Slot 1?"
+2100-2103       LEFT        #   Yes
+2140-2143       A           # the save point (-4.7, 3.0, 30.3); UP walks -z
+2420-2478       LEFT        # west to (-10.0, 3.0, 30.3)
+2490-2600       DOWN        # north into gate02: the First District's upper terrace (-1.2, 6.4, -32.0), trigger boss
+2700-6600/40*4  A           # the stranger ("Louie, get back! No-run! Go right to Cid's!"), the Mystery Pieces, "Mickey,
+#                           #   listen to this. You remember that Keyhole from the island?", "The town might turn back to
+#                           #   normal... You'd do that, Sora?", the Keyhole opened (~5,000) and entered (~5,300); in the
+#                           #   Keyhole: "I feel...flat.", "Okay, I'll check it out!", "Well, whatever. I'll figure it out as
+#                           #   I go along. Thanks, Mickey!" (~6,700)
+6800-21000      RIGHT       # stage 1 (a pattern from a random search): run right, attacking, jumping and using the ability
+6800-21000/10*4 A           #   picked up last (X: Fire Lunge, Blizzard Dart, ...); the goal (x 216) holds three Shadow waves
+6828-21000/60*12 B          #   (triggers pop_en1-3, ~13,300-19,100), then trigger end (~20,980)
+6857-21000/90*4 X
+7134-7170       LEFT
+21100-22900/40*4 A          # stage 2 (~21,740): "The blocks are getting denser..." and the rest of its intro
+22950-23600     RIGHT       # run right to the large Heartless at x 25 (~23,600)
+22950-23600/10*4 A
+#
+# Screenshot checkpoints for tools/playtest.py (docs/port/playtest.md); the game ignores them.
+# shot 2350 The Second District's save point (continued)
+# shot 2800 The stranger and Louie
+# shot 3600 Mystery Pieces
+# shot 4000 The Keyhole
+# shot 4800 The Keyhole opens
+# shot 5200 Into the Keyhole
+# shot 6000 I feel...flat.
+# shot 6700 Trace the energy spike to its source
+# shot 7300 Stage 1: blox and Shadows
+# shot 8000 Stage 1
+# shot 9500 Stage 1: an ability pickup
+# shot 11000 Stage 1: metal blox
+# shot 13300 Stage 1: the goal's Shadows
+# shot 16500 Stage 1: the second wave
+# shot 20000 Stage 1: the third wave
+# shot 21500 Stage 1 cleared
+# shot 22500 The blocks are getting denser
+# shot 23300 Stage 2
+# shot 23600 Stage 2: the large Heartless
