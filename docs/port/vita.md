@@ -404,6 +404,36 @@ a screen not shown is not drawn. Left for 60 in the field (19.7 ms a drawn frame
 CPU (5 ms: the quad program's per-polygon plane test and rows; NEON or caching between the two lists), the GPU
 wait at present (5 ms), the in-between list (0.7-2.3 ms) and the hand-off (inputs 1 ms).
 
+### 60 in fields and battles (2026-12-21, branch `vita-60`)
+
+The same runs (Widescreen with the minimap overlay, the battle in Widescreen too: `t5_battle.txt` still reaches its
+Shadow fight with the widened view), real clock, 444 MHz; drawn fps over 5 s (the DS's VBlank is 59.83 Hz, so 59.8 is
+every VBlank drawn):
+
+| Step | Field | Battle | What it showed |
+|---|---|---|---|
+| before (main 5cfb454) | 50.0 | 51.4 | swap (present) 5.1-7.5 ms: the CPU waiting for the GPU |
+| present without colour keys (`layout plain` program) | 56.6 | 56.5 | swap 0.13 ms: the GPU no longer limits |
+| the frame report written by a thread of its own; GX FIFO blocks in runs | **59.8** | **59.8** | 0 VBlanks skipped in the battle, 0-1 per 5 s in the field |
+
+What each step found. `KHR_PROF` now also gives `3d submit` (the GL calls of the 3D), `swap` (`vglSwapBuffers`),
+`polys` and `batches` (draw calls). Triple buffering (`vglUseTripleBuffering`) changed nothing: the wait at present
+was the GPU's whole frame taking ~20 ms. Switching parts off one at a time (the 3D's fragment shader, the
+composition, the present) each gave 56.7 fps, and a glFinish between parts showed the present at ~6 ms of GPU: the
+layout program's four colour-key comparisons ran for each of the 960x544 screen's pixels although the field shapes
+use no key. The keyless program reads one texel; the pictures are the same (the key term is 0 without keys). Then,
+with the render thread idle 5-9 ms a frame, 13-16 VBlanks in 5 s still went undrawn: a per-frame log found one
+frame of ~380 ms every 5 s, the profile's report (unbuffered writes to the card and the memory report's heap and
+stack walks) on the render thread. It is now written by a low-priority thread (`report_thread`, host/vita/main.c);
+the periodic memory line leaves out vitaGL's free memory (vitaGL is not called beside the render thread). The game
+thread's geometry engine (the game's GX commands: transforms, lighting, clipping, the lists) is ~5 ms of its ~10 ms
+a VBlank; 8,300 of its ~9,400 words a VBlank come as block copies, now handed over in runs (~0.4 ms less).
+
+Left, for margin in busier scenes: the render thread's 3D (field: vertices 5.0 ms, GL submission 4.4 ms for 263 draw
+calls), the game thread's geometry engine (~5 ms), and one slow frame (~20 ms) about every 10 s (not found yet; it
+falls near the game's `frame N` log lines). Interpolation rarely engages in these scenes: the game finishes a list
+every VBlank there (~58 lists a second), so there is no in-between frame to make.
+
 ## Status (2026-12-21)
 
 - On the device: the staged runs pass all five stages; the game boots through the logos to the title
@@ -426,7 +456,9 @@ wait at present (5 ms), the in-between list (0.7-2.3 ms) and the hand-off (input
 - Since (branch `vita-ux`): Start no longer freezes the game (above, "How to play"); the designed settings menu and
   one field layout in four field views (docs/port/layouts.md); the field at 50.8 drawn fps in Widescreen with the
   minimap (was 36.5), the battle at 57 (was 43.5).
-- Next, for 60: the 2D composition's GPU cost (one program per state, as the 3D's variants: no windows, no
+- Since (branch `vita-60`): the field and the battle at 59.8 drawn fps in Widescreen (every VBlank; were 50.0 and
+  51.4): a keyless present program and the profile's report off the render thread ("60 in fields and battles").
+- Next, for margin: the 2D composition's GPU cost (one program per state, as the 3D's variants: no windows, no
   blending, no master brightness; or composing straight from VRAM without the layer passes), the 3D's vertex
   CPU (5 ms) and fragment cost, and the render thread's VBlank-locked hand-off (idle 2-3 ms a frame). Sound.
 - Earlier plan, for 60 fps with interpolation in fields (real clock, 54 fps without it then): the CPU's 3D vertex work

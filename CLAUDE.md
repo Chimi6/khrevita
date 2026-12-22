@@ -228,13 +228,18 @@ then ask the user what to start.
   designed menu (Kingdom Hearts-like pages, Noto Sans bitmap fonts, live preview, minimap mover, fps counter);
   `KHR_HOST_INPUT` and `KHR_MENU_DUMP` script and picture it. Field 36.5 -> 50.8 drawn fps (Widescreen, minimap on),
   battle 43.5 -> 57: the minimap's screen drawn every 4th frame, a plain composition program when nothing blends.
+- 60 on the Vita (branch `vita-60`; `docs/port/vita.md` "60 in fields and battles"): the First District field and the
+  backdoor sector's first battle, both in Widescreen with the minimap, draw every VBlank (59.8 fps; were 50.0 and
+  51.4): the present's colour-key program ran on every screen pixel (now a keyless one), and the profile's report
+  stalled the render thread ~0.4 s every 5 s (now written by a thread of its own). Linux frames, checks and
+  g3d_test unchanged.
 - Next: floor 2 of the stair lane's sector (pair blox; the bug Soldiers and the link on the y 14 top; the north-west half is
   walled off by grey blox, one column of which rides on a green pair blox: boot log traverse8), its floor 3, then Louie and the
   rest of Traverse Town. Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name
   among them). The Avatar Sector: find the code that fills the session's level/floorCount/layoutIndex/variant for stage 0x1a.
-  Also: real sound, overlay `.sinit`. Vita: 60 fps in fields (50.8 now: the 3D's vertex CPU, 5 ms, then
-  the GPU wait at present and the in-between list; `docs/port/vita.md` "Toward 60 in fields"); the owner's review of the menu.
+  Also: real sound, overlay `.sinit`. Vita: margin for busier scenes (the 3D's vertex CPU and GL calls on the
+  render thread, the geometry engine on the game's; `docs/port/vita.md` "60 in fields and battles"); the owner's review of the menu.
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from
