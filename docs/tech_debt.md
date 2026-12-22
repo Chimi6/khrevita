@@ -2,6 +2,15 @@
 
 Shortcuts taken and things left open, newest first.
 
+- The pair blox floor, Louie and the Keyhole (branch traverse9, decomp us-abi 8e842b87d, `docs/port/boot_log.md` stop 97):
+  - Decomp fixes to send to the fork and upstream: register pass-through in two chain walks that call
+    `func_ov001_0208635c(pool, index)` with the pool alone, leaving the next index (+0x56, just loaded for the `< 0` test) in
+    r1: `src/ov017/reviewed_helpers/func_ov017_020a51c8.c` (froze the game entering the Keyhole) and
+    `src/ov020/reviewed_helpers/func_ov020_020a2878.c` (port patches in `port/patches/ov017/`, `port/patches/ov020/`). Worth a
+    search for other callers that declare the getter with no parameters (`extern unsigned int func_ov001_0208635c();`).
+  - Port debt: the fight and side-scroller legs of `traverse8.txt` and `traverse9.txt` are patterns from a random search
+    (`build/`-local harnesses, not checked in); they hold only while the fights go as they did when found.
+
 - The stair lane's backdoor and its sector's first floor (branch traverse8, decomp us-abi 8e842b87d, `docs/port/boot_log.md`
   stop 96):
   - Decomp fix to send to the fork and upstream: `MoveFieldObjectWithCollision_020a34fc` (ov016) keeps the sweep's delta and

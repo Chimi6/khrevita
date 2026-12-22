@@ -220,11 +220,18 @@ then ask the user what to start.
   Soldier, the link) to floor 2's start (~13,000; no save). New debug aids: `KHR_DUMP_MESH` with `tools/meshmap.py`, multi-height
   and fine floor probes with `tools/levelmap.py`, `KHR_TELEPORT`, `KHR_FREECAM` (`docs/port/input_scripts.md`). 265 play-test
   shots, the same in two layouts.
-- Next: floor 2 of the stair lane's sector (pair blox; the bug Soldiers and the link on the y 14 top; the north-west half is
-  walled off by grey blox, one column of which rides on a green pair blox: boot log traverse8), its floor 3, then Louie and the
-  rest of Traverse Town. Send the decomp fixes in `docs/tech_debt.md` to the
-  fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name
-  among them). The Avatar Sector: find the code that fills the session's level/floorCount/layoutIndex/variant for stage 0x1a.
+- The pair blox, Louie and the Keyhole (branch `traverse9`, `docs/port/boot_log.md` stop 97): pair blox behave as the decomp
+  designs them (each moves alone when hit; pushed into its partner they merge into a prize blox; traced with the new
+  `KHR_TRACE_FOBJ`): not a port bug. Floor 2's wall is crossed by merging the pair whose green blox holds up a grey column, which
+  then floats so Sora walks under it. `traverse8.txt` now clears floors 2 and 3, climbs to Louie on a roof ("Obtained Blizzard.")
+  and saves in the Second District (~32,450); `tools/input/traverse9.txt` (from it): the stranger, the Mystery Pieces, the Keyhole
+  and its side-scrolling stage 1 to stage 2's large Heartless (~23,600; no save). Fix: the game froze entering the Keyhole (a
+  register pass-through in ov017's stage-object chain walk; ov020 has the same one): patched, listed for upstream. 289 play-test
+  shots, the same in two layouts.
+- Next: the Keyhole's stage 2 (a large Heartless at x 25 stops the patterns tried) and stage 3 (the Guard Armor), then Wonderland.
+  Send the decomp fixes in `docs/tech_debt.md` to the
+  fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
+  the chain-walk pass-throughs among them). The Avatar Sector: find the code that fills the session's level/floorCount/layoutIndex/variant for stage 0x1a.
   Also: real sound, overlay `.sinit`. Vita: 60 fps in fields (the 2D composition's GPU cost first, then the 3D's vertex CPU and
   fragment cost; `docs/port/vita.md` Status); the designed settings menu (owner wants Auto layout switching to dual screens by
   default; menu on Start+Select; movable/toggleable overlays).
