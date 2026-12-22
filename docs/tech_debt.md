@@ -51,6 +51,8 @@ Shortcuts taken and things left open, newest first.
 
 - Found on the story's way to Castle Oblivion (branch story3), named port patches: `UpdateTriggerWallContact_0206ce78` reads `facing.y`, which nothing
   sets (the ROM neither); `ResolveContactPushOut_020382b0`'s `history` is written up to index 5 and declared as 4.
+- `ScriptOp_ApplyStageEventOutsideModeSeven_020b2550` (battle script command 77) resolves four operands where the command has two, and drops the last three
+  values (the ROM too: a game bug, not a decomp one); patched here, since a stray reference makes it read through a made-up pointer.
 - The checking builds' findings (branch sanitize, decomp us-abi2 6ef5a07b5, `docs/port/sanitize.md`): decomp fixes to send to the fork and
   upstream, each a named port patch whose first line has the ROM evidence (`tools/romdis.py` prints the code):
   - Results the C drops (the ROM leaves them in r0, a caller uses them through a table or a forwarder): `func_0200cc40`, `func_0200cd70`

@@ -6,7 +6,8 @@ How far the native build gets, newest first. Build and run as in
 ## 2026-12-22: Castle Oblivion's rooms, Roxas, the ending and the clear save, without jumps (branch story4, decomp us-abi2 6ef5a07b5)
 
 Run: `traverse43.txt` to `traverse50.txt`, each from the save of the one before, made with `tools/storybot.py`. No `KHR_GOTO`, no `KHR_SETBITS`,
-no `KHR_HIT`; `KHR_CHEAT=god,strong` and warps inside rooms: not a fair play-through. **No new stops, no patches.**
+no `KHR_HIT`; `KHR_CHEAT=god,strong` and warps inside rooms: not a fair play-through. **No new stops; one fault that the
+sanitizer found is patched.**
 
 - `traverse43`: Traverse Town: the Heartless round Huey, the three brothers sent back to Cid ("Yes" each time: "No" leaves the room as it was),
   Louie behind his blox, the last Heartless, Cid (step 6), a save;
@@ -19,6 +20,10 @@ no `KHR_HIT`; `KHR_CHEAT=god,strong` and warps inside rooms: not a fair play-thr
 - `traverse50`: the clear save loaded (the Entrance Hall), Select a World with every world open, a Questploration of Traverse Town, a save there.
 
 **Skipped by warps:** the walks and climbs in the rooms, Agrabah's way from box to box, and all of Hollow Bastion's bridges but the first.
+
+**The fault:** `ScriptOp_ApplyStageEventOutsideModeSeven_020b2550` (command 77 of the battle scripts, here as Pete falls) resolves four operands where the
+command has two, as the ROM does, and drops the values. What follows the command can look like a reference, which makes a pointer out of any number; the
+port could crash there. The dead reads are left out.
 
 ## 2026-12-22: Hollow Bastion from the emblem pieces to Castle Oblivion, without jumps (branch story3, decomp us-abi2 6ef5a07b5)
 

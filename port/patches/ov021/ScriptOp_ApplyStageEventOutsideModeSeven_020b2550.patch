@@ -1,0 +1,22 @@
+# wild read: command 77 of the battle scripts (RunScriptThread_020b4c0c) is 0x14 bytes long, two operands (read from the running game), but the ROM (0x020b2550) resolves four and drops the values of the last three. Where the commands after it look like a variable reference (tag 8), ResolveTaggedValueRef_020b0374 makes a pointer from any 32-bit offset, and TaggedValueToFixed_020b03b0 reads through it: a host can fault there. The dead reads are left out; nothing the game uses changes. Found by the sanitizer as Pete falls in traverse47 (an odd address).
+--- a/src/ov021/script_ops/ScriptOp_ApplyStageEventOutsideModeSeven_020b2550.c
++++ b/src/ov021/script_ops/ScriptOp_ApplyStageEventOutsideModeSeven_020b2550.c
+@@ -8,18 +8,9 @@
+ 
+ {
+   int event;
+-  unsigned int firstValue;
+-  unsigned int secondValue;
+-  unsigned int thirdValue;
+   int mode;
+   
+   event = func_ov021_020b0374(context,operands);
+-  firstValue = func_ov021_020b0374(context,operands + 8);
+-  secondValue = func_ov021_020b0374(context,operands + 0x10);
+-  thirdValue = func_ov021_020b0374(context,operands + 0x18);
+-  func_ov021_020b03b0(firstValue);
+-  func_ov021_020b03b0(secondValue);
+-  func_ov021_020b03b0(thirdValue);
+   mode = func_ov001_02063a24();
+   if (mode != 0) {
+     mode = func_ov001_02063a38();

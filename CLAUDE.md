@@ -341,7 +341,7 @@ then ask the user what to start.
   or not by what the stack held, and a write past an array as Sora is pushed out of a box.
 - The story to its end (branch `story4`, `docs/port/boot_log.md`): `traverse43.txt` to `traverse50.txt`, without `KHR_GOTO`: Castle Oblivion's other five
   rooms, Roxas, Namine, the ending, the credits, the clear save and a further visit of Traverse Town from it (cheats and warps inside rooms). No new stops:
-  the whole story now runs from New Game to the clear save.
+  the whole story now runs from New Game to the clear save. Patched: a battle script command that read through a pointer made of the next command's bytes.
 - Next: what the story leaves out: Questplorations, Score Attack, Replay Episode, Olympus's lower layers, and a play-through without cheats and warps.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
