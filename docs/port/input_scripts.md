@@ -226,6 +226,20 @@ mesh dump). Runs go through `tools/container.sh` (or straight in when already in
   better than the random patterns but stalls when the enemy turns often; Bizarre Room's Large Body was won by a flank.py
   opening and a fightsearch.py finish.
 
+## Cheats: `KHR_CHEAT` (debugging)
+
+`KHR_CHEAT=god`, `strong` or `god,strong` (off unless set; `port/runtime/khr_cheat.c`, called from debug-hook patches at the
+game's damage code) lets a script cover ground without winning every fight fairly:
+
+- `god`: Sora loses no HP (`AddClampedHealth_020a75ec`, the real-time modes; `ResolveEntryHit_020c4d38`, the turn battles).
+  Hits still land, knock him back and show in `KHR_TRACE_HITS`; healing works.
+- `strong`: his hits do 50 times the damage (`ComputeAttackDamage_020ac6cc`; in turn battles the hit's final damage).
+  A guarded front still blocks.
+
+A script made with them says so in a directive, `# env KHR_CHEAT=god,strong`. The game takes that line for a comment;
+`tools/khrun.py` (and the search tools) and `tools/playtest.py` set the variables it names, also from included scripts.
+With the variable unset the chain's saves are the same byte for byte as before the switches.
+
 ## Field objects: `KHR_TRACE_FOBJ` (debugging)
 
 `KHR_TRACE_FOBJ=<frame>` (with `KHR_TRACE_PLAYER` and `KHR_TRACE_ACTORS`) prints, from that frame on at every traced frame, the

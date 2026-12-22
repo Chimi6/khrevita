@@ -148,6 +148,7 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_arena.c
   port/runtime/khr_backup.c
   port/runtime/khr_card.c
+  port/runtime/khr_cheat.c
   port/runtime/khr_codetables.c
   port/runtime/khr_dma.c
   port/runtime/khr_dsprot.c
