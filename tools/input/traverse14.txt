@@ -1,0 +1,107 @@
+# Wonderland's System Sector C from the save that traverse13.txt writes (slot 1, the Tea Party Garden's save point): the
+# Aimless Path's glitch ("Find the backdoor!"), the strange portal, the sector's three floors, the rewards (redeemed for
+# munny), two Inklings (the sector's and the path's north-west corner, taken while no Card Soldier is near: 07/15), the
+# White Rabbit (the Watch picked from the list, 08/15) and a save at the garden's save point in slot 1 (~15,720). The failed
+# try at the corner (~3,110) stays: the sector's layout follows the random state. Made with cheats and warps
+# (docs/port/input_scripts.md "Cheats"): not a fair play-through. Run with KHR_SAVE naming a copy of the save.
+# env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=2300:-0.2,0.3,6.2
+# env KHR_TELEPORT=3100:-17.6,0.3,-15.9
+# env KHR_TELEPORT=3500:-0.6,0.2,11.6
+# env KHR_TELEPORT=4760-5160/50:enemy
+# env KHR_TELEPORT=5200:4.5,0.2,-2.0
+# env KHR_TELEPORT=5300-5650/50:enemy
+# env KHR_TELEPORT=5800:1.5,1.2,6.5
+# env KHR_TELEPORT=6650:-16.8,0.3,-1.7
+# env KHR_TELEPORT=7010:-4.0,0.2,-2.0
+# env KHR_TELEPORT=7100-7250/50:enemy
+# env KHR_TELEPORT=7400:16.5,1.2,-9.5
+# env KHR_TELEPORT=8350-8650/50:enemy
+# env KHR_TELEPORT=8700:-3.0,5.2,2.0
+# env KHR_TELEPORT=8750-8950/50:enemy
+# env KHR_TELEPORT=9050:1.7,0.3,-10.8
+# env KHR_TELEPORT=9250:7.8,0.3,-4.3
+# env KHR_TELEPORT=9610:-4.0,0.2,-2.0
+# env KHR_TELEPORT=9700-9900/50:enemy
+# env KHR_TELEPORT=10000:-19.8,3.2,-1.7
+# env KHR_TELEPORT=10200:-7.8,1.2,-1.6
+# env KHR_TELEPORT=10400:-1.5,0.2,-6.5
+# env KHR_TELEPORT=12500:-17.6,0.3,-15.9
+# env KHR_TELEPORT=12640:1.7,0.2,-17.0
+# env KHR_TELEPORT=13000:0.9,0.9,-3.4
+# env KHR_TELEPORT=15300:1.8,0.3,4.2
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2310-2400 DOWN
+2600-3060/40*4 A
+3110-3116 UP+LEFT
+3160-3400/40*4 A
+3510-3520 UP
+3560-3563 A
+3700-3703 A
+3780-3783 A
+3900-3903 UP
+3940-3943 A
+4060-4600/40*4 A
+4700-5700/10*4 A
+5810-5816 UP
+5860-5863 A
+5980-5983 UP
+6020-6023 A
+6200-6440/40*4 A
+6660-6730 LEFT
+7000-7280/10*4 A
+7410-7416 UP
+7460-7463 A
+7580-7583 UP
+7620-7623 A
+7800-8000/40*4 A
+8340-8960/10*4 A
+9060-9130 DOWN
+9260-9330 UP
+9600-9920/10*4 A
+10010-10080 DOWN
+10210-10280 UP
+10410-10416 DOWN
+10460-10463 A
+10580-10583 UP
+10620-10623 A
+10900-10903 A
+11100-11103 A
+11200-11203 UP
+11260-11263 A
+11340-11343 LEFT
+11380-11383 A
+11600-11603 A
+11760-11763 B
+12510-12516 UP+LEFT
+12530-12533 A
+12600-12603 A
+12650-12730 UP
+13020-13026 UP
+13060-14550/40*4 A
+14600-14634/30*4 UP
+14680-14683 A
+14760-15160/40*4 A
+15380-15580/40*4 A
+15680-15683 LEFT
+15720-15723 A
+# shot 3420 The Aimless Path: find the backdoor
+# shot 3930 The strange portal
+# shot 4150 Floor challenge
+# shot 5150 Floor 1: Red Nocturnes
+# shot 5970 Floor 1's terminal
+# shot 6600 Floor 2
+# shot 7090 Floor 2: the bug room
+# shot 8500 Floor 3: Yellow Operas
+# shot 9750 Floor 3: the last bug room
+# shot 10450 Floor 3's terminal
+# shot 11190 Rewards
+# shot 11700 The Aimless Path repaired
+# shot 12595 The north-west Inkling
+# shot 13500 The White Rabbit
+# shot 14670 The list of Inklings
+# shot 15300 Inklings 08/15
+# shot 15900 Save complete (Wonderland: Tea Party Garden)
