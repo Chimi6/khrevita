@@ -1,7 +1,8 @@
 /* The port's own settings menu (khr_menu.h; the design in docs/port/layouts.md "Settings menu"). Start and
  * Select together open it on the Vita (F2 on Linux); the game waits, its picture behind the menu, which shows
- * display changes as they are made. Pages: the main one (Resume, Display, Overlays, Performance, Quit game),
- * Display, Overlays (with the minimap box moved over the picture), Performance, and the quit question. The
+ * display changes as they are made. Pages: the main one (Resume, Display, Overlays, Sound, Performance, Quit
+ * game), Display, Overlays (with the minimap box moved over the picture), Sound (volumes), Performance, and the
+ * quit question. The
  * menu is drawn in software into a 960x544 picture of its own (fonts: render/khr_font.h, from Noto Sans),
  * sent to a texture when it changes and laid over the presented picture; the same picture goes over the
  * software one-screen view in dumps. Also the fps counter (khr_menu_set_fps). Our own code. */
@@ -21,26 +22,28 @@
 
 /* --- Pages and items ---------------------------------------------------------------------------------- */
 
-enum { PAGE_MAIN, PAGE_DISPLAY, PAGE_OVERLAYS, PAGE_PERF, PAGE_QUIT, PAGE_MOVE, PAGE_COUNT };
+enum { PAGE_MAIN, PAGE_DISPLAY, PAGE_OVERLAYS, PAGE_PERF, PAGE_QUIT, PAGE_MOVE, PAGE_SOUND, PAGE_COUNT };
 
 enum {
-    IT_RESUME, IT_DISPLAY, IT_OVERLAYS, IT_PERF, IT_QUIT,                 /* main */
+    IT_RESUME, IT_DISPLAY, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_QUIT,       /* main */
     IT_MODE, IT_VIEW, IT_BOTTOM, IT_FILTER, IT_SWAP,                      /* display */
     IT_MINIMAP, IT_MOVE, IT_RESET,                                        /* overlays */
     IT_INTERP, IT_FPS,                                                    /* performance */
     IT_NO, IT_YES,                                                        /* quit */
+    IT_VOLUME, IT_VOLUME_MUSIC, IT_VOLUME_SFX,                            /* sound */
 };
 
-static const int page_items[PAGE_COUNT][6] = {
-    {IT_RESUME, IT_DISPLAY, IT_OVERLAYS, IT_PERF, IT_QUIT, -1},
+static const int page_items[PAGE_COUNT][7] = {
+    {IT_RESUME, IT_DISPLAY, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_QUIT, -1},
     {IT_MODE, IT_VIEW, IT_BOTTOM, IT_FILTER, IT_SWAP, -1},
     {IT_MINIMAP, IT_MOVE, IT_RESET, -1},
     {IT_INTERP, IT_FPS, -1},
     {IT_NO, IT_YES, -1},
     {-1},
+    {IT_VOLUME, IT_VOLUME_MUSIC, IT_VOLUME_SFX, -1},
 };
 static const char *const page_titles[PAGE_COUNT] = {"Settings", "Display", "Overlays", "Performance", "Quit game",
-                                                    "Move minimap"};
+                                                    "Move minimap", "Sound"};
 
 static volatile int active;
 static int page, sel[PAGE_COUNT], quit_now;
@@ -49,7 +52,7 @@ static volatile unsigned int version = 1; /* moves on whenever what is shown cha
 static int item_count(int p)
 {
     int n = 0;
-    while (n < 6 && page_items[p][n] >= 0)
+    while (n < 7 && page_items[p][n] >= 0)
         n++;
     return n;
 }
@@ -99,6 +102,12 @@ static void go(int p)
         sel[p] = 0; /* No first */
 }
 
+/* the settings.txt key of a volume item (0-100, in steps of 10; runtime/khr_sound.c reads them) */
+static const char *volume_key(int item)
+{
+    return item == IT_VOLUME ? "volume" : item == IT_VOLUME_MUSIC ? "volume_music" : "volume_sfx";
+}
+
 /* an item's value changed by `dir` (+1 / -1); 0 when it has none */
 static int change(int item, int dir)
 {
@@ -115,6 +124,15 @@ static int change(int item, int dir)
     case IT_MINIMAP: khr_layout_set_minimap(!khr_layout_minimap()); return 1;
     case IT_INTERP: khr_setting_set_int("interp", !interp_setting()); return 1;
     case IT_FPS: khr_setting_set_int("fps", !khr_setting_int("fps", 0)); return 1;
+    case IT_VOLUME:
+    case IT_VOLUME_MUSIC:
+    case IT_VOLUME_SFX: {
+        const char *key = volume_key(item);
+        int v = khr_setting_int(key, 100) + dir * 10;
+        khr_setting_set_int(key, v < 0 ? 0 : v > 100 ? 100 : v);
+        khr_sound_volumes();
+        return 1;
+    }
     default: return 0;
     }
 }
@@ -125,6 +143,7 @@ static void select_item(int item)
     case IT_RESUME: close_menu(); break;
     case IT_DISPLAY: go(PAGE_DISPLAY); break;
     case IT_OVERLAYS: go(PAGE_OVERLAYS); break;
+    case IT_SOUND: go(PAGE_SOUND); break;
     case IT_PERF: go(PAGE_PERF); break;
     case IT_QUIT: go(PAGE_QUIT); break;
     case IT_MOVE:
@@ -148,7 +167,7 @@ static void back(void)
     else if (page == PAGE_MOVE)
         go(PAGE_OVERLAYS);
     else {
-        static const int parent_item[PAGE_COUNT] = {0, 1, 2, 3, 4, 0};
+        static const int parent_item[PAGE_COUNT] = {0, 1, 2, 4, 5, 0, 3};
         sel[PAGE_MAIN] = parent_item[page];
         go(PAGE_MAIN);
     }
@@ -209,6 +228,7 @@ static void item_text(int item, const char **label, const char **value, const ch
     case IT_RESUME: *label = "Resume"; *desc = "Back to the game."; break;
     case IT_DISPLAY: *label = "Display"; *desc = "How the two DS screens fill the Vita's screen."; break;
     case IT_OVERLAYS: *label = "Overlays"; *desc = "The minimap box over the field: show, hide or move it."; break;
+    case IT_SOUND: *label = "Sound"; *desc = "The volume of everything, of the music and of the effects."; break;
     case IT_PERF: *label = "Performance"; *desc = "Smoother motion and the frame counter."; break;
     case IT_QUIT: *label = "Quit game"; *desc = "Close khReVita. Progress since your last save is lost."; break;
     case IT_MODE:
@@ -271,6 +291,17 @@ static void item_text(int item, const char **label, const char **value, const ch
         *label = "FPS counter";
         *value = khr_setting_int("fps", 0) ? "On" : "Off";
         *desc = "Drawn and game frames a second, at the top left.";
+        break;
+    case IT_VOLUME:
+    case IT_VOLUME_MUSIC:
+    case IT_VOLUME_SFX:
+        *label = item == IT_VOLUME ? "Master volume" : item == IT_VOLUME_MUSIC ? "Music" : "Effects and voices";
+        snprintf(buf, sizeof buf, "%d%%", khr_setting_int(volume_key(item), 100));
+        *value = buf;
+        *desc = item == IT_VOLUME        ? "All of the game's sound."
+                : item == IT_VOLUME_MUSIC ? "The background music, the jingles and the movies."
+                                          : "Sound effects and the characters' voices.";
+        greyed[0] = !khr_sound_active();
         break;
     case IT_NO: *label = "No, keep playing"; *desc = "Back to the settings."; break;
     case IT_YES: *label = "Yes, quit"; *desc = "Unsaved progress is lost."; break;

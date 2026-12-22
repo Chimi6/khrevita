@@ -110,9 +110,10 @@ only when the menu changes.
 
 | Page | Items (value, what the description line says) |
 |---|---|
-| Settings (main) | Resume; Display >; Overlays >; Performance >; Quit game |
+| Settings (main) | Resume; Display >; Overlays >; Sound >; Performance >; Quit game |
 | Display | Layout mode (Auto / Locked); Field view (Widescreen / 4:3 centred / 4:3 + side screen / Stretch); Bottom screen (Overlay / Hidden; "Side screen", greyed, in 4:3 + side screen); Filter (Sharp / Smooth); Swap screens (Off / On) |
 | Overlays | Minimap (On / Off); Move minimap (the D-pad moves the box 8 dots a press over the live picture, a gold frame round it and a small bar at the bottom; circle or cross when done); Reset position |
+| Sound | Master volume, Music, Effects and voices (0-100 %, steps of 10; `volume`, `volume_music`, `volume_sfx` in `settings.txt`; greyed with the sound off; heard when the menu closes: the game, and so its sound, is held while it is open; docs/port/sound.md "Volumes") |
 | Performance | 60 fps interpolation (On / Off); FPS counter (Off / On: drawn and game frames a second, top left) |
 | Quit game | "Quit Kingdom Hearts Re:coded?": No, keep playing (first) / Yes, quit |
 
