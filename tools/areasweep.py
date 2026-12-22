@@ -7,7 +7,7 @@ Every room script of the ROM's mi/mi folder (or the ones named; --steps: at each
 the save, KHR_GOTO to the place, then a fixed mix of buttons (A to talk, choose and attack; the stick round and round;
 START twice now and then to leave a movie; X, Y and B), with the cheats on, for --frames frames. The run marks the functions
 it enters (KHR_COVERAGE) and dumps a picture every so often. A line per run says how it ended: ok, crash, stub, hang, blank
-(--blank), or "stayed" when the area never came up. Pictures and saves are game data: under build/ (gitignored)."""
+(--blank), still (Sora never moved in the last 5,000 frames, with a START more or without), or "stayed" when the area never came up. Pictures and saves are game data: under build/ (gitignored)."""
 import argparse
 import os
 import random
@@ -156,21 +156,40 @@ def name_of(place):
     return "%d_%d" % place[:2] + ("" if place[2] < 0 else "_%d" % place[2]) + ("" if place[3] < 0 else "_e%d" % place[3])
 
 
+def still(text, since):
+    """Sora stood on one spot from that frame on whatever the buttons did (a warp is no step)."""
+    pos = [tuple(map(float, m)) for f, *m in re.findall(r"^POS (\d+) (\S+) (\S+) (\S+)", text, re.M) if int(f) > since]
+    return len(pos) > 100 and not any(0.05 < max(abs(x - y) for x, y in zip(p, q)) < 2 for p, q in zip(pos, pos[1:]))
+
+
 def one(a, place):
+    """A START meant for a movie can pause the game, for the rest of the run: when Sora never moves, once more with
+    another START after the first ones."""
+    r = attempt(a, place, False)
+    if r[1] in ("ok", "blank") and r[4]:
+        again = attempt(a, place, True)
+        if again[1] not in ("ok", "blank") or not again[4]:
+            return again[:4]
+        return (r[0], "still" if r[1] == "ok" else r[1]) + r[2:4]
+    return r[:4]
+
+
+def attempt(a, place, unpause):
     area, room, step, event = place
     d = a.out / name_of(place)
     shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)
     shutil.copyfile(a.save, d / "run.sav")
     end = GOTO_FRAME + a.frames
-    (d / "script.txt").write_text("\n".join(CONTINUE + buttons(GOTO_FRAME + 300, end, a.style, name_of(place) + a.seed)) + "\n")
+    (d / "script.txt").write_text("\n".join(CONTINUE + buttons(GOTO_FRAME + 300, end, a.style, name_of(place) + a.seed)
+                                            + ["%d-%d START" % (GOTO_FRAME + 1650, GOTO_FRAME + 1654)] * unpause) + "\n")
     shots = [GOTO_FRAME + a.frames * (i + 1) // a.shots for i in range(a.shots)]
     if a.blank:
         shots = blankcheck.frames_to_dump(GOTO_FRAME + 400, end)[-blankcheck.DUMPS:]
     env = {"KHR_HEADLESS": "1", "KHR_SAVE": d / "run.sav", "KHR_INPUT": "@%s" % (d / "script.txt"), "KHR_DUMP_DIR": d,
            "KHR_DUMP_FRAME": ",".join(map(str, shots)), "KHR_CHEAT": "god,strong", "KHR_WATCHDOG": a.timeout,
            "KHR_GOTO": "%d:%d,0+%d:0,%d,1,%d,%d" % (GOTO_FRAME, area, GOTO_FRAME + 200, room, step, event), "KHR_COVERAGE": d / "cov.bin", "KHR_TRACE_OVERLAYS": 1,
-           "KHR_TRACE_PLAYER": 60}
+           "KHR_TRACE_PLAYER": 10}
     env.update(kv.split("=", 1) for kv in a.env)
     with open(d / "log.txt", "w") as log:
         code = subprocess.run(["env", *["%s=%s" % kv for kv in env.items()], str(REPO / a.binary), str(khrun.rom_path())],
@@ -194,7 +213,7 @@ def one(a, place):
     if state in ("hang", "crash"):
         where = " ".join(re.findall(r"pc \S+ = (\S+)", text)[:1] + [" < ".join(
             re.findall(r"khrevita\((\w+)\+", text.split("backtrace:")[-1])[2:8])])
-    if state == "ok" and " in room " not in text:
+    if state == "ok" and " in room %d\n" % room not in text:
         state = "stayed"
     if seen:
         at_end = seen[-1][1] == shots[-1]
@@ -202,7 +221,7 @@ def one(a, place):
         if state == "ok":
             state = "blank" if at_end else "ok"
     pos = re.findall(r"^POS (\d+) (\S+) (\S+) (\S+)", text, re.M)
-    return place, state, where, pos[-1] if pos else None
+    return place, state, where, pos[-1] if pos else None, still(text, end - 5000)
 
 
 def main():
