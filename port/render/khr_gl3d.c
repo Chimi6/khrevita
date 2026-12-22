@@ -36,6 +36,7 @@
 #endif
 
 #include "../gpu/texdecode.h"
+#include "../mods/khr_mods.h"
 #include "../runtime/khr_prof.h"
 #include "../runtime/khr_runtime.h"
 #include "khr_hw.h"
@@ -398,6 +399,9 @@ typedef struct Texture {
     int width, height;
     unsigned int wrap; /* the wrap bits GL has for it, + 1 (0: unknown) */
     int solid;         /* no texel is transparent */
+    int mod;           /* the mods' picture for it + 1 (khr_mods.h), 0 none */
+    unsigned int mod_bytes; /* that picture is in GL, this large; 0: the original is, */
+    unsigned long mod_wait; /* and the picture was last asked for in this frame (0: not wanted) */
 } Texture;
 
 /* A texture's bytes are hashed again only when a write path marked a granule it reads (khr_vram_written),
@@ -530,9 +534,94 @@ static uint32_t texture_hash(const KhrVramPages *vram, uint32_t param, uint32_t 
 static uint32_t decoded[1024 * 1024];
 static uint8_t rgba[1024 * 1024 * 4];
 
+/* --- mods' textures (port/mods/khr_mods_tex.c; nothing here runs without some) --- */
+
+/* The most bytes of mods' pictures in GL at once: past it the ones not drawn for longest go back to the
+ * original; and the most sent in one frame (one picture always goes). */
+#ifdef __vita__
+#define MOD_BYTES (24u << 20)
+#else
+#define MOD_BYTES (128u << 20)
+#endif
+#define MOD_FRAME_BYTES (1u << 20)
+static KhrTexId mod_id;
+static unsigned int mod_total, mod_sent;
+static unsigned long mod_sent_frame;
+
+static void mod_drop(Texture *t)
+{
+    mod_total -= t->mod_bytes;
+    t->mod_bytes = 0;
+    t->mod = 0;
+    t->mod_wait = 0;
+}
+
+/* A texture about to be uploaded: is there a mod's picture for it? Non-zero when it has that picture already. */
+static int mod_look(Texture *t, const KhrVramPages *vram)
+{
+    int n;
+    mod_id = khr_mods_tex_id(vram, t->param, t->pltt);
+    n = khr_mods_tex_find(mod_id) + 1;
+    if (n && t->mod == n && t->mod_bytes)
+        return 1;
+    mod_drop(t);
+    t->mod = n;
+    t->mod_wait = n ? frame - 1 : 0;
+    return 0;
+}
+
+/* The picture goes to GL once it is decoded and there is room. */
+static void mod_try(Texture *t)
+{
+    int w = 0, h = 0, state, i;
+    const unsigned format = (t->param >> 26) & 7;
+    const uint8_t *picture;
+    unsigned int bytes;
+    t->mod_wait = frame;
+    if (mod_sent_frame != frame) {
+        mod_sent_frame = frame;
+        mod_sent = 0;
+    }
+    if (mod_sent >= MOD_FRAME_BYTES)
+        return;
+    picture = khr_mods_tex_get(t->mod - 1, t->width, t->height, format == 1 || format == 6, &w, &h, &state);
+    if (!picture) {
+        if (state < 0)
+            t->mod_wait = 0;
+        return;
+    }
+    bytes = (unsigned int)(w * h) * 4;
+    while (mod_total + bytes > MOD_BYTES) {
+        Texture *old = NULL;
+        for (i = 0; i < TEXTURES; i++)
+            if (textures[i].mod_bytes && textures[i].used + 2 < frame && (!old || textures[i].used < old->used))
+                old = &textures[i];
+        if (!old)
+            return; /* all in use: the original stays until there is room */
+        glDeleteTextures(1, &old->name);
+        mod_drop(old);
+        old->name = 0;
+    }
+    glBindTexture(GL_TEXTURE_2D, t->name);
+    /* an enlarged picture is smoothed; one of the DS's size keeps its dots, as the original */
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, w > t->width ? GL_LINEAR : GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, w > t->width ? GL_LINEAR : GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, picture);
+    t->solid = 1;
+    for (i = 0; i < w * h && t->solid; i++)
+        t->solid = picture[i * 4 + 3] == 255;
+    khr_mods_tex_done(t->mod - 1);
+    t->wrap = 0;
+    t->mod_bytes = bytes;
+    t->mod_wait = 0;
+    mod_total += bytes;
+    mod_sent += bytes;
+    uploads++;
+}
+
 /* The GL texture for TEXIMAGE_PARAM `param` and PLTT_BASE `pltt`, decoded and uploaded when new or
  * when the VRAM it reads changed. */
-static Texture *texture_for(const KhrVramPages *vram, uint32_t param, uint32_t pltt)
+static Texture *texture_find(const KhrVramPages *vram, uint32_t param, uint32_t pltt)
 {
     const uint32_t key = param & 0x3ff0ffffu; /* not the wrap bits (16-19) or texgen (30-31) */
     const unsigned format = (param >> 26) & 7;
@@ -583,6 +672,8 @@ static Texture *texture_for(const KhrVramPages *vram, uint32_t param, uint32_t p
     t->map = map_serial;
 upload:
     khr_tex_size(key, &t->width, &t->height);
+    if (khr_mods_tex && mod_look(t, vram))
+        return t; /* the mods' picture it has stands for this one too */
     khr_tex_decode(vram, key, pltt, decoded);
     n = t->width * t->height;
     t->solid = 1;
@@ -602,6 +693,16 @@ upload:
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, t->width, t->height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
     t->wrap = 0;
     uploads++;
+    if (khr_mods_tex)
+        khr_mods_tex_seen(mod_id, rgba, t->width, t->height);
+    return t;
+}
+
+static Texture *texture_for(const KhrVramPages *vram, uint32_t param, uint32_t pltt)
+{
+    Texture *t = texture_find(vram, param, pltt);
+    if (t->mod_wait && t->mod_wait != frame)
+        mod_try(t);
     return t;
 }
 

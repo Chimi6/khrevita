@@ -1,0 +1,451 @@
+/* 3D textures from mods: textures/<any folders>/<any name>-<texels>_<palette>.png, or -<texels>.png for whatever
+ * palette (docs/mods.md). The index is made at the start; a picture is read and decoded on a thread of its own when the
+ * game first draws the texture it replaces (the original shows until it is ready), and let go of once the GL renderer
+ * has it (render/khr_gl3d.c keeps a bounded number of bytes there). Headless runs decode at once, so that their
+ * pictures do not depend on the thread. Our own code. */
+#include "mods_int.h"
+
+#include "khr_runtime.h"
+#include "../gpu/texdecode.h"
+
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+#ifdef __vita__
+#include <psp2/kernel/threadmgr.h>
+#else
+#include <pthread.h>
+#endif
+
+#define MAX_SIDE 1024
+#define MAX_TIMES 8 /* a replacement is 1, 2, 4 or 8 times the original's size */
+
+int khr_mods_tex;
+
+typedef struct Picture {
+    uint32_t texels, palette;
+    int any; /* whatever palette */
+    const ModFile *file;
+    volatile int state; /* below */
+    int width, height, alpha; /* the original's, as asked */
+    int w, h;
+    uint8_t *rgba;
+} Picture;
+enum { IDLE, ASKED, READY, BAD };
+static Picture *pictures;
+static int picture_count, threaded;
+static const char *dump;
+
+/* --- names and checksums --- */
+
+KhrTexId khr_mods_tex_id(const KhrVramPages *vram, uint32_t param, uint32_t pltt)
+{
+    static const uint8_t bits[8] = {0, 8, 2, 4, 8, 2, 8, 16};
+    const unsigned format = (param >> 26) & 7;
+    const uint32_t base = (param & 0xffff) * 8;
+    int width, height;
+    uint32_t i, size, n = 0;
+    uint8_t buffer[512], used[256] = {0};
+    KhrTexId id = {0, 0};
+    const uint8_t head[4] = {(uint8_t)format, (uint8_t)((param >> 20) & 7), (uint8_t)((param >> 23) & 7),
+                             (uint8_t)(format >= 2 && format <= 4 ? (param >> 29) & 1 : 0)};
+    khr_tex_size(param, &width, &height);
+    size = (uint32_t)(width * height) * bits[format] / 8;
+    id.texels = mods_crc(0, head, 4);
+    for (i = 0; i < size; i++) {
+        const uint8_t v = khr_tex8(vram, base + i);
+        buffer[n++] = v;
+        switch (format) {
+        case 1: used[v & 31] = 1; break;
+        case 2: used[v & 3] = used[v >> 2 & 3] = used[v >> 4 & 3] = used[v >> 6] = 1; break;
+        case 3: used[v & 15] = used[v >> 4] = 1; break;
+        case 4: used[v] = 1; break;
+        case 6: used[v & 7] = 1; break;
+        }
+        if (n == sizeof buffer || i + 1 == size) {
+            id.texels = mods_crc(id.texels, buffer, n);
+            n = 0;
+        }
+    }
+    if (format == 5) {
+        const uint32_t slot1 = 0x20000 + ((base & 0x1ffff) / 2) + ((base >= 0x40000) ? 0x10000 : 0);
+        for (i = 0; i < size / 4; i++) {
+            const uint32_t texels = khr_tex16(vram, base + i * 4) | (uint32_t)khr_tex16(vram, base + i * 4 + 2) << 16;
+            const uint16_t info = khr_tex16(vram, slot1 + i * 2);
+            const uint32_t pa = pltt * 16 + (info & 0x3fff) * 4;
+            const unsigned mode = info >> 14;
+            unsigned mask = 0, k;
+            uint8_t b[2];
+            mods_put16(b, info);
+            id.texels = mods_crc(id.texels, b, 2);
+            for (k = 0; k < 32; k += 2)
+                mask |= 1u << (texels >> k & 3);
+            if (mode == 0)
+                mask &= 7;
+            else if (mode == 1)
+                mask = (mask & 3) | (mask & 4 ? 3 : 0);
+            else if (mode == 3)
+                mask = (mask & 3) | (mask & 12 ? 3 : 0);
+            for (k = 0; k < 4; k++)
+                if (mask >> k & 1) {
+                    mods_put16(b, khr_pal16(vram, pa + k * 2) & 0x7fff);
+                    id.palette = mods_crc(id.palette, b, 2);
+                }
+        }
+    } else if (format != 0 && format != 7) {
+        const uint32_t pal = pltt * (format == 2 ? 8 : 16);
+        for (i = head[3]; i < 256; i++)
+            if (used[i]) {
+                uint8_t b[2];
+                mods_put16(b, khr_pal16(vram, pal + i * 2) & 0x7fff);
+                id.palette = mods_crc(id.palette, b, 2);
+            }
+    }
+    return id;
+}
+
+/* Eight hexadecimal digits at s. */
+static int number(const char *s, uint32_t *v)
+{
+    int i;
+    *v = 0;
+    for (i = 0; i < 8; i++) {
+        const int c = s[i], d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+        if (d < 0)
+            return 0;
+        *v = *v << 4 | (uint32_t)d;
+    }
+    return 1;
+}
+
+static int separate(const char *name, const char *at)
+{
+    return at == name || at[-1] == '-' || at[-1] == '_' || at[-1] == ' ';
+}
+
+static int named(const char *path, Picture *p)
+{
+    const char *slash = strrchr(path, '/'), *name = slash ? slash + 1 : path, *end = strrchr(name, '.');
+    if (!end || strcasecmp(end, ".png"))
+        return 0;
+    if (end - name >= 17 && end[-9] == '_' && separate(name, end - 17) && number(end - 17, &p->texels) && number(end - 8, &p->palette))
+        return 1;
+    p->any = 1;
+    p->palette = 0;
+    return end - name >= 8 && separate(name, end - 8) && number(end - 8, &p->texels);
+}
+
+static int by_id(const void *a, const void *b)
+{
+    const Picture *x = a, *y = b;
+    if (x->texels != y->texels)
+        return x->texels < y->texels ? -1 : 1;
+    if (x->any != y->any)
+        return x->any - y->any;
+    if (x->palette != y->palette)
+        return x->palette < y->palette ? -1 : 1;
+    return x->file < y->file ? -1 : x->file > y->file; /* load order */
+}
+
+static int find(uint32_t texels, uint32_t palette, int any)
+{
+    int lo = 0, hi = picture_count;
+    while (lo < hi) {
+        const int mid = (lo + hi) / 2;
+        const Picture *p = &pictures[mid];
+        const int less = p->texels != texels ? p->texels < texels : p->any != any ? p->any < any : p->palette < palette;
+        if (less)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo < picture_count && pictures[lo].texels == texels && pictures[lo].any == any && pictures[lo].palette == palette ? lo : -1;
+}
+
+int khr_mods_tex_find(KhrTexId id)
+{
+    const int n = find(id.texels, id.palette, 0);
+    return n >= 0 ? n : find(id.texels, 0, 1);
+}
+
+/* --- decoding --- */
+
+/* The colour of see-through texels is their neighbours', so that smoothing does not draw a dark edge; a texture
+ * whose format only knows on and off stays so. */
+static void edges(uint8_t *t, int w, int h, int alpha)
+{
+    int x, y, i, j;
+    if (!alpha)
+        for (i = 0; i < w * h; i++)
+            t[i * 4 + 3] = t[i * 4 + 3] >= 128 ? 255 : 0;
+    for (y = 0; y < h; y++)
+        for (x = 0; x < w; x++) {
+            uint8_t *p = t + (y * w + x) * 4;
+            int r = 0, g = 0, b = 0, n = 0;
+            if (p[3])
+                continue;
+            for (j = y - 1; j <= y + 1; j++)
+                for (i = x - 1; i <= x + 1; i++) {
+                    const uint8_t *q = t + (j * w + i) * 4;
+                    if (i < 0 || j < 0 || i >= w || j >= h || !q[3])
+                        continue;
+                    r += q[0];
+                    g += q[1];
+                    b += q[2];
+                    n++;
+                }
+            if (n) {
+                p[0] = (uint8_t)(r / n);
+                p[1] = (uint8_t)(g / n);
+                p[2] = (uint8_t)(b / n);
+            } else {
+                p[0] = p[1] = p[2] = 0;
+            }
+        }
+}
+
+static void decode(Picture *p)
+{
+    int w = 0, h = 0, times;
+    uint8_t *rgba = mods_png(p->file, &w, &h);
+    if (rgba) {
+        times = w / p->width;
+        if (w != times * p->width || h != times * p->height || times < 1 || times > MAX_TIMES || (times & (times - 1)) ||
+            w > MAX_SIDE || h > MAX_SIDE) {
+            mods_log(p->file, "is %d x %d; the original is %d x %d, a replacement 1, 2, 4 or 8 times that and at most %d a side: the original is used",
+                     w, h, p->width, p->height, MAX_SIDE);
+            free(rgba);
+            rgba = NULL;
+        }
+    }
+    if (rgba)
+        edges(rgba, w, h, p->alpha);
+    p->rgba = rgba;
+    p->w = w;
+    p->h = h;
+    __sync_synchronize();
+    p->state = rgba ? READY : BAD;
+}
+
+/* The thread: one picture at a time, asleep when none is asked for. */
+#define QUEUE 512
+static int queue[QUEUE];
+static volatile unsigned int asked, taken;
+#ifdef __vita__
+static void *wake;
+static int decoder(SceSize size, void *arg)
+{
+    (void)size;
+    (void)arg;
+    for (;;) {
+        while (taken != asked) {
+            Picture *p = &pictures[queue[taken % QUEUE]];
+            taken++;
+            decode(p);
+        }
+        khr_host_sem_wait(wake, 0);
+    }
+    return 0;
+}
+
+static int start_thread(void)
+{
+    SceUID t;
+    /* below every other thread: it runs in the time they leave */
+    if (!(wake = khr_host_sem(0)))
+        return 0;
+    t = sceKernelCreateThread("khr mod textures", decoder, 0x10000100 + 30, 128 * 1024, 0, 0, NULL);
+    return t >= 0 && sceKernelStartThread(t, 0, NULL) >= 0;
+}
+
+static void ask(int n)
+{
+    queue[asked % QUEUE] = n;
+    __sync_synchronize();
+    asked++;
+    khr_host_sem_post(wake);
+}
+#else
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t wake = PTHREAD_COND_INITIALIZER;
+static void *decoder(void *arg)
+{
+    (void)arg;
+    pthread_mutex_lock(&lock);
+    for (;;) {
+        Picture *p;
+        while (taken == asked)
+            pthread_cond_wait(&wake, &lock);
+        p = &pictures[queue[taken++ % QUEUE]];
+        pthread_mutex_unlock(&lock);
+        decode(p);
+        pthread_mutex_lock(&lock);
+    }
+    return NULL;
+}
+
+static int start_thread(void)
+{
+    pthread_t t;
+    return pthread_create(&t, NULL, decoder, NULL) == 0;
+}
+
+static void ask(int n)
+{
+    pthread_mutex_lock(&lock);
+    queue[asked++ % QUEUE] = n;
+    pthread_cond_signal(&wake);
+    pthread_mutex_unlock(&lock);
+}
+#endif
+
+const uint8_t *khr_mods_tex_get(int n, int width, int height, int alpha, int *w, int *h, int *state)
+{
+    Picture *p = &pictures[n];
+    *state = 0;
+    if (p->state == IDLE) {
+        if (threaded && asked - taken >= QUEUE)
+            return NULL;
+        p->width = width;
+        p->height = height;
+        p->alpha = alpha;
+        p->state = ASKED;
+        if (threaded)
+            ask(n);
+        else
+            decode(p);
+    }
+    if (p->state == ASKED)
+        return NULL;
+    __sync_synchronize();
+    if (p->state == BAD) {
+        *state = -1;
+        return NULL;
+    }
+    *state = 1;
+    *w = p->w;
+    *h = p->h;
+    return p->rgba;
+}
+
+void khr_mods_tex_done(int n)
+{
+    free(pictures[n].rgba);
+    pictures[n].rgba = NULL;
+    pictures[n].state = IDLE;
+}
+
+/* --- the dump --- */
+
+static void chunk(FILE *f, const char *type, const uint8_t *data, uint32_t size)
+{
+    uint8_t b[4];
+    uint32_t crc = mods_crc(mods_crc(0, type, 4), data, size);
+    int i;
+    for (i = 0; i < 4; i++)
+        b[i] = (uint8_t)(size >> (24 - 8 * i));
+    fwrite(b, 1, 4, f);
+    fwrite(type, 1, 4, f);
+    fwrite(data, 1, size, f);
+    for (i = 0; i < 4; i++)
+        b[i] = (uint8_t)(crc >> (24 - 8 * i));
+    fwrite(b, 1, 4, f);
+}
+
+void khr_mods_tex_seen(KhrTexId id, const uint8_t *rgba, int width, int height)
+{
+    char path[400];
+    struct stat st;
+    const uint32_t row = (uint32_t)width * 4 + 1, size = row * (uint32_t)height;
+    uint8_t head[13] = {0}, *z, *p;
+    uint32_t a = 1, b = 0, i, at = 0;
+    FILE *f;
+    int y;
+    if (!dump)
+        return;
+    snprintf(path, sizeof path, "%s/%08x_%08x.png", dump, (unsigned)id.texels, (unsigned)id.palette);
+    if (stat(path, &st) == 0 || !(z = malloc(size + size / 65535 * 5 + 16)))
+        return;
+    /* the rows, each with its filter byte, in stored (not compressed) blocks */
+    p = z;
+    *p++ = 0x78;
+    *p++ = 1;
+    for (y = 0; y < height; y++) {
+        const uint8_t *in = rgba + y * width * 4;
+        for (i = 0; i < row; i++, at++) {
+            const uint8_t v = i ? in[i - 1] : 0;
+            if (at % 65535 == 0) {
+                const uint32_t n = size - at < 65535 ? size - at : 65535;
+                *p++ = size - at <= 65535;
+                mods_put16(p, n);
+                mods_put16(p + 2, ~n);
+                p += 4;
+            }
+            *p++ = v;
+            a = (a + v) % 65521;
+            b = (b + a) % 65521;
+        }
+    }
+    *p++ = (uint8_t)(b >> 8);
+    *p++ = (uint8_t)b;
+    *p++ = (uint8_t)(a >> 8);
+    *p++ = (uint8_t)a;
+    if ((f = fopen(path, "wb")) != NULL) {
+        for (i = 0; i < 4; i++) {
+            head[i] = (uint8_t)((uint32_t)width >> (24 - 8 * i));
+            head[4 + i] = (uint8_t)((uint32_t)height >> (24 - 8 * i));
+        }
+        head[8] = 8;
+        head[9] = 6;
+        fwrite("\x89PNG\r\n\x1a\n", 1, 8, f);
+        chunk(f, "IHDR", head, 13);
+        chunk(f, "IDAT", z, (uint32_t)(p - z));
+        chunk(f, "IEND", head, 0);
+        fclose(f);
+    }
+    free(z);
+}
+
+void mods_tex_start(void)
+{
+    const char *render = getenv("KHR_RENDER3D");
+    int i, n = 0;
+    dump = getenv("KHR_TEX_DUMP");
+    if (dump && !*dump)
+        dump = NULL;
+    for (i = 0; i < mods_file_count; i++)
+        n += mods_in(&mods_files[i], "textures") != NULL;
+    if (n)
+        pictures = calloc((size_t)n, sizeof *pictures);
+    for (i = 0; pictures && i < mods_file_count; i++) {
+        Picture *p = &pictures[picture_count];
+        const char *in = mods_in(&mods_files[i], "textures");
+        if (!in)
+            continue;
+        memset(p, 0, sizeof *p);
+        if (!named(in, p)) {
+            mods_log(&mods_files[i], "a texture's name ends in its number (...-1a2b3c4d_5e6f7a8b.png): not used");
+            continue;
+        }
+        p->file = &mods_files[i];
+        picture_count++;
+    }
+    if (picture_count) {
+        qsort(pictures, (size_t)picture_count, sizeof *pictures, by_id);
+        for (i = 1, n = 0; i < picture_count; i++) { /* of the same texture's the last stays */
+            Picture *p = &pictures[n], *q = &pictures[i];
+            if (p->texels == q->texels && p->any == q->any && p->palette == q->palette)
+                mods_log(q->file, "is used instead of [%s]'s", mods_list[p->file->mod].folder);
+            else
+                n++;
+            pictures[n] = *q;
+        }
+        picture_count = n + 1;
+        threaded = !khr_headless() && start_thread();
+        fprintf(stderr, "khrevita: mods: %d textures\n", picture_count);
+        if (render && (!strcmp(render, "soft") || !strcmp(render, "check")))
+            fprintf(stderr, "khrevita: mods: the software 3D (KHR_RENDER3D=%s) draws the game's own textures, not the mods'\n", render);
+    }
+    khr_mods_tex = picture_count > 0 || dump;
+}

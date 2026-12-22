@@ -9,17 +9,17 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_SETTINGS 64
+#define MAX_SETTINGS 128 /* the port's and one a mod ("mod:<folder>") */
 
 static struct {
-    char key[32], value[96];
+    char key[72], value[96];
 } settings[MAX_SETTINGS];
 static int count, loaded;
 static char path[256];
 
 void khr_settings_load(const char *file)
 {
-    char line[160];
+    char line[200];
     FILE *f;
     loaded = 1;
     if (!file || !*file)
@@ -34,7 +34,7 @@ void khr_settings_load(const char *file)
         if (line[0] == '#' || !eq || eq == line)
             continue;
         *eq = 0;
-        snprintf(settings[count].key, sizeof settings[count].key, "%.31s", line);
+        snprintf(settings[count].key, sizeof settings[count].key, "%.71s", line);
         snprintf(settings[count].value, sizeof settings[count].value, "%.95s", eq + 1);
         count++;
     }
@@ -46,7 +46,7 @@ void khr_settings_load(const char *file)
 const char *khr_setting(const char *key, const char *otherwise)
 {
     int i;
-    char name[48];
+    char name[88];
     const char *env;
     snprintf(name, sizeof name, "KHR_SET_%s", key);
     for (i = 8; name[i]; i++)
@@ -79,7 +79,7 @@ void khr_setting_set(const char *key, const char *value)
         if (count == MAX_SETTINGS)
             return;
         count++;
-        snprintf(settings[i].key, sizeof settings[i].key, "%.31s", key);
+        snprintf(settings[i].key, sizeof settings[i].key, "%.71s", key);
     }
     snprintf(settings[i].value, sizeof settings[i].value, "%.95s", value);
     if (!path[0] || !(f = fopen(path, "w")))

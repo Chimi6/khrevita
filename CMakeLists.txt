@@ -184,6 +184,12 @@ set(KHR_PORT_SOURCES
   port/hal/os_context.c
   port/hal/os_cpu.c
   port/hal/os_irq.c
+  port/mods/khr_mods.c
+  port/mods/khr_mods_rom.c
+  port/mods/khr_mods_sheet.c
+  port/mods/khr_mods_sound.c
+  port/mods/khr_mods_tex.c
+  port/mods/khr_mods_text.c
   port/movie/khr_movie.c
   port/movie/mobiclip_frame_core.cpp
   port/movie/mobiclip_reference.cpp
@@ -417,6 +423,7 @@ endif()
 enable_testing()
 add_executable(g3d_test
   port/tests/g3d_test.c
+  port/tests/mods_none.c
   port/gfx/g3d_geometry.c
   port/gpu/gpu3d.c
   port/gpu/texdecode.c
