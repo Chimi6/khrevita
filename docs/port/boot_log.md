@@ -3,6 +3,53 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-21: the pair blox, Louie and the Keyhole (branch traverse9, decomp us-abi 8e842b87d)
+
+Run: the chain to `traverse7.txt`, then with a copy of its save `KHR_INPUT=@tools/input/traverse8.txt` (saves in the Second
+District at ~32,450), then with a copy of that save `tools/input/traverse9.txt` (no save yet; ends in the Keyhole's stage 2 at
+~23,600).
+
+**Pair blox are not a port bug.** The decomp's design: a pair blox (field object mode 12 blue, 13 green; 14/15 before their
+unlock flag) is pushed like a slider when hit (`PushFieldObject_020a3258`, the one hit, in the direction from Sora); only when
+its sweep touches its partner (`MoveFieldObjectWithCollision_020a34fc`'s contact callback `OnFieldObjectBumped_020a3354`) does
+`PairFieldObjects_020a37f0` pair them (state 1): they slide together along the other axis until lined up, the blue one settles
+at the midpoint and becomes a prize blox, the green one goes (state 6). The tutorial says the same ("Both of these pair blox
+will move if you hit them.", "Slide the blox up next to each other to turn them into a prize blox."; SuperCheats' guide:
+"A Blue and Green Blox that when hit together become a Prize Blox"). Traced natively with the new `KHR_TRACE_FOBJ` (mode, state,
+position and partner of every field object): pushed into its partner, each pair merges as the code says (floor 2's pairs A and
+B, floor 3's). Hitting floor 2's blue blox from the north had moved it away from its partner, which is right.
+
+**Floor 2's solution.** The grey wall (x -18..-12, z 7.5..9, top 12) that walls off the north-west half is four tall grey blox
+(mode 2, static: they never fall) and, in one cell, pair C's green blox under a grey column 4.5 tall. Pushed north from the
+south, the blue blox slides into the green one; the green one slides out from under the column to line up, they merge, and the
+column is left floating 1.5 above the floor: Sora walks under it (y 6), through the wall. From there: the north-west y 8 level,
+the y 10 level (a jump and ledge grab), the y 12 slab's north tongue (ledge grab), the y 14 top (spawn group 0's three bug
+Soldiers, beaten with a pattern from a random search) and the link (~17,700, Sora LV 3). Floor 3 (moving metal blox, ENEMIES
+0/8; the guide's "Start by pushing the Slider to the Red wall and using it to get to the Bounce Blox. Then across the Metal Blox
+to the next upper area. Fall back to the ground and head up the ladder"): the slider pushed off the y 2 level into the y 4
+level's corner, a ledge grab, a bounce blox to the north y 8 level, a 2x2 metal platform (y 6.5, shuttling along x every 560
+frames) to the east y 8 level, spawn groups 3, 4 and 1 (two bug baddies each; group 2 holds none), the ladder to the south y 8
+level (x -10.83..-10.17 at z 14.9) and group 0 by the terminal (~25,450). Rewards redeemed for EXP; the Second District repaired,
+"Find Louie!": three floating metal blox (tops 3, 6, 9) up to a building's roof (11.8), Louie ("Obtained Blizzard.", "Take Louie
+back to Cid's place!") and a save at the Second District's save point.
+
+**Stop 97: the game froze entering the Keyhole.** In the First District (trigger `boss`) the stranger, the Mystery Pieces and the
+Keyhole play; at the first side-scrolling stage's load (~5,300) the main loop never returned. The watchdog (`KHR_WATCHDOG=15`)
+named `func_ov017_020a51c8` (ov017's stage objects, from `LoadStageObjectPhase_020a5288`): a walk down a chain of entries
+(`next = func_ov001_0208635c(pool, index)`, until the index at +0x56 is negative) whose decomp calls the getter with the pool
+alone; mwcc leaves the index, just loaded for the `< 0` test, in r1, so the ROM works, but a native build passes garbage and
+loops forever (`IsActiveAncestorChain_020a50e4` walks the same chain with both arguments). Patched
+(`port/patches/ov017/func_ov017_020a51c8.patch`), and `func_ov020_020a2878`, the same walk in ov020's stacked blocks; listed for
+upstream. The saves of `awakening.txt` to `traverse8.txt` are byte-identical with the patches.
+
+**The Keyhole.** Stage 1 (the Keyhole's 1st District) is won by running right while attacking, jumping and using the ability last
+picked up (X), and holding the goal against three Shadow waves (trigger `end`, ~20,980); stage 2 (2nd District) starts at
+~21,740. Its large Heartless at x 25 stops every pattern tried (30 random ones); stage 3 is the Guard Armor.
+
+Two layouts (`build/linux`, `build/linux-a`) give the same pictures at all 289 play-test shots (35 new; the other 254 unchanged)
+and the same saves; the shift-trapping build runs `traverse8.txt` and `traverse9.txt` clean. Worth a look in the gallery: floor
+2's shots at 14,100 and 14,830, where the camera is right against a blox (a texture fills half the upper screen).
+
 ## 2026-12-21: the stair lane's backdoor and the slider blox (branch traverse8, decomp us-abi 8e842b87d)
 
 Run: the chain to `traverse7.txt`, then with a copy of its save `KHR_INPUT=@tools/input/traverse8.txt` (no save yet; ends on the

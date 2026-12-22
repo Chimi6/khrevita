@@ -9,8 +9,15 @@
 # blox broken, the slider pushed west and south against a blox column (top 4.5), a jump onto it and a ledge grab onto the
 # column, the y 5 level, the second slider pushed east and north beside a column of grey blox (top 9.5), a ledge grab onto
 # that, steps to the y 12 platform, the bug Soldier (spawn group 0), "Link established!", down to the link and "Exit this
-# floor?" (~12,380); floor 2 (pair blox, ENEMIES 0/3) from ~12,500. Not finished: floor 2's way up to its y 14 top (the bug
-# group 0 and the link) is not found yet (boot log), no save. Run with KHR_SAVE naming a copy of the save.
+# floor?" (~12,380); floor 2 (pair blox, ENEMIES 0/3): pair B pushed together into a prize blox on the south y 4
+# level, pair C (its green blox under a grey column in the wall that walls off the north-west half) pushed together so the
+# column floats and Sora walks under it, the north-west y 8 and y 10 levels, the y 12 slab, the y 14 top, the three bug
+# Soldiers and the link (~17,700); floor 3 (moving metal blox, ENEMIES 0/8): the slider pushed to the y 4 level, a bounce
+# blox, the metal platform to the east y 8 level, five spawn groups (four of bug baddies), the ladder to the south y 8
+# level and the terminal (~25,940); the rewards (redeemed for EXP), the Second District repaired ("Hello? Anybody down
+# there?", "Find Louie!"), the floating metal blox up to the building's roof, Louie ("Obtained Blizzard.", "Take Louie
+# back to Cid's place!", ~30,660) and a save at the Second District's save point in slot 1 (~32,450). Run with KHR_SAVE
+# naming a copy of the save.
 # Positions are KHR_TRACE_PLAYER's (x, y, z). Format: docs/port/input_scripts.md.
 1700-1705       A           # title screen: CONTINUE
 2000-2003       A           # slot 1 ("Traverse Town: First District")
@@ -88,32 +95,224 @@
 12380-12383     A
 12850-12853     A           # floor 2/3 (~12,500, Sora at (1.5, 0, -13.5); UP walks +x): the PAIR BLOX tutorial's two pages
 12900-12903     A
+13010-13135     UP          # floor 2 (UP walks +x): east along z -13.5 to x 11.4 (the room boundary jogs at x 12 for z < -12)
+13145-13175     RIGHT       #   south (+z) to z -10.8
+13185-13235     UP          #   east to x 16.1, between the pair blox on the floor (blue (15, 0, -7.5), green (18, 0, -7.5))
+13250-13340     RIGHT       #   south through them and a jump onto the east y 2 level (16.3, 2, -6.4)
+13300-13315     B
+13350-13410     RIGHT       #   south to the wall at z 0 (16.3, 2, -0.6)
+13420-13448     DOWN        #   the y 2 corridor west and south: (14.1, 2, -0.6), (14.1, 3.9), (11.6, 3.9), (11.6, 6.2), (9.4, 6.4),
+13458-13508     RIGHT
+13518-13548     DOWN
+13558-13588     RIGHT
+13598-13628     DOWN
+13638-13668     RIGHT
+13678-13708     DOWN
+13718-13770     RIGHT       #   (9.4, 8.4), (6.9, 8.4), then a jump south onto the south y 4 level (6.9, 4, 12.0)
+13750-13765     B
+13800-13822     RIGHT       #   south to z 13.5, in line with pair B (blue (-5.25, 4, 13.5), green (-9.75, 4, 13.5))
+13825-13975     DOWN        #   west to (-3.9, 4, 13.5): hits push the blue one west into the green one: they slide together
+13995-13998     DOWN
+14015-14018     A
+14060-14063     DOWN
+14080-14083     A
+14150-14158     DOWN        #   into a prize blox at (-9.0, 4, 13.5) (~14,080), broken by the next hits
+14170-14250/30*4 A
+14300-14340     RIGHT       #   a jump south onto the y 6 strip (-10.3, 6, 15.2), then west over the grey blox ridge (top 7.5)
+14305-14320     B
+14350-14420     DOWN
+14360-14375     B
+14490-14500     DOWN        #   to the west y 6 level (-14.4, 6, 15.1), south of pair C (blue (-15.75, 6, 12.75); its green partner
+14510-14514     LEFT        #   (-15.75, 6, 8.25) is part of the grey wall and carries a grey column (7.5..12))
+14560-14563     LEFT        #   five hits north: the blue blox slides to (-17.25, 6, 9.75), pairs with the green one, which slides out
+14580-14583     A
+14620-14623     LEFT
+14640-14643     A
+14680-14683     LEFT
+14700-14703     A
+14740-14743     LEFT
+14760-14763     A
+14800-14803     LEFT
+14820-14823     A
+14900-14903     LEFT        #   from under the column, and they become a prize blox at (-16.5, 6, 9.75) (~14,840), broken here; the
+14920-15010/30*4 A
+15060-15076     LEFT        #   column now floats 1.5 above the floor and Sora walks under it, north through the wall (-15.7, 6, 6.6)
+15086-15106     DOWN        #   (the floor's solution; boot log traverse9), over a blox (top 7.5) to (-15.6, 6, 0.6)
+15116-15186     LEFT
+15196-15226     UP
+15236-15300     LEFT
+15270-15285     B
+15360-15376     UP          #   east to x -14.4, a jump north onto the north-west y 8 level (-14.4, 8, -3.0), north to z -8.3
+15386-15440     LEFT
+15420-15435     B
+15450-15520     LEFT
+15530-15700     UP          #   east, a jump and ledge grab onto the y 10 level (-6.6, 10, -8.5)
+15625-15640     B
+15710-15773     UP          #   east to x 3.7, a jump south and a ledge grab onto the y 12 slab's north tongue (the camera turns:
+15800-15880     RIGHT
+15835-15850     B
+15890-15930     UP          #   UP walks +z), climbed, south to z 0.1 (clear of spawn group 1 at (7, 12, 1.6))
+15950-15975     UP
+15985-16010     RIGHT       #   west (-x) and a jump onto the y 14 top (-0.2, 14, 0.1)
+16020-16060     RIGHT
+16030-16045     B
+16090-16110     RIGHT       #   west into spawn group 0 (three bug Soldiers, at (-6.1, 14, 0.2))
+16110-17240/10*4 A           #   the fight (a pattern from a random search): attacks, jumps, rolls and walks; "ENEMIES 3/3" and
+16118-17240/90*4 B
+16151-17240/200*4 Y
+16110-16229     UP
+16230-16349     UP
+16350-16469     RIGHT
+16470-16589     UP
+16590-16709     DOWN
+16710-16769     RIGHT
+16770-16889     RIGHT
+17010-17069     DOWN
+17070-17189     DOWN
+17190-17240     RIGHT
+17300-17318     LEFT        #   "Link established!" (~17,200), LV 3; the link (-4.5, 14, 1.5): east and south to (-5.0, 14, -0.4)
+17330-17345     UP
+17380-17620/40*4 A           # Examine: "Exit this floor?"
+17680-17683     UP          #   Yes
+17700-17703     A
+17960-17985     RIGHT       # floor 3/3 (~17,800, Sora at (-15, 0, -1.5); UP walks +x; "ENEMIES 0/8"): east along z -0.6, a jump onto
+17995-18198     UP          #   the y 2 level, to (2.6, 2, -0.6)
+18075-18090     B
+18255-18275     LEFT        #   north to z -2.2, east of the slider blox (0.75, 2, -2.25)
+18295-18297     DOWN        #   hits push it west (about 3 units a hit) off the y 2 level to (-8.31, 0, -2.29) on the floor
+18320-18323     A
+18400-18419     DOWN
+18428-18431     A
+18450-18469     DOWN
+18478-18481     A
+18500-18519     DOWN
+18528-18531     A
+18550-18569     DOWN
+18578-18581     A
+18610-18624     DOWN
+18640-18643     A
+18680-18683     A
+18720-18723     A
+18790-18812     RIGHT       #   round it to its south side (-8.8, 0, -1.1) and hits push it north into the corner of the y 4 level
+18825-18838     UP
+18850-18852     LEFT
+18870-18873     A
+18910-18925     LEFT
+18935-18938     A
+18980-18995     LEFT
+19005-19008     A
+19068-19085     UP          #   (-6.32, 0, -8.17); east to x -6.4,
+19100-19130     LEFT        #   a jump onto the slider, a jump and ledge grab north onto the y 4 level (the camera turns: UP walks -z),
+19104-19118     B
+19140-19200     LEFT
+19145-19165     B
+19210-19240     UP          #   climbed (-6.4, 4, -9.7)
+19290-19293     LEFT        #   north and a jump onto a bounce blox (-6.75, 3, -14.25): up to the north y 8 level (-6.5, 8, -16.9)
+19300-19400     UP
+19318-19333     B
+19470-20560/10*4 A           #   spawn group 2 (Soldiers, not bug baddies) beaten by attacking in place (~20,540)
+20600-20625     DOWN        #   south to z -16.3 and east to the y 8 level's east edge (-0.2, 8, -16.3)
+20640-20660     RIGHT
+21000-21008     RIGHT       #   the moving metal blox (a 2x2 platform at y 6.5, top 8, shuttling along x between 1.0 and 9.7 every
+21062-21078     RIGHT       #   560 frames) is boarded at its west end (~21,060) and ridden east
+21285-21325     RIGHT       #   off its east end onto the east y 8 level (13.2, 8, -16.3): spawn group 3 (two bug baddies)
+21330-22230/20*4 A           #   attacking in place: "ENEMIES 2/8" (~22,220)
+22240-22850/12*4 A           #   Sora falls to the floor and spawn group 4 (two bug Soldiers, at (3.8, 0, -13.9)) comes: "4/8" (~22,830)
+22256-22850/90*4 Y
+22900-22948     LEFT        #   (UP walks -z) west to x -4, south to z -5.8, west to x -6
+22960-23045     DOWN
+23060-23086     LEFT
+23100-23130     UP          #   the slider again: a jump onto it and a ledge grab onto the y 4 level (-6.1, 4, -10.2)
+23104-23118     B
+23140-23240     UP
+23145-23165     B
+23300-23340     LEFT        #   west into spawn group 1 (two bug baddies at (-13.5, 4, -7.9)): attacks in place, "6/8" (~23,770)
+23350-23780/12*4 A
+23800-23900     RIGHT       #   (the camera stays at a slant: RIGHT walks (0.55, 0.83)) south off the level to the floor (-9.6, 0, 0)
+23910-24060     RIGHT+DOWN  #   south between the y 8 block and the y 2 level to (-12.3, 0, 13.2)
+24100-24125     UP+RIGHT    #   east to x -10.5 and south against the ladder (x -10.83..-10.17 at z 14.9, from the floor to y 8)
+24133-24154     RIGHT+DOWN
+24156-24560     UP          #   climbed (UP walks +z) onto the south y 8 level (-10.5, 8, 17.4)
+24570-24700     LEFT        #   east along z 17.4 to x 2.0: spawn group 0 (two bug baddies by the terminal, at (6, 8, 14.5))
+24710-25460/20*4 A           #   attacks and rolls: "ENEMIES 8/8", "Terminal open!" (~25,450)
+24721-25460/90*4 Y
+25520-25530     RIGHT       #   west and north to the terminal (4.5, 8, 10.5): (5.0, 8, 11.3)
+25540-25578     DOWN
+25620-25860/40*4 A           # Examine: "Exit this floor?"
+25920-25923     UP          #   Yes
+25940-25943     A
+26400-26464/15*4 DOWN        # the REWARDS screen (429 SP; Blizzard Charm, Lucky Strike, Magic +1, Rising Strike, Thunder): down to
+26500-26503     A           #   "Redeem for 43 EXP"
+26580-26583     LEFT        #   Redeem
+26620-26623     A
+27700-28300/40*4 A           # the Second District (-9.0, 0, -15.0): the glitch blocks go, "Hello? Anybody down there?" (~27,800); control
+#                           #   returns at ~28,100 ("Find Louie!")
+28400-28420      LEFT       # (UP walks -z) west to x -10.5, north and a jump onto the first floating metal blox (-11, 1.5, -22.5)
+28430-28470      UP
+28450-28465      B
+28480-28520      UP
+28590-28660      RIGHT      #   a jump east and ledge grab onto the second (-9.5, 4.5, -22.5) (the camera turns: UP walks +x), climbed
+28595-28615      B
+28640-28680      UP
+28690-28704      DOWN       #   back west a step, a jump east onto the third (-8, 7.5, -22.5) (top 9)
+28716-28774      UP
+28718-28736      B
+28795-28835      LEFT       #   a jump north and ledge grab onto the building's roof (y 11.8; the camera turns: UP walks -z), climbed
+28800-28818      B
+28850-28900      UP
+28920-28975      RIGHT      #   east to x -3.1, south to (-3.0, 11.8, -28.0), facing Louie (-2.0, 11.8, -29.0)
+28985-29022      UP
+29030-29034      RIGHT
+29050-29053      A          # Talk: Louie (trigger louie2), "Obtained Blizzard.", "Take Louie back to Cid's place!" (~30,660)
+29100-30660/40*4 A
+30680-30760      UP         # (UP walks +z) north off the roof to the ground and west to x -10.7
+30780-30926      RIGHT
+30940-31318      UP         #   north along x -11.4 (over the glitch blocks at z 0) to z 8.6
+31328-31400      LEFT       #   east to x -4.9 and south up the stairs (x -6..-3) to the y 3 plateau (-4.5, 3.0, 1.1)
+31410-31500      DOWN
+31530-31572      LEFT       #   east to x -0.5, north, east to x 1.0 (past the bug blox at x -1..0, z 11..12) and north along the
+31582-31652      UP
+31662-31682      LEFT
+31692-31880      UP         #   y 3 walkway to the terrace (1.0, 3.0, 24.9)
+31890-31960      RIGHT      #   west to x -4.6 and north onto the save point (-5.5, 3.1, 30.5): (-4.7, 3.0, 30.3)
+31970-32030      UP
+32080-32280/40*4 A          # Save Menu, Save, slot 1: "Overwrite data in Slot 1?"
+32380-32383      LEFT       #   Yes
+32420-32423      A          #   "Save complete." (slot 1: Traverse Town: Second District, "Take Louie back to Cid's place!")
+32700-32703      B          # back to the slots,
+32780-32783      B          #   the save menu
+32860-32863      B          #   and the field (~32,950)
 #
 # Screenshot checkpoints for tools/playtest.py (docs/port/playtest.md); the game ignores them.
 # shot 2350 The First District's save point (continued)
-# shot 2700 Cid's counter
 # shot 3000 Cid, Huey and Dewey
-# shot 3600 He wasn't in the Third District
 # shot 4400 Find Louie!
-# shot 4700 The terrace
 # shot 5000 The Second District: glitch blocks
-# shot 5500 The walkway
-# shot 6200 Over the glitch blocks
 # shot 7000 Is somebody...
 # shot 7700 Find the backdoor!
-# shot 8140 The glitch blocks by the wall's alcove
 # shot 8300 The stair lane
 # shot 8520 The new backdoor portal: Examine
 # shot 8690 Enter this strange portal to investigate?
-# shot 9100 System sector floor 1
 # shot 9300 Slider blox tutorial
-# shot 9600 The bug blox column breaks
-# shot 10290 On the slider
 # shot 10500 The y 5 level
-# shot 10990 The slider by the grey column
-# shot 11300 The pillar top
 # shot 11690 The bug Soldier on the platform
 # shot 11990 Link established
 # shot 12340 Exit this floor?
 # shot 12800 Floor 2: pair blox tutorial
 # shot 13000 Floor 2
+# shot 14100 Pair blox slide together
+# shot 14830 Pair C: the green blox leaves the column
+# shot 15100 Under the floating column
+# shot 16080 The y 14 top
+# shot 16700 Bug Soldiers
+# shot 17300 Link established
+# shot 17900 Floor 3
+# shot 19420 Bounce blox to the y 8 level
+# shot 21200 Riding the metal blox
+# shot 22000 The east y 8 level's bug baddies
+# shot 24300 The ladder
+# shot 26450 Rewards
+# shot 27300 The Second District repaired
+# shot 29120 Louie
+# shot 30700 Take Louie back to Cid's place!
+# shot 32600 Save complete
