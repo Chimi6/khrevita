@@ -37,7 +37,16 @@ or a file, `KHR_INPUT=@path`, one step per line, `#` starting a comment:
 - `KEYS`: joined by `+`: `A B X Y L R START SELECT UP DOWN LEFT RIGHT` (any case).
   `:` or blanks separate the range from the keys.
 
-At most 512 steps. Keys from the script are added to the host's (keyboard/controller)
+Any number of steps (`port/render/khr_script.c`; the limit of 512 is gone). A file may include another:
+
+    include PATH [OFFSET]
+
+adds PATH's steps (relative to the including file's folder; nested up to 8 deep) with every frame number moved by
+OFFSET (negative allowed: a step moved wholly before frame 0 is dropped, a periodic one cut at 0 keeps its phase).
+A leg found by a search at frames 0.. can so be placed anywhere; `# shot` lines in an included file are not seen by
+`tools/playtest.py`. Tests: `build/linux/script_test` (`ctest`).
+
+Keys from the script are added to the host's (keyboard/controller)
 in a window, after the settings menu's chord handling (the game gets them as they are).
 
 `KHR_HOST_INPUT` takes the same format for the player's buttons: they go through the same path as the host's

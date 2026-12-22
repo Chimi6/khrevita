@@ -45,6 +45,7 @@
 #include "khr_gl2d.h"
 #include "khr_layout.h"
 #include "khr_menu.h"
+#include "khr_script.h"
 #include "khr_gl3d.h"
 #include <GLES2/gl2.h>
 
@@ -73,126 +74,13 @@ static int last_gpu_frame; /* the frame being dumped was composed on the GPU */
 static int interp_on = -1;  /* KHR_INTERP: 3D between the game's frames (60 fps) */
 static int gpu_timing;      /* KHR_PROF_GPU=1: wait for the GPU after the 3D and after the 2D (measuring) */
 
-typedef struct {
-    unsigned long first, last;
-    unsigned long period, hold; /* period 0: held over the whole range */
-    unsigned int keys;
-} ScriptStep;
-#define SCRIPT_MAX 512
-typedef struct {
-    ScriptStep step[SCRIPT_MAX];
-    int len;
-} Script;
-static Script script;      /* KHR_INPUT: the game's buttons by frame */
-static Script host_script; /* KHR_HOST_INPUT: the player's buttons by host poll (below) */
+static KhrScript script;      /* KHR_INPUT: the game's buttons by frame (render/khr_script.c) */
+static KhrScript host_script; /* KHR_HOST_INPUT: the player's buttons by host poll (below) */
 
-static unsigned int script_keys(const Script *sc, unsigned long at)
+static void load_script(KhrScript *sc, const char *env)
 {
-    unsigned int keys = 0;
-    int i;
-    for (i = 0; i < sc->len; i++)
-        if (at >= sc->step[i].first && at <= sc->step[i].last &&
-            (!sc->step[i].period || (at - sc->step[i].first) % sc->step[i].period < sc->step[i].hold))
-            keys |= sc->step[i].keys;
-    return keys;
-}
-
-static const struct {
-    const char *name;
-    unsigned int bit;
-} key_names[] = {
-    {"A", KHR_KEY_A},         {"B", KHR_KEY_B},       {"SELECT", KHR_KEY_SELECT}, {"START", KHR_KEY_START},
-    {"RIGHT", KHR_KEY_RIGHT}, {"LEFT", KHR_KEY_LEFT}, {"UP", KHR_KEY_UP},         {"DOWN", KHR_KEY_DOWN},
-    {"R", KHR_KEY_R},         {"L", KHR_KEY_L},       {"X", KHR_KEY_X},           {"Y", KHR_KEY_Y},
-};
-
-static unsigned int parse_keys(const char *s, const char *end)
-{
-    unsigned int keys = 0;
-    while (s < end) {
-        const char *plus = memchr(s, '+', (size_t)(end - s));
-        size_t n = (size_t)((plus ? plus : end) - s);
-        size_t i;
-        for (i = 0; i < sizeof key_names / sizeof key_names[0]; i++)
-            if (strlen(key_names[i].name) == n && strncasecmp(s, key_names[i].name, n) == 0)
-                keys |= key_names[i].bit;
-        s += n + (plus ? 1 : 0);
-    }
-    return keys;
-}
-
-/* One step: "FIRST[-LAST][/PERIOD[*HOLD]] KEYS" (':' or blanks before KEYS).
- * With a period the keys are pressed for HOLD frames (default 4) at the start
- * of every PERIOD frames from FIRST to LAST. */
-static void parse_step(Script *sc, const char *s, const char *end)
-{
-    char *q;
-    ScriptStep *st;
-    while (s < end && (*s == ' ' || *s == '\t'))
-        s++;
-    if (s >= end || *s == '#' || sc->len >= SCRIPT_MAX)
-        return;
-    st = &sc->step[sc->len];
-    memset(st, 0, sizeof *st);
-    st->first = strtoul(s, &q, 10);
-    if (q == s) {
-        fprintf(stderr, "khrevita: input script: no frame number in \"%.*s\"\n", (int)(end - s), s);
-        return;
-    }
-    st->last = *q == '-' ? strtoul(q + 1, &q, 10) : st->first;
-    if (*q == '/') {
-        st->period = strtoul(q + 1, &q, 10);
-        st->hold = *q == '*' ? strtoul(q + 1, &q, 10) : 4;
-    }
-    while (q < end && (*q == ':' || *q == ' ' || *q == '\t'))
-        q++;
-    {
-        const char *kend = q;
-        while (kend < end && *kend != '#' && *kend != ' ' && *kend != '\t' && *kend != '\r')
-            kend++;
-        st->keys = parse_keys(q, kend);
-    }
-    if (st->keys)
-        sc->len++;
-}
-
-static void parse_script(Script *sc, const char *s)
-{
-    while (*s) {
-        const char *semi = strchr(s, ';'), *end = semi ? semi : s + strlen(s);
-        parse_step(sc, s, end);
-        s = semi ? semi + 1 : end;
-    }
-}
-
-/* KHR_INPUT=@file: one step per line, '#' starts a comment
- * (format: docs/port/input_scripts.md). */
-static void load_script_file(Script *sc, const char *path)
-{
-    char line[256];
-    FILE *f = fopen(path, "r");
-    if (!f) {
-        fprintf(stderr, "khrevita: cannot read input script %s: %s\n", path, strerror(errno));
+    if (khr_script_load(sc, env) < 0)
         exit(2);
-    }
-    while (fgets(line, sizeof line, f)) {
-        char *nl = strchr(line, '\n');
-        if (nl)
-            *nl = 0;
-        parse_step(sc, line, line + strlen(line));
-    }
-    fclose(f);
-    fprintf(stderr, "khrevita: input script %s: %d steps\n", path, sc->len);
-}
-
-static void load_script(Script *sc, const char *env)
-{
-    if (!env || !*env)
-        return;
-    if (*env == '@')
-        load_script_file(sc, env + 1);
-    else
-        parse_script(sc, env);
 }
 
 static void setup(void)
@@ -721,7 +609,7 @@ static unsigned int host_poll(void)
 {
     const unsigned int keys = headless ? 0 : khr_host_poll();
     host_step++;
-    return keys | script_keys(&host_script, host_step);
+    return keys | khr_script_keys(&host_script, host_step);
 }
 
 /* Start and Select together open the settings menu, and the game never sees that chord. Start reaches the
@@ -896,7 +784,7 @@ void khr_display_vblank(void)
     }
     if (!headless)
         khr_pxi_touch_vblank(khr_touch.down, khr_touch.x, khr_touch.y);
-    keys = host_keys | script_keys(&script, frame_no);
+    keys = host_keys | khr_script_keys(&script, frame_no);
     *(volatile uint16_t *)(khr_hw_io + 0x130) = (uint16_t)(~keys & 0x3ff);
     *(volatile uint16_t *)KHR_HW(0x027fffa8u) =
         (uint16_t)(0x2c00 & ~((keys & KHR_KEY_X ? 0x0400 : 0) | (keys & KHR_KEY_Y ? 0x0800 : 0)));

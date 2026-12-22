@@ -125,6 +125,7 @@ set(KHR_PORT_SOURCES
   port/movie/mobiclip_frame_core.cpp
   port/movie/mobiclip_reference.cpp
   port/render/khr_display.c
+  port/render/khr_script.c
   port/render/khr_gl2d.c
   port/render/khr_glcache.c
   port/render/khr_gl3d.c
@@ -335,3 +336,10 @@ if(KHR_ARM_LINUX)
 endif()
 target_link_libraries(g3d_test PRIVATE ${KHR_GLES2_LIB} ${KHR_EGL_LIB} m)
 add_test(NAME g3d_test COMMAND g3d_test)
+
+# The input script parser's tests (port/tests/script_test.c): steps, more than 512 of them, includes.
+add_executable(script_test port/tests/script_test.c port/render/khr_script.c)
+target_compile_options(script_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
+target_include_directories(script_test PRIVATE port/include port/runtime)
+target_link_options(script_test PRIVATE ${KHR_ARCH_FLAGS})
+add_test(NAME script_test COMMAND script_test ${CMAKE_CURRENT_BINARY_DIR})
