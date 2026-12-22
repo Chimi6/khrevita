@@ -329,6 +329,8 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
         if (done < budget * 0.74 && ((int)(look - on_gpu.until) >= 0 || done < gpu_failed[gpu - 1] * 0.85)) {
             gpu_before = done;
             to_steps(cpu, gpu - 1);
+        } else {
+            on_gpu.calm = -3 * CALM; /* no room: asked again in eight seconds, not two */
         }
     } else if (++on_gpu.calm >= CALM) {
         probe = 1;

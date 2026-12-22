@@ -909,7 +909,7 @@ static void menu_dump_soft(void)
 static void menu_loop(void)
 {
     unsigned int held = ~0u, keys = 0;
-    unsigned int look = 0, still = 0;
+    unsigned int look = 0, still = 0, polls = 0;
     khr_clock_hold(1);
     khr_menu_open();
     khr_power_idle(1);
@@ -940,6 +940,8 @@ static void menu_loop(void)
             khr_host_sem_wait(sem_taken, 0);
         }
         khr_host_sleep_ms(16);
+        if (++polls % 300 == 0)
+            khr_prof_note("khrevita: settings menu open\n");
     }
     if (khr_menu_quit_chosen()) {
         fprintf(stderr, "khrevita: exit (menu)\n");

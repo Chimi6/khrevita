@@ -49,6 +49,16 @@ void khr_prof_report_writer(void (*fn)(const char *text))
     writer = fn;
 }
 
+void khr_prof_note(const char *text)
+{
+    if (!khr_prof_on())
+        return;
+    if (writer)
+        writer(text);
+    else
+        fputs(text, stderr);
+}
+
 void khr_prof_begin(int what)
 {
     if (khr_prof_on())

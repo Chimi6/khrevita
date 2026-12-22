@@ -552,6 +552,51 @@ static void g3d_bench(const char *spec)
     free(data);
 }
 
+/* KHR_CLOCK_PROBE=1 (env.txt): what the system grants for each clock an application can ask for, read back, and a
+ * loop's time to confirm the CPU's; then the CPU's low steps again after the bus, the GPU and its crossbar were asked
+ * down first. Stock values only. The app ends after it. */
+static void clock_probe(void)
+{
+    static const int cpu[] = {41, 83, 111, 166, 222, 266, 333, 366, 444}, bus[] = {55, 83, 111, 166, 222};
+    static const int gpu[] = {41, 55, 83, 111, 166, 222}, xbar[] = {83, 111, 166};
+    int i, r, low;
+    for (low = 0; low < 2; low++) {
+        if (low) {
+            scePowerSetGpuClockFrequency(111);
+            scePowerSetGpuXbarClockFrequency(111);
+            scePowerSetBusClockFrequency(111);
+            fprintf(stderr, "khrevita: clocks: GPU, crossbar and bus asked down to 111 first: %d %d %d\n",
+                    scePowerGetGpuClockFrequency(), scePowerGetGpuXbarClockFrequency(), scePowerGetBusClockFrequency());
+        }
+        for (i = 0; i < (int)(sizeof cpu / sizeof cpu[0]); i++) {
+            volatile unsigned int k;
+            unsigned long long t;
+            r = scePowerSetArmClockFrequency(cpu[i]);
+            sceKernelDelayThread(50000);
+            t = khr_host_counter();
+            for (k = 0; k < 1000000; k++)
+                ;
+            t = khr_host_counter() - t;
+            fprintf(stderr, "khrevita: clocks: CPU %d asked (0x%x), %d granted, a loop %u us, bus %d\n", cpu[i], (unsigned int)r,
+                    scePowerGetArmClockFrequency(), (unsigned int)t, scePowerGetBusClockFrequency());
+        }
+    }
+    for (i = 0; i < 5; i++) {
+        r = scePowerSetBusClockFrequency(bus[i]);
+        fprintf(stderr, "khrevita: clocks: bus %d asked (0x%x), %d granted\n", bus[i], (unsigned int)r, scePowerGetBusClockFrequency());
+    }
+    for (i = 0; i < 6; i++) {
+        r = scePowerSetGpuClockFrequency(gpu[i]);
+        fprintf(stderr, "khrevita: clocks: GPU %d asked (0x%x), %d granted\n", gpu[i], (unsigned int)r, scePowerGetGpuClockFrequency());
+    }
+    for (i = 0; i < 3; i++) {
+        r = scePowerSetGpuXbarClockFrequency(xbar[i]);
+        fprintf(stderr, "khrevita: clocks: crossbar %d asked (0x%x), %d granted\n", xbar[i], (unsigned int)r,
+                scePowerGetGpuXbarClockFrequency());
+    }
+    khr_host_set_clocks(444, 222, 222, 166);
+}
+
 static int runtime_thread(SceSize len, void *argp)
 {
     const char *rom;
@@ -596,6 +641,10 @@ static int runtime_thread(SceSize len, void *argp)
     crumb("vitaGL up");
     fprintf(stderr, "khrevita: display up\n");
     memory_report();
+    if (getenv("KHR_CLOCK_PROBE")) {
+        clock_probe();
+        khr_host_quit();
+    }
     if (getenv("KHR_G3D_BENCH")) { /* a recorded 3D command stream measured, then exit (no game) */
         g3d_bench(getenv("KHR_G3D_BENCH"));
         khr_host_quit();

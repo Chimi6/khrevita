@@ -255,6 +255,7 @@ void khr_irq_wait(void)
  * about six), and taking each repeat as a spin made every such frame last six
  * VBlanks. */
 #define SPIN_READS 256
+#define HOST_SPIN_READS 32
 extern unsigned int data_020569cc[];
 unsigned int func_01ff80d4(void)
 {
@@ -264,6 +265,14 @@ unsigned int func_01ff80d4(void)
         if (++same >= SPIN_READS) {
             same = 0;
             advance_to_next_event();
+        }
+    } else if (!fast && data_020569cc[0] == last) {
+        /* the same spin on the host clock (a movie's loop between its frames: a core at 94 % on the Vita): asleep a
+         * little at a time, as alarms and the movie's own work may end it before the next VBlank */
+        if (++same >= HOST_SPIN_READS && ticks_due() <= ticks_done) {
+            khr_prof_begin(KHR_PROF_WAIT);
+            khr_host_sleep_us(200);
+            khr_prof_end(KHR_PROF_WAIT);
         }
     } else {
         same = 0;
