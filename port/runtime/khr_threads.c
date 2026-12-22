@@ -113,6 +113,7 @@ void khr_thread_switch(void *os_context)
 {
     khr_host_context *self = khr_host_context_current();
     khr_host_context *to;
+    static int trace = -1;
     int i = find(os_context), owned = 0, k;
 
     if (i < 0 || !table[i].host) {
@@ -124,12 +125,14 @@ void khr_thread_switch(void *os_context)
     to = table[i].host;
     if (to == self)
         return;
-    if (getenv("KHR_TRACE_THREADS")) {
+    if (trace < 0) /* (looked up once: each 512 bytes of a file switch twice) */
+        trace = getenv("KHR_TRACE_THREADS") ? 1 + (getenv("KHR_TRACE_THREADS")[0] == '2') : 0;
+    if (trace) {
         /* who is switching away, and from where (KHR_TRACE_THREADS=2: the stack) */
         void *frames[10];
         int n = backtrace(frames, 10);
         fprintf(stderr, "khrevita: switch to thread context %p\n", os_context);
-        if (getenv("KHR_TRACE_THREADS")[0] == '2')
+        if (trace == 2)
             backtrace_symbols_fd(frames + 1, n - 1, 2);
     }
     for (k = 0; k < MAX_THREADS; k++)

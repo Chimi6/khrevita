@@ -279,8 +279,11 @@ unsigned int khr_card_read(void *dst, unsigned int offset, unsigned int length)
  * ROM `offset` into `buffer` with the CPU. Returns the length read. */
 int func_02009c4c(void *userdata, void *buffer, unsigned int offset, unsigned int length)
 {
+    static int trace = -1;
     (void)userdata;
-    if (getenv("KHR_TRACE_CARD"))
+    if (trace < 0)
+        trace = getenv("KHR_TRACE_CARD") != NULL;
+    if (trace)
         fprintf(stderr, "khrevita: card read 0x%08x +0x%x -> %p (frame %lu)\n", offset, length, buffer, khr_frame_number());
     return (int)khr_card_read(buffer, offset, length);
 }

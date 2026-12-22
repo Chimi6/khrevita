@@ -172,6 +172,26 @@ static void vblank(unsigned long long count)
     khr_display_vblank();
 }
 
+/* On the host clock a delivery point reads the clock every 8th time, and works out what is due at most every 0.1 ms (`always`:
+ * both, for the places that wait). There is one at each OS_RestoreInterrupts, 44 for each 512 bytes a file is read in, and
+ * on the Vita to read the clock takes a system call and what is due three more and 64-bit divisions: most of what loading a
+ * battle took (docs/port/vita.md, "Loading a battle"). An interrupt already raised is taken at every one. */
+static unsigned long long looked_at;
+static unsigned int passed;
+static int look_due(int always)
+{
+    unsigned long long now;
+    if (fast)
+        return 1;
+    if (!always && ++passed & 7)
+        return 0;
+    now = khr_host_counter();
+    if (!always && now - looked_at < frequency / 10000)
+        return 0;
+    looked_at = now;
+    return 1;
+}
+
 static int delivering; /* in deliver(): the display and the alarms read the tick themselves */
 
 /* the VBlanks and alarms that fell due raise their flags (and the display draws) */
@@ -200,13 +220,13 @@ static int deliver(void)
 static int waiting; /* in khr_irq_wait: the game sleeps until an interrupt */
 
 extern unsigned int khr_cpsr; /* hal/os_cpu.c */
-void khr_irq_poll(void)
+static void poll(int always)
 {
     const int slept = waiting;
     int ticked;
     waiting = 0; /* (a handler may switch to a thread that polls for itself) */
     khr_prof_count(KHR_COUNT_POLLS, 1);
-    ticked = deliver();
+    ticked = look_due(always) && deliver();
     /* every pending source, as the DS re-enters the handler at once while IE &
      * IF is non-zero (one per poll let VBlank starve the higher bits); a handler may switch threads */
     for (int i = 0; i < 32 && khr_irq_take(); i++)
@@ -216,6 +236,11 @@ void khr_irq_poll(void)
      * before the DS draws. */
     if (ticked && !slept && (khr_cpsr & 0x1f) != 0x12)
         khr_display_loaded();
+}
+
+void khr_irq_poll(void)
+{
+    poll(0);
 }
 
 /* A place where the DS would take a due interrupt by itself (khr_runtime.h): on the host clock, a delivery
@@ -231,7 +256,7 @@ void khr_irq_async(void)
         return;
     if (ticks_due() <= ticks_done && khr_alarm_cycles_left() != 0)
         return;
-    khr_irq_poll();
+    poll(1);
 }
 
 void khr_irq_wait(void)
@@ -268,7 +293,7 @@ void khr_irq_wait(void)
         }
     }
     waiting = 1;
-    khr_irq_poll();
+    poll(1);
 }
 
 /* func_01ff80d4 (ITCM): returns the VBlank handler's frame counter
@@ -303,7 +328,7 @@ unsigned int func_01ff80d4(void)
     } else {
         same = 0;
     }
-    khr_irq_poll();
+    poll(1);
     last = data_020569cc[0];
     last_at = vcycles;
     return last;
