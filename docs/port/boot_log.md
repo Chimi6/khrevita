@@ -18,11 +18,18 @@ are offered after the 15. Not a port bug, and nothing there read an unset value.
 - `olympus4`: Layers 06 to 15, Hades, the Rock Titan, Phil, the replayed episode's end, Select a World, a save in Castle Oblivion. A room's metal blocks
   turn into ones that break once its enemies are beaten and its bug level is under the bar's mark; one of them hides the way out (0x3791, 10 wide, names it);
 - `quest2`: Phil's first quest, done with the Rock Titan's wristbands: "Obtained Debug Device: R.", as the walkthroughs say;
-- `score3`, `score4`: Traverse Town's Score Attack (21,740) and Wonderland's (26,300, a new record), to Select a World;
+- `score3`, `score4`: Traverse Town's Score Attack (21,870 as its last stage is counted) and Wonderland's (26,300, a new record), to Select a World;
 - `gauntlet1`: the Gauntlet from its save point to the barred door on foot: two moving platforms, the enemies, the hammers; `gauntlet2`: a missed platform, the pit,
   the room below, its steps, "Find the backdoor!". While the way was sought Sora fell from four places, each time into the room below; none crashed.
 
-@@DOORS@@
+**Doors and triggers against unset values.** Every room of the ROM (181, one start each with `KHR_GOTO`, 5,000 frames of mixed buttons) ran in the ordinary build
+and in the two builds that fill uninitialised locals with a pattern and with zero: Sora's path and every trigger's state are the same in all three, in all 181.
+This finds only doors that the buttons touched, at one step of each room's story; the code's door conditions were not listed one by one. 154 rooms end well, the
+other 27 the same way in each build: 20 where Sora stays held, 6 scene rooms (40, 98) started without a scene, which loop, and a crash in 500:21 (`ScriptCmd_AttachActorObject_0208e524`
+copies from a bad address), started by the jump; not looked into. The Plaza entered from the menu is right.
+
+**Checks.** 1,065 play-test shots, the 1,027 older ones unchanged; sanitizer, pattern and zero builds over the new scripts: no new report, the same shots and saves; armhf:
+the same saves and shots. In `score4`, `olympus3` and `olympus4` the camera's position parts on armhf in its traced state, as in `traverse18` to `traverse21`.
 
 **Seen.** The upper screen is black behind Phil's question about the layers, and the lower screen is white for some frames as a turn battle begins; neither was
 compared with the DS.
