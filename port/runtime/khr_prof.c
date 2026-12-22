@@ -32,6 +32,13 @@ int khr_prof_on(void)
     return enabled;
 }
 
+static void (*sound_line)(char *line, unsigned int size);
+
+void khr_prof_sound_line(void (*fn)(char *line, unsigned int size))
+{
+    sound_line = fn;
+}
+
 void khr_prof_report_hook(void (*fn)(void))
 {
     extra = fn;
@@ -111,6 +118,11 @@ void khr_prof_frame(void)
             counts[i] = 0;
         }
         PUT("\n");
+        if (sound_line) { /* the sound's line for the same window (runtime/khr_sound.c) */
+            char line[512];
+            sound_line(line, sizeof line);
+            PUT("khrevita: %s\n", line);
+        }
 #undef PUT
         if (writer) {
             writer(text);

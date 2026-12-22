@@ -133,6 +133,16 @@ set(KHR_PORT_SOURCES
   port/render/khr_menu.c
   port/render/khr_gx.c
   port/render/khr_render3d.c
+  port/sound/channels.c
+  port/sound/snd7_alarm.c
+  port/sound/snd7_bank.c
+  port/sound/snd7_channel.c
+  port/sound/snd7_command.c
+  port/sound/snd7_driver.c
+  port/sound/snd7_hw.c
+  port/sound/snd7_os.c
+  port/sound/snd7_seq.c
+  port/sound/snd7_tables.c
   port/runtime/khr_alarm.c
   port/runtime/khr_arena.c
   port/runtime/khr_backup.c
@@ -150,6 +160,7 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_romfill.c
   port/runtime/khr_settings.c
   port/runtime/khr_shared.c
+  port/runtime/khr_sound.c
   port/runtime/khr_threads.c
   port/runtime/khr_tick.c
   port/runtime/khr_vram.c)
@@ -187,7 +198,9 @@ endif()
 # the 2D engines, the 3D and the movie decoder run every frame
 set_source_files_properties(port/gpu/gpu2d.c port/gpu/vram_map.c port/gfx/g3d_geometry.c port/gfx/g3d_interp.c port/gpu/gpu3d.c
   port/gpu/texdecode.c port/render/khr_gl3d.c port/render/khr_gx.c port/render/khr_gl2d.c port/render/khr_layout.c
-  port/movie/mobiclip_frame_core.cpp port/movie/mobiclip_reference.cpp PROPERTIES COMPILE_OPTIONS -O2)
+  port/movie/mobiclip_frame_core.cpp port/movie/mobiclip_reference.cpp
+  port/sound/channels.c port/sound/snd7_channel.c port/sound/snd7_seq.c port/runtime/khr_sound.c
+  PROPERTIES COMPILE_OPTIONS -O2)
 target_include_directories(port PRIVATE port/include port/runtime port/hal)
 if(NOT VITA)
   target_link_libraries(port PRIVATE PkgConfig::SDL2 ${KHR_GLES2_LIB} ${KHR_EGL_LIB})
@@ -259,7 +272,7 @@ if(VITA)
     -Wl,--defsym=__sce_headroom=0x10000)
   target_link_libraries(khrevita PRIVATE vitaGL vitashark SceShaccCgExt mathneon taihen_stub SceShaccCg_stub
     SceKernelDmacMgr_stub SceGxm_stub SceDisplay_stub SceCtrl_stub SceTouch_stub SceAppMgr_stub SceAppUtil_stub
-    SceCommonDialog_stub SceSysmodule_stub SceIme_stub ScePower_stub SceKernelThreadMgr_stub m c)
+    SceCommonDialog_stub SceSysmodule_stub SceIme_stub ScePower_stub SceKernelThreadMgr_stub SceAudio_stub m c)
   set(KHR_VITA_TITLEID KHRV00001 CACHE STRING "Vita title id")
   set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
   vita_create_self(eboot.bin khrevita UNSAFE)
