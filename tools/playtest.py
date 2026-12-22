@@ -83,6 +83,7 @@ CHAIN = {
     "traverse37": "traverse36",
     "traverse38": "traverse37",
     "traverse39": "traverse38",
+    "traverse40": "traverse39",
     "avatar1": "awakening",
     "avatar2": "awakening",
     "avatar3": "avatar2",
