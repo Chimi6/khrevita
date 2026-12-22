@@ -656,6 +656,10 @@ With the CPU freed the GPU is what decides: the forest and the turn battle take 
 does not show them). The CPU's step down reckons with loads as they really grow (75 % at 333 for 63 at 444) and with the three cores together. It settles at 333 / 111 in the field
 (trying 83 now and then); the forest fight 333 / 111 to 166, the turn battle with three fighters 333 / 166 to 222, the Guard Armor 333 / 111, the system sector's battle 333 / 83
 
+A movie is left out of that: its frames take longer than two VBlanks on the clock while the cores are 33 % (444) to 42 % (333) busy (it waits, probably for
+the card), and Auto stayed at 444 through the whole opening. Slow game frames now count only when a core is busy at least 55 % (as at 333): the opening settles at
+333 / 55 again; field, battle and forest under Auto still show 300 distinct pictures in 5 s at 333 / 83 to 111. The profile's report has an `Auto:` line with what it went by.
+
 **Mods** (the four of `examples/mods`): ready in 227 to 233 ms; the field and the system sector's battle keep their frame time, 59.8 pictures and no sound underrun, as without.
 
 **The battery test** (`tools/battery_test.py`): `start` launches, the script walks, the test waits for the charger to be unplugged (it was on the charger: nothing is measured), `end` puts the normal `env.txt` back.

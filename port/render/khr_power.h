@@ -47,5 +47,6 @@ void khr_power_late(unsigned int vblanks);
 /* The game's thread, as it goes to sleep until the next VBlank: how long it worked without a pause. A game frame has two
  * VBlanks (33 ms); one that needs more comes a VBlank late, and the game runs slow. */
 void khr_power_worked(unsigned int us);
+int khr_power_report(char *text, unsigned int size); /* what Auto went by, for the profile's report */
 
 #endif

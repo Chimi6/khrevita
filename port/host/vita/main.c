@@ -192,6 +192,11 @@ static void power_report(void)
             scePowerGetBatteryTemp() / 100, scePowerGetBatteryTemp() % 100,
             scePowerIsPowerOnline() ? (scePowerIsBatteryCharging() ? "charging" : "on the charger") : "on battery",
             (int)(now / 1000000));
+    {
+        char text[160];
+        khr_power_report(text, sizeof text);
+        fprintf(stderr, "khrevita: %s\n", text);
+    }
 }
 
 int khr_host_helper_thread(void (*fn)(void))

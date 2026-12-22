@@ -28,6 +28,7 @@ static const char *const titles[KHR_POWER_COUNT] = {"Auto", "Performance", "Bala
 #define WINDOW 15        /* VBlanks a look (a quarter of a second) */
 #define CALM 8           /* looks with room before a step down (2 s) */
 #define FULL 0.92        /* a core's share that asks for more */
+#define BUSY 0.55        /* a core's share at the lowest step, below which slow game frames are not the CPU's doing */
 #define SLOT 32500       /* microseconds: a game frame's two VBlanks, less a little */
 #define HOLD_FIRST 24    /* looks before a step that failed is tried again (6 s), doubled up to HOLD_MOST (4 min) */
 #define HOLD_MOST 960
@@ -255,6 +256,19 @@ static void trace_write(void)
             traced_size += (size_t)n_;                                                                  \
     } while (0)
 
+/* What Auto went by since the last report, the highest of each (the profile's report prints it). */
+static double auto_load, auto_lower, auto_work;
+static unsigned int auto_frame;
+
+int khr_power_report(char *text, unsigned int size)
+{
+    const int n = snprintf(text, size, "Auto: load %.2f, at the step below %.2f, the game's work %.2f, a frame %u us", auto_load, auto_lower,
+                           auto_work, auto_frame);
+    auto_load = auto_lower = auto_work = 0;
+    auto_frame = 0;
+    return n;
+}
+
 typedef struct Governed {
     int calm;
     unsigned int hold, until; /* the step below: how long it is left alone since it last failed, till which look */
@@ -366,6 +380,11 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
         work = 1.05;
     else if (work > 1.0)
         work = 1.0;
+    /* that time is the clock's, not the core's: with the cores this idle the game waited (a movie, whose film comes from the
+     * card: 33 % at 444, 42 at 333, stretches past SLOT all the while), and a faster CPU would only cost battery. The
+     * fights that need 444 have a core at 79 % and more at 333 */
+    if (share < BUSY * cpu_steps[0] / cpu_steps[cpu])
+        work = 0;
     if (work > load)
         load = work;
     if (cpu > 0 && work * cpu_steps[cpu] / cpu_steps[cpu - 1] > lower)
@@ -375,6 +394,10 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
         load = frame / (budget * 0.8);
     if (cpu > 0 && frame / (budget * 0.8) * cpu_steps[cpu] / cpu_steps[cpu - 1] > lower)
         lower = frame / (budget * 0.8) * cpu_steps[cpu] / cpu_steps[cpu - 1];
+    auto_load = load > auto_load ? load : auto_load;
+    auto_lower = lower > auto_lower ? lower : auto_lower;
+    auto_work = work > auto_work ? work : auto_work;
+    auto_frame = frame > auto_frame ? frame : auto_frame;
     /* the CPU */
     if (load > 1.0 && cpu < CPU_TOP) {
         failed(&on_cpu, look);
