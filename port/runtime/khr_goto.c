@@ -81,7 +81,8 @@ void khr_goto_vblank(void)
         return;
     s = data_ov001_020a0460;
     /* +0x1c: the session's phase (data_ov001_0209e680): 2 its script loads the room, 4 the field runs, 8 an event's script */
-    if (!s || !(*(const unsigned int *)(s + 0x214) >> 18 & 1) || *(const int *)(s + 0x1c) < 2)
+    /* +0x214 bit 18: its screen is still dark (StepBrightnessFadeIn_0206a290 clears it); the first step waits for that */
+    if (!s || (!going && !(*(const unsigned int *)(s + 0x214) >> 18 & 1)) || *(const int *)(s + 0x1c) < 2)
         return;
     for (i = 0; i < bit_count; i++)
         if (bits[i].frame && now >= bits[i].frame) {
