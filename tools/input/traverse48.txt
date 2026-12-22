@@ -1,0 +1,35 @@
+# Roxas, from the save that traverse47.txt writes (slot 1, the Entrance Hall): the door at the top of the stairs, the fight on the Station of Sorrow,
+# the scene after it, the Entrance Hall (step 16) and a save there. Made with cheats and warps: not a fair play-through. Skipped by warps: the walk up
+# the stairs, and the steps towards the opponent.
+# env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=2381:0,0.3,-10
+# env KHR_TELEPORT=5683:fight
+# env KHR_TELEPORT=5923:fight
+# env KHR_TELEPORT=6163:fight
+# env KHR_TELEPORT=6403:fight
+# env KHR_TELEPORT=6643:fight
+# env KHR_TELEPORT=6885:fight
+# env KHR_TELEPORT=12093:4.8,0.1,-3.6
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2400-2613/30*4 A
+2650-4933/40*4 A
+4960-5563/30*4 A
+5682-6845/40*4 A
+6884-7207/40*4 A
+7246-7609/40*4 A
+7648-9331/40*4 A
+9370-11933/40*4 A
+12112-12121 UP
+12162-12285/60*4 A
+12342-12345 LEFT
+12382-12385 A
+# shot 5680 The mystery opponent
+# shot 6882 The fight
+# shot 7244 After the fight
+# shot 7646 Obtained
+# shot 9368 In the hall
+# shot 12060 The Entrance Hall
+# shot 12502 Save complete
