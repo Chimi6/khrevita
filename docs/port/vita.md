@@ -740,6 +740,8 @@ distinct (`KHR_TRACE_MOTION=1`). Widescreen, minimap on, the render, helper and 
   The sector's Shadows are beaten early on in its map.
 - As a player has them, 70 to 90 s each, distinct pictures in each 5 s: Performance (444 / 222, Sharpest) 300 of 300 throughout in the field, the sector, the forest and the Guard Armor.
   Auto (Sharp) 293 to 300, settling at 333 / 83 in the field, 333 / 111 in the sector, the forest and the main menu, 333 / 111 to 166 in the turn battle, 333 / 166 to 222 at the Guard Armor.
+  Battery saver (30) 148 to 150 of 150, at 333 / 55 in the field, the sector and most of the forest, 333 / 55 to 83 in the turn battle and at the Guard Armor.
+- Pictures taken on the device (the settings menu over the field, the sharpness changed there) show the same as Linux's; the change is seen at once.
 
 30 pictures a second (Battery saver), CPU 333:
 
@@ -799,7 +801,7 @@ The voltage at each step's start and end is beside it, and all readings (every 1
 
 *Other steps*: `start --steps performance,auto,saver,333/111/60,333/55/30,444/222/60/2x,menu/6m --minutes 8`: a mode or fixed clocks (CPU/GPU), then 60 or 30 pictures, the 3D's
 sharpness (1x, 2x, max) and minutes of its own (`6m`). `menu` is the settings menu, still: what the screen and the system take by themselves. `battery_test` (`ctest`) runs the
-logic on a made-up battery.
+logic on a made-up battery; on the device it was seen to start, to wait for the charger to be unplugged and to end cleanly.
 
 ## Status (2026-12-21)
 
