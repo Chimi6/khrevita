@@ -2,6 +2,17 @@
 
 Shortcuts taken and things left open, newest first.
 
+- Wonderland's end and Olympus Coliseum (branch wonderland2, decomp us-abi2 6ef5a07b5, `docs/port/boot_log.md` stops 99-103):
+  - Decomp fixes to send to the fork and upstream: `src/ov059/constant_variants/func_ov059_020cbe80.c` drops the second argument of
+    `GaugePanel_Update_020cfd1c` (the actor, `data_ov001_020cffa4`; in r1 in the ROM); `src/ov041/data/Data_ov041_020cf8c0.c` and
+    `Data_ov041_020cf958.c` write 53 functions as numbers, and `config/.../ov041/relocs.txt` lacks those entries and some literals'
+    (the one in `UpdateStageShadowActor_020c23cc`); ov035's calls to 0x020bd15c and 0x020bd284 are `module:none` and are ov041's.
+    Port patches in `port/patches/ov059/` and `ov041/`.
+  - `src/ov001/shared_engine/GetRouteWaypointPlacement_0209661c.c` shifts by an index of 32 or more (port patch in `port/patches/ov001/`);
+    `HitTestRoutePoints_02096234.c` has the same test, by a count of real points that never trapped: not patched.
+  - The link still guesses for 79 references (`problems` in `build/linux/link/link_report.json`); not all have been looked at.
+  - `traverse11.txt` to `traverse17.txt` use cheats and warps, so the paths they skip are untested (list in the boot log).
+
 - The Keyhole's stages, the Guard Armor and Wonderland (branch keyhole, decomp us-abi2 6ef5a07b5, `docs/port/boot_log.md` stop 98):
   - Decomp fix to send to the fork and upstream (wrong overlay in a name): `src/ov001/overlay_handling/OpenFieldSubScreenLayer_02071d6c.c`
     names the ov045 layer descriptor `data_020c0800`; the relocation is ambiguous (overlays 34 and 45) and a native link takes ov034's

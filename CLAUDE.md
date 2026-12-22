@@ -264,10 +264,15 @@ then ask the user what to start.
   tools checked in: `tools/khrun.py`, `fightsearch.py` (beam search over fight patterns), `sneak.py` (past patrolling guards),
   `walk.py` (over levels, jumps and ledge grabs), `flank.py` (a guarded enemy from behind). 345 play-test shots, the same in two
   layouts.
-- Next: `traverse11.txt`: reach System Sector A's terminal (the entry room's Soldiers and a 112-HP Heartless beat Sora at 20 HP;
-  heal or fight there with flank.py/fightsearch.py), then the Hedge Maze's backdoor, the Lotus Forest, the Aimless Path, the Rose
-  Garden, Alice's memory, the Queen, the Crank Tower and the Trickmaster (KH Wiki walkthrough). Sora is LV 2 (64 HP): fights are
-  hard; chips (Strength/HP +) from Bizarre Room's prize blox would help.
+- Wonderland's end and Olympus Coliseum's turn battles (branch `wonderland2`, `docs/port/boot_log.md` stops 99-103): developer
+  switches `KHR_CHEAT=god,strong` and a list of `KHR_TELEPORT` warps (`enemy` lands behind the nearest one), named in scripts by
+  `# env` lines that `khrun.py` and `playtest.py` honour; with them `traverse11.txt` to `traverse17.txt` play System Sectors A and C,
+  the Lotus Forest, the Tea Party and Rose Gardens, all 16 Inklings, the Queen's Castle, the Keyhole's shooter stages (ov059) with the
+  Trickmaster, and Olympus's Layer 01 with seven turn battles (ov041, first run natively; no save yet). Not fair play-throughs: the
+  paths they skip are listed in the boot log. Fixes: ov059's gauge thunk (register pass-through), MATH_QSort in C, ov041's state
+  tables (functions as numbers), a wide shift, and the link's choice of overlay where no relocation says. The save bytes that changed with sound
+  are the DS's (an event waits for its effects to end).
+- Next: Layer 01's exit and the layers below (Cloud, Cerberus, Hades), then Agrabah, Hollow Bastion and Castle Oblivion.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the OpenFieldSubScreenLayer overlay name among them). The Avatar Sector: find the code that fills the session's level/floorCount/layoutIndex/variant for stage 0x1a.
