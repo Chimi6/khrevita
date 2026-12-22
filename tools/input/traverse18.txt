@@ -1,0 +1,18 @@
+# Olympus Coliseum's Labyrinth, out of Layer 01, from the save that traverse16.txt writes: traverse17.txt whole, then the north
+# room's block over the way out (ev "warp_in"), "Move to the next layer?" (Yes), the layer's review, the Save Room and a save
+# there in slot 1 (~30,700). Made with cheats and warps (docs/port/input_scripts.md "Cheats"): not a fair play-through. Skipped by
+# warps beyond traverse17's: the walk west through the north room, and to the save point. Run with KHR_SAVE naming a copy of the save.
+include traverse17.txt
+# env KHR_TELEPORT=25500:-18.4,0.3,-20.5
+# env KHR_TELEPORT=30300:2.5,0.1,0.0
+26240-26400/40*4 UP
+30340-30343 A
+30460-30463 A
+30520-30523 A
+30580-30583 A
+30640-30643 LEFT
+30680-30683 A
+# shot 26100 The way out
+# shot 26500 Layer Review
+# shot 26850 The Save Room
+# shot 30900 Save complete (Olympus Coliseum: Save Room)

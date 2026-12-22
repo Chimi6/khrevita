@@ -1,0 +1,35 @@
+# Olympus Coliseum's Layer 02 from the save that traverse18.txt writes (slot 1, the Save Room): out of the Save Room, the first
+# colour wall (wall3), Hercules (ev_her1), the fight beside him (ev_btl1), Hades (ev_had), two turn battles, the way out under one
+# of three blocks, the Moogle's licenses and a save in the Save Room in slot 1 (~17,080). Made with cheats and warps
+# (docs/port/input_scripts.md "Cheats"): not a fair play-through. Skipped by warps: the walks between the rooms, walls 1 and 2.
+# Run with KHR_SAVE naming a copy of the save.
+# env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=2400:0.0,0.1,-1.2
+# env KHR_TELEPORT=4100:15.0,0.3,-7.5
+# env KHR_TELEPORT=5000:0.0,0.3,-4.0
+# env KHR_TELEPORT=11000:-22.5,0.3,9.0
+# env KHR_TELEPORT=14300:-19.9,3.3,15.4
+# env KHR_TELEPORT=15600:-18.4,3.3,15.4
+# env KHR_TELEPORT=16800:2.5,0.1,0.0
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2420-2440 UP
+2480-16500/40*4 A
+2500-2700/40*4 UP
+14320-14322 RIGHT
+15620-16100/40*4 UP
+16860-16863 A
+16920-16923 A
+16980-16983 A
+17040-17043 LEFT
+17080-17083 A
+# shot 2900 Layer 02
+# shot 5600 Hercules
+# shot 8600 A turn battle with Hercules
+# shot 11200 Hades
+# shot 15500 The way out
+# shot 15800 Layer Review
+# shot 16200 The Moogle's licenses
+# shot 17200 Save complete (Olympus Coliseum: Save Room)
