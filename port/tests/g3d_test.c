@@ -597,6 +597,57 @@ static void test_thread(void)
     CHECK(again.lists == at_once.lists && again.reads == at_once.reads, "a second run differs");
 }
 
+/* The divider and the square root (runtime/khr_hw.c) against plain arithmetic. */
+void *khr_io_hook(unsigned int address);
+static uint64_t rnd64(void)
+{
+    const uint64_t v = (uint64_t)rnd(1u << 22) << 42 ^ (uint64_t)rnd(1u << 22) << 21 ^ rnd(1u << 22);
+    const uint32_t shift = rnd(64);
+    return rnd(4) == 0 ? (uint64_t)0 - (v >> shift) : v >> shift;
+}
+
+static void test_arithmetic(void)
+{
+    int i, wrong_quotients = 0, wrong_roots = 0;
+    seed = 7;
+    for (i = 0; i < 400000; i++) {
+        const int mode = (int)rnd(4);
+        int64_t num = (int64_t)rnd64(), den = (int64_t)rnd64(), n, d, q, r;
+        if (rnd(8) == 0)
+            num = den * (int64_t)rnd(1u << 20) + (int64_t)rnd(3) - 1; /* at a whole quotient */
+        if (rnd(100) == 0)
+            den = (int64_t)rnd(3) - 1;
+        if (rnd(100) == 0)
+            num = INT64_MIN;
+        *(volatile uint16_t *)khr_io_hook(0x04000280) = (uint16_t)mode;
+        memcpy(khr_hw_io + 0x290, &num, 8);
+        memcpy(khr_hw_io + 0x298, &den, 8);
+        n = mode == 0 ? (int32_t)num : num;
+        d = mode < 2 ? (int32_t)den : den;
+        q = d == 0 ? (n < 0 ? 1 : -1) : n == INT64_MIN && d == -1 ? n : n / d;
+        r = d == 0 ? n : n == INT64_MIN && d == -1 ? 0 : n % d;
+        if (mode == 0)
+            q = (int32_t)q, r = (int32_t)r;
+        if (*(volatile int64_t *)khr_io_hook(0x040002a0) != q || *(volatile int64_t *)khr_io_hook(0x040002a8) != r ||
+            (*(volatile uint16_t *)khr_io_hook(0x04000280) & 0xc000) != (den == 0 ? 0x4000 : 0))
+            wrong_quotients++;
+        {
+            const uint16_t wide = (uint16_t)rnd(2);
+            const uint64_t near = (uint64_t)rnd(1u << 16) << 16 | rnd(1u << 16);
+            uint64_t x = rnd(2) ? (uint64_t)num : near * near + rnd(3) - 1, root;
+            *(volatile uint16_t *)khr_io_hook(0x040002b0) = wide;
+            memcpy(khr_hw_io + 0x2b8, &x, 8);
+            if (!wide)
+                x = (uint32_t)x;
+            root = *(volatile uint32_t *)khr_io_hook(0x040002b4);
+            if (root * root > x || (root < 0xffffffffu && (root + 1) * (root + 1) <= x))
+                wrong_roots++;
+        }
+    }
+    CHECK(wrong_quotients == 0, "%d wrong quotients", wrong_quotients);
+    CHECK(wrong_roots == 0, "%d wrong roots", wrong_roots);
+}
+
 int main(void)
 {
     test_triangle();
@@ -608,6 +659,7 @@ int main(void)
     test_depth();
     test_nonplanar_quad();
     test_hook();
+    test_arithmetic();
     test_thread(); /* last: the engine stays on its thread */
     if (have_gl == 0)
         fprintf(stderr, "g3d_test: no offscreen GL ES context: the GL renderer checks were skipped\n");

@@ -1662,8 +1662,9 @@ static void shadow_command(unsigned cmd, const uint32_t *p)
         test_command(&shadow.m, &shadow.r, cmd, p);
 }
 
-void khr_g3d_shadow_words(const uint32_t *words, uint32_t count)
+int khr_g3d_shadow_words(const uint32_t *words, uint32_t count)
 {
+    const uint32_t swaps_before = shadow.swaps;
     Decode *d = &shadow.dec;
     uint32_t i = 0;
     while (i < count) {
@@ -1678,11 +1679,14 @@ void khr_g3d_shadow_words(const uint32_t *words, uint32_t count)
         }
         i += decode_step(d, shadow_command, words + i, count - i);
     }
+    return shadow.swaps != swaps_before;
 }
 
-void khr_g3d_shadow_port(uint32_t offset, uint32_t value)
+int khr_g3d_shadow_port(uint32_t offset, uint32_t value)
 {
+    const uint32_t swaps_before = shadow.swaps;
     entry(&shadow.dec, shadow_command, (offset - 0x400) / 4, value);
+    return shadow.swaps != swaps_before;
 }
 
 void khr_g3d_shadow_status_written(uint32_t value)

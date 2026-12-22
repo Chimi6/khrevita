@@ -139,13 +139,12 @@ static uint32_t *room(uint32_t n)
 
 void khr_g3dq_words(const uint32_t *words, uint32_t count)
 {
-    uint32_t swaps;
+    int closed;
     if (!on) {
         khr_g3d_words(words, count);
         return;
     }
-    swaps = khr_g3d_shadow_swaps();
-    khr_g3d_shadow_words(words, count);
+    closed = khr_g3d_shadow_words(words, count);
     if (count == 1 && run_open && at % RING != 0 && at + 1 - LOAD(tail) <= RING) {
         /* one more word (the game's stores to GXFIFO come singly) */
         ring[at % RING] = words[0];
@@ -165,7 +164,7 @@ void khr_g3dq_words(const uint32_t *words, uint32_t count)
             count -= n;
         }
     }
-    if (swaps != khr_g3d_shadow_swaps())
+    if (closed)
         publish(1); /* a list closed: the engine goes on to its end */
     else if (at - head >= BATCH)
         publish(0);
@@ -173,20 +172,20 @@ void khr_g3dq_words(const uint32_t *words, uint32_t count)
 
 void khr_g3dq_port(uint32_t offset, uint32_t value)
 {
-    uint32_t swaps, *op;
+    uint32_t *op;
+    int closed;
     if (!on) {
         khr_g3d_port(offset, value);
         return;
     }
-    swaps = khr_g3d_shadow_swaps();
-    khr_g3d_shadow_port(offset, value);
+    closed = khr_g3d_shadow_port(offset, value);
     op = room(3);
     op[0] = HEAD(OP_PORT, 2);
     op[1] = offset;
     op[2] = value;
     at += 3;
     run_open = 0;
-    if (swaps != khr_g3d_shadow_swaps())
+    if (closed)
         publish(1);
     else if (at - head >= BATCH)
         publish(0);

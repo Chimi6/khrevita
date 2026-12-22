@@ -59,8 +59,17 @@ static uint8_t *range_place(int bank, uint8_t cnt)
 
 void khr_vram_sync(void)
 {
+    static uint32_t seen[2] = {~0u, ~0u}; /* VRAMCNT_A-G with WRAMCNT, and H, I, as they were (asked for at every copy) */
+    const uint32_t cnt[2] = {*(volatile uint32_t *)(khr_hw_io + 0x240), *(volatile uint32_t *)(khr_hw_io + 0x244)};
+    const uint16_t last = *(volatile uint16_t *)(khr_hw_io + 0x248);
+    static uint16_t seen_last = 0xffff;
     uint8_t now[KHR_VRAM_BANKS];
     int b, changed = 0;
+    if (cnt[0] == seen[0] && cnt[1] == seen[1] && last == seen_last)
+        return;
+    seen[0] = cnt[0];
+    seen[1] = cnt[1];
+    seen_last = last;
     for (b = 0; b < KHR_VRAM_BANKS; b++) {
         now[b] = khr_hw_io[khr_vram_cnt_reg[b]];
         changed |= now[b] != synced[b];

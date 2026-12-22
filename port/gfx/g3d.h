@@ -130,10 +130,10 @@ void khr_g3d_status_written(uint32_t value);
 
 /* The shadow: the same words followed on the game's thread while the engine runs them on another (gfx/g3d_queue.h). It
  * runs the matrix commands and the tests only and answers every register but RAM_COUNT (0x604) as khr_g3d_read
- * would once the engine had run all of them. Started from the engine's state (which must be at rest). */
+ * would once the engine had run all of them. Words and ports return whether a SwapBuffers came. Started from the engine's state (which must be at rest). */
 void khr_g3d_shadow_start(void);
-void khr_g3d_shadow_words(const uint32_t *words, uint32_t count);
-void khr_g3d_shadow_port(uint32_t offset, uint32_t value);
+int khr_g3d_shadow_words(const uint32_t *words, uint32_t count);
+int khr_g3d_shadow_port(uint32_t offset, uint32_t value);
 void khr_g3d_shadow_status_written(uint32_t value);
 uint32_t khr_g3d_shadow_read(uint32_t offset);
 uint32_t khr_g3d_shadow_swaps(void); /* as khr_g3d_swap_count, of the words the shadow has seen */

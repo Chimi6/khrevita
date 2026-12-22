@@ -32,6 +32,9 @@
 #include "../gfx/g3d.h"
 #include "../gfx/g3d_queue.h"
 #include "khr_hw.h"
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+#include <arm_neon.h>
+#endif
 
 #define MARK 0x7e5a1e7du /* "no store yet": a command word or parameter of this value is taken as none */
 #define IO32(off) (*(volatile uint32_t *)(khr_hw_io + (off)))
@@ -82,7 +85,33 @@ static void deliver(uint32_t off, uint32_t value)
         khr_g3dq_port(off, value);
 }
 
-void khr_gx_flush(void)
+/* Whether every port word still holds the marker. */
+static int all_marked(void)
+{
+    const uint32_t *w = (const uint32_t *)(khr_hw_io + 0x400), *end = w + 0x80;
+    __asm__ volatile("" ::: "memory"); /* (the game's stores are plain memory's) */
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+    {
+        const uint32x4_t mark = vdupq_n_u32(MARK);
+        uint32x4_t differ = vdupq_n_u32(0);
+        uint32x2_t any;
+        for (; w < end; w += 8)
+            differ = vorrq_u32(differ, vorrq_u32(veorq_u32(vld1q_u32(w), mark), veorq_u32(vld1q_u32(w + 4), mark)));
+        any = vorr_u32(vget_low_u32(differ), vget_high_u32(differ));
+        return (vget_lane_u32(any, 0) | vget_lane_u32(any, 1)) == 0;
+    }
+#else
+    {
+        uint32_t differ = 0;
+        for (; w < end; w += 4)
+            differ |= (w[0] ^ MARK) | (w[1] ^ MARK) | (w[2] ^ MARK) | (w[3] ^ MARK);
+        return differ == 0;
+    }
+#endif
+}
+
+/* `block`: the offset a block send goes to (0: none). Its word was handed out for the send, not for a store. */
+static void flush(uint32_t block)
 {
     int i, kept = 0, beside = 0;
     if (!ready)
@@ -90,7 +119,7 @@ void khr_gx_flush(void)
     for (i = 0; i < narmed; i++) {
         const uint32_t off = armed[i], value = IO32(off);
         if (value == MARK) {
-            beside |= i >= fresh;
+            beside |= i >= fresh && off != block;
             armed[kept++] = off;
             continue;
         }
@@ -98,7 +127,7 @@ void khr_gx_flush(void)
         deliver(off, value);
     }
     narmed = fresh = kept;
-    if (beside) {
+    if (beside && !all_marked()) {
         uint32_t off;
         for (off = 0x400; off < 0x600; off += 4) {
             const uint32_t value = IO32(off);
@@ -108,6 +137,11 @@ void khr_gx_flush(void)
             }
         }
     }
+}
+
+void khr_gx_flush(void)
+{
+    flush(0);
 }
 
 static void arm(uint32_t off)
@@ -183,11 +217,15 @@ int khr_gx_block(const volatile void *dst, const void *src, uint32_t words, int 
     uint32_t off, i, w;
     if (!khr_gx_target(dst, &off))
         return 0;
-    khr_gx_flush();
+    flush(off);
     if (off < 0x440) {
         /* GXFIFO (0x400-0x43f): every word feeds the FIFO, a copy walking through it too; sent to the geometry
          * engine in runs rather than one call a word (the same words in the same order) */
         uint32_t run[256];
+        if (((uintptr_t)s & 3) == 0) {
+            khr_g3dq_words((const uint32_t *)src, words);
+            return 1;
+        }
         for (i = 0; i < words;) {
             const uint32_t n = words - i < 256 ? words - i : 256;
             memcpy(run, s + 4 * i, 4 * n);

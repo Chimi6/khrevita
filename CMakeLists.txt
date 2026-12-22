@@ -248,6 +248,7 @@ elseif(KHR_ARM_LINUX)
     port/host/arm/context_switch.S
     port/host/arm/linux_arm.c
     port/host/linux/coverage.c
+    port/host/linux/sample.c
     port/host/linux/div_fixup.c
     port/host/linux/gl_offscreen.c
     port/host/linux/watch.c)
@@ -255,6 +256,7 @@ else()
   list(APPEND KHR_PORT_SOURCES
     port/host/linux/context_ucontext.c
     port/host/linux/coverage.c
+    port/host/linux/sample.c
     port/host/linux/div_fixup.c
     port/host/linux/gl_offscreen.c
     port/host/linux/watch.c)
@@ -281,6 +283,7 @@ set_source_files_properties(port/gpu/gpu2d.c port/gpu/vram_map.c port/gfx/g3d_ge
   port/gpu/texdecode.c port/render/khr_gl3d.c port/render/khr_gx.c port/render/khr_gl2d.c port/render/khr_layout.c
   port/movie/mobiclip_frame_core.cpp port/movie/mobiclip_reference.cpp
   port/sound/channels.c port/sound/snd7_channel.c port/sound/snd7_seq.c port/runtime/khr_sound.c
+  port/runtime/khr_hw.c port/runtime/khr_vram.c port/hal/mi_copy.c port/hal/gx_mtx.c port/hal/os_cpu.c port/hal/os_irq.c
   PROPERTIES COMPILE_OPTIONS -O2)
 target_include_directories(port PRIVATE port/include port/runtime port/hal)
 if(NOT VITA)
