@@ -135,7 +135,8 @@ checked with a run: that is how `awakening.txt`'s walk to the save point and `is
 `KHR_WATCH`: watching the position's y found the ladder code), `ACT <index> <x> <y> <z> <address>` for the actor registry's slots (people,
 blox, objects; a slot keeps its last position when its object goes; the address is for `KHR_WATCH`),
 `OBJ <index> type <t> <x> <y> <z>` for the field's scene objects (type 2 is a portal; the system
-sector's terminals are type 1), `STG <id> <x> <y> <z> <link word>` for the stage actors (enemies; a
+sector's terminals are type 1), `STG <id> <x> <y> <z> <link word> <address> face <fx> <fz>` for the stage actors (enemies, with the facing the
+guard test reads; a
 nonzero link word marks the live ones) and `SPW <index> state <s> ... at <x> <y> <z> r <spawn>/<reset>`
 for the stage's enemy spawn groups: a group spawns when Sora comes within its radius of its point
 (state 7: done). That is how the system sector's last Shadows were found (a group up on the third level).
@@ -185,7 +186,43 @@ Runs with a teleport or a free camera are not play-throughs; the scripts never u
   triggers (`ClearSceneEntry_020bb424`, script command 02:2d) when an event such as a fight's end needs the scroll to go on.
 
 The fights of `traverse9.txt` were found by random searches over input patterns scored from these lines (damage done, HP
-left, progress, triggers fired); the harness is not checked in (it lives with the run's scratch files).
+left, progress, triggers fired); from `traverse10.txt` on the harness is checked in (below).
+
+## Searching for inputs: `tools/khrun.py`, `tools/fightsearch.py`, `tools/sneak.py`
+
+`tools/khrun.py` runs the game headless from a copy of a save on a script made of an `include` of the script that leads up
+to the place and the candidate's steps, to a given frame, and parses the traces (`POS`, `STG`, `STRIKE`, `HPC`, `TRG`, the
+mesh dump). Runs go through `tools/container.sh` (or straight in when already inside the container); work files go under
+`build/search/` and are removed after each run. Two tools use it:
+
+- `tools/fightsearch.py --save S --include PRE --from F --goal-trigger dead_en1` (or `--goal-gone <max HP>` for a boss):
+  a beam search over segments (`--segment` frames, `--trials` random patterns per segment, `--beam` best inputs kept,
+  `--jobs` runs at once). A pattern is a few periodic lines: a direction (held, two alternating, or circling), A, and at
+  random B (jump), X (the deck command or ability) and Y+direction (roll). The score is the enemy HP taken off since `F`
+  (`STRIKE` lines) * 10 + Sora's HP (`HPC`) * 4, with -5000 for a game over and +100000 when the goal trigger fires (then it
+  stops). It prints the best input as script lines with a comment per segment. About 3 s a run; 12 at once on the build
+  machine. Bizarre Room's Large Body (`traverse10.txt`) was found with it.
+- `tools/sneak.py --save S --include PRE --from F --to X,Z [--to ...] --rounds LOG --rounds-from F0`: walks Sora past
+  patrolling guards (Wonderland's Card Soldiers: one that sees Sora stops the game with "Halt! Who goes there!?" and sends
+  him back to the entrance). LOG is a run (`KHR_TRACE_PLAYER=5 KHR_TRACE_ACTORS=1`) in which Sora stands out of sight for a
+  whole round of every guard (the Hedge Maze's entrance); each guard's round is read from it as a closed path. Before each
+  leg a run to the current frame gives every guard's position and speed (they walk faster after an Inkling is found; their
+  `STG` lines change order and words, so guards are matched by distance), and a space-time search on a half-unit grid in
+  5-frame steps finds the quickest way that keeps 3 units from every guard and out of his view (7 units ahead, 50 degrees
+  either side, unless a wall of the collision mesh is between), with few turns; one leg (up to 40 frames) is played and the
+  search runs again from where Sora really is. The Hedge Maze's walks in `traverse10.txt` were made with it. Without
+  `--rounds` it is a plain closed-loop walk on one level.
+- `tools/walk.py --save S --include PRE --from F --to X,Z [--box x0,x1,z0,z1]`: a closed-loop walk over a stage's levels.
+  One run reads the floor heights on a half-unit grid (`KHR_PROBE_FLOOR`, the highest floor under `--probe-y`) and the
+  mesh's thin walls; the search allows steps up of 0.4 (slopes), jumps up to 2.6 (Sora's held jump rises 2.0; a ledge
+  grab does the rest; B is held from just before the edge) and any drop. Only top floors are seen: a place under a table
+  or a platform is out of its reach. The system sectors' walks between spawn groups in `traverse10.txt` were made with it.
+- `tools/flank.py --save S --include PRE --from F [--goal-trigger dead_en1]`: fights one guarded enemy (a Large Body) from
+  behind. Every leg (20 frames) it reads the enemy's position and facing (the `face` of its `STG` line: the guard test,
+  `ApplyHitToEnemyGroup_020958f4`, blocks hits from within about 72 degrees of it), attacks when Sora is behind it and
+  within `--reach`, else walks round its side to its back (rolling when it faces him from near). It keeps Sora's HP far
+  better than the random patterns but stalls when the enemy turns often; Bizarre Room's Large Body was won by a flank.py
+  opening and a fightsearch.py finish.
 
 ## Field objects: `KHR_TRACE_FOBJ` (debugging)
 
