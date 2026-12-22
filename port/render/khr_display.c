@@ -1041,6 +1041,8 @@ static void menu_loop(void)
         keys = host_poll();
         khr_menu_keys(keys & ~held);
         held = keys;
+        if (khr_battery_menu(khr_power_pictures()))
+            khr_menu_keys(KHR_KEY_START); /* the battery test goes on with its next step */
         if (threaded < 0 || !threaded) {
             const int top_is_a = (*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) != 0;
             if (menu_dump_due() && !(render2d != R2D_SOFT && khr_host_gl_current()))

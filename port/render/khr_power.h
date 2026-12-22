@@ -8,6 +8,8 @@ enum { KHR_POWER_AUTO, KHR_POWER_PERFORMANCE, KHR_POWER_BALANCED, KHR_POWER_SAVE
 int khr_power_mode(void); /* the `power` setting */
 void khr_power_set_mode(int mode);
 void khr_power_use_mode(int mode); /* without keeping it in the settings */
+void khr_power_use_clocks(int cpu, int gpu); /* these, whatever the mode; 0 0: the mode's again */
+void khr_power_use_rate(int pictures);       /* 30: the game's own alone, 60; 0: the mode's again */
 const char *khr_power_title(int mode);
 
 /* The 3D's sharpness (docs/port/render.md "Sharper 3D"): 0 the DS's own size, 1 twice that, 2 the screen's. The
@@ -52,6 +54,8 @@ typedef struct KhrBattery {
 } KhrBattery;
 int khr_host_battery(KhrBattery *b);
 void khr_battery_vblank(unsigned int pictures); /* the battery test (khr_battery.c) */
+int khr_battery_menu(unsigned int pictures);    /* ... with the settings menu open; 1: it is to close */
+unsigned int khr_power_pictures(void);          /* drawn so far */
 
 /* For the map's lines: a 3D picture unlike the one before (KHR_TRACE_MOTION), VBlanks the game's thread came too late for. */
 void khr_power_moved(void);

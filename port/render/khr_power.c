@@ -58,9 +58,28 @@ const char *khr_power_title(int m)
     return m >= 0 && m < KHR_POWER_COUNT ? titles[m] : "?";
 }
 
+static int use_cpu, use_gpu, use_rate; /* khr_power_use_clocks, khr_power_use_rate */
+static void start_steps(void);
+
 int khr_power_native_rate(void)
 {
-    return khr_power_mode() == KHR_POWER_SAVER;
+    return use_rate ? use_rate == 30 : khr_power_mode() == KHR_POWER_SAVER;
+}
+
+void khr_power_use_rate(int pictures)
+{
+    use_rate = pictures;
+}
+
+void khr_power_use_clocks(int c, int g)
+{
+    use_cpu = g > 0 ? c : 0;
+    use_gpu = g;
+    cpu = gpu = -1; /* set anew, these or the mode's */
+    if (use_cpu)
+        khr_host_set_clocks(c, 222, g, g > 111 ? 166 : 111);
+    else
+        start_steps();
 }
 
 static const char *const sharp_names[KHR_SHARP_COUNT] = {"original", "sharp", "sharpest"};
@@ -171,6 +190,11 @@ void khr_power_frame(unsigned int us)
     if (us > longest)
         longest = us;
     frames_us += us;
+}
+
+unsigned int khr_power_pictures(void)
+{
+    return frames_drawn;
 }
 
 static unsigned long long gpu_from; /* (the drawing's thread) */
@@ -294,6 +318,8 @@ void khr_power_idle(int on)
     idle = on;
     if (on)
         to_steps(0, 0);
+    else if (use_cpu)
+        khr_power_use_clocks(use_cpu, use_gpu);
     else
         start_steps();
 }
@@ -361,6 +387,8 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
     if (idle || khr_fast_clock()) /* (the fast clock of a scripted run's start: as fast as it can) */
         return;
     khr_battery_vblank(frames_drawn);
+    if (use_cpu)
+        return;
     if (khr_power_mode() != last_mode) {
         last_mode = khr_power_mode();
         memset(&on_cpu, 0, sizeof on_cpu);

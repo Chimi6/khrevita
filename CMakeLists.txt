@@ -507,6 +507,13 @@ target_include_directories(script_test PRIVATE port/include port/runtime)
 target_link_options(script_test PRIVATE ${KHR_ARCH_FLAGS})
 add_test(NAME script_test COMMAND script_test ${CMAKE_CURRENT_BINARY_DIR})
 
+# The battery test's steps and sums (port/tests/battery_test.c), on a made-up battery.
+add_executable(battery_test port/tests/battery_test.c)
+target_compile_options(battery_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
+target_include_directories(battery_test PRIVATE port/include port/runtime)
+target_link_options(battery_test PRIVATE ${KHR_ARCH_FLAGS})
+add_test(NAME battery_test COMMAND battery_test ${CMAKE_CURRENT_BINARY_DIR})
+
 # The mods' tests (port/tests/mods_test.c): a made-up card and mods, good and bad.
 add_executable(mods_test port/tests/mods_test.c port/gpu/texdecode.c port/mods/khr_mods.c port/mods/khr_mods_rom.c
   port/mods/khr_mods_sheet.c port/mods/khr_mods_sound.c port/mods/khr_mods_tex.c port/mods/khr_mods_text.c)
