@@ -109,6 +109,9 @@ Only frame ranges and keys: no game data.
 | `score1.txt`, `gameover1.txt` | (warps; `score1` with cheats) from the save of `quest1.txt`: Destiny Islands' Score Attack and Replay Episode (~19,730); a game over, Continue, Load a Game and a save (~12,210) |
 | `deck1.txt`, `sector1.txt` | (cheats, warps) from the save of `quest1.txt`: every kind of command and a finish command (~18,880); floor challenges won and lost, an accessory, a save (~22,900) |
 | `score2.txt`, `pit1.txt` | (cheats, warps) from `sector1.txt`: two Score Attacks and a save (~24,510); from `traverse27.txt`: a fall and a door at once (~2,580) |
+| `olympus3.txt`, `olympus4.txt`, `quest2.txt` | (cheats, warps) from `sector1.txt`, one after the other: Replay Episode of Olympus Coliseum with 15 layers, Layers 01 to 05 (~44,950), Layers 06 to 15, the Rock Titan and the episode's end (~80,600), Phil's quest (~6,150), a save after each |
+| `score3.txt`, `score4.txt` | (cheats; warps in the first) from `sector1.txt`: the Score Attacks of Traverse Town (~46,150) and Wonderland (~52,890), a save after each |
+| `gauntlet1.txt`, `gauntlet2.txt` | (no cheats, no warps) from `traverse27.txt`: Agrabah's Gauntlet on foot to the barred door (~6,300); a fall into its pit and the room below (~3,530) |
 | `reports1.txt`, `menus1.txt`, `theater1.txt` | from the same save (edited): the Debug Reports with all trophies' notices; Select a World and "Title Screen" with the soft reset; the title's Theater |
 | `finish1.txt` to `finish4.txt` | (cheats, warps, `KHR_GOTO`) eight deck commands each and a finish command: Zone of Ruin, Speed Combo, Spinner Saw, D-Fira |
 | `agrabah1`-`3`, `bastion1`, `riku1`, `oblivion1`-`3`, `olympus1` | (cheats, warps, `KHR_GOTO`) one place each of the worlds the chain has not reached; `# env` names the room |

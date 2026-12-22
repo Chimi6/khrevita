@@ -3,6 +3,33 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-22: Olympus's Layers 01 to 15, Phil's quest, two Score Attacks, the Gauntlet on foot (branch side3, decomp us-abi2 6ef5a07b5)
+
+Run: `olympus3.txt` (from the save of `sector1.txt`), `olympus4.txt`, `quest2.txt`, one after the other; `score3.txt` (from `sector1.txt`), `score4.txt`;
+`gauntlet1.txt`, `gauntlet2.txt` (from `traverse27.txt`). No `KHR_GOTO`, no `KHR_SETBITS`. Warps and cheats inside rooms, but none in the Gauntlet.
+
+**Why the way into the layers was shut: it is not there, in the ROM's own script.** In a Questploration the Vestibule (room 400:76) has one door, to the
+gates outside (room 71); the dark opening behind Phil holds a hidden backdoor (Scan 3), no passage. The layers open from Phil's talk (event `phil`: story
+step 2, scene 98, room 1), which only Replay Episode starts. After the first visit he asks "How many layers are you ready to take on?": 5 or 15
+(session bits 0x388a, 2 wide). How often the world was finished is in 0xbf8, 2 wide: 1 after Hades, 2 after the Rock Titan, 3 after Layer 30; 30 layers
+are offered after the 15. Not a port bug, and nothing there read an unset value.
+
+- `olympus3`: 15 layers asked for; Layers 01 to 05 with Cloud's question, Cerberus and Hades, a save in the Save Room;
+- `olympus4`: Layers 06 to 15, Hades, the Rock Titan, Phil, the replayed episode's end, Select a World, a save in Castle Oblivion. A room's metal blocks
+  turn into ones that break once its enemies are beaten and its bug level is under the bar's mark; one of them hides the way out (0x3791, 10 wide, names it);
+- `quest2`: Phil's first quest, done with the Rock Titan's wristbands: "Obtained Debug Device: R.", as the walkthroughs say;
+- `score3`, `score4`: Traverse Town's Score Attack (21,740) and Wonderland's (26,300, a new record), to Select a World;
+- `gauntlet1`: the Gauntlet from its save point to the barred door on foot: two moving platforms, the enemies, the hammers; `gauntlet2`: a missed platform, the pit,
+  the room below, its steps, "Find the backdoor!". While the way was sought Sora fell from four places, each time into the room below; none crashed.
+
+@@DOORS@@
+
+**Seen.** The upper screen is black behind Phil's question about the layers, and the lower screen is white for some frames as a turn battle begins; neither was
+compared with the DS.
+
+**Not reached:** Layers 16 to 30 with the Ice Titan; quests of Traverse Town, Destiny Islands and Agrabah (their items are rewards of backdoors that ask for Scan 2 to 4
+and 7,000 to 310,000 SP; Hollow Bastion Part I has none in the walkthroughs read); falls in other rooms with pits.
+
 ## 2026-12-22: random buttons, the deck, a floor challenge won, two Score Attacks (branch side2, decomp us-abi2 6ef5a07b5)
 
 Run: `tools/mashbot.py` over every save, and `deck1.txt`, `sector1.txt` (from the save of `quest1.txt`), `score2.txt` (from `sector1.txt`), `pit1.txt` (from

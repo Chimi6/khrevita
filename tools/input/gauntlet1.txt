@@ -223,6 +223,7 @@
 5628-5927 RIGHT
 5928-5930 UP+RIGHT
 5933-6132 DOWN
+# shot 2520 The gap before the first platform
 # shot 2698 The first platform
 # shot 5272 The stone hammers
 # shot 5931 The end of the corridor

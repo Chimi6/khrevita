@@ -258,4 +258,5 @@
 # shot 11594 Phil: how many layers?
 # shot 14460 Layer 01: the way out
 # shot 35812 Layer 05
+# shot 39228 The turn battle with Cerberus
 # shot 44890 Save complete

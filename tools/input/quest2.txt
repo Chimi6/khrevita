@@ -34,6 +34,7 @@
 5744-5867/60*4 A
 5924-5927 LEFT
 5964-5967 A
+# shot 3800 The Vestibule in a Questploration
 # shot 4580 Phil's first quest
 # shot 5272 The wristbands
 # shot 5522 Phil's thanks

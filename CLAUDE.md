@@ -350,7 +350,10 @@ then ask the user what to start.
   Attack in the ROM. Fair so far: New Game to Wonderland's Doorknob (`awakening.txt` to `traverse10.txt`).
 - Random buttons (branch `side2`, `docs/port/boot_log.md`): `tools/mashbot.py` mashes over every save (START, menus, deck, touch at any moment) and reports crashes, hangs and blank screens; `deck1.txt`,
   `sector1.txt`, `score2.txt`, `pit1.txt`: every kind of command, a floor challenge won, an accessory, two Score Attacks. Fixed: a crash in Agrabah's Gauntlet when a fall and a door meet.
-- Next: Olympus's lower layers without jumps, Replay Episode to its end, the Score Attacks of Traverse Town, Wonderland, Hollow Bastion Part II and Castle Oblivion, and a play-through without cheats and warps from `traverse11.txt` on.
+- Olympus's Layers 01 to 15 (branch `side3`, `docs/port/boot_log.md`): `olympus3.txt`, `olympus4.txt`, `quest2.txt`, `score3.txt`, `score4.txt`, `gauntlet1.txt`, `gauntlet2.txt`: Replay Episode
+  to its end with the Rock Titan (the layers open only there, not in a Questploration: the ROM's script), Phil's first quest, the Score Attacks of Traverse Town and Wonderland, Agrabah's Gauntlet on foot
+  without cheats. No port bug found.
+- Next: Olympus's Layers 16 to 30, the other worlds' quests (Scan chips and SP), the Score Attacks of Hollow Bastion Part II and Castle Oblivion, and a play-through without cheats and warps from `traverse11.txt` on.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the OpenFieldSubScreenLayer overlay name among them).

@@ -2455,6 +2455,8 @@
 52484-52607/60*4 A
 52664-52667 LEFT
 52704-52707 A
+# shot 10000 Wonderland's first stage
 # shot 20740 Wonderland's Score Attack
+# shot 40000 Wonderland's last stage
 # shot 50772 Wonderland's score
 # shot 52824 Save complete

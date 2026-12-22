@@ -38,6 +38,8 @@
 3170-3181 UP+RIGHT
 3182-3199 UP+LEFT
 3200-3413/30*4 A
+# shot 2520 The gap before the first platform
 # shot 2803 Falling into the pit
 # shot 2955 The room below
+# shot 3100 Up the steps
 # shot 3530 Find the backdoor!
