@@ -1,6 +1,7 @@
 """More moves for tools/storybot.py plans: a plan that says `import storyhelp` has them as methods of `s`: G (a door by the room it
 leads to), exb (examine something from any side until session bits show it), hubdoor and dive (Riku's data), backdoor, glide (a side-scrolling
-stage in small warps, so that the camera follows; a warp off the camera ends in the bubble), card (Castle Oblivion's door)."""
+stage in small warps, so that the camera follows; a warp off the camera ends in the bubble), card (Castle Oblivion's door),
+person (talk to someone from any side until something happens), scene (a scene with a choice)."""
 import math,sys; storybot=sys.modules["__main__"]
 S=storybot.S; Stop=storybot.Stop
 def G(s,g):
@@ -101,3 +102,28 @@ def card(s,label=None,room=None):
     if label: s.shot(label)
     s.hold(4,'A'); s.hold(60); s.hold(4,'LEFT'); s.hold(36); s.hold(4,'A'); s.hold(100)
 S.card=card
+def st(s,*bs):
+    """print session bits (bit, width)"""
+    s.say(' '.join('%x=%s'%(b,s.bits(b,w)) for b,w in bs))
+S.st=st
+def person(s,x,y,z,want,sides=((0,1),(1,0),(-1,0),(0,-1)),ds=(1.2,.9,1.6),label=None,wait=300):
+    """talk to someone from any side until want() (or room 40)"""
+    for d in ds:
+        for a,b in sides:
+            px,pz=x+a*d,z+b*d
+            fl=[float(l.split()[3]) for l in s.ask('probe %g %g %g %g %g 1'%(px,px,pz,pz,y+1.0)) if l.startswith('FLR')]
+            if not fl or abs(fl[0]-y)>1.6: continue
+            s.talk(x,z,y=fl[0]+.1,side=(a,b),d=d)
+            if label: s.shot(label); label=None
+            if s.mash(wait,want): s.say('talked from',(a,b),d); return True
+    raise Stop('nobody answers')
+S.person=person
+def scene(s,k='UP',shots=0,n=9000,label=None):
+    """a scene with a choice: k before each A"""
+    e=s.frame+n; i=0
+    while s.room==40 and s.frame<e:
+        if k: s.hold(4,k); s.hold(16)
+        if i<shots: s.shot(label or 'scene %d'%i)
+        s.hold(4,'A'); s.hold(26); i+=1
+    s.settle(9000)
+S.scene=scene
