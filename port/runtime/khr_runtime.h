@@ -93,6 +93,8 @@ int khr_pxi_recv(unsigned int *tag, unsigned int *data, unsigned int *err);
 void khr_pxi_reply(unsigned int tag, unsigned int data, unsigned int err);
 /* Backup memory requests (tag 11, khr_backup.c). */
 void khr_backup_request(unsigned int data, unsigned int err);
+void khr_wm_request(void *request); /* khr_wm.c: the wireless manager (PXI tag 10) ... */
+void khr_wm_vblank(void);           /* ... whose answers go out at VBlank */
 void khr_rtc_request(unsigned int data); /* khr_rtc.c: the real-time clock (PXI tag 5) */
 
 /* --- sound (khr_sound.c, docs/port/sound.md) ---------------------------------- */

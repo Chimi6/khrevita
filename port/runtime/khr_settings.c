@@ -4,6 +4,7 @@
  * settings without older ones losing them (docs/port/layouts.md lists the keys). Our own code. */
 #include "khr_runtime.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,9 +42,17 @@ void khr_settings_load(const char *file)
     fprintf(stderr, "khrevita: settings: %d from %s\n", count, path);
 }
 
+/* KHR_SET_<KEY>=<value> (the key in capitals) in the environment wins over the file (play-test scripts' "# env" lines). */
 const char *khr_setting(const char *key, const char *otherwise)
 {
     int i;
+    char name[48];
+    const char *env;
+    snprintf(name, sizeof name, "KHR_SET_%s", key);
+    for (i = 8; name[i]; i++)
+        name[i] = (char)toupper((unsigned char)name[i]);
+    if ((env = getenv(name)) != NULL)
+        return env;
     if (!loaded)
         khr_settings_load(getenv("KHR_SETTINGS"));
     for (i = 0; i < count; i++)

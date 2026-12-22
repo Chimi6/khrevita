@@ -14,6 +14,36 @@
 
 #define ROM_HEADER_SIZE 0x160
 
+/* The owner's nickname or message (a DS always has a nickname): UTF-8 from the settings to the UTF-16 the firmware
+ * keeps. The Avatar Menu shows them on the player's avatar. Headless runs have none unless the settings name one:
+ * a new save's first avatar parts follow from it (GrantStartingRecords_02027670). */
+static void owner_text(unsigned int at, unsigned int length_at, int max, const char *text)
+{
+    const unsigned char *p = (const unsigned char *)text;
+    int n = 0;
+    while (*p && n < max) {
+        unsigned int c = *p++;
+        if (c >= 0xc0 && c < 0xe0 && p[0])
+            c = (c & 0x1f) << 6 | (*p++ & 0x3f);
+        else if (c >= 0xe0 && c < 0xf0 && p[0] && p[1])
+            c = (c & 0x0f) << 12 | (p[0] & 0x3fu) << 6 | (p[1] & 0x3fu), p += 2;
+        else if (c >= 0x80)
+            continue;
+        W16(at + n * 2, c);
+        n++;
+    }
+    W16(length_at, n);
+}
+
+/* TickConnectState_02072a9c (patch): in Tag Mode, about twice a second, the game rolls one in 5000 for an avatar that
+ * no DS sent: some 40 minutes a letter. The setting tag_letters=<seconds> asks for one that often on average (50 at
+ * least); without it the odds are the DS's. */
+int khr_tag_letter_range(int range)
+{
+    int seconds = khr_setting_int("tag_letters", 0);
+    return seconds <= 0 ? range : seconds < 51 ? 101 : seconds * 2 < range ? seconds * 2 : range;
+}
+
 int khr_shared_init(const char *rom_path)
 {
     unsigned char header[ROM_HEADER_SIZE];
@@ -62,10 +92,13 @@ int khr_shared_init(const char *rom_path)
     khr_hw_shared[0xc80 + 0x62] = 0xe0;
     khr_hw_shared[0xc80 + 0x63] = 0xa0;
     W16(0xc80 + 0x64, 1);       /* language: English */
+    owner_text(0xc80 + 0x06, 0xc80 + 0x1a, 10, khr_setting("player_name", khr_headless() ? "" : "Sora"));
+    owner_text(0xc80 + 0x1c, 0xc80 + 0x50, 26, khr_setting("player_message", ""));
 
     /* PXI: the FIFO tags the ARM7 has callbacks for (0x02ffff8c; the ARM9's own
      * are at 0x02ffff88). The runtime stands in for the ARM7: every tag. */
     W32(0xf8c, 0xfffffffeu);
+    W16(0xcfa, 0x2082);   /* wireless channels allowed: 1, 7, 13 */
     W16(0xfa8, 0x2c00);   /* HW_BUTTON_XY_BUF: X, Y released, lid open */
     W32(0xfb0, 0xffffffffu); /* lock id flags: all free */
     W32(0xfb4, 0xffffffffu);

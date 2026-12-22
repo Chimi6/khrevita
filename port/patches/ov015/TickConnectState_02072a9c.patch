@@ -1,0 +1,19 @@
+# setting: tag_letters (port/runtime/khr_shared.c) shortens Tag Mode's wait for an avatar when no DS is near; without it the roll is the DS's.
+--- a/src/ov015/wireless/TickConnectState_02072a9c.c
++++ b/src/ov015/wireless/TickConnectState_02072a9c.c
+@@ -30,13 +30,14 @@
+ extern unsigned int func_0202a9d0(unsigned int range);
+ extern void MIi_CpuFill8_01ff8830(void *dest, u32 data, u32 size);
+ 
++extern int khr_tag_letter_range(int range);
+ int TickConnectState_02072a9c(void) {
+     if (data_ov015_0207e964->sendPending) {
+         data_ov015_0207e964->sendTimer = 0;
+         data_ov015_0207e964->sendPending = 0;
+         data_ov015_0207e964->sendDone = 0;
+     } else if (data_ov015_0207e964->sendDone) {
+-        if (func_0202a9d0(5000) == 100 && !data_ov015_0207e964->bonusLocked && !data_ov015_0207e964->bonusRolled) {
++        if (func_0202a9d0(khr_tag_letter_range(5000)) == 100 && !data_ov015_0207e964->bonusLocked && !data_ov015_0207e964->bonusRolled) {
+             data_ov015_0207e964->bonusRolled = 1;
+             MIi_CpuFill8_01ff8830(data_ov015_0207e964->card, (u8)0, 0x70);
+             data_ov015_0207e964->bonusKind = 3;
