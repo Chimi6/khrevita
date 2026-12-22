@@ -1,0 +1,83 @@
+# Mods: how the port reads them
+
+For players and makers: `docs/mods.md`. Code: `port/mods/` (our own; the folder layout and most names are khdays-port's),
+`tools/mods.py` with `tools/modkit/`, tests `port/tests/mods_test.c` and `tools/tests/test_mods.py`.
+
+## Start
+
+`khr_card_open` calls `khr_mods_start` once. The folder is `$KHR_MODS` (`0` or empty: none), else the host's
+(`khr_mods_folder`: `ux0:data/khrevita/mods`), else `mods` beside the program. It lists the folders, reads each `mod.ini`,
+sorts by `order` then name, walks the folders of the mods that are on (`mod:<folder>=0` in `settings.txt` turns one off) and
+sorts out what each file replaces. Nothing looks at the folder again. Links inside a mod are not followed, so nothing
+outside its folder is read; no name inside a mod is ever used as a path.
+
+With no mod on, what is left is one test of a variable in `khr_card_read` (`khr_mods_rom`), in the 3D texture look-up
+(`khr_mods_tex`, only when a texture is uploaded) and in each block of the mixer (`khr_mods_sound`).
+
+## Files (`khr_mods_rom.c`)
+
+The game finds everything by its place on the card: the file table gives a file's place, a packed container's header
+("P2") its entries'. So nothing in the game's code changes:
+
+- A replaced file gets a place past the card's end (0x20000000 up). The file table is answered with that place.
+- A read there is put together from pieces: a mod's file (four stay open), a buffer, or a part of the card.
+- A container with replaced entries is the card's own data with a header of ours, the new entries after the old data.
+- An entry or `.z` file that is compressed on the card is given to the game as an LZ stream of plain bytes only (an eighth
+  larger, no work); a mod's file that is a valid LZ stream already goes as it is.
+
+Checks, each with the original as the way out: a known kind must begin as the original does; NITRO files must be as long
+as their header says; containers must have a sound table and at least as many entries; a file of no known kind must not be
+shorter than the original; at most 1 MiB larger once unpacked, but for containers, movies and the sound archive, which are
+not loaded whole. With replaced files the main arena is 4 MiB larger (`khr_arena.c`), which the game's default heap takes.
+
+What is not checked: the contents of models, maps and scripts past their headers.
+
+## Text (`khr_mods_text.c`, `tools/modkit/text.py`)
+
+Four formats, found out from the ROM and checked by reading every text file of it:
+
+| Where | Format |
+|---|---|
+| `*.s.z`, `ui/btl/str_*.p2` | `u32 8, u32 count`, then per text `u32 size` (with itself) and UTF-16 with its 0 |
+| `db/<language>.p2` | #0, #1: the descriptions' start, names, descriptions, each UTF-16 with its 0; #2, #7: 0x28 bytes, then texts; #3-#6: a table of u32 places, then texts |
+| `ev/EV_W*.p2`, `ev/2D/EV_W*.p2` | a script: `u32` its code's end, commands (`u8` two of opcode, `u16` length in words), a pool. An operand of kind 0x40 names a table of seven places in the pool (ja en fr de it es -), UTF-8 |
+| `mv/MV.p2`, `mi/mi/*` (inside "CAKP") | the same scripts; command 0x0103 with an operand of kind 2 shows a subtitle, one block of commands a language (0x0500 with the test "language is N") |
+
+Edited texts go to the end of the pool or table and the one word that names them is changed; lists and rows are written
+anew. The limit on a text's length is the longest text of its file, as a guess at what the game's code and boxes take: a
+mod with all 11,290 English texts filled up to it was played through the play tests (below).
+
+## 3D textures (`khr_mods_tex.c`, `render/khr_gl3d.c`)
+
+A texture is named by two CRC-32s: of its texels as they lie in VRAM (with format, size and the colour-0 bit first), and of the palette's
+colours its texels use, in order. Neither its place nor unused colours count. They are worked out when a texture is
+uploaded, only with texture mods. The PNG is read and decoded (stb_image) on a thread of its own with the lowest priority,
+then sent to GL when the game's thread next prepares a list, at most 1 MiB of them a frame (one always goes). The GL texture
+is the mod's from then on; the DS's coordinates are fractions of its size, so any multiple fits. When 24 MiB (Vita) are in
+GL, the ones not drawn for longest make room; when all are in use the original stays.
+
+The software 3D (`KHR_RENDER3D=soft`, and the reference side of `check`) draws the originals and says so at the start.
+`KHR_TEX_DUMP=<folder>` writes each texture as it is uploaded, under its number.
+
+## 2D pictures (`khr_mods_sheet.c`)
+
+An indexed PNG's numbers become the tile sheet's texels ("RGCN", 4 or 8 bits), and colours that differ from the file's
+palette ("RLCN") change it, before the game loads the file. So 2D stays at the DS's size, and the software and the GPU 2D both show it.
+
+## Sound (`khr_mods_sound.c`, `runtime/khr_sound.c`)
+
+The driver runs as ever; the channels of a replaced sequence are silent and the file is added to the mix with the gain the
+game gives that player (volume, fades, pause, stop). Which sequence an ARM7 player has comes from NitroSystem's player
+records (kind, number, entry), a stream's from its stream player. Files up to 2 s are kept decoded; longer ones fill a ring of 32,768 frames from
+a thread of its own. Headless, it is all done at once on the game's thread, so that `KHR_SOUND_WAV` has it.
+`KHR_TRACE_SOUND` prints each sequence's kind, number and entry. Not replaceable: single instrument waves
+(khdays-port's `wave/`), and movies' sound but with the movie.
+
+## Tests
+
+- `build/linux/mods_test build/linux` (also `ctest`): a made-up card; two mods in conflict, a broken manifest, wrong sizes and
+  kinds, missing files, damaged PNG/WAV/Ogg/LZ, links out of the folder, odd names; 400 sets of files damaged at random.
+- `python3 tools/playtest.py --mods <folder>`: the play tests with mods (without it `KHR_MODS=0`, so a player's own mods never
+  count). Each script's log is kept beside its pictures.
+- Every file of the game as a mod: `tools/mods.py dump --kinds files`, the `files` folder inside a mod, and the play tests with
+  `--diff-against` a run without: 0 of 697 shots differ.

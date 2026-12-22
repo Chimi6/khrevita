@@ -12,6 +12,9 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __vita__
+#include <psp2/io/stat.h>
+#endif
 
 #define MAX_MODS 64
 #define MAX_FILES 40000
@@ -193,11 +196,13 @@ static int by_path(const void *a, const void *b)
  * followed: a mod's files are inside its own folder. */
 static int kind(const char *path, const struct dirent *e, uint32_t *size)
 {
-    struct stat st;
 #ifdef __vita__
+    const SceIoStat st = e->d_stat; /* (a stat a file would cost a card access each) */
     (void)path;
-    st = e->d_stat; /* a stat a file would cost a card access each */
+    if (SCE_S_ISDIR(st.st_mode))
+        return 1;
 #else
+    struct stat st;
     (void)e;
     if (lstat(path, &st) != 0)
         return -1;
@@ -205,9 +210,9 @@ static int kind(const char *path, const struct dirent *e, uint32_t *size)
         links_refused++;
         return -1;
     }
-#endif
     if (S_ISDIR(st.st_mode))
         return 1;
+#endif
     if (st.st_size < 0 || (unsigned long long)st.st_size > 0x7fffffffull)
         return -1;
     *size = (uint32_t)st.st_size;

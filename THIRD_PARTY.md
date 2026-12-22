@@ -34,6 +34,12 @@ source note at the top of each file:
 |---|---|---|
 | `port/movie/mobiclip_frame_core.cpp`, `.h`, `port/movie/mobiclip_reference.cpp`, `.hpp` | `libs/mobiclip/video/portable/` (same names) | 93535afd7ca082f3d856bbf1cadae65be16d44ba |
 
+`port/third_party/stb_image.h` (v2.30) and `port/third_party/stb_vorbis.c`, unchanged, from https://github.com/nothings/stb at
+2c980bb59875b0d32144a71867fbdebb2f77cd20, public domain or MIT (`port/third_party/stb_LICENSE.txt`): mods' PNG and Ogg Vorbis files.
+
+The mods' folder layout, `mod.ini`'s fields and the names of files, 2D pictures and sounds follow khdays-port's (its README.md);
+no code of it is used in `port/mods/`.
+
 SDL2 (https://github.com/libsdl-org/SDL) is used under the zlib licence.
 
 The settings menu's bitmap fonts (`port/render/khr_font.h`, made by `tools/gen_font.py`) are printable
