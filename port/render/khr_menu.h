@@ -14,6 +14,8 @@ int khr_menu_quit_chosen(void);
 /* The panel over the picture with the layout program (render/khr_layout.c), when open. */
 void khr_menu_draw_gl(unsigned int prog, int u_opacity, int u_tex, const int u_key[4]);
 void khr_menu_render(uint32_t *out);
+/* A picture of its own, before the game's first (960x544, bytes R, G, B, A): two lines and a bar, `done` of `total`. */
+void khr_menu_notice(uint32_t *out, int stride, const char *title, const char *line, int done, int total);
 /* The fps counter's figures (drawn frames and the game's own a second), shown when the `fps` setting is on. */
 void khr_menu_set_fps(int drawn, int game);
 /* A number that changes when the menu or the counter would be drawn otherwise. */

@@ -16,4 +16,8 @@ GLuint khr_gl_program(const char *name, const char *const *vertex, const char *c
 /* Non-zero while a program is being compiled (the Vita's watchdog waits; a compile takes seconds). */
 extern volatile int khr_gl_compiling;
 
+/* Called (when set) before a program is compiled, with how many programs were asked for before it and about
+ * how many a run asks for. */
+extern void (*khr_gl_making)(int before, int total);
+
 #endif

@@ -716,6 +716,7 @@ static int runtime_thread(SceSize len, void *argp)
     setenv("KHR_SAVE", DIR "/recoded.sav", 0);
     setenv("KHR_PROF", "1", 0);
     setenv("KHR_SHADER_CACHE", DIR "/shaders", 0); /* compiled programs (render/khr_glcache.c) */
+    setenv("KHR_SHADERS_SHIPPED", "app0:shaders", 0); /* the package's, made with tools/vita_shaders.py */
     load_env();
     restart_param();
     /* the watchdog guards test runs (a script given); a hand-played game never exits by itself */

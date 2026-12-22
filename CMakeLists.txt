@@ -386,11 +386,17 @@ if(VITA)
   set(KHR_VITA_TITLEID KHRV00001 CACHE STRING "Vita title id")
   set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
   vita_create_self(eboot.bin khrevita UNSAFE)
+  # The shaders as the console compiled them (tools/vita_shaders.py make; not in the repository): without them the first start compiles them.
+  file(GLOB khr_shader_files ${KHR_ROOT}/port/host/vita/shaders/*.bin)
+  if(khr_shader_files)
+    set(khr_shaders FILE ${KHR_ROOT}/port/host/vita/shaders shaders)
+  endif()
   vita_create_vpk(khrevita.vpk ${KHR_VITA_TITLEID} eboot.bin
     VERSION 01.00
     NAME "khReVita"
     FILE ${KHR_ROOT}/port/host/vita/sce_sys/icon0.png sce_sys/icon0.png
-    FILE ${KHR_ROOT}/layouts layouts)
+    FILE ${KHR_ROOT}/layouts layouts
+    ${khr_shaders})
 else()
 add_executable(khrevita
   port/host/sdl2/main.c

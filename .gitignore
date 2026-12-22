@@ -42,3 +42,5 @@ __pycache__/
 # Claude Code local state
 .claude/
 mods_test_files/
+# compiled by the console itself (tools/vita_shaders.py make); a package built here carries them if they are there
+port/host/vita/shaders/

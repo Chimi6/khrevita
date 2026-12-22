@@ -23,9 +23,11 @@ void glProgramBinary(GLuint program, GLenum binaryFormat, const void *binary, GL
 #endif
 
 volatile int khr_gl_compiling;
+void (*khr_gl_making)(int before, int total);
 
 #define FORMAT_VERSION "khr-glcache-1"
 #define MAX_BINARY (512 * 1024)
+#define PROGRAMS 39 /* asked for by a run (khr_gl_making) */
 
 static uint64_t fnv(uint64_t h, const char *s)
 {
@@ -71,8 +73,9 @@ static int linked(GLuint p)
 GLuint khr_gl_program(const char *name, const char *const *vertex, const char *const *fragment,
                       const char *const *attribs)
 {
-    const char *dir = getenv("KHR_SHADER_CACHE");
-    char path[320];
+    const char *dir = getenv("KHR_SHADER_CACHE"), *shipped = getenv("KHR_SHADERS_SHIPPED"), *from;
+    static int asked;
+    char path[320], ready[320];
     uint64_t key = 0xcbf29ce484222325ull;
     GLuint p, vs, fs;
     int i;
@@ -85,11 +88,16 @@ GLuint khr_gl_program(const char *name, const char *const *vertex, const char *c
     key = fnv(key, "|");
     for (i = 0; attribs[i]; i++)
         key = fnv(key, attribs[i]);
-    path[0] = 0;
+    path[0] = ready[0] = 0;
     if (HAVE_BINARIES && dir && *dir)
         snprintf(path, sizeof path, "%s/%08x%08x.bin", dir, (unsigned)(key >> 32), (unsigned)key);
-    if (path[0]) {
-        FILE *f = fopen(path, "rb");
+    if (HAVE_BINARIES && shipped && *shipped)
+        snprintf(ready, sizeof ready, "%s/%08x%08x.bin", shipped, (unsigned)(key >> 32), (unsigned)key);
+    asked++;
+    for (i = 0; i < 2; i++) { /* the package's, then those this console compiled */
+        FILE *f;
+        from = i ? path : ready;
+        f = *from ? fopen(from, "rb") : NULL;
         if (f) {
             static unsigned char buf[MAX_BINARY];
             const size_t n = fread(buf, 1, sizeof buf, f);
@@ -101,14 +109,16 @@ GLuint khr_gl_program(const char *name, const char *const *vertex, const char *c
 #endif
                 if (linked(p)) {
                     if (getenv("KHR_TRACE_GL"))
-                        fprintf(stderr, "khrevita: %s program from the cache (%s)\n", name, path);
+                        fprintf(stderr, "khrevita: %s program from the cache (%s)\n", name, from);
                     return p;
                 }
                 glDeleteProgram(p);
             }
-            fprintf(stderr, "khrevita: %s: cached program %s does not load; compiling\n", name, path);
+            fprintf(stderr, "khrevita: %s: cached program %s does not load\n", name, from);
         }
     }
+    if (khr_gl_making)
+        khr_gl_making(asked - 1, PROGRAMS);
     khr_gl_compiling++;
     vs = compile(GL_VERTEX_SHADER, vertex, name);
     fs = vs ? compile(GL_FRAGMENT_SHADER, fragment, name) : 0;

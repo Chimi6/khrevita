@@ -9,6 +9,8 @@
 #include <string.h>
 
 #include <psp2/ctrl.h>
+#include <psp2/display.h>
+#include <psp2/kernel/sysmem.h>
 #include <psp2/touch.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/power.h>
@@ -20,6 +22,7 @@
 #include "../../render/khr_gl3d.h"
 #include "../../render/khr_render3d.h"
 #include "../../render/khr_layout.h"
+#include "../../render/khr_menu.h"
 #include "../../render/khr_power.h"
 
 /* vitaGL's pools (docs/port/vita.md, Memory) */
@@ -55,6 +58,45 @@ static void stream_use(unsigned int target, void *memory)
     vglBufferData(target, memory); /* vitaGL draws from it and leaves it to us */
 }
 
+/* A start that has to compile the programs (some 20 s, else with a black screen) says so: a picture drawn by the CPU and
+ * handed to the display itself, so that nothing of GL's state is touched. vitaGL's next swap shows its own again. */
+static SceUID notice_block = -1;
+static int notice_swaps;
+
+extern void (*khr_gl_making)(int before, int total); /* render/khr_glcache.h (its GL ES header clashes with vitaGL.h) */
+
+static void notice(int before, int total)
+{
+    SceDisplayFrameBuf fb;
+    void *base = NULL;
+    if (notice_block < 0)
+        notice_block = sceKernelAllocMemBlock("khr notice", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, 0x200000, NULL);
+    if (notice_block < 0 || sceKernelGetMemBlockBase(notice_block, &base) < 0)
+        return; /* no room: a black screen, as before */
+    notice_swaps = 0;
+    khr_menu_notice(base, 960, "Preparing the graphics", "First start only. This takes some 20 seconds.", before, total);
+    memset(&fb, 0, sizeof fb);
+    fb.size = sizeof fb;
+    fb.base = base;
+    fb.pitch = 960;
+    fb.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
+    fb.width = 960;
+    fb.height = 544;
+    {
+        const int r = sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
+        if (r < 0)
+            fprintf(stderr, "khrevita: the start's notice cannot be shown (0x%08x)\n", (unsigned)r);
+    }
+}
+
+static void notice_swapped(void)
+{
+    if (notice_block >= 0 && ++notice_swaps > 8) { /* long off the screen */
+        sceKernelFreeMemBlock(notice_block);
+        notice_block = -1;
+    }
+}
+
 int khr_host_video_init(void)
 {
     /* An explicit budget, not "all but a threshold" (vglInitExtended took every byte of CDRAM and
@@ -85,6 +127,7 @@ int khr_host_video_init(void)
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
     sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
     sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START);
+    khr_gl_making = notice;
     fprintf(stderr, "khrevita: vitaGL up: %s / %s\n", (const char *)glGetString(GL_RENDERER),
             (const char *)glGetString(GL_VERSION));
     return 0;
@@ -237,8 +280,10 @@ int khr_gl_offscreen_current(void)
 
 void khr_host_present(const unsigned int *pixels, int w, int h)
 {
-    if (khr_gl_present(pixels, w, h, 960, 544))
+    if (khr_gl_present(pixels, w, h, 960, 544)) {
         vglSwapBuffers(GL_FALSE);
+        notice_swapped();
+    }
 }
 
 int khr_host_present_gl(int upper_engine, const unsigned int *pixels)
@@ -256,5 +301,6 @@ int khr_host_present_gl(int upper_engine, const unsigned int *pixels)
         khr_power_swap((unsigned int)((khr_host_counter() - t0) * 1000000ull / khr_host_counter_hz()));
     }
     khr_prof_end(KHR_PROF_SWAP);
+    notice_swapped();
     return 1;
 }

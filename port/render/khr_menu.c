@@ -932,3 +932,24 @@ void khr_menu_render(uint32_t *out)
             out[i] = mix(out[i], (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2], p[3] * 256 / 255);
     }
 }
+
+void khr_menu_notice(uint32_t *out, int stride, const char *title, const char *line, int done, int total)
+{
+    const int w = 460, h = 128, x = (CW - w) / 2, y = (CH - h) / 2, bar = w - 56;
+    const int full = total > 0 ? bar * (done < total ? done : total) / total : 0;
+    int px, py;
+    clear_pic();
+    panel(x, y, w, h, 14, 0x15307a, 0x081544, 255, 0x8fb8ff, 255);
+    text(&khr_font_item, x + 28, y + 18, title, WHITE, 255);
+    text(&khr_font_small, x + 28, y + 50, line, SOFT, 255);
+    panel(x + 28, y + 88, bar, 12, 6, 0x050c2c, 0x050c2c, 255, 0, 0);
+    if (full >= 12)
+        panel(x + 28, y + 88, full, 12, 6, 0x9cc4ff, 0x4a86e8, 255, 0, 0);
+    for (py = 0; py < CH; py++)
+        for (px = 0; px < CW; px++) {
+            const uint8_t *p = &pic[(py * CW + px) * 4];
+            out[py * stride + px] = 0xff000000u | (uint32_t)(p[2] * p[3] / 255) << 16 | (uint32_t)(p[1] * p[3] / 255) << 8 |
+                                    (uint32_t)(p[0] * p[3] / 255);
+        }
+    clear_pic();
+}
