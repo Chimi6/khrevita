@@ -78,7 +78,7 @@ state, one vertex buffer upload per frame.
 | Edge-then-row interpolation of polygons with four or more vertices | A polygon whose attributes over w are not one plane on screen (a texture on a trapezoid, non-planar vertex colours) is drawn by a second program section by section (between its vertices' rows, where its left and right edges are single edges; indexed, two corners a row): each corner carries the left and right edges' values at its row (x, 1/w, attributes over w, z), drawn with w = 1 so GL interpolates them linearly by row, and the fragment interpolates between them by its x and divides by 1/w, as the reference does. Exact (`g3d_test`: 0 pixels differ at tolerance 0; two-row bands 1,487, a fan 11,240); planar polygons stay one fan. `KHR_BAND=1` bands, `0` fans (measuring) |
 | Z-buffer (z/w) | GL depth, 24 bits; the rear plane's clear depth mapped the same way |
 | W-buffer (SwapBuffers bit 1) | Depth from w, interpolated linearly in screen space (the DS interpolates it per pixel): approximated |
-| Depth test less / equal (POLYGON_ATTR bit 14) | GL_LESS; "equal" (the DS's +-0x200 window) as GL_LEQUAL: approximated |
+| Depth test less / equal (POLYGON_ATTR bit 14) | GL_LESS, a front over an opaque back also at equal depth (below); "equal" (the DS's +-0x200 window) as GL_LEQUAL: approximated |
 | Translucent depth write (bit 11) | glDepthMask |
 | Texture formats (all seven), colour 0 transparent, palettes | Decoded on the CPU (`gpu/texdecode.h`) from the VRAM texture and palette slots as VRAMCNT maps them; cached by parameters and a hash of the bytes read, uploaded again only when they change |
 | Repeat, flip, clamp | GL_REPEAT, GL_MIRRORED_REPEAT, GL_CLAMP_TO_EDGE (DS textures are powers of two) |
@@ -86,7 +86,7 @@ state, one vertex buffer upload per frame.
 | Alpha test (DISP3DCNT bit 2) | discard at alpha <= ALPHA_TEST_REF (alpha 0 always) |
 | Alpha blending (bit 3) | Premultiplied alpha: a translucent pixel over the transparent rear plane keeps its colour (the DS's rule), over opaque pixels blends by its alpha. The DS keeps the larger alpha; here alphas combine as a + d(1 - a): approximated (differs only over translucent pixels) |
 | Translucent polygon IDs (no blending twice over the same ID) | Stencil bits 0-6 |
-| Shadow volumes (mode 3) | Stencil bit 7: mask polygons mark where their depth test fails, shadow polygons draw there and clear it: approximated |
+| Shadow volumes (mode 3) | Stencil bit 7: mask polygons mark where their depth test fails, shadow polygons draw there and clear it: approximated. Not on opaque pixels of the shadow's own ID (below) |
 | Fog (bit 7, alpha-only bit 6, shift, offset, density table, colour) | Per fragment by its own depth (the DS fogs the finished picture by its frontmost depth): differs only under translucent polygons |
 | Rear plane colour, alpha, depth, fog bit | glClear (the fog bit of the rear plane is not used) |
 | Rear plane bitmap (bit 14) | Not drawn: the plain clear colour stands for it |
@@ -95,6 +95,27 @@ state, one vertex buffer upload per frame.
 | Wireframe (alpha 0) | GL_LINES along the edges, opaque |
 | Lines and dots (polygons with no area) | Not drawn |
 | 1-dot polygon depth threshold (0x610), polygon RAM overflow flags | Not modelled |
+
+### Like the DS (`KHR_3D_DS`)
+
+Five things the DS does that GL does not do by itself, found by the oracle (`oracle.md`). `KHR_3D_DS=<sum of the bits>` leaves the
+others out, for comparing and measuring (default 31, all; 0 none):
+
+| Bit | What the DS does | How | Cost |
+|---|---|---|---|
+| 1 | A pixel of alpha 31 of a polygon with a translucent texture (A3I5, A5I3) is an opaque one: it writes depth, covers pixels of its own ID and belongs to no translucent ID | Known once per texture (`Texture.full`, `partial`) and batch: only opaque pixels, drawn as an opaque batch; none, as before; both, drawn twice: first the opaque texels (the alpha test at 30), then the whole batch, whose opaque pixels fail GL_LESS against themselves. No shader changed | 7.8 more draw calls a frame on average over the 500 shots (median 6, 9 in 10 at most 18, most 44, in system sectors full of prizes) on ~83. Looking only at the texels a polygon uses saves none (6.22 -> 6.18), leaving out batches nothing translucent touches a fifth, for a comparison of all pairs: not done |
+| 2 | A front-facing polygon covers an opaque back-facing one at the same depth | Backs that can write opaque pixels are drawn 2^-20 (z/w) farther; `gpu3d.c` keeps the facing of a pixel's last opaque polygon | One area a two-sided polygon |
+| 4 | A shadow leaves opaque pixels of its own polygon ID alone (Sora, ID 63: his legs were in his own shadow) | Opaque batches of ID 63 mark the stencil 0x7f when the list has shadows of ID 63 (the only ID used); those test bit 6 too | Stencil writes for Sora |
+| 8 | The depth inside a quad goes by edge and row, as its colours do | The quad program's colours did, but the depth test uses GL's two triangles, up to a quarter of the fourth corner's distance from the plane off. Sections more than 4 steps (of the 15-bit depth) off are cut into bands | 23 vertices a frame (1 %) |
+| 16 | Every polygon gets at least one row, and a row whose centre lies on its upper edge | A polygon between two rows is made a pixel thick, an upper edge on a centre moved up by 1/128 pixel | Two comparisons a polygon |
+
+Not done, tried over all shots:
+- Whole-pixel vertices for flat polygons (constant z and w): sampled at the pixel's corner the title's logo becomes exact (1,006 far pixels to
+  0), but the side-scrolling stages get up to 4,018 more; sampled at its centre the Stat Matrix, exact now, gets up to 632. And moving
+  pieces would go in steps.
+- One column at least for a polygon between two columns: 1,200 far pixels more in all.
+- The DS's blend weights, (alpha + 1) / 32: 224 shots nearer, 97 farther, 0.2 % of the far pixels; what is left is that the DS cuts
+  each blend to whole 6-bit steps (glows of many layers come out lighter here: `traverse9` 4800, `continue_awakening` 3000).
 
 The readback unpremultiplies to the layer format (6-bit RGB, 5-bit alpha); very low alphas lose
 colour precision.

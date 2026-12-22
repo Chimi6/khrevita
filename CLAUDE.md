@@ -306,6 +306,10 @@ then ask the user what to start.
   in step by the game's state, `sound` compares passages. Found: play is bit-exact outside fights that part, 12 of 29 scripts reach their
   end on the ROM, saves go both ways, the 2D is exact; four 3D drawing faults (two GL only) are listed there, not fixed yet.
   New: `KHR_DUMP_GX`, `KHR_TRACE_SYNC`, `KHR_FAST=2` (the DS's clock rate).
+- The drawing bugs the oracle found (branch `render-fixes`; `docs/port/render.md` "Like the DS"): opaque texels of translucent textures, fronts
+  over backs at equal depth, Sora's shadow on himself, the depth of twisted quads and stripes between two rows, each to be turned off with
+  `KHR_3D_DS`; 349 of 500 shots nearer to the DS. `tools/oracle.py redraw` draws the dumps again in half a minute. Quads lost their texture on
+  NVIDIA's GL ES (16-bit floats): fixed. To measure on the Vita: `docs/port/vita.md` "To measure".
 - Next: play the story on from Layer 01's exit (each world has been started, none beyond Wonderland played through).
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
