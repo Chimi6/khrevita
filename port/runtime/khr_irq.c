@@ -32,11 +32,14 @@ int khr_irq_take(void); /* hal/os_irq.c */
 
 #define BUS_HZ 33513982.0
 #define BUS_CYCLES_HZ 33513982ull
-#define CYCLES_PER_VBLANK (263ull * 2130ull * 2ull) /* ARM9 bus cycles: 1,120,380 */
+/* The fast clock's VBlank in bus cycles. The DS's is 263 * 2130 = 560,190; the input scripts were walked with twice that
+ * (what is timed by the tick, movies and sound among them, runs twice as fast against the frames), so that stays the
+ * default, and KHR_FAST=2 gives the DS's (docs/port/oracle.md, docs/tech_debt.md). */
+#define CYCLES_PER_VBLANK (263ull * 2130ull * (fast == 2 ? 1ull : 2ull))
 
 static unsigned long long start_count, frequency;
 static unsigned long long ticks_done;
-static int fast;
+static int fast; /* 0 the host clock, 1 the fast clock, 2 the fast clock at the DS's cycles per VBlank */
 static unsigned long long vcycles; /* fast clock: bus cycles since start */
 static unsigned long long base_ticks, base_cycles; /* the fast clock's when the host clock took over */
 static unsigned long fast_until;   /* KHR_FAST_UNTIL: the frame the host clock takes over at (0: never) */
@@ -44,7 +47,7 @@ static unsigned long fast_until;   /* KHR_FAST_UNTIL: the frame the host clock t
 void khr_time_start(void)
 {
     const char *env = getenv("KHR_FAST");
-    fast = env && *env ? atoi(env) != 0 : khr_headless();
+    fast = env && *env ? atoi(env) : khr_headless();
     env = getenv("KHR_FAST_UNTIL");
     fast_until = env && *env ? strtoul(env, NULL, 10) : 0;
     if (fast_until)
