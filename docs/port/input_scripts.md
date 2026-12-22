@@ -90,6 +90,10 @@ Only frame ranges and keys: no game data.
 | `traverse15.txt` | (cheats, warps) the Clearing, the Rose Garden and the last Inklings (16/16), and a save in the Bizarre Room (~8,820) |
 | `traverse16.txt` | (cheats, warps) Alice's lists, the Queen's Castle, the Keyhole's three shooter stages, the Trickmaster, the world's end, and a save in Olympus Coliseum's Vestibule (~71,320) |
 | `traverse17.txt` | (cheats, warps) the Labyrinth's Layer 01: seven turn battles, Hades, Hercules, the north room (~24,000; no save yet) |
+| `traverse18.txt` | (cheats, warps) `traverse17.txt`, then Layer 01's exit and a save in the Save Room (~30,680) |
+| `traverse19.txt` to `traverse21.txt` | (cheats, warps) Layers 02 (Hercules), 03 (Cloud) and 04 (Cloud and Hercules), a save in the Save Room after each |
+| `traverse22.txt` | (cheats, warps) Layer 05: Cerberus, Hades, the world's end, the movie and a save in Agrabah's Plaza (~18,780) |
+| `traverse23.txt` | (cheats, warps) Main Street, the Palace Gates, "Find Jasmine!" and a save in the Plaza (~8,380) |
 | `reports1.txt`, `menus1.txt`, `theater1.txt` | from the same save (edited): the Debug Reports with all trophies' notices; Select a World and "Title Screen" with the soft reset; the title's Theater |
 | `finish1.txt` to `finish4.txt` | (cheats, warps, `KHR_GOTO`) eight deck commands each and a finish command: Zone of Ruin, Speed Combo, Spinner Saw, D-Fira |
 | `agrabah1`-`3`, `bastion1`, `riku1`, `oblivion1`-`3`, `olympus1` | (cheats, warps, `KHR_GOTO`) one place each of the worlds the chain has not reached; `# env` names the room |

@@ -327,7 +327,9 @@ then ask the user what to start.
   numbers after it), a contact's order came from the stack, the turn battles' orbs flew another way on x86. `KHR_CALLLOG` with `sansweep.py part`
   finds the first call at which two builds part, `sansweep.py order` the calls GCC orders differently. The one-frame black flash as an event
   changes a pose is gone (`docs/port/render.md` "When a picture is drawn"): the 3D is drawn once the game has loaded that VBlank's textures.
-- Next: play the story on from Layer 01's exit (each world has been started, none beyond Wonderland played through).
+- Olympus Coliseum to its end (branch `story`, `docs/port/boot_log.md`): `traverse18.txt` to `traverse23.txt` play on from Layer 01 without `KHR_GOTO`,
+  a save after each: Layers 01 to 05, Cloud, Cerberus, Hades, the world's end, Agrabah to "Find Jasmine!" (cheats and warps inside rooms). No new stops.
+- Next: play the story on from Agrabah's Alley (`traverse23.txt`'s save; worlds after that have only been started by jumps).
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the OpenFieldSubScreenLayer overlay name among them).

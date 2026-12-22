@@ -3,6 +3,29 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-22: Olympus Coliseum to its end and Agrabah's first steps, without jumps (branch story, decomp us-abi2 6ef5a07b5)
+
+Run: the chain to `traverse16.txt`, then `traverse18.txt` to `traverse23.txt`, each from the save of the one before (`traverse18.txt` includes
+`traverse17.txt`, which does not save). No `KHR_GOTO`, no `KHR_SETBITS`; with `KHR_CHEAT=god,strong` and warps inside rooms, so not a fair
+play-through. **No new stops, no patch needed.** Doors, triggers, events, fights, layer reviews and saves go the game's own way:
+
+- `traverse18`: Layer 01's exit (under the north room's far-west block, trigger `warp_in`), the Save Room, a save;
+- `traverse19`: Layer 02: Hercules, the fight beside him, Hades, the way out, the Moogle's licenses, a save;
+- `traverse20`: Layer 03: the turn battle with Cloud, a save;
+- `traverse21`: Layer 04: Cloud and the Heartless, the three-man battle, the door, a save;
+- `traverse22`: Layer 05: Cerberus, Hades, "World complete!", the Vestibule, the movie, Agrabah's Plaza, a save;
+- `traverse23`: Main Street, the Palace Gates, "Find Jasmine!" (step 2), back through both doors to the Plaza, a save.
+
+The Titans are not on this way: `had_end` leads to the world's end, and Layers 06 to 30 are for later visits (not played here).
+
+**What looked like a loop is the game's:** Cloud's scene in Layer 04 asks a question whose lower answer leaves him, and the scene repeats at
+the next step onto trigger `cloud`; a button mash takes that answer every time. The upper one starts the battle.
+
+**Skipped by warps:** the walks between the rooms, Layer 02's colour walls 1 and 2, the layers' bug level walls, parts of Layer 05's bridge, the
+Palace Gates' enemies.
+
+Open: the Alley (Main Street's west doors, step 2), then the rest of Agrabah.
+
 ## 2026-12-22: every fight to its end (branch coverage2, decomp us-abi2 6ef5a07b5)
 
 Run: `tools/fights.py`, `tools/areasweep.py --blank`, `tools/blankcheck.py`. No new stops in the game. The 39 boss and forced fights end and
