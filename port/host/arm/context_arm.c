@@ -9,10 +9,11 @@
  * fails at the first file read. There is no MMU guard on either side of a stack there, so:
  *   - the block starts with a guard (POOL_GUARD bytes of a fill pattern) that no stack uses;
  *   - every stack is filled with the pattern when it is made; its lowest RED_ZONE bytes must keep it;
- *   - each switch checks the context it leaves: its saved sp above its red zone, and the top of the red zone, which an
- *     overrun reaches first, intact. khr_host_context_check (each VBlank) checks the running one's whole red zone, that of
- *     one of the others in turn, and an eighth of the pool guard. (Both whole at each switch were 80 KiB read, 0.4 ms on the Vita,
- *     and the game switches twice for each 512 bytes from the card: half of a stall in a fight.)
+ *   - each switch checks the context it leaves: its saved sp above its red zone, and the red zone, whole at the first
+ *     switch away since the last VBlank and then its top, which an overrun reaches first; khr_host_context_check (each
+ *     VBlank) checks whole the running one's, those switched away from again since, and an eighth of the pool guard. (All of it
+ *     whole at each switch was 80 KiB read, 0.4 ms on the Vita, and the game switches several times for each 512 bytes from the
+ *     card: half of a stall in a fight.)
  *   - on a failed check, or a pool too small for a new stack, the host's khr_host_fatal logs and
  *     ends the process: nothing runs on with a stack that has run past its end.
  * A stack overrun is caught after the fact, but within the host's own block as long as it goes
@@ -36,6 +37,8 @@ struct khr_host_context {
     unsigned int stack_size;
     void (*entry)(void *);
     void *arg;
+    unsigned int looked; /* the check (VBlank) its red zone was last read whole after */
+    int again;           /* only its top was, at a switch since */
 };
 
 static khr_host_context main_context;
@@ -51,7 +54,9 @@ static struct {
 /* the stacks in use (khr_arm_stack_owns) */
 static struct {
     unsigned long lo, hi;
+    khr_host_context *c;
 } stacks[MAX_STACKS];
+static unsigned int checks = 1;
 
 static void fill(void *p, unsigned int bytes)
 {
@@ -167,14 +172,20 @@ khr_host_context *khr_host_context_current(void)
 
 void khr_host_context_check(void)
 {
-    static unsigned int turn;
     const khr_host_context *c = khr_host_context_current();
-    const unsigned int *at, part = POOL_GUARD / 8, i = turn++ % MAX_STACKS;
+    const unsigned int *at, part = POOL_GUARD / 8;
+    int i;
     check(c, current_sp(), RED_ZONE);
-    if (pool && (at = damaged(pool + turn % 8 * part, part)))
+    checks++;
+    if (pool && (at = damaged(pool + checks % 8 * part, part)))
         fatal("the pool's guard was written", c, current_sp(), at);
-    if (stacks[i].hi && (at = damaged((const void *)stacks[i].lo, RED_ZONE)))
-        fatal("a waiting context's red zone was written (stack overrun)", c, current_sp(), at);
+    for (i = 0; i < MAX_STACKS; i++) {
+        if (!stacks[i].hi || !stacks[i].c->again)
+            continue;
+        stacks[i].c->again = 0;
+        if ((at = damaged(stacks[i].c->stack, RED_ZONE)))
+            fatal("the red zone was written (stack overrun)", stacks[i].c, stacks[i].c->sp, at);
+    }
 }
 
 static void start(khr_host_context *self)
@@ -216,6 +227,7 @@ khr_host_context *khr_host_context_create(void (*entry)(void *), void *arg, unsi
         if (!stacks[i].hi) {
             stacks[i].lo = (unsigned long)c->stack;
             stacks[i].hi = (unsigned long)c->stack + stack_size;
+            stacks[i].c = c;
             break;
         }
     }
@@ -235,7 +247,9 @@ void khr_host_context_switch(khr_host_context *from, khr_host_context *to)
 {
     static unsigned long discard;
     khr_host_context *leaving = khr_host_context_current();
-    check(leaving, current_sp(), EDGE);
+    check(leaving, current_sp(), leaving->looked == checks ? EDGE : RED_ZONE);
+    leaving->again = leaving->looked == checks;
+    leaving->looked = checks;
     if (to->stack && (to->sp < (unsigned long)to->stack + RED_ZONE || to->sp > (unsigned long)to->stack + to->stack_size))
         fatal("switch to a context whose saved sp is outside its stack", to, to->sp, 0);
     running = to;

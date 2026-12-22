@@ -64,16 +64,30 @@ static void entry_overrun(void *arg)
     _exit(0); /* not reached */
 }
 
-static int overrun_status(void)
+/* The same between two VBlanks, after a first clean switch away: found by the next VBlank's check. */
+static void entry_overrun_later(void *arg)
+{
+    (void)arg;
+    khr_host_context_switch(b, home);
+    victim_bottom[100] = 0x55;
+    khr_host_context_switch(b, home);
+    _exit(0); /* not reached */
+}
+
+static int overrun_status(int later)
 {
     pid_t pid = fork();
     int status;
     if (pid == 0) {
         unsigned long sp, top;
-        b = khr_host_context_create(entry_overrun, 0, 64 * 1024);
+        b = khr_host_context_create(later ? entry_overrun_later : entry_overrun, 0, 64 * 1024);
         khr_host_context_stack(b, &sp, &top);
         victim_bottom = (volatile unsigned char *)(top - 64 * 1024);
         khr_host_context_switch(home, b);
+        if (later) {
+            khr_host_context_switch(home, b);
+            khr_host_context_check();
+        }
         _exit(0);
     }
     waitpid(pid, &status, 0);
@@ -92,7 +106,8 @@ int main(void)
     CHECK(n == 3 && trail[0] == 1 && trail[1] == 2 && trail[2] == 3);
     CHECK(carried == 3.0);
     khr_host_context_check();
-    CHECK(overrun_status() == 70);
+    CHECK(overrun_status(0) == 70);
+    CHECK(overrun_status(1) == 70);
     /* a stack the pool has no room for ends the process too */
     {
         pid_t pid = fork();

@@ -666,6 +666,26 @@ the card), and Auto stayed at 444 through the whole opening. Slow game frames no
 
 **Longer runs**: 16 minutes on the real clock in the Hedge Maze and the Lotus Forest (300:4) under Auto: no crash, no sound underrun, the pictures all distinct but in room changes and scenes. `traverse5.txt` whole (fast clock) leaves the Linux build's save, byte for byte.
 
+### Stalls in fights (2026-12-22, branch `fight-stalls`)
+
+Measured with the checking build `-DKHR_STALLS=ON` (`port/host/vita/stalls.c`): the linker's `--wrap` times every card read, write, upload, shader,
+slow allocation and wait of every thread, kept in memory and written to `ux0:data/khrevita/stalls.txt` at the end (`KHR_STALLS_FROM=<frame>`).
+
+- **The cause**: files loaded from the card in the game's thread (a voice or sound, an event's picture, a model), in reads of 512 bytes to 1 KiB. Of one 81 ms
+  stop, 39 were the card (a first read of a place 3 to 9 ms, then 0.3 per KiB, and the same files anew each time) and some 40 were ours: the thread switch read 80 KiB of
+  stack guards, 0.4 ms, two or more times for each read (the SDK reads in a thread of its own). No upload, shader, log write or allocation was in a long frame.
+- **The fix**: `khr_card.c` keeps what was read in 32 KiB blocks (16 MiB, `KHR_CARD_CACHE=<MiB>`), and a thread below all others reads the folders fights use once after
+  the start (38 MiB, `KHR_CARD_AHEAD=0`: not), then ends. A switch looks at the 1 KiB an overrun reaches first; the VBlank's check looks at the rest.
+- A sound used for the first time still comes from the card (the 41 MiB of `sd` are not read ahead).
+
+90 s of game at 444 (`KHR_POWER=performance`), the game's frames that worked more than 33 ms / the longest:
+
+| Scene | before | after |
+|---|---|---|
+| Lotus Forest fight (300:4) | 10 / 2125 ms (81 to 105 in the fight, the others loading a battle) | 6 / 452 ms, all six loading a battle |
+| system sector battle | 0 / 15.8 ms | not measured |
+| Guard Armor (200:34) | 0 / 26.0 ms | not measured |
+
 **222 MHz (PREDICTED, not measured; the system does not grant it to an app).** Load at 222 = load at 333 + 2 x (load at 333 - load at 444), cores 0 / 1 / 2, in %:
 
 | Scene | 60 pictures | 30 (Battery saver) |
