@@ -1,0 +1,21 @@
+# decomp bug (wrong overlay in a name): the descriptor at 0x020c0800 is ov045's (the function loads overlay 45, as its siblings OpenResultScreen_02071aac, ReopenFieldScoreScreen_02071be4 and OpenOverlayWidgets_02071cd4 do, which name it data_ov045_020c0800); the overlay-less name made the link take ov034's word, a NULL constructor after the Guard Armor (boot log stop 98).
+--- a/src/ov001/overlay_handling/OpenFieldSubScreenLayer_02071d6c.c
++++ b/src/ov001/overlay_handling/OpenFieldSubScreenLayer_02071d6c.c
+@@ -20,7 +20,7 @@
+ } FieldManagerHandle;
+ 
+ extern FieldManagerHandle data_ov001_020a04a4;
+-extern const u8 data_020c0800[];
++extern const u8 data_ov045_020c0800[];
+ extern char OverlayId45_0000002d[];
+ extern void func_02029f78(int processor, int overlayId);
+ extern void *func_0202a448(const void *descriptor, LayerSpec *spec);
+@@ -37,7 +37,7 @@
+     if (manager->subLayer == NULL) {
+         manager->flags &= ~1;
+         manager->flags |= 0x40;
+-        manager->subLayer = func_0202a448(data_020c0800, &spec);
++        manager->subLayer = func_0202a448(data_ov045_020c0800, &spec);
+         *(vu32 *)0x04000000 = (*(vu32 *)0x04000000 & ~0x1f00) | 0xf00;
+     }
+ }
