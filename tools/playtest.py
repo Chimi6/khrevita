@@ -202,6 +202,9 @@ def png_pixels(path):
 
 # ---------------------------------------------------------------- running the game
 
+QEMU = ["qemu-arm", "-L", "/usr/arm-linux-gnueabihf"]  # KHR_EMULATOR: for a program that starts itself again
+
+
 def is_arm(binary):
     """Whether an ELF file is for ARM (e_machine 40)."""
     try:
@@ -216,8 +219,8 @@ def game_command(binary, env, rom):
     """Command line to run the game with the given environment, inside the build container."""
     envl = ["%s=%s" % kv for kv in env.items()]
     if is_arm(binary):  # under qemu-arm in the armhf image, which is not the build container
-        return [str(REPO / "tools" / "arm.sh"), "sh", "env", *envl, "qemu-arm", "-L", "/usr/arm-linux-gnueabihf",
-                str(binary), str(rom)]
+        return [str(REPO / "tools" / "arm.sh"), "sh", "env", *envl, "KHR_EMULATOR=" + " ".join(QEMU),
+                *QEMU, str(binary), str(rom)]
     cmd = ["env", *envl, str(binary), str(rom)]
     if os.environ.get("CONTAINER_ID"):  # already inside the container
         return cmd

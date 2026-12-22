@@ -186,6 +186,18 @@ void khr_host_restart(int param)
     sigemptyset(&none);
     sigprocmask(SIG_SETMASK, &none, NULL);
     execv("/proc/self/exe", program_args);
+    if (getenv("KHR_EMULATOR")) { /* under qemu-arm (docs/port/arm.md) the kernel cannot start the program by itself */
+        char words[256], *with[24];
+        int n = 0, i;
+        snprintf(words, sizeof words, "%s", getenv("KHR_EMULATOR"));
+        for (char *w = strtok(words, " "); w && n < 8; w = strtok(NULL, " "))
+            with[n++] = w;
+        for (i = 0; program_args[i] && n < 23; i++)
+            with[n++] = program_args[i];
+        with[n] = NULL;
+        if (with[0])
+            execvp(with[0], with);
+    }
     perror("khrevita: restart");
     exit(1);
 }
