@@ -241,8 +241,7 @@ def run_script(name, shots, binary, rom, workdir, savein, render3d, timeout, ren
         env["KHR_RENDER2D"] = "gpu"
         env["KHR_WIDE"] = "2"
     t0 = time.time()
-    proc = subprocess.run(game_command(binary, env, rom), cwd=REPO, capture_output=True, text=True,
-                          timeout=timeout, errors="replace")
+    proc = khrun.bounded(game_command(binary, env, rom), timeout)
     log = proc.stdout + proc.stderr
     (workdir / "log.txt").write_text(log)
     checks = summarize_checks(log)
