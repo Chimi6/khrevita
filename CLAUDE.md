@@ -285,14 +285,21 @@ then ask the user what to start.
   (variadic argument lists, a register base added to an integer: the record menu crashed; 8/16-bit results widened). The armhf build now
   plays `awakening`, `islands`, `traverse` and `traverse2` to the same saves as x86 (Tidus's battle no longer parts). x86 frames and saves
   unchanged (345 shots). Run the sanitizer sweep after new scripts or patches.
+- True 60, cheaper frames and power modes on the Vita (branch `vita-eff`; `docs/port/vita.md` "True 60, cheaper frames, power modes"): with the
+  render thread no picture between two lists was ever drawn (the 3D moved at 30 while the counter said 60); fixed, and paid for by a helper thread
+  on the third core that makes the 3D ready a VBlank ahead, NEON and fewer copies in the geometry engine (recorded streams replayed: `KHR_G3D_RECORD`,
+  `g3d_replay`), programs without discard, short 2D compositions and BG layers redrawn only when what they show changed. Fields and the system
+  sector's battle hold 59.8 with real motion at CPU 333 / GPU 111 (needed 444 / 222). Settings > Performance > Power: Auto, Performance, Balanced, Battery
+  saver (30); FPS counter in a corner; the clocks the system grants an app (CPU 333 or 444 only); the owner's battery test
+  (`tools/battery_test.py`). Fixed: an occasional crash as a field loads (a packed file id taken for a name). 515 play-test shots as main's.
 - Next: Layer 01's exit and the layers below (Cloud, Cerberus, Hades), then Agrabah, Hollow Bastion and Castle Oblivion.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the OpenFieldSubScreenLayer overlay name among them).
   The Avatar Sector: a menu item for `tag_letters`, a run on the Vita, the unchecked parts listed in its document.
-  Also: overlay `.sinit`; sound on the device: listen to movie audio and sync, NEON mixer.
-  Vita: margin for busier scenes (the 3D's vertex CPU and GL calls on the render thread, the geometry engine
-  on the game's; `docs/port/vita.md` "60 in fields and battles"); the owner's review of the menu.
+  Also: overlay `.sinit`; sound on the device: listen to movie audio and sync.
+  Vita: the owner's battery test, and dimming and sleep after five idle minutes; a boss scene's load; the geometry engine on another core
+  (needed for a 222 MHz CPU, which an app cannot get by itself).
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from

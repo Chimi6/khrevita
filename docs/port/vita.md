@@ -22,7 +22,8 @@ volumes in the settings menu's Sound page). The save is `ux0:data/khrevita/recod
 The settings menu (docs/port/layouts.md "Settings menu"): up/down to choose, left/right to change, circle to select,
 cross to go back, Start to close. Pages: Display (layout mode Auto/Locked, field view Widescreen / 4:3 centred / 4:3 +
 side screen / Stretch, bottom screen Overlay/Hidden, filter Sharp/Smooth, swap screens), Overlays (the minimap on/off,
-moved with the D-pad over the live picture, reset), Performance (60 fps interpolation, fps counter) and Quit game
+moved with the D-pad over the live picture, reset), Sound, Performance (power mode, 60 fps interpolation, fps counter:
+"Power modes" below) and Quit game
 (asks again). Choices are kept in `ux0:data/khrevita/settings.txt`; the default is Auto, Widescreen, the overlay on.
 The right stick does nothing yet: the game has no free camera on its buttons (L is the shortcut modifier, R puts the
 camera behind Sora).
@@ -239,7 +240,7 @@ off; the app now calls `sceKernelPowerTick` every frame).
 ## Measurements
 
 CPU 444 MHz (the most `scePowerSetArmClockFrequency` gives; 222 was asked for and 333 was set), bus
-222 MHz, GPU 222 MHz; `KHR_VITA_CPU=<MHz>` in `env.txt` sets the CPU clock. `KHR_PROF=1` (default on
+222 MHz, GPU 222 MHz; `KHR_VITA_CLOCKS` in `env.txt` sets them ("Power modes" below). `KHR_PROF=1` (default on
 the Vita) prints every 5 s, per displayed frame: waiting for VBlank, the 3D (GL ES 2 into an FBO and
 read back with `glReadPixels`), composing both 2D engines in software, presenting (texture upload,
 one quad, `vglSwapBuffers` without vsync), and the rest ("logic": the game and the runtime).
@@ -435,6 +436,180 @@ calls), the game thread's geometry engine (~5 ms), and one slow frame (~20 ms) a
 falls near the game's `frame N` log lines). Interpolation rarely engages in these scenes: the game finishes a list
 every VBlank there (~58 lists a second), so there is no in-between frame to make.
 
+### True 60, cheaper frames, power modes (2026-12-22, branch `vita-eff`)
+
+**Until now the 3D moved at 30.** The profile's `between 0` and `lists 300` in 5 s were a fault, not the game finishing a
+list every VBlank: once the render thread had taken a list, the engine's "shown" list was an older one, and its serial
+differing from the last made every VBlank look like a new list, so none was ever two VBlanks after another and no
+picture between two was drawn (each list was drawn twice). The fps figures above count such repeats. Fixed
+(`gpu_vblank`: a new list has a higher serial); `KHR_TRACE_MOTION=1` counts the 3D pictures whose vertices differ from
+the picture before (`moved`): 298-300 of 300 while walking, where it can have been at most 150. Real in-between pictures cost
+the render thread 10 ms each at first: the field then took 21 ms in every second frame.
+
+What was done, field walk (`t5_field` then left and right for ever), 444 MHz, Widescreen, minimap, ms:
+
+| Part | before (with the fix) | after |
+|---|---|---|
+| render thread, a frame (average) | 15.9 | 5.3 |
+| - the in-between picture | 5.0 (10.0 each) | 0 (made by the helper) |
+| - the 3D's vertices | 5.3 | 0 (the helper) |
+| - the 3D's GL calls | 4.3 | 2.8 |
+| game's thread, a VBlank | 9.9 | 8.8 |
+| - geometry engine, a list (`KHR_G3D_BENCH`) | 9.3 | 7.8 |
+| helper thread (core 2), a VBlank | - | 7.4 |
+| sound thread, of core 2 (battle) | 25 % | 15 % |
+| GPU, a frame: the 2D with its waits (`KHR_PROF_GPU`) | 9.2 | 3.8 |
+| GPU, a frame: the 3D with its CPU part | 9.0 | 6.0 |
+| cores busy (0 / 1 / 2) | not recorded | 55 / 29 / 54 % |
+
+- **A helper thread on the third core** (`render/khr_display.c`, "The 3D made ready ahead") starts on a list as the game
+  closes it: the in-between picture, then both pictures' vertices, straight into memory the GPU draws from. The game's
+  SwapBuffers store used to be seen only at the next VBlank (the register hook), which left the helper no lead;
+  `khr_irq_wait` now closes the list as the game starts to wait. `KHR_3D_AHEAD=0`, `KHR_3D_STREAM=0` turn the parts off.
+- **Geometry engine**: NEON matrix products and vertex transforms; packed commands run from where they lie; strips and
+  polygons not copied; polygons wholly off one side dropped before clipping (1.1 -> 0.3 ms); the A9 waits ~20 cycles for each
+  floating-point comparison, so signs and orders are taken from integers. The lists are the same bit for bit:
+  `tools/arm.sh test` replays recorded streams (`KHR_G3D_RECORD=<file>:<frame>:<vblanks>` on Linux; they hold game data and stay in
+  `build/g3d/`) through the C and the NEON paths, and the recording's own lists' hash is checked too.
+- **In-between picture**: placed between and finished polygon by polygon, the older list's polygon looked for where the last
+  one was; 10.0 -> 4.9 ms, the same pictures (hashes).
+- **GPU**: opaque batches (no translucent texel, full alpha) use programs without `discard`, so the GPU drops hidden pixels
+  before shading: 5.8 -> 3.0 ms in the field. The 2D's composition has short programs for what fields show (a HUD over an
+  opaque 3D: three blends; the minimap's screen): 3.2 and 5.8 -> 1.3 a pass; a BG layer is redrawn only when the tiles,
+  map entries and palettes it shows changed, not whenever its memory did. `KHR_RENDER2D=check`: 0 of 25,998 and 0 of 8,998
+  engine frames differ from the software reference.
+- **Batches**: merging draw calls across others they do not touch would save 51 of 263 in the field and 11 of 117 in the battle; not done.
+- A 3D list shown again is not drawn again, and a frame in which nothing changed is not presented again (`kept`).
+- **The ~20 ms frame every ~10 s** was the `frame N` log line: an unbuffered write to the card from the game's thread every 600
+  frames. It is written only on the fast clock now.
+- **Spins**: the wait for the VBlank spun through its last millisecond, and a movie's loop spun between its frames (core 0 at 94 %);
+  both sleep now.
+- One difference by choice: where an edge ends at a row, the Vita takes the vertex itself; the Linux build keeps computing it
+  along the edge (a unit in the last place), so its frames stay the same (`KHR_BAND_EXACT`).
+
+**A crash found on the way, fixed**: `khr_is_file_id` could take a packed file id for a file name when the id, as an address, happened
+to point at a letter and a NUL in the program's own memory, which changes with every build and start (address layout): a field's
+load then read a NULL model. Ids are now recognised by the container they unpack to.
+
+### Power modes
+
+**Checked against x86**: `traverse5.txt` whole on the Vita (fast clock, 20,500 frames: a system sector, its results screen, a save) leaves the
+same save, byte for byte, as the Linux build.
+
+Settings menu > Performance > Power (`power` in `settings.txt`; `KHR_POWER` for a run; `render/khr_power.c`):
+
+| Mode | Clocks (CPU / bus / GPU / xbar) | Pictures a second |
+|---|---|---|
+| Auto (default) | follows the work: CPU 333 or 444, GPU 55 to 222 | 60 |
+| Performance | 444 / 222 / 222 / 166 | 60 |
+| Balanced | 333 / 222 / 166 / 166 | 60 |
+| Battery saver | as Auto, with twice the time for a picture | 30: the game's own frames, none in between |
+
+The GPU is part of each mode. Nothing of the default look changes with the mode but the in-between pictures (Battery saver),
+which the menu names.
+
+**What the system grants** (`KHR_CLOCK_PROBE=1`: values read back, a timed loop to confirm): the CPU runs at 333 for any request from 41 to 333 and
+at 444 for 366 or 444; the bus stays at 222 whatever is asked; the GPU takes 41, 55, 83, 111, 166 and 222; its crossbar 111 or
+166. The calls succeed (0) all the same. Asking the GPU, crossbar and bus down
+first changes nothing. `scePowerSetConfigurationMode`'s values are not documented in VitaSDK, so it was not tried. PSVshell is installed without profiles
+and its source has CPU steps down to 41 through the kernel's own calls: going below 333 would take its per-app profile (the owner's
+decision: it forces a clock whatever the game needs) or a kernel module of our own.
+
+**Map** (`KHR_VITA_CLOCKS=<cpu>,<bus>,<gpu>,<xbar>[/...]` steps through sets of clocks, 8 s each, and prints a `map` line for each):
+
+| Scene | Clocks (CPU / GPU) | Pictures a second (missed in 6.5 s) | Cores 0 / 1 / 2 busy | Longest frame (CPU), ms | GPU, ms a picture |
+|---|---|---|---|---|---|
+| field, standing | 444 / 222 | 59.8 (0) | 53 / 29 / 54 % | 14.4 | 10.1 |
+| | 333 / 222 | 59.8 (0) | 69 / 38 / 72 % | 15.6 | 5.9 |
+| | 333 / 111 | 59.8 (0) | 69 / 38 / 72 % | 21.1 | 11.2 |
+| | **333 / 83** | 59.8 (0) | 69 / 38 / 72 % | 24.1 | 14.3 |
+| field, walking and turning | 444 / 222 | 59.8 (0) | 55 / 30 / 54 % | 17.1 | 10.4 |
+| | 333 / 222 | 59.8 (0) | 71 / 38 / 72 % | 15.3 | 5.9 |
+| | 333 / 166 | 59.8 (0) | 71 / 38 / 72 % | 18.6 | 12.9 |
+| | **333 / 111** | 59.8 (0) | 72 / 39 / 72 % | 17.5 | 11.2 |
+| | 333 / 83 | 59.1 (5) | 71 / 38 / 71 % | 38.3 | 19.6 |
+| | 333 / 55 (before the last two GPU steps) | 43.3 (109) | 61 / 31 / 57 % | 59.8 | |
+| system sector battle (Shadows) | 444 / 222 | 59.8 (0) | 52 / 20 / 46 % | 12.5 | 9.7 |
+| | 333 / 222 | 59.8 (0) | 63 / 26 / 60 % | 8.4 | 5.2 |
+| | 333 / 111 | 59.8 (0) | 63 / 25 / 61 % | 14.4 | 9.7 |
+| | **333 / 83** | 59.8 (0) | 63 / 25 / 61 % | 22.2 | 18.5 |
+| | 333 / 55 (as above) | 43.6 (107) | 58 / 21 / 55 % | 49.9 | |
+| title | 444 / 222 | 59.8 (0) | 33 / 4 / 5 % | 5.0 | 4.4 |
+| | **333 / 222** | 59.8 (0) | 42 / 5 / 6 % | 14.5 | 5.2 |
+| | 333 / 111 | 59.5 (2) | 42 / 5 / 6 % | 27.8 | 11.6 |
+| opening movie | 444 / 222 | 56.4 (0) | 30 / 8 / 5 % | 9.7 | 5.9 |
+| | **333 / 222** | 54.1 (0) | 49 / 8 / 6 % | 9.3 | 5.8 |
+| | 333 / 111 | 53.3 (1) | 47 / 9 / 7 % | 27.1 | 13.6 |
+| game's main menu, Auto | 333 / 83 | 59.6 | 26 / 14 / 36 % | | |
+| settings menu | 333 / 55 | only when it changes | 1 / 1 / 2 % | | |
+| Battery saver, field walking | 333 / 222 | 29.9 (0) | 69 / 20 / 37 % | 14.3 | 6.3 |
+| | 333 / 111 | 29.9 (0) | 69 / 21 / 37 % | 17.2 | 11.2 |
+| | 333 / 83 | 29.9 (0) | 68 / 20 / 37 % | 26.4 | 14.9 |
+| | **333 / 55** | 29.9 (0) | 68 / 21 / 37 % | 39.2 | 24.8 |
+
+Bold: the lowest set that held. The bus was 222 and the crossbar 166 (111 with a GPU of 111 or less) throughout. The GPU's time is from the 3D's last call to a
+`glFinish`, on a picture every 32 VBlanks (at 444 / 222, always the first step, it came out higher than at 333 / 222; not explained). The
+movie's pictures fall short of 60 because decoding a film frame takes longer than a VBlank at any of these clocks; the film's own rate holds.
+A busier field than the First District, and a boss, were not measured. Auto walking in the field: 59.6-59.9, settling at 333 / 111 after two tries of 83, with at most
+one missed picture in 5 s; in the battle 333 / 83.
+
+GPU work that could change by mode, field, ms at 222 MHz, and what the player would see (none is done; the 3D is already drawn at the DS's own resolution):
+
+| Cost | ms a picture | Saving | Seen as |
+|---|---|---|---|
+| the 3D's shading | ~3.0 | ~0.5 with the fog left out | distance haze gone |
+| the minimap's screen (every 4th frame) | ~2.3 | ~1.1 at every 8th | the map moves at 7.5 steps a second |
+| the upper screen's composition | ~1.3 (with its wait) | none left without changing the picture | |
+| the present pass (960x544) | under 1 | none (one texel read already) | |
+| the FPS counter | 0.3 | off by default | |
+
+Fit of the game's thread (field, ms a VBlank): 8.8 at 444 and 11.4 at 333, so 1.0 + 3,460 / MHz: nine tenths follow the clock. At 222 that
+is 16.6 of 16.7 ms: core 0 full, so neither 60 nor 30 (both need the same game work) would hold at 222 today.
+
+What a lower target would take, by what it saves on the core that is full (core 0, a game frame at 444: 17.6 ms):
+1. The geometry engine on another core (its words queued by the game's thread): ~8 ms. Core 0 at 222 would then be ~58 % busy, and
+   Battery saver's other cores have the room. This alone makes 30 at 222 possible, if 222 can be had.
+2. The game's own code (~7 ms): `-O3` or profile-guided for the hot units; the actor and collision code was not profiled.
+3. The register hook and the 2D memory compare (~1 ms).
+For 60 at 333 everywhere (what holds now holds at 62-72 % of a core): the helper's 14.8 ms a game frame next (in-between 4.9, vertices 2 x 3.5, sound 2.5);
+its vertices could go to core 1, which is at 38 %.
+
+**45 fps** is not offered. On a 60 Hz panel 45 pictures a second are shown for 1, 1 and 2 VBlanks in turn: every third stays twice as
+long, 15 times a second, which shows as judder however the motion is computed; and the longest work for one picture must still fit one
+VBlank, so the clocks would be those of 60.
+
+**How Auto works**: every quarter of a second it looks at the busiest core (the kernel's idle clocks) and the average frame. With room
+for two seconds, a step down: the CPU if the work, longer by the clocks' ratio, still fits; the GPU after waiting for it once to time a
+picture. A swap that is held up twice in a row (the GPU falling behind, seen before a picture is missed) is one GPU step up at once; two missed
+pictures put both back to the top. A step that failed is tried again after 6 s, then 12, up to 4 minutes. `KHR_TRACE_POWER=1` logs it.
+
+**When nobody plays**: the settings menu runs at the lowest clocks and presents only when it changes. The system's idle timers are held
+off until five minutes after the last button, stick or touch (movies and long scenes are watched with hands off); after that the console dims and sleeps by
+its own settings. Scripted runs never let it sleep. Not tried on the device yet: that it dims and sleeps after five idle minutes, and that the
+game goes on well after waking.
+
+**FPS counter** (Performance > FPS counter): off or in a corner (top right first); where the minimap's box is in the way it goes just below it (above, in
+the bottom corners; beside it when there is no room). A 200x28 picture redrawn once a second: 0.3 ms
+of the render thread, 0.6 of the GPU at 111 MHz.
+
+### Battery
+
+The profile's report (every 5 s) has a line of the cores' load, the clocks and the battery: percent, mAh left and full, millivolts,
+temperature, charger. The system gives no current; it is the fall of the mAh over the time.
+
+**Battery test (for the owner; off the charger, about 85 minutes).** The same scripted walk runs under each of the four modes, 20 minutes each, and a
+table comes out. Charge to 80 % or more, set the brightness you play at and leave it, then on the PC:
+
+    python3 tools/battery_test.py start
+
+When Sora walks to and fro, unplug the charger and leave the Vita alone; it measures only off the charger, does not sleep, and closes the app when done.
+Then, with the Vita on:
+
+    python3 tools/battery_test.py table     # mAh, mA, watts and hours a charge for each mode
+    python3 tools/battery_test.py end       # back to a normal start
+
+The table is written after each mode, so a test cut short keeps what it had. It never touches your save (it plays `test.sav`).
+
 ## Status (2026-12-21)
 
 - On the device: the staged runs pass all five stages; the game boots through the logos to the title
@@ -459,7 +634,9 @@ every VBlank there (~58 lists a second), so there is no in-between frame to make
   minimap (was 36.5), the battle at 57 (was 43.5).
 - Since (branch `vita-60`): the field and the battle at 59.8 drawn fps in Widescreen (every VBlank; were 50.0 and
   51.4): a keyless present program and the profile's report off the render thread ("60 in fields and battles").
-- Next, for margin: the 2D composition's GPU cost (one program per state, as the 3D's variants: no windows, no
+- Since (branch `vita-eff`): real in-between pictures at 60 (they were never drawn before), a third of the render thread's work, 60 at a
+  333 MHz CPU, power modes, the battery test ("True 60, cheaper frames, power modes" above).
+- Earlier next, for margin: the 2D composition's GPU cost (one program per state, as the 3D's variants: no windows, no
   blending, no master brightness; or composing straight from VRAM without the layer passes), the 3D's vertex
   CPU (5 ms) and fragment cost, and the render thread's VBlank-locked hand-off (idle 2-3 ms a frame). Sound.
 - Earlier plan, for 60 fps with interpolation in fields (real clock, 54 fps without it then): the CPU's 3D vertex work
