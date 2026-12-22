@@ -29,6 +29,11 @@ the Bazaar; there `replay` (the DS's hardware drawing the port's frame) gives th
 20 units up over the same spot each time he falls out: it never ends. Neither routine is patched by the port, so by the matching
 decompilation the DS should do the same; that has not been tried on it. The script ends the fight elsewhere.
 
+**The sanitizer sweep had not played what it said.** `tools/sansweep.py run` did not set the scripts' `# env` lines, so every script made with cheats or
+warps played on without them, somewhere else (`traverse16` never left the Bizarre Room). It sets them now. The whole chain under the address and
+undefined-behaviour sanitizers and with two contents for uninitialised locals: 821 pictures and all saves the same; the seven new sites are
+reads the ROM makes too, or our own trace (`tools/sansweep.supp`). On ARM `traverse24` to `30` leave x86's saves and pictures.
+
 Open: the emblem pieces (one of four taken: the Waterway's by the lift), the Lift Stop, then the rest of Hollow Bastion.
 
 ## 2026-12-22: Olympus Coliseum to its end and Agrabah's first steps, without jumps (branch story, decomp us-abi2 6ef5a07b5)

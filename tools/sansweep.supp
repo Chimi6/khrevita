@@ -29,3 +29,8 @@ stack-buffer-overflow  matrix_command < khr_g3d_command < decode_step < khr_g3d_
 use-after-poison  ShowNextQueuedPopup_020c1da4           # the ROM moves the queue up by copying 0x1e0 bytes from its second entry: 12 bytes past the block, into a slot behind the queue's end
 bounds  RedrawShopMenu_020c0280                         # seven rows while the list scrolls: the 7th row's fields lie at 0x260, which the C calls padding (InitShopMenu_020bf7f0 has the same table as rows[7])
 bounds  FillShopItem                                    # an item without an entry has entryIndex -1: the address is only computed, as the ROM's muls and add do
+bounds  DrawSceneGroups_020bb2d4                        # one-element array standing for a table: the ROM indexes it by the group's slot
+bounds  SetPanelItemHighlight_0207b19c                  # panel 6 of a table of six: the ROM writes base + index * 2 without a check, into the field after it
+use-after-poison  selectJointAnimationBlend_0202f2cc     # the ROM loads animationChoices[track][blendIndex] before it looks at the index's sign
+use-after-poison  UpdatePatrolMove_02083f9c              # targetPoint below 0 (a named point): the ROM reads points[targetPoint] unguarded too (0x020840e6)
+use-after-poison  trace_state                            # the port's own POS trace, as a room goes: the camera's block is freed already
