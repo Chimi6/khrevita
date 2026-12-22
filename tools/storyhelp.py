@@ -1,7 +1,7 @@
 """More moves for tools/storybot.py plans: a plan that says `import storyhelp` has them as methods of `s`: G (a door by the room it
 leads to), exb (examine something from any side until session bits show it), hubdoor and dive (Riku's data), backdoor, glide (a side-scrolling
 stage in small warps, so that the camera follows; a warp off the camera ends in the bubble), card (Castle Oblivion's door),
-person (talk to someone from any side until something happens), scene (a scene with a choice)."""
+person (talk to someone from any side until something happens), scene (a scene with a choice), keys (taps for menus: "A DOWN*3 B")."""
 import math,sys; storybot=sys.modules["__main__"]
 S=storybot.S; Stop=storybot.Stop
 def G(s,g):
@@ -127,3 +127,10 @@ def scene(s,k='UP',shots=0,n=9000,label=None):
         s.hold(4,'A'); s.hold(26); i+=1
     s.settle(9000)
 S.scene=scene
+
+def keys(s,k,wait=36):
+    """taps, joined by blanks, NAME*N for N of them, `wait` frames after each: menus"""
+    for x in k.split():
+        n,_,c=x.partition('*')
+        for i in range(int(c or 1)): s.hold(4,n); s.hold(wait)
+S.keys=keys

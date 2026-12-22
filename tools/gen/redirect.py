@@ -18,6 +18,7 @@ What is rewritten (the same sites `hwaddr.py` counts):
 - an I/O register address given to a call as a plain integer argument
   (`G2x_SetBlendAlpha_(0x04001050, ...)`) or listed in an initialiser (a table of
   register addresses) becomes `KHR_HW_U(...)` (single-bit values are masks: kept);
+  a named register plus an offset too (`G2x_SetBlendBrightness(REG_DISPCNT_ADDR + 0x50, ...)`);
 - a bare shared-work-area or DTCM address used as a number (also in a
   `#define`) becomes `KHR_HW_U(0x02fffc40)` (the host address as an integer);
 - headers under `include/` that do either get a rewritten copy in an overlay
@@ -105,6 +106,8 @@ NUMBER_RE = re.compile(r"\b(0[xX][0-9a-fA-F]+|\d+)[uUlL]*\b")
 REG_ARG_RE = re.compile(r"(?<=[({,])(\s*)(0[xX]0?400[01][0-9a-fA-F]{3})([uUlL]*)(?=\s*[,)}])")
 # the same with a `#define` name for the address (`SetBgOffsetAt(REG_BG2OFS_ADDR, h, v)`)
 REG_ARG_NAME_RE = re.compile(r"(?<=[({,])(\s*)([A-Za-z_]\w*)(?=\s*[,)}])")
+# a named register base plus an offset as a call argument: `f(REG_DISPCNT_ADDR + 0x50, ...)`
+REG_ARG_SUM_RE = re.compile(r"(?<=[({,])(\s*)(([A-Za-z_]\w*)\s*\+\s*(0[xX][0-9a-fA-F]+|\d+))(?=\s*[,)])")
 AGGREGATE_ATTR = "__attribute__((callee_pop_aggregate_return(0))) "
 # `typedef struct [tag] { ... } Name[, *PName];` and `typedef struct tag Name;`
 TYPEDEF_BODY_RE = re.compile(r"typedef\s+(?:struct|union)\b[^;{]*\{", re.S)
@@ -504,6 +507,16 @@ def rewrite(text: str, literal_macros: dict[str, int] | None = None,
                     or _in_directive(clean, m.start())):
                 continue
             if any(a <= m.start(2) < b for a, b, _ in edits):
+                continue
+            edits.append((m.start(2), m.end(2), f"KHR_HW_U({m.group(2)})"))
+        for m in REG_ARG_SUM_RE.finditer(clean):
+            base = literal.get(m.group(3))
+            if base is None or region(base) != "io" or not hooks or _in_directive(clean, m.start()):
+                continue
+            address = base + int(m.group(4), 0)
+            if address & (address - 1) == 0 or region(address) != "io":
+                continue
+            if any(a < m.end(2) and m.start(2) < b for a, b, _ in edits):
                 continue
             edits.append((m.start(2), m.end(2), f"KHR_HW_U({m.group(2)})"))
     if hooks:   # function code: the aggregate-return rule (see the module docstring)

@@ -205,3 +205,9 @@ def test_narrow_results_are_widened_by_the_callee():
     assert new == ("extern int f(int a);\nint f(int a)\n{\n    if (a) {\n        return (u16)( 0xa000);\n    }\n"
                    "    return (u16)( g(a, 1));\n}\n")
     assert redirect.rewrite("int f(void) { return 1; }\nstatic u8 g(void) { return 1; }\nu16 *h(void) { return 0; }\n")[1] == 0
+
+
+def test_named_register_plus_an_offset_as_an_argument():
+    new, n = redirect.rewrite("#define REG_DISPCNT_ADDR 0x04000000\nvoid f(void) { g(REG_DISPCNT_ADDR + 0x50, 1, 0); "
+                              "h(count + 1); }\n")
+    assert n == 1 and "g(KHR_HW_U(REG_DISPCNT_ADDR + 0x50), 1, 0); h(count + 1);" in new
