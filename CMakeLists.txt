@@ -160,6 +160,7 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_prof.c
   port/runtime/khr_pxi.c
   port/runtime/khr_rtc.c
+  port/runtime/khr_live.c
   port/runtime/khr_romfill.c
   port/runtime/khr_settings.c
   port/runtime/khr_shared.c

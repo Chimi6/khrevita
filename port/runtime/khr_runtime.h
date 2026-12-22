@@ -165,6 +165,13 @@ void khr_display_vblank(void);
 int khr_headless(void);
 /* VBlanks (frames) so far. */
 unsigned long khr_frame_number(void);
+/* khr_live.c: a session played from stdin (KHR_LIVE=1, tools/floorbot.py) */
+int khr_live_on(void);
+unsigned int khr_live_keys(unsigned long frame);
+void khr_display_dump_now(void);
+void khr_trace_now(int mesh); /* the state KHR_TRACE_ACTORS prints, now; mesh: every collision face as well */
+void khr_trace_warp(const double to[3]); /* the field's player to that place (world units) */
+void khr_trace_probe(double x0, double x1, double z0, double z1, double y, double step);
 void khr_trace_player(void); /* KHR_TRACE_PLAYER=N: the field player's position every N frames */
 void khr_trace_triggers(void); /* KHR_TRACE_TRIGGERS=1: the field event triggers when they change */
 /* The host: opens the window (0 on success). */

@@ -6,6 +6,8 @@ typedef struct {
     unsigned long first, last;
     unsigned long period, hold; /* period 0: held over the whole range */
     unsigned int keys;
+    int touch;                  /* the stylus is down, going from (x0, y0) to (x1, y1) over the step */
+    int x0, y0, x1, y1;         /* dots of the lower DS screen */
 } KhrScriptStep;
 
 typedef struct {
@@ -22,6 +24,13 @@ int khr_script_load_file(KhrScript *sc, const char *path, long offset);
 void khr_script_parse(KhrScript *sc, const char *s);
 /* The keys held at frame (or poll) number at. */
 unsigned int khr_script_keys(const KhrScript *sc, unsigned long at);
+/* "A+LEFT": the keys named between s and end. */
+unsigned int khr_script_parse_keys(const char *s, const char *end);
+/* Whether a step has held the stylus by then, or will within half a second; and whether one does at that frame,
+ * with where. (A panel that answers from the start changes some menus' timing, so scripts that never touch and
+ * the part before the first touch run without.) */
+int khr_script_has_touch(const KhrScript *sc, unsigned long at);
+int khr_script_touch(const KhrScript *sc, unsigned long at, int *x, int *y);
 void khr_script_free(KhrScript *sc);
 
 #endif
