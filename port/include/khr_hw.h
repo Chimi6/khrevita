@@ -27,6 +27,15 @@ typedef long long khr_s64_a4 __attribute__((aligned(4)));
 typedef unsigned long long khr_u64_a4 __attribute__((aligned(4)));
 typedef double khr_f64_a4 __attribute__((aligned(4)));
 
+/* The arguments after `last` in a variadic function, as the number the decomp computes from &last
+ * (tools/gen/redirect.py): the compiler's va_start, whose va_list is one pointer on i386 and ARM. */
+#define KHR_VA_U(last)                                                       \
+    (__extension__({                                                         \
+        __builtin_va_list khr_va_;                                           \
+        __builtin_va_start(khr_va_, last);                                   \
+        *(unsigned int *)&khr_va_;                                           \
+    }))
+
 #define KHR_IO_SIZE 0x4000
 #define KHR_SHARED_SIZE 0x1000
 #define KHR_DTCM_SIZE 0x4000

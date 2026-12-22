@@ -14,6 +14,12 @@
 #include "khr_runtime.h"
 #include "stub_support.h"
 
+#ifdef KHR_ASAN
+#define KHR_MAIN_STACK (4096 * 1024) /* red zones make the frames larger */
+#else
+#define KHR_MAIN_STACK (1024 * 1024)
+#endif
+
 int khr_game_main(void);
 void khr_placed_init(void); /* generated with the link stubs */
 void khr_code_tables_init(void); /* runtime/khr_codetables.c */
@@ -146,6 +152,6 @@ int main(int argc, char **argv)
     khr_time_start();
     fprintf(stderr, "khrevita: calling the game's main\n");
     khr_host_context_switch(khr_host_context_current(),
-                            khr_host_context_create(game_entry, 0, 1024 * 1024));
+                            khr_host_context_create(game_entry, 0, KHR_MAIN_STACK));
     return 0; /* not reached: game_entry exits */
 }

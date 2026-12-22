@@ -277,6 +277,14 @@ then ask the user what to start.
   95 and 100 (with cheats); a bot with warps cleared 98 of 100. New: `tools/savedit.py` (edits a copy of a save), `tools/floorbot.py`
   over live sessions (`KHR_LIVE`), stylus steps and `# savedit` lines in scripts, the real-time clock, a wireless manager that finds
   nobody, settings `tag_letters` and `player_name`. Not yet tried on the Vita.
+- Checking builds (branch `sanitize`, `docs/port/sanitize.md`): the whole route under ASan and UBSan (the game's stacks and heaps
+  covered), with two contents for uninitialised locals, and with every call recorded; `tools/sansweep.py` runs it and reports each site
+  once, `tools/bisect_init.py` finds the unit behind an uninitialised read, `tools/romdis.py` shows the ROM's code. Fixed at the root and
+  listed for upstream: 30 functions (results dropped by `void`, arguments not passed, two 64-bit arguments the ARM EABI places elsewhere:
+  the random seed after a results screen, a message tag's frame time; one byte the ground mover left to the stack) and three redirect rules
+  (variadic argument lists, a register base added to an integer: the record menu crashed; 8/16-bit results widened). The armhf build now
+  plays `awakening`, `islands`, `traverse` and `traverse2` to the same saves as x86 (Tidus's battle no longer parts). x86 frames and saves
+  unchanged (345 shots). Run the sanitizer sweep after new scripts or patches.
 - Next: Layer 01's exit and the layers below (Cloud, Cerberus, Hades), then Agrabah, Hollow Bastion and Castle Oblivion.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,

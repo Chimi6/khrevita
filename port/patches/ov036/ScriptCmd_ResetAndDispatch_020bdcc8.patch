@@ -1,0 +1,18 @@
+# void-result: a script command's start handler: the ROM leaves its resume handler's result (0 wait, 1 done) in r0 and ScriptVm_RunFrame_02025b18 decides on it; the C defined it void, so the script went on, waited or ran the command again for ever by whatever eax held. Fix candidate for the fork.
+--- a/src/ov036/shared_engine/ScriptCmd_ResetAndDispatch_020bdcc8.c
++++ b/src/ov036/shared_engine/ScriptCmd_ResetAndDispatch_020bdcc8.c
+@@ -2,11 +2,11 @@
+ 
+ extern void func_02025438(u32 value);
+ extern void ScriptCmd_SetElemField_02025e18(void *scriptContext, u32 value);
+-extern void func_ov036_020bdc98(void *scriptContext, u32 value);
++extern u32 func_ov036_020bdc98(void *scriptContext, u32 value);
+ 
+-void ScriptCmd_ResetAndDispatch_020bdcc8(void *scriptContext, u32 value)
++u32 ScriptCmd_ResetAndDispatch_020bdcc8(void *scriptContext, u32 value)
+ {
+     func_02025438(0);
+     ScriptCmd_SetElemField_02025e18(scriptContext, value);
+-    func_ov036_020bdc98(scriptContext, value);
++    return func_ov036_020bdc98(scriptContext, value);
+ }

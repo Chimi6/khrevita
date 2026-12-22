@@ -82,10 +82,69 @@ else()
 endif()
 set(KHR_GAME_FLAGS ${KHR_ARCH_FLAGS} -fsigned-char -fno-strict-aliasing -fwrapv -fno-aggressive-loop-optimizations -fcommon
     ${KHR_NOPIE} -O2 -g -w)
+# Checking builds (docs/port/sanitize.md), x86 Linux only. Each goes in a build directory of its own.
+#   KHR_SANITIZE=address,undefined   the sanitizers, for the game and the port, reporting and going on
+#   KHR_AUTO_INIT=pattern|zero       what uninitialised locals hold; two builds compared show the reads of them
+#   KHR_CALLTRACE=ON                 the game's indirect calls recorded (port/runtime/khr_calltrace.c)
+#   KHR_SAN_LIBDIR=<dir>             libasan.so/libubsan.so when they are not installed (tools/sansweep.py libs)
+set(KHR_SANITIZE "" CACHE STRING "sanitizers for a checking build: address, undefined or address,undefined")
+set(KHR_AUTO_INIT "" CACHE STRING "-ftrivial-auto-var-init for a checking build: pattern or zero")
+option(KHR_CALLTRACE "record the game's indirect calls (checking build)" OFF)
+set(KHR_SAN_LIBDIR "" CACHE PATH "folder with the i686 libasan.so and libubsan.so, if not installed")
+set(KHR_SAN_PORT_FLAGS)
+set(KHR_SAN_LINK)
+string(REPLACE "," ";" khr_san_list "${KHR_SANITIZE}")
+if("address" IN_LIST khr_san_list)
+  # the game's data sits in module images at DS offsets: no red zones between its globals
+  list(APPEND KHR_GAME_FLAGS -fsanitize=address -fsanitize-recover=address --param=asan-globals=0
+       -fno-omit-frame-pointer -DKHR_ASAN=1)
+  list(APPEND KHR_SAN_PORT_FLAGS -fsanitize=address -fsanitize-recover=address -fno-omit-frame-pointer -DKHR_ASAN=1)
+  list(APPEND KHR_SAN_LINK -fsanitize=address)
+endif()
+if("undefined" IN_LIST khr_san_list)
+  # Division by zero has the DS's result (host/linux/div_fixup.c) and signed overflow wraps (-fwrapv) in
+  # every build; shifts, bounds, alignment, NULL, object sizes and float conversions are checked.
+  set(khr_ubsan -fsanitize=undefined -fsanitize=float-cast-overflow -fno-sanitize=integer-divide-by-zero
+      -fno-sanitize=vptr -fno-sanitize=shift-base # GCC shifts negative values as the DS does
+      -fsanitize-recover=undefined,float-cast-overflow)
+  list(APPEND KHR_GAME_FLAGS ${khr_ubsan} -fno-omit-frame-pointer)
+  list(APPEND KHR_SAN_PORT_FLAGS ${khr_ubsan} -fno-omit-frame-pointer -DKHR_UBSAN=1)
+  list(APPEND KHR_SAN_LINK -fsanitize=undefined)
+endif()
+if(KHR_SANITIZE)
+  # C99 inline functions with no definition elsewhere: -O2 inlines them all, an instrumented -O2 not quite
+  list(APPEND KHR_GAME_FLAGS "$<$<COMPILE_LANGUAGE:C>:-Dinline=__inline__ __attribute__((always_inline))>")
+endif()
+if(KHR_SANITIZE AND KHR_SAN_LIBDIR)
+  list(APPEND KHR_SAN_LINK -L${KHR_SAN_LIBDIR} -Wl,-rpath,${KHR_SAN_LIBDIR})
+endif()
+if(KHR_AUTO_INIT)
+  list(APPEND KHR_GAME_FLAGS -ftrivial-auto-var-init=${KHR_AUTO_INIT})
+  list(APPEND KHR_SAN_PORT_FLAGS -ftrivial-auto-var-init=${KHR_AUTO_INIT})
+endif()
+if(KHR_CALLTRACE)
+  # with a dump of every unit's calls beside its object, for tools/sansweep.py calls
+  list(APPEND KHR_GAME_FLAGS -finstrument-functions -fdump-tree-gimple-lineno)
+endif()
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_EXTENSIONS ON)
 
 add_library(game OBJECT ${KHR_GAME_SOURCES})
+if(KHR_SANITIZE)
+  foreach(src ${KHR_GAME_SOURCES})
+    if(src MATCHES "/LoadStageModels_0209ab64\\.c$") # an inline function that calls itself
+      set_property(SOURCE ${src} APPEND PROPERTY COMPILE_OPTIONS -Uinline)
+    endif()
+  endforeach()
+endif()
+if("address" IN_LIST khr_san_list)
+  # the expanded heap's own routines work on the block headers khr_sanheap.c keeps poisoned
+  foreach(src ${KHR_GAME_SOURCES})
+    if(src MATCHES "/arm9/(library_nitro_nns/func_02012(bd0|bfc|c24|c80|cf8|e9c|f50|b3c)|library_nitro_nns/func_02013(000|164)|library_nns_fnd/func_020132c4|unclassified_helpers/func_02012c54|memory/findLargestAlignedHeapBlock_02013304)\\.c$")
+      set_property(SOURCE ${src} APPEND PROPERTY COMPILE_OPTIONS -fno-sanitize=address)
+    endif()
+  endforeach()
+endif()
 target_compile_options(game PRIVATE ${KHR_GAME_FLAGS})
 # The five ov022 movie units are C++ (classes over the game's own reader vtable).
 # They use no library: no exceptions, no RTTI, nothing from libstdc++ is linked.
@@ -195,8 +254,14 @@ else()
     port/host/linux/gl_offscreen.c
     port/host/linux/watch.c)
 endif()
+if(KHR_CALLTRACE)
+  list(APPEND KHR_PORT_SOURCES port/runtime/khr_calltrace.c)
+endif()
+if("address" IN_LIST khr_san_list)
+  list(APPEND KHR_PORT_SOURCES port/runtime/khr_sanheap.c)
+endif()
 add_library(port OBJECT ${KHR_PORT_SOURCES})
-target_compile_options(port PRIVATE ${KHR_ARCH_FLAGS} ${KHR_NOPIE} -fno-strict-aliasing -O1 -g
+target_compile_options(port PRIVATE ${KHR_ARCH_FLAGS} ${KHR_NOPIE} -fno-strict-aliasing -O1 -g ${KHR_SAN_PORT_FLAGS}
   $<$<COMPILE_LANGUAGE:C>:-Wall> $<$<COMPILE_LANGUAGE:CXX>:-Wall ${KHR_CXX_FLAGS}>)
 if(VITA)
   # newlib has no execinfo.h or dlfcn.h; bit 31 is set in every host address
@@ -242,6 +307,14 @@ else()
   find_library(KHR_SDL2_LIB NAMES SDL2-2.0 SDL2 PATHS ${KHR_LINUX_LIBDIR} NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
   get_filename_component(KHR_SDL2_REAL ${KHR_SDL2_LIB} REALPATH)
   set(KHR_HOST_LIBS --host-lib ${KHR_LIBC} --host-lib ${KHR_LIBM} --host-lib ${KHR_SDL2_REAL})
+  foreach(san asan ubsan) # their entry points are the host's
+    if((san STREQUAL asan AND "address" IN_LIST khr_san_list) OR (san STREQUAL ubsan AND "undefined" IN_LIST khr_san_list))
+      find_library(KHR_LIB_${san} NAMES lib${san}.so lib${san}.so.8 lib${san}.so.1
+                   PATHS ${KHR_SAN_LIBDIR} ${KHR_LINUX_LIBDIR} NO_DEFAULT_PATH REQUIRED)
+      get_filename_component(khr_san_real ${KHR_LIB_${san}} REALPATH)
+      list(APPEND KHR_HOST_LIBS --host-lib ${khr_san_real})
+    endif()
+  endforeach()
   if(KHR_ARM_LINUX)
     execute_process(COMMAND ${CMAKE_C_COMPILER} -print-libgcc-file-name
                     OUTPUT_VARIABLE KHR_LIBGCC OUTPUT_STRIP_TRAILING_WHITESPACE)
@@ -301,9 +374,9 @@ add_executable(khrevita
   $<$<BOOL:${KHR_ARM_LINUX}>:port/host/arm/ldiv_ds.S>
   $<TARGET_OBJECTS:port>
   ${KHR_LINK}/stubs.c)
-target_compile_options(khrevita PRIVATE ${KHR_ARCH_FLAGS} -fno-pie -O1 -g -Wall)
+target_compile_options(khrevita PRIVATE ${KHR_ARCH_FLAGS} -fno-pie -O1 -g -Wall ${KHR_SAN_PORT_FLAGS})
 target_include_directories(khrevita PRIVATE port/runtime port/include)
-target_link_options(khrevita PRIVATE ${KHR_ARCH_FLAGS} -no-pie -rdynamic
+target_link_options(khrevita PRIVATE ${KHR_ARCH_FLAGS} -no-pie -rdynamic ${KHR_SAN_LINK}
   "@${KHR_LINK}/objects.rsp" "${KHR_LINK}/aliases.ld")
 if(KHR_ARM_LINUX)
   # the Vita's division wraps (host/arm/div_ds.c) and its image address

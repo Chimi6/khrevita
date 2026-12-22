@@ -51,8 +51,8 @@ watchpoints).
 
 `awakening.txt` (34,800 frames) and `islands.txt` from its save (to Traverse Town, ~89,500 on x86) run
 to their ends under qemu without a fault; both saves are byte-identical to the x86 build's. Frames
-dumped every 2,000 (awakening) all match the x86 build's except a 2D cursor at 34,800 (open, below);
-`islands.txt` matches to frame 33,000 and parts at 34,166, in Tidus's battle (open, below): from there
+dumped every 2,000 (awakening) all match the x86 build's except a 2D cursor at 34,800 (since fixed, "Closed" below);
+`islands.txt` matches to frame 33,000 and parts at 34,166, in Tidus's battle (since fixed, "Closed" below): from there
 the armhf run fights on longer, and at 89,500 it is still on Destiny Islands ("Track down the
 stranger!") while x86 is in Traverse Town. The fixes below came first.
 
@@ -106,17 +106,15 @@ the same differences), the OS tick count per frame (equal on both once the alarm
 `char` signedness (`-fsigned-char`), enum size, bit-fields and struct returns (the Vita's earlier DWARF
 comparison), unaligned `ldrd`/`ldm` (qemu enforces their alignment; none faulted).
 
-Open:
-- From frame 34,767 of `awakening.txt` (the Destiny Islands arrival's dialogue) the text window's "next"
-  key cursor shows another animation frame (BG3 map entries 0x0fe0/0x10e0 against 0x0be0/0x0ce0, DMA'd
-  from a game buffer; 70 pixels). The tick reads per frame are equal; the low-address build shows it
-  too, so it is not an address bit.
-- `islands.txt`, Tidus's battle: the first arena difference that is not a host address or packed id
-  is at frame 34,165: a word at main-arena offset 0xd164c is 0x00000004 on x86 and 0x00010004 on armhf
-  (an actor's flags, bit 16), then that actor's state and the battle's positions (from +0xe0f38) part.
-  The low-address armhf build parts the same way (not an address bit). Next step: `KHR_TRACE_ACTORS`
-  and a gdb breakpoint (`qemu-arm -g`) on the code that sets bit 16 there, around frame 34,160.
-  Until then the armhf comparison of `islands.txt` holds only to frame 33,000.
+Closed on branch `sanitize` (`docs/port/sanitize.md`): both of the differences listed here until then were 64-bit arguments
+that one unit declares as words. The ARM EABI starts a 64-bit argument at an even register or an 8-aligned stack slot,
+CodeWarrior does not:
+- the text window's "next" cursor (from frame 34,767 of `awakening.txt`): a message tag's frame time (`func_ov027_020b7828`);
+- Tidus's battle (`islands.txt`, from 34,165): the random seed set after the system sector's results screen
+  (`CloseResultsSession_020bae34`), so every random number after it.
+Now `awakening.txt`, `islands.txt` (to its save, 92,800 frames), `traverse.txt` and `traverse2.txt` give the same saves on armhf as on
+x86, and the same frames but for up to 33 pixels (276 in one title card, `awakening.txt` 31,900: 3D rounding was not followed up).
+`tools/sansweep.py prototypes` looks for such declarations.
 
 Stack use measured under qemu (`KHR_STACK_REPORT`): 8 context stacks, 5,184 KiB of the 24 MiB pool,
 the deepest at about 9 KiB of its 1 MiB.
