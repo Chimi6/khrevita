@@ -1,0 +1,44 @@
+# Riku's data from the save that traverse38.txt writes (slot 1, the hub): the fifth door, the Chapel, Data-Riku, the scene and "Escape"
+# (step 11), a save in the hub. Made with cheats: not a fair play-through. Skipped by warps: only the steps to the door and the save point.
+# env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=2381:0,0.3,-5.1
+# env KHR_TELEPORT=3785:fight
+# env KHR_TELEPORT=7673:2,0.1,3.4
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2400-2407 UP
+2418-2421 A
+2552-2555 UP
+2582-2585 A
+2612-3695/40*4 A
+3722-3725 A
+3784-4827/40*4 A
+4864-4879 DOWN
+4880-4895 LEFT
+4896-4911 UP
+4912-4927 RIGHT
+4928-5611/40*4 A
+5648-5663 DOWN
+5664-5679 LEFT
+5680-5695 UP
+5696-5711 RIGHT
+5712-6395/40*4 A
+6432-6447 DOWN
+6448-6463 LEFT
+6464-6479 UP
+6480-6495 RIGHT
+6496-7179/40*4 A
+7216-7231 DOWN
+7232-7247 LEFT
+7248-7263 UP
+7264-7279 RIGHT
+7280-7583/30*4 A
+7692-7701 UP
+7742-7865/60*4 A
+7922-7925 LEFT
+7962-7965 A
+# shot 3782 The fifth door: the Chapel
+# shot 7640 Escape
+# shot 8082 Save complete
