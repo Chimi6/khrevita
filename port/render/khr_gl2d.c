@@ -74,6 +74,7 @@ static int ring_at;
 
 static int state; /* 0 not set up, 1 ready, -1 failed */
 static GLuint mem_tex, lines_tex, quad_vbo;
+static GLuint clear_tex; /* one transparent texel */
 static GLuint obj_prog;
 /* A target for each engine's four BG layers and its OBJ layer (layer 4), kept from frame to frame: a
  * layer is drawn again only when what it shows changed (its uniforms, or the memory it reads), and a
@@ -532,6 +533,69 @@ static const char *compose_main =
     "    float k2 = mix(99.0, u_prio.z * 8.0 + 3.0, c2.a * bit(m, 4.0) * in2d);\n"
     "    float k3 = mix(99.0, u_prio.w * 8.0 + 4.0, c3.a * bit(m, 8.0) * in2d);\n";
 
+/* The composition as fields and battles have it: BG0 the 3D, unscrolled, no windows, and nothing that blends (as
+ * compose_tail_plain), one screen dot a pixel. The same colours by a shorter way: each layer in turn takes the place
+ * of what is behind it (its key smaller: compose_main's k0-k3, ko), and all textures are read at coordinates made
+ * by the vertex shader, which the Vita's GPU fetches ahead. (It ran the general program ~8 ms a frame.) */
+static const char *fast_vs = "attribute vec2 a_pos;\n"
+                             "uniform vec4 u_span;\n"
+                             "varying vec2 v_dot;\n" /* over the DS's 256x192 */
+                             "varying vec2 v_3d;\n"
+                             "void main() {\n"
+                             "    v_dot = vec2((u_span.x + a_pos.x * u_span.y) / 256.0, a_pos.y);\n"
+                             "    v_3d = vec2(a_pos.x, 1.0 - a_pos.y);\n"
+                             "    gl_Position = vec4(a_pos * 2.0 - 1.0, 0.0, 1.0);\n"
+                             "}\n";
+static const char *fast_fs =
+    "precision highp float;\n"
+    "uniform sampler2D u_bg1, u_bg2, u_bg3, u_obj;\n"
+    "uniform sampler2D u_3d;\n"
+    "uniform vec4 u_key;\n"  /* the keys of BG0 (the 3D) to BG3; 99: not shown */
+    "uniform vec4 u_back;\n" /* the backdrop; w: OBJ shown */
+    "varying vec2 v_dot;\n"
+    "varying vec2 v_3d;\n"
+    "vec4 over(vec4 v, vec4 t, float key, float in2d) {\n"
+    "    return mix(v, vec4(floor(t.rgb * 255.0 / 8.0 + 0.5), key), step(0.5, t.a) * in2d * step(key, v.w));\n"
+    "}\n"
+    "void main() {\n"
+    "    float in2d = step(0.0, v_dot.x) * (1.0 - step(1.0, v_dot.x));\n"
+    "    vec4 t = floor(texture2D(u_3d, v_3d) * 255.0 + 0.5);\n" /* bg_3d's */
+    "    float a = floor((t.a * 31.0 + 127.0) / 255.0 + 0.001);\n"
+    "    vec3 c6 = min(vec3(63.0), floor((t.rgb * 63.0 + floor(t.a / 2.0)) / max(t.a, 1.0) + 0.001));\n"
+    "    vec4 v = mix(vec4(u_back.rgb, 98.0), vec4(floor(c6 / 2.0), u_key.x), step(0.5, a) * step(u_key.x, 98.0));\n"
+    "    v = over(v, texture2D(u_bg1, v_dot), u_key.y, in2d);\n"
+    "    v = over(v, texture2D(u_bg2, v_dot), u_key.z, in2d);\n"
+    "    v = over(v, texture2D(u_bg3, v_dot), u_key.w, in2d);\n"
+    "    vec4 o = floor(texture2D(u_obj, v_dot) * 255.0 + 0.5);\n"
+    "    float ko = mix(99.0, mod(o.r, 8.0) * 8.0, step(4.0, mod(o.b, 8.0)) * in2d * u_back.w);\n"
+    "    vec3 c = mix(v.rgb, floor(o.rgb / 8.0), step(ko, v.w));\n"
+    "    c = c * 2.0 + step(vec3(0.5), c);\n"
+    "    gl_FragColor = vec4((c * 4.0 + floor(c / 16.0)) / 255.0, 1.0);\n"
+    "}\n";
+
+/* The same where, besides, the 3D is behind the three BGs, opaque everywhere (its rear plane is, and what blends is
+ * blended over it) and there is no OBJ: a field's HUD over the 3D. u_l1-u_l3 are the BGs from the back to the front;
+ * a dot of a layer is its 5-bit colour times 8/255 with alpha 1, or alpha 0. The 3D's 8 bits become 5 as in bg_3d with
+ * the alpha 255 (every value checked). */
+static const char *hud_fs =
+    "precision highp float;\n"
+    "uniform sampler2D u_l1, u_l2, u_l3;\n"
+    "uniform sampler2D u_3d;\n"
+    "varying vec2 v_dot;\n"
+    "varying vec2 v_3d;\n"
+    "void main() {\n"
+    "    float in2d = step(0.0, v_dot.x) * (1.0 - step(1.0, v_dot.x));\n"
+    "    vec4 t1 = texture2D(u_l1, v_dot);\n"
+    "    vec4 t2 = texture2D(u_l2, v_dot);\n"
+    "    vec4 t3 = texture2D(u_l3, v_dot);\n"
+    "    vec3 c = floor(texture2D(u_3d, v_3d).rgb * 31.516 + 0.242);\n"
+    "    c = mix(c, t1.rgb * 31.875, t1.a * in2d);\n"
+    "    c = mix(c, t2.rgb * 31.875, t2.a * in2d);\n"
+    "    c = mix(c, t3.rgb * 31.875, t3.a * in2d);\n"
+    "    c = floor(c + 0.5);\n"
+    "    gl_FragColor = vec4((c * 8.0 + step(vec3(0.5), c) * (4.0 + floor(c / 8.0))) / 255.0, 1.0);\n"
+    "}\n";
+
 /* A BG layer's program: its dots (5-bit colour times 8, and whether opaque) into a 256x192 target. */
 static const char *layer_head = "uniform vec4 u_a, u_b, u_c, u_d;\n"
                                 "uniform vec4 u_lmos;\n" /* mosaic w, h, on */
@@ -566,6 +630,10 @@ static GLuint layer_prog[L_COUNT];
 static GLint lu[L_COUNT][6]; /* u_a, u_b, u_c, u_d, u_lmos, u_span */
 
 static const char *const compose_attribs[] = {"a_pos", NULL};
+static GLuint fast_prog; /* fast_fs */
+static GLint fast_span, fast_key, fast_back;
+static GLuint hud_prog; /* hud_fs */
+static GLint hud_span;
 
 static int make_programs(void)
 {
@@ -589,6 +657,31 @@ static int make_programs(void)
         glUniform1i(glGetUniformLocation(prog, "u_obj"), 5);
         glUniform1i(glGetUniformLocation(prog, "u_lines"), 6);
         glUniform1i(glGetUniformLocation(prog, "u_3d"), 7);
+    }
+    {
+        const char *const fvs[] = {fast_vs, NULL}, *ffs[] = {fast_fs, NULL};
+        fast_prog = khr_gl_program("2D composition under a HUD", fvs, ffs, compose_attribs);
+        if (!fast_prog)
+            return 0;
+        glUseProgram(fast_prog);
+        glUniform1i(glGetUniformLocation(fast_prog, "u_bg1"), 2);
+        glUniform1i(glGetUniformLocation(fast_prog, "u_bg2"), 3);
+        glUniform1i(glGetUniformLocation(fast_prog, "u_bg3"), 4);
+        glUniform1i(glGetUniformLocation(fast_prog, "u_obj"), 5);
+        glUniform1i(glGetUniformLocation(fast_prog, "u_3d"), 7);
+        fast_span = glGetUniformLocation(fast_prog, "u_span");
+        fast_key = glGetUniformLocation(fast_prog, "u_key");
+        fast_back = glGetUniformLocation(fast_prog, "u_back");
+        ffs[0] = hud_fs;
+        hud_prog = khr_gl_program("2D HUD over the 3D", fvs, ffs, compose_attribs);
+        if (!hud_prog)
+            return 0;
+        glUseProgram(hud_prog);
+        glUniform1i(glGetUniformLocation(hud_prog, "u_l1"), 2);
+        glUniform1i(glGetUniformLocation(hud_prog, "u_l2"), 3);
+        glUniform1i(glGetUniformLocation(hud_prog, "u_l3"), 4);
+        glUniform1i(glGetUniformLocation(hud_prog, "u_3d"), 7);
+        hud_span = glGetUniformLocation(hud_prog, "u_span");
     }
     for (k = 0; k < L_COUNT; k++) {
         static const char *const names[6] = {"u_a", "u_b", "u_c", "u_d", "u_lmos", "u_span"};
@@ -746,6 +839,11 @@ static int setup(void)
     glUniform1i(glGetUniformLocation(obj_prog, "u_mem"), 0);
     if (!make_ring())
         return 0;
+    plain_texture(&clear_tex);
+    {
+        static const uint8_t clear[4];
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, clear);
+    }
     plain_texture(&lines_tex);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, W, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     for (e = 0; e < 2; e++) {
@@ -1164,6 +1262,16 @@ int khr_gl2d_drew(int engine)
     return drew[engine & 1];
 }
 
+/* KHR_PROF_GPU: the GPU waited for, so that its work counts in the part that sent it */
+static void part_done(void)
+{
+    static int wait = -1;
+    if (wait < 0)
+        wait = getenv("KHR_PROF_GPU") && atoi(getenv("KHR_PROF_GPU"));
+    if (wait)
+        glFinish();
+}
+
 static unsigned int version3d;
 
 void khr_gl2d_set_3d_version(unsigned int version)
@@ -1191,6 +1299,9 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
                     int scale, int cols)
 {
     int plain = 0; /* the plain composition will do (compose_tail_plain) */
+    int fast = 0;  /* fast_fs will */
+    float fast_keys[4], fast_backs[4];
+    int hud = 0, order[3] = {1, 2, 3}; /* hud_fs will, with the BGs in this order */
     const uint8_t *io = in->io + (engine ? 0x1000 : 0);
     const uint32_t dispcnt = rd32(io);
     unsigned display = (dispcnt >> 16) & 3, kinds = 0;
@@ -1270,6 +1381,7 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     }
 
     /* the BG layers, each by its kind's program into a target of its own */
+    khr_prof_begin(KHR_PROF_2D_LAYERS);
     glBindBuffer(GL_ARRAY_BUFFER, quad_vbo);
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (void *)0);
@@ -1310,6 +1422,9 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
         }
     }
 
+    part_done();
+    khr_prof_end(KHR_PROF_2D_LAYERS);
+
     /* the composition: its uniforms first (recorded), then drawn unless nothing it uses changed */
     rec.n = 0;
     {
@@ -1326,6 +1441,13 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
         const uint16_t backdrop = rd16(in->palette + (engine ? 0x400 : 0)) & 0x7fff;
         float t[2][6], on[4];
         int i;
+        fast = plain && !windows && scale == 1 && (kinds & 15) == K_3D && (rd16(io + 0x10) & 0x1ff) == 0;
+        for (i = 0; i < 4; i++)
+            fast_keys[i] = ((kinds >> (4 * i)) & 15) != K_NONE ? (float)((rd16(io + 0x08 + 2 * i) & 3) * 8 + 1 + i) : 99.0f;
+        fast_backs[0] = (float)(backdrop & 31);
+        fast_backs[1] = (float)((backdrop >> 5) & 31);
+        fast_backs[2] = (float)((backdrop >> 10) & 31);
+        fast_backs[3] = 1;
         window_uniform(cu[U_WIN0], rd16(io + 0x40), windows & 1);
         window_uniform(cu[U_WIN1], rd16(io + 0x42), windows & 2);
         if (windows)
@@ -1390,24 +1512,54 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
         }
     }
     showing_soft[engine] = 0;
+    khr_prof_begin(engine ? KHR_PROF_2D_B : KHR_PROF_2D_A);
     khr_prof_count(KHR_COUNT_COMPOSED, 1);
-    glActiveTexture(GL_TEXTURE6);
-    glBindTexture(GL_TEXTURE_2D, lines_tex);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, 2, GL_RGBA, GL_UNSIGNED_BYTE, lines);
+    if (!fast) {
+        glActiveTexture(GL_TEXTURE6);
+        glBindTexture(GL_TEXTURE_2D, lines_tex);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, 2, GL_RGBA, GL_UNSIGNED_BYTE, lines);
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, scr_fbo[engine]);
     glViewport(0, 0, (W + 2 * cols) * scale, H * scale);
     view_scissor(1);
-    glUseProgram(compose_progs[plain]);
-    rec_apply();
+    if (fast) {
+        /* the BGs from the back: their place after the 3D's, if it is behind them all */
+        const uint32_t clear = rd32(io + 0x350);
+        int behind = 1, m = 0, k;
+        for (b = 1; b < 4; b++) {
+            behind &= fast_keys[b] < fast_keys[0] || fast_keys[b] > 98.0f;
+            for (k = m++; k > 0 && fast_keys[order[k - 1]] < fast_keys[b]; k--)
+                order[k] = order[k - 1];
+            order[k] = b;
+        }
+        hud = behind && fast_keys[0] < 98.0f && !(dispcnt & 0x1000) && ((clear >> 16) & 31) == 31 && (rd16(io + 0x60) & 8);
+    }
+    if (hud) {
+        glUseProgram(hud_prog);
+        glUniform4f(hud_span, (float)-cols, (float)(W + 2 * cols), 0, 0);
+    } else if (fast) {
+        glUseProgram(fast_prog);
+        glUniform4f(fast_span, (float)-cols, (float)(W + 2 * cols), 0, 0);
+        glUniform4f(fast_key, fast_keys[0], fast_keys[1], fast_keys[2], fast_keys[3]);
+        glUniform4f(fast_back, fast_backs[0], fast_backs[1], fast_backs[2], fast_backs[3]);
+    } else {
+        glUseProgram(compose_progs[plain]);
+        rec_apply();
+    }
     for (b = 0; b < 5; b++) {
         glActiveTexture(GL_TEXTURE1 + (GLenum)b);
-        glBindTexture(GL_TEXTURE_2D, layer_tex[engine][b]);
+        if (!hud)
+            glBindTexture(GL_TEXTURE_2D, layer_tex[engine][b]);
+        else if (b >= 1 && b <= 3) /* a BG not shown: nothing in the way */
+            glBindTexture(GL_TEXTURE_2D, fast_keys[order[b - 1]] > 98.0f ? clear_tex : layer_tex[engine][order[b - 1]]);
     }
     glActiveTexture(GL_TEXTURE7);
     glBindTexture(GL_TEXTURE_2D, tex3d);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, mem_tex);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    part_done();
+    khr_prof_end(engine ? KHR_PROF_2D_B : KHR_PROF_2D_A);
     glDisableVertexAttribArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glActiveTexture(GL_TEXTURE0);
