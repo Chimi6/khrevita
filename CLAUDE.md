@@ -285,7 +285,16 @@ then ask the user what to start.
   (variadic argument lists, a register base added to an integer: the record menu crashed; 8/16-bit results widened). The armhf build now
   plays `awakening`, `islands`, `traverse` and `traverse2` to the same saves as x86 (Tidus's battle no longer parts). x86 frames and saves
   unchanged (345 shots). Run the sanitizer sweep after new scripts or patches.
-- Next: Layer 01's exit and the layers below (Cloud, Cerberus, Hades), then Agrabah, Hollow Bastion and Castle Oblivion.
+- Every room started one by one (branch `coverage`, `docs/port/coverage.md`, boot log stops 112-117): 88.1 % of the ROM's functions
+  (92.0 % of its code bytes) have now run natively, 61.9 % before. New: `KHR_COVERAGE` with `tools/coverage.py` (functions entered, by
+  one-shot breakpoints in the ordinary binary), `KHR_GOTO` and `tools/areasweep.py` (any room at any step of its story: 752 places, 731
+  end well, 21 are states the game does not make), `KHR_CHEAT=clock`; nineteen play-test scripts (`reports1` ... `ending1`): the Debug Reports,
+  the Theater, finish commands, Agrabah, Hollow Bastion with Donald and Goofy, Riku's data, Castle Oblivion, Olympus's lower layers,
+  the ending. Not play-throughs. Fixes: "Title Screen" (the console's soft reset) hung for ever, a finish command and Sora's part in a party
+  bound to the wrong overlay, five routines without native code. A timed-out search or play test now ends its game in the container.
+  Open: an event's pose change can flash black for one frame (`docs/tech_debt.md`; in `port/render`). 697 play-test shots, the same in
+  two layouts with the same saves; the 515 older ones unchanged.
+- Next: play the story on from Layer 01's exit (each world has been started, none beyond Wonderland played through).
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the OpenFieldSubScreenLayer overlay name among them).
