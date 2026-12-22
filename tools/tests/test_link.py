@@ -348,3 +348,20 @@ def test_library_symbols_reads_static_archives():
     header = b"/".ljust(16) + b"0".ljust(12) + b"0".ljust(6) + b"0".ljust(6) + b"644".ljust(8) \
         + str(len(body)).encode().ljust(10) + b"`\n"
     assert elf32.library_symbols(b"!<arch>\n" + header + body) == set()
+
+
+def test_data_globals_without_an_address_suffix_are_placed_in_reverse_source_order():
+    text = ("#include \"x.h\"\n\nextern void Enter(void);\n\nvoid (*gTail[3])(void) = {\n    Enter,\n};\n\n"
+            "void (*gFirst[1])(void) = {\n    Enter,\n};\n")
+    unit = Unit("t.c", "arm9", "data", address=0x02001000, end=0x02001010,
+                definitions=link.DEFINITION_RE.findall(text))
+    assert unit.definitions == ["gTail", "gFirst"]
+    o = ObjectSymbols()
+    o.defined.update(gTail="object", gFirst="object")
+    o.sizes.update(gTail=12, gFirst=4)
+    user = c_unit("b.c", "arm9", "func_02000040", "Second_02000040", 0x02000040, {"gTable": 0x02001000})
+    res = link.resolve(modules(), {"t.c": unit, "b.c": user},
+                       {"t.c": o, "b.c": obj(["Second_02000040"], ["gTable"])}, set())
+    assert unit.addresses == {"gFirst": 0x02001000, "gTail": 0x02001004}
+    assert not res.stubs and not res.problems
+    assert {(p[1], p[3]) for p in res.placed} == {("gFirst", 0), ("gTail", 4)}
