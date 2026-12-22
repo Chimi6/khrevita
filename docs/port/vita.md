@@ -21,7 +21,7 @@ volumes in the settings menu's Sound page). The save is `ux0:data/khrevita/recod
 
 The settings menu (docs/port/layouts.md "Settings menu"): up/down to choose, left/right to change, circle to select,
 cross to go back, Start to close. Pages: Display (layout mode Auto/Locked, field view Widescreen / 4:3 centred / 4:3 +
-side screen / Stretch, bottom screen Overlay/Hidden, filter Sharp/Smooth, swap screens), Overlays (the minimap on/off,
+side screen / Stretch, bottom screen Overlay/Hidden, 3D sharpness, filter Crisp/Smooth, swap screens), Overlays (the minimap on/off,
 moved with the D-pad over the live picture, reset), Sound, Performance (power mode, 60 fps interpolation, fps counter:
 "Power modes" below) and Quit game
 (asks again). Choices are kept in `ux0:data/khrevita/settings.txt`; the default is Auto, Widescreen, the overlay on.

@@ -82,23 +82,26 @@ void khr_power_use_clocks(int c, int g)
         start_steps();
 }
 
-static const char *const sharp_names[KHR_SHARP_COUNT] = {"original", "sharp", "sharpest"};
-static const char *const sharp_titles[KHR_SHARP_COUNT] = {"Original", "Sharp", "Sharpest"};
+static const char *const sharp_names[KHR_SHARP_COUNT] = {"original", "sharp", "sharpest", "auto"};
+static const char *const sharp_titles[KHR_SHARP_COUNT] = {"Original", "Sharp", "Sharpest", "Auto"};
+/* Auto's, by power mode: what holds 60 in every scene measured, at clocks the mode has (docs/port/vita.md "Sharper 3D") */
+static const int sharp_auto[KHR_POWER_COUNT] = {KHR_SHARP_TWICE, KHR_SHARP_SCREEN, KHR_SHARP_TWICE, KHR_SHARP_ORIGINAL};
 static int sharp = -1, sharp_forced = -1, sharp_w, sharp_h;
 
 int khr_sharp_setting(void)
 {
     if (sharp < 0) {
-        const char *v = khr_setting("sharpness", sharp_names[KHR_SHARP_ORIGINAL]), *env = getenv("KHR_SHARP");
+        /* (headless runs: the DS's own, so that their pictures stay the same) */
+        const char *v = khr_setting("sharpness", sharp_names[khr_headless() ? KHR_SHARP_ORIGINAL : KHR_SHARP_AUTO]), *env = getenv("KHR_SHARP");
         int i;
-        sharp = KHR_SHARP_ORIGINAL;
+        sharp = KHR_SHARP_AUTO;
         for (i = 0; i < KHR_SHARP_COUNT; i++)
             if (!strcmp(v, sharp_names[i]))
                 sharp = i;
         if (env && sscanf(env, "%dx%d", &sharp_w, &sharp_h) == 2)
             sharp_forced = KHR_SHARP_TWICE;
         else if (env && *env)
-            sharp_forced = atoi(env) < 0 || atoi(env) >= KHR_SHARP_COUNT ? 0 : atoi(env);
+            sharp_forced = atoi(env) < 0 || atoi(env) >= KHR_SHARP_AUTO ? 0 : atoi(env);
     }
     return sharp;
 }
@@ -126,7 +129,7 @@ const char *khr_sharp_title(int level)
 int khr_sharp(void)
 {
     const int level = khr_sharp_setting();
-    return sharp_forced >= 0 ? sharp_forced : khr_power_mode() == KHR_POWER_SAVER ? KHR_SHARP_ORIGINAL : level;
+    return sharp_forced >= 0 ? sharp_forced : level == KHR_SHARP_AUTO ? sharp_auto[khr_power_mode()] : level;
 }
 
 int khr_sharp_size(int level, int lower, int cols, int *w, int *h)
@@ -242,7 +245,7 @@ static void fixed_step(void)
     int c[4] = {444, 222, 222, 166}, level = -1;
     if (!fixed_next || sscanf(fixed_next, "%d,%d,%d,%d,%d", &c[0], &c[1], &c[2], &c[3], &level) < 1)
         return;
-    if (level >= 0 && level < KHR_SHARP_COUNT)
+    if (level >= 0 && level < KHR_SHARP_AUTO)
         khr_sharp_use(level);
     khr_host_set_clocks(c[0], c[1], c[2], c[3]);
     fprintf(stderr, "khrevita: power: clocks set to %d %d %d %d\n", c[0], c[1], c[2], c[3]);

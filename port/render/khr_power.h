@@ -13,9 +13,9 @@ void khr_power_use_rate(int pictures);       /* 30: the game's own alone, 60; 0:
 const char *khr_power_title(int mode);
 
 /* The 3D's sharpness (docs/port/render.md "Sharper 3D"): 0 the DS's own size, 1 twice that, 2 the screen's. The
- * `sharpness` setting, as it is chosen (khr_sharp_setting) and as it is drawn (khr_sharp: Battery saver has the DS's own);
+ * `sharpness` setting as it is chosen (khr_sharp_setting; KHR_SHARP_AUTO: what suits the power mode) and what is drawn (khr_sharp);
  * KHR_SHARP=<0-2> or <width>x<height> for a run (measuring). khr_sharp_use: without keeping it, -1 back to the setting. */
-enum { KHR_SHARP_ORIGINAL, KHR_SHARP_TWICE, KHR_SHARP_SCREEN, KHR_SHARP_COUNT };
+enum { KHR_SHARP_ORIGINAL, KHR_SHARP_TWICE, KHR_SHARP_SCREEN, KHR_SHARP_AUTO, KHR_SHARP_COUNT };
 int khr_sharp(void);
 int khr_sharp_setting(void);
 void khr_sharp_set(int level);

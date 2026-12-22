@@ -141,8 +141,6 @@ static int change(int item, int dir)
     case IT_MODE: khr_layout_set_auto(!khr_layout_auto()); return 1;
     case IT_VIEW: khr_layout_set_view((khr_layout_view() + KHR_VIEW_COUNT + dir) % KHR_VIEW_COUNT); return 1;
     case IT_SHARP:
-        if (khr_power_mode() == KHR_POWER_SAVER)
-            return 0;
         khr_sharp_set((khr_sharp_setting() + KHR_SHARP_COUNT + dir) % KHR_SHARP_COUNT);
         return 1;
     case IT_BOTTOM:
@@ -293,10 +291,13 @@ static void item_text(int item, const char **label, const char **value, const ch
     case IT_SHARP: {
         const int level = khr_sharp_setting();
         *label = "3D sharpness";
-        *greyed = khr_power_mode() == KHR_POWER_SAVER;
-        *value = khr_sharp_title(*greyed ? KHR_SHARP_ORIGINAL : level);
-        *desc = *greyed                          ? "Original while Power is Battery saver."
-                : level == KHR_SHARP_ORIGINAL ? "The 3D as coarse as on the DS. Uses the least battery."
+        *value = khr_sharp_title(level);
+        if (level == KHR_SHARP_AUTO) {
+            snprintf(buf, sizeof buf, "Goes with the Power setting. Now: %s.", khr_sharp_title(khr_sharp()));
+            *desc = buf;
+            break;
+        }
+        *desc = level == KHR_SHARP_ORIGINAL   ? "The 3D as coarse as on the DS. Uses the least battery."
                 : level == KHR_SHARP_TWICE    ? "The 3D twice as fine as on the DS. Uses more battery."
                                               : "The 3D as fine as the screen. Busy fights may slow down.";
         break;

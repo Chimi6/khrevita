@@ -53,7 +53,7 @@ static int parse_step(char *text, Step *s)
     int i, first = 1;
     memset(s, 0, sizeof *s);
     s->mode = s->sharp = -1;
-    snprintf(s->name, sizeof s->name, "%s", text);
+    snprintf(s->name, sizeof s->name, "%.31s", text);
     while ((part = rest) != NULL) {
         char *slash = strchr(part, '/'), *end;
         long n;
