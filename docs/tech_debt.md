@@ -15,7 +15,9 @@ Shortcuts taken and things left open, newest first.
     `NNS_SndPlayerPause_0202a280`, which is the engine heap's resize under a wrong name (heap, block, size).
   - 64-bit arguments declared as words on one side: `CloseResultsSession_020bae34` (the random seed), `func_ov027_020b7828` (a tag's frame time).
   - Uninitialised: `MoveActorAndSnapToGround_02037870`'s first query leaves the byte at +0x3e unset; the ROM does too. The port sets the 0 the
-    second query sets. What the DS's stack holds there was not measured (it needs an emulator); on x86 the 0 changes nothing on the route.
+    second query sets. What the DS's stack holds there was not measured (it needs an emulator). Up to `traverse11.txt` the 0 changes nothing on
+    x86; after the merge with main it changes 12 of 515 shots (`avatar4` 8,300, `traverse14` 5,970, ten of `traverse16` from 42,000: the shooter
+    stage plays a little differently, all scripts still end). A 13th, `traverse12` 7,750 (341 pixels of floor shading), has another cause, not traced.
   - Not patched, wrong declarations only: `audio_flush_reserved_commands_0200f080`'s ring has 9 slots, `MapLayout.groupCells` is [12][16].
   - Port debt: arguments narrower than the caller declares them (`sansweep.py prototypes --narrow`, ~500 sites): ARM callees trust the
     whole register as the ROM's do, x86 ones cut it. No value out of range is known; one would play differently on the PC only.
