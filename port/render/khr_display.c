@@ -599,6 +599,11 @@ static void frame_draw(Frame *f)
     st[0] = f->state[0];
     st[1] = f->state[1];
     khr_gl3d_set_columns(f->cols);
+    /* Widescreen has nothing beyond the DS's columns where the 2D makes the picture: no 3D, or one laid over the 2D
+     * (its rear plane see-through: the story's talk scenes, 2D rooms with their people as flat 3D). Black bars there,
+     * where the 2D's backdrop colour would show (a bright blue in every such scene). Fields, battles and 3D events have an
+     * opaque rear plane. */
+    khr_layout_set_middle_only(f->cols && (!(rd32_io(f->io) & 8) || !(rd32_io(f->io + 0x350) & 0x1f0000)));
     if (khr_sharp_size(f->sharp, !f->top_is_a, f->cols, &w3d, &h3d)) { /* a sharper 3D, the 2D laid over it (khr_gl2d_lay) */
         khr_gl3d_set_size(w3d, h3d);
         khr_gl2d_set_split(1);

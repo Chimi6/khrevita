@@ -138,6 +138,12 @@ for 960x544), draws the 3D into a framebuffer that much wider (`khr_gl3d_set_col
 over (256 + 2c) columns with the 2D only in the middle 256 (`khr_gl2d_frame`'s `columns`). The aspect takes
 effect at the next camera reset (a room or event change). Orthographic polygons (the same w, 1.0 or 1024.0,
 at every vertex: the HUD's screen-space 3D such as the command deck's backings) are kept at their DS place.
+**Talk scenes** (the story's scenes with balloons) are 2D: a 256-dot background with the people laid over it as flat 3D, so nothing exists
+beyond the DS's columns, and the 2D's backdrop colour (a bright blue in every one) showed there. Such a picture is shown at the DS's 4:3 with
+black bars, its size unchanged. What tells them apart, frame by frame: the 3D's rear plane is see-through (CLEAR_COLOR's alpha 0) or the 3D is off. In
+the 838 `--wide` pictures of all worlds that holds for all 118 with the blue strips (and one black one), none of which has a perspective polygon, and
+for no field, battle or event acted out in 3D (529; those fill the width). The side-scrolling stages (a 2D background, an opaque
+black rear plane) have black sides as before.
 Known: a perspective HUD effect at the command deck's left (a green swoosh) is stretched to the far left.
 
 The game's view tests follow the projection (enemies are updated where they are in view), so widescreen

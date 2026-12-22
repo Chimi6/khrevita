@@ -800,6 +800,14 @@ void khr_layout_cycle(int dir_)
     khr_layout_set_view((khr_layout_view() + KHR_VIEW_COUNT + dir_) % KHR_VIEW_COUNT);
 }
 
+/* Whether a `wide` shape shows only the DS's own columns, black at both sides, though it was drawn wider (set for each
+ * frame by the thread that draws it). */
+static int middle_only;
+void khr_layout_set_middle_only(int on)
+{
+    middle_only = on;
+}
+
 int khr_layout_wide_columns(void)
 {
     const Layout *l;
@@ -1095,10 +1103,17 @@ static void draw(int upper_engine, GLuint fb, int dw, int dh)
         engine = s->lower ? 1 - upper_engine : upper_engine;
         int tw, th, k;
         const GLuint tex = khr_gl2d_screen(engine, &tw, &th);
+        const int cols = khr_gl2d_columns(engine);
         float v[16];
+        if (s->wide && middle_only && cols) { /* the middle in its place: as a shape of 256 dots */
+            drawn.dx += drawn.dw * (float)cols / (float)(DS_W + 2 * cols);
+            drawn.dw *= (float)DS_W / (float)(DS_W + 2 * cols);
+            drawn.sx = 0;
+            drawn.sw = DS_W;
+            drawn.wide = 0;
+        }
         const float x0 = s->dx / CW * 2 - 1, x1 = (s->dx + s->dw) / CW * 2 - 1;
         const float y0 = 1 - s->dy / CH * 2, y1 = 1 - (s->dy + s->dh) / CH * 2;
-        const int cols = khr_gl2d_columns(engine);
         const float span = (float)(DS_W + 2 * cols);
         const float u0 = s->wide ? 0.0f : (s->sx + (float)cols) / span;
         const float u1 = s->wide ? 1.0f : (s->sx + s->sw + (float)cols) / span;

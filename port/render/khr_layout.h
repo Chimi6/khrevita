@@ -20,6 +20,7 @@ const char *khr_layout_name(void);
 /* Whether the active layout wants the upper screen's 3D wider than the DS's (`wide` in a shape): the
  * columns of DS dots each side of the DS's 256 (0 when not). */
 int khr_layout_wide_columns(void);
+void khr_layout_set_middle_only(int on);
 
 /* The size for a sharper 3D on that screen (`lower` 1: the lower one), `cols` columns wider on each side: `level` 1 twice
  * the DS's, 2 one 3D pixel for each of the picture's. 0: the layout shows it no larger, or through a key or see-through. */
