@@ -511,7 +511,7 @@ static void report_thread_start(void)
 
 static void load_env(void)
 {
-    char line[512];
+    static char line[16384]; /* a play test's list of warps (KHR_TELEPORT) is up to 3 KB: cut short, it warps wrong */
     FILE *f = fopen(DIR "/env.txt", "r");
     if (!f)
         return;
