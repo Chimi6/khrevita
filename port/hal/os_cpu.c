@@ -179,7 +179,7 @@ void OSi_AlarmHandler_0200442c(void) { OSi_ArrangeTimer_0200443c(); }
 
 /* RtcWaitBusy: spins while the RTC request word is 1 (busy) until the ARM7's
  * reply (khr_rtc.c) clears it: the reply is queued by now, so the one delivery
- * point does, except where interrupts are off. */
+ * point does, except where interrupts are off or there is no clock. */
 extern volatile unsigned int data_02057c10;
 void RtcWaitBusy_0200e8cc(void)
 {

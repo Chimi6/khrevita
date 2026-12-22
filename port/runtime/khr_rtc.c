@@ -6,8 +6,9 @@
  * bit 8, day from bit 16, day of the week from bit 24), then the time word (hour, minute, second in its bytes).
  * The game only reads: the day and hour for some floor challenges, the hours that pass for the avatar's happiness.
  *
- * The time is the host's local time. On the fast clock (headless runs) it starts at a fixed date, so runs repeat;
- * KHR_RTC=YYYY-MM-DDTHH:MM:SS starts it at another one, on either clock. */
+ * The time is the host's local time; KHR_RTC=YYYY-MM-DDTHH:MM:SS starts it at that one instead and lets it run on the
+ * game's clock. On the fast clock (headless runs) there is none without KHR_RTC: nothing answers, as before this file,
+ * so the older play tests' saves stay the same byte for byte (the game stamps the date into them, payload +0x277f). */
 #include "khr_runtime.h"
 #include "khr_hw.h"
 
@@ -41,12 +42,6 @@ static void now(struct tm *t)
                 exit(2);
             }
             set = 1;
-        } else if (khr_fast_clock()) {
-            start.tm_year = 2011;
-            start.tm_mon = 1;
-            start.tm_mday = 11; /* a Tuesday, at noon */
-            start.tm_hour = 12;
-            set = 1;
         }
         start.tm_year -= 1900;
         start.tm_mon -= 1;
@@ -67,6 +62,8 @@ void khr_rtc_request(uint32_t data)
     const uint32_t command = data >> 8 & 0x7f;
     uint32_t *raw = (uint32_t *)(khr_hw_shared + 0xde8), result = 0;
     struct tm t;
+    if (khr_fast_clock() && !getenv("KHR_RTC"))
+        return;
     if (command >= READ_DATETIME && command <= READ_TIME) {
         now(&t);
         if (command != READ_TIME)
