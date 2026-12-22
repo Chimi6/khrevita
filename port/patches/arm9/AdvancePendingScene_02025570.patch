@@ -1,0 +1,19 @@
+# mods-hook: between two scenes nothing the game loaded is left (its heap was just made anew): mods switched in the menu change the game's files here (port/mods/khr_mods.c); without mods nothing changes.
+--- a/src/arm9/scene_dispatch/AdvancePendingScene_02025570.c
++++ b/src/arm9/scene_dispatch/AdvancePendingScene_02025570.c
+@@ -24,6 +24,7 @@
+ extern void *func_0202a448(void *classDesc, int arg);
+ extern void func_0202a5a4(void *obj, int);
+ 
++extern void khr_mods_scene(int scene);
+ int AdvancePendingScene_02025570(void) {
+     SceneCtl *s = (SceneCtl *)data_0205fdec_alias;
+ 
+@@ -44,6 +45,7 @@
+         if (id != 0) {
+             SceneEntry *ent = &data_02055da0[id];
+             int ov = ent->overlayId;
++            khr_mods_scene(id);
+             if (ov != -1) {
+                 func_02029f78(0, ov);
+             }

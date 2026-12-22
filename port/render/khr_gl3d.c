@@ -794,6 +794,11 @@ void khr_gl3d_prepare(const KhrG3dList *list, const uint8_t *io, const KhrVramPa
         hash_always = env && strcmp(env, "check") == 0;
     }
     check_map(vram);
+    if (khr_mods_tex && khr_mods_tex_changed())
+        for (i = 0; i < TEXTURES; i++) { /* mods were switched: each is hashed and looked up when it is next drawn */
+            textures[i].map = 0;
+            textures[i].hash = ~textures[i].hash;
+        }
     khr_prof_begin(KHR_PROF_TEXTURES);
     for (i = 0; list && i < list->npolys; i++) {
         const KhrG3dPolygon *p = &list->polys[i];

@@ -10,6 +10,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include <psp2/appmgr.h>
 #include <psp2/audioout.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
@@ -401,6 +402,38 @@ void khr_host_quit(void)
     sceKernelExitProcess(0);
 }
 
+/* The program again, for the game's soft reset and the menu's "Restart now". Its environment is not kept, so the
+ * parameter goes through a file, taken away as it is read (restart_param). */
+#define RESTART DIR "/restart.txt"
+void khr_host_restart(int param)
+{
+    FILE *f = fopen(RESTART, "w");
+    int r;
+    if (f) {
+        fprintf(f, "%d\n", param);
+        fclose(f);
+    }
+    crumb("restart (parameter %d)", param);
+    fprintf(stderr, "khrevita: restart, parameter %d\n", param);
+    fflush(stderr);
+    r = sceAppMgrLoadExec("app0:eboot.bin", NULL, NULL);
+    fprintf(stderr, "khrevita: the program cannot be started again (0x%08x): leaving\n", (unsigned int)r); /* it does not return when it works */
+    remove(RESTART);
+    khr_host_quit();
+}
+
+static void restart_param(void)
+{
+    char text[16];
+    FILE *f = fopen(RESTART, "r");
+    if (!f)
+        return;
+    if (fgets(text, sizeof text, f))
+        setenv("KHR_RESET_PARAM", text, 1);
+    fclose(f);
+    remove(RESTART);
+}
+
 /* A fatal runtime error was logged (a context stack check, no room for a stack): end the process
  * cleanly, never by a fault, and never run on (khr_context.h). */
 void khr_host_fatal(void)
@@ -684,6 +717,7 @@ static int runtime_thread(SceSize len, void *argp)
     setenv("KHR_PROF", "1", 0);
     setenv("KHR_SHADER_CACHE", DIR "/shaders", 0); /* compiled programs (render/khr_glcache.c) */
     load_env();
+    restart_param();
     /* the watchdog guards test runs (a script given); a hand-played game never exits by itself */
     if (getenv("KHR_INPUT"))
         setenv("KHR_WATCHDOG", "30", 0);
@@ -733,6 +767,7 @@ static int runtime_thread(SceSize len, void *argp)
     fprintf(stderr, "khrevita: placed data in\n");
     khr_code_tables_init();
     khr_shared_init(rom);
+    khr_reset_init();
     sceIoMkdir(DIR "/mods", 0777);
     khr_mods_folder = DIR "/mods";
     if (khr_card_open(rom) != 0)

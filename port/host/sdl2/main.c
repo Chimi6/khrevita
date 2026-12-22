@@ -199,6 +199,7 @@ void khr_host_restart(int param)
             exit(0);
         setenv("KHR_INPUT", next, 1);
         unsetenv("KHR_RESET_INPUT");
+        unsetenv("KHR_HOST_INPUT"); /* (the menu's restart may come from it) */
     }
     snprintf(text, sizeof text, "%d", param);
     setenv("KHR_RESET_PARAM", text, 1);

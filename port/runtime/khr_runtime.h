@@ -197,6 +197,8 @@ extern int khr_menu_request;
 void khr_host_quit(void);
 /* The game's soft reset: start the program again with that boot parameter (runtime/khr_reset.c). */
 void khr_host_restart(int param);
+/* The game wrote to its save within the last half second: more of the same save may follow (runtime/khr_backup.c). */
+int khr_backup_busy(void);
 void khr_reset_init(void);
 /* The host: handles pending events; returns the DS buttons held (KHR_KEY_*). */
 unsigned int khr_host_poll(void);

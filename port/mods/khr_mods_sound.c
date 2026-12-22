@@ -5,7 +5,8 @@
  * A short sound (an effect) is kept decoded; a longer one is read and decoded as it plays, by a thread of its own,
  * into a ring of about two thirds of a second. Files are looked at by that thread after the start; until then, and
  * when a file cannot be used, the original is heard. On the fast clock (headless) everything is done at once
- * instead. Our own code; Ogg Vorbis is read by stb_vorbis. */
+ * instead. When mods are switched the mixing side takes a new index at its next look-up; a sound stays where it is in
+ * memory, for the thread and the voices. Our own code; Ogg Vorbis is read by stb_vorbis. */
 #include "mods_int.h"
 
 #include "khr_runtime.h"
@@ -45,14 +46,22 @@ int khr_mods_sound;
 typedef struct Sound {
     int kind, number, entry;
     const ModFile *file;
+    volatile int wanted; /* its mod is on */
     volatile int state; /* 0 not looked at, 1 good, -1 not usable */
     int ogg, channels, bits;
     uint32_t rate, frames, data; /* data: where a WAV's samples start */
     uint32_t loop_start, loop_end; /* loop_end 0: no loop points */
     int16_t *kept; /* decoded whole, `channels` a frame */
 } Sound;
-static Sound *sounds;
-static int sound_count, threaded;
+static Sound **volatile sounds; /* every one there ever was, by number; a longer list takes the place of a full one */
+static volatile int sound_count;
+static int sound_room, threaded;
+typedef struct Index {
+    int count;
+    int n[]; /* in order of kind, number and entry */
+} Index;
+static Index *index_now;           /* the mixing side's, under the driver's lock */
+static Index *volatile index_next; /* put there by the game's thread */
 
 /* What reads a file as it plays (the thread's). */
 typedef struct Reader {
@@ -85,28 +94,36 @@ static Voice voices[VOICES];
 
 static int by_number(const void *a, const void *b)
 {
-    const Sound *x = a, *y = b;
+    const Sound *x = sounds[*(const int *)a], *y = sounds[*(const int *)b];
     if (x->kind != y->kind)
         return x->kind - y->kind;
     if (x->number != y->number)
         return x->number - y->number;
-    return x->entry != y->entry ? x->entry - y->entry : x->file < y->file ? -1 : x->file > y->file;
+    return x->entry != y->entry ? x->entry - y->entry : mods_by_load(x->file, y->file);
 }
 
 int khr_mods_sound_find(int kind, int number, int entry)
 {
-    int lo = 0, hi = sound_count;
+    Index *next = index_next;
+    int lo = 0, hi;
+    if (next && __sync_bool_compare_and_swap(&index_next, next, NULL)) {
+        free(index_now);
+        index_now = next;
+    }
+    hi = index_now ? index_now->count : 0;
     while (lo < hi) {
         const int mid = (lo + hi) / 2;
-        const Sound *s = &sounds[mid];
+        const Sound *s = sounds[index_now->n[mid]];
         if (s->kind < kind || (s->kind == kind && (s->number < number || (s->number == number && s->entry < entry))))
             lo = mid + 1;
         else
             hi = mid;
     }
-    if (lo < sound_count && sounds[lo].kind == kind && sounds[lo].number == number && sounds[lo].entry == entry &&
-        sounds[lo].state > 0)
-        return lo;
+    if (index_now && lo < index_now->count) {
+        const Sound *s = sounds[index_now->n[lo]];
+        if (s->kind == kind && s->number == number && s->entry == entry && s->state > 0)
+            return index_now->n[lo];
+    }
     return -1;
 }
 
@@ -350,7 +367,7 @@ static int fill(Voice *v)
             v->ring = malloc(RING * sizeof *v->ring);
         v->read = v->written = 0;
         v->passes = 0;
-        v->at_end = !v->ring || n < 0 || !reader_open(&v->reader, &sounds[n]);
+        v->at_end = !v->ring || n < 0 || !reader_open(&v->reader, sounds[n]);
         if (v->at_end)
             reader_close(&v->reader);
         did = 1;
@@ -407,11 +424,16 @@ static void *sound_thread(void *arg)
     (void)size;
 #endif
     (void)arg;
-    for (i = 0; i < sound_count; i++) {
-        look_at(&sounds[i]);
-        work(); /* what plays already comes first */
-    }
     for (;;) {
+        for (i = 0; i < sound_count; i++) {
+            Sound *s;
+            __sync_synchronize();
+            s = sounds[i];
+            if (s->state == 0 && s->wanted) {
+                work(); /* what plays already comes first */
+                look_at(s);
+            }
+        }
         work();
 #ifdef __vita__
         khr_host_sem_wait(sound_wake, 0);
@@ -469,7 +491,7 @@ int khr_mods_sound_drive(int voice, int sound, unsigned int serial, int playing,
         v->over = 0;
         v->now = gain;
         v->frame = v->fraction = 0;
-        if (!sounds[sound].kept) {
+        if (!sounds[sound]->kept) {
             v->want_sound = sound;
             __sync_synchronize();
             v->want++;
@@ -479,13 +501,19 @@ int khr_mods_sound_drive(int voice, int sound, unsigned int serial, int playing,
     if (v->sound < 0)
         return 0;
     if (v->serial != serial || (playing && sound != v->sound)) { /* something else plays there now */
+        if (!sounds[v->sound]->wanted && !sounds[v->sound]->kept) { /* its mod was switched off: its file is closed */
+            v->want_sound = -1;
+            __sync_synchronize();
+            v->want++;
+            ask();
+        }
         v->sound = -1;
         return 0;
     }
     v->playing = playing;
     v->paused = paused;
     v->gain = gain;
-    if (!playing && (stopped || sounds[v->sound].loop_end || (!sounds[v->sound].kept && v->passes))) {
+    if (!playing && (stopped || sounds[v->sound]->loop_end || (!sounds[v->sound]->kept && v->passes))) {
         v->sound = -1; /* stopped, or a loop whose original has ended; a longer file plays on to its end */
         return 1;
     }
@@ -502,7 +530,7 @@ void khr_mods_sound_mix(float *l, float *r, int samples, unsigned int rate)
         float slide;
         if (v->sound < 0 || v->over || v->paused)
             continue;
-        s = &sounds[v->sound];
+        s = sounds[v->sound];
         if (!s->kept && v->have != v->want)
             continue; /* not read yet */
         whole = s->rate / rate;
@@ -557,27 +585,16 @@ void khr_mods_sound_mix(float *l, float *r, int samples, unsigned int rate)
         ask();
 }
 
-/* --- the start --- */
+/* --- which mods are on --- */
 
-void mods_sound_start(KhrRomRead read, unsigned int size)
+/* A mod's sounds join the list, the first time it is on. */
+static void add_mod(Mod *m)
 {
-    int i, n = 0;
-    for (i = 0; i < VOICES; i++) {
-        voices[i].sound = -1;
-        voices[i].at_end = 1;
-    }
-    for (i = 0; i < mods_file_count; i++)
-        n += mods_in(&mods_files[i], "sounds") != NULL;
-    if (!n)
-        return;
-    if (!read_symbols(read, size) || !(sounds = calloc((size_t)n, sizeof *sounds))) {
-        fprintf(stderr, "khrevita: mods: the game's sound archive cannot be read: no sounds are replaced\n");
-        return;
-    }
-    for (i = 0; i < mods_file_count; i++) {
-        const ModFile *f = &mods_files[i];
+    int i;
+    for (i = 0; i < m->file_count; i++) {
+        const ModFile *f = &m->files[i];
         const char *in = mods_in(f, "sounds"), *dot, *slash;
-        Sound *s = &sounds[sound_count];
+        Sound *s;
         uint32_t sub = 0;
         if (!in)
             continue;
@@ -586,11 +603,11 @@ void mods_sound_start(KhrRomRead read, unsigned int size)
             mods_log(f, "a sound is a .wav or an .ogg file: not used");
             continue;
         }
-        memset(s, 0, sizeof *s);
+        if (!(s = calloc(1, sizeof *s)))
+            return;
         s->file = f;
         s->ogg = !strcasecmp(dot, ".ogg");
         s->number = -1;
-        s->entry = 0;
         if (!strncasecmp(in, "seq/", 4)) {
             s->kind = KHR_MODS_SEQ;
             s->number = name_number(mods_u32(symbols + 0x08), 4, in + 4, (size_t)(dot - in - 4), NULL);
@@ -605,28 +622,83 @@ void mods_sound_start(KhrRomRead read, unsigned int size)
         }
         if (s->number < 0) {
             mods_log(f, "the game has no sound with that name (tools/mods.py dump lists them): not used");
+            free(s);
             continue;
         }
+        if (sound_count == sound_room) {
+            const int room = sound_room ? sound_room * 2 : 64;
+            Sound **grown = calloc((size_t)room, sizeof *grown);
+            if (!grown) {
+                free(s);
+                return;
+            }
+            if (sound_count)
+                memcpy(grown, sounds, (size_t)sound_count * sizeof *grown);
+            __sync_synchronize();
+            sounds = grown; /* (the old list is not freed: a thread may be reading it) */
+            sound_room = room;
+        }
+        s->wanted = 1;
+        sounds[sound_count] = s;
+        __sync_synchronize();
         sound_count++;
+    }
+}
+
+void mods_sound_update(KhrRomRead read, unsigned int size)
+{
+    static int set_up;
+    Index *next, *old;
+    int i, k, n = 0;
+    if (!set_up)
+        for (i = 0; i < VOICES; i++) {
+            voices[i].sound = -1;
+            voices[i].at_end = 1;
+        }
+    set_up = 1;
+    for (i = 0; i < mods_count; i++) {
+        Mod *m = mods_list[i];
+        if (!mods_used(m) || !(m->kinds & MODS_SOUNDS & ~m->listed))
+            continue;
+        if (!symbols && !read_symbols(read, size)) {
+            fprintf(stderr, "khrevita: mods: the game's sound archive cannot be read: no sounds are replaced\n");
+            return;
+        }
+        m->listed |= MODS_SOUNDS;
+        add_mod(m);
     }
     free(symbols);
     symbols = NULL;
-    if (!sound_count)
+    if (!sound_count || !(next = malloc(sizeof *next + (size_t)sound_count * sizeof next->n[0])))
         return;
-    qsort(sounds, (size_t)sound_count, sizeof *sounds, by_number);
-    for (i = 1, n = 0; i < sound_count; i++) { /* of the same sound's the last stays */
-        Sound *a = &sounds[n], *b = &sounds[i];
-        if (a->kind == b->kind && a->number == b->number && a->entry == b->entry)
-            mods_log(b->file, "is used instead of [%s]'s", mods_list[a->file->mod].folder);
-        else
-            n++;
-        sounds[n] = *b;
+    for (i = 0; i < sound_count; i++) {
+        sounds[i]->wanted = mods_used(sounds[i]->file->mod);
+        if (sounds[i]->wanted)
+            next->n[n++] = i;
     }
-    sound_count = n + 1;
-    threaded = mods_threads() && begin_thread();
+    qsort(next->n, (size_t)n, sizeof next->n[0], by_number);
+    for (i = k = 0; i < n; i++) { /* of the same sound's the last stays */
+        const Sound *a = k ? sounds[next->n[k - 1]] : NULL, *b = sounds[next->n[i]];
+        if (a && a->kind == b->kind && a->number == b->number && a->entry == b->entry) {
+            mods_log(b->file, "is used instead of [%s]'s", a->file->mod->folder);
+            k--;
+        }
+        next->n[k++] = next->n[i];
+    }
+    next->count = k;
+    if (!threaded)
+        threaded = mods_threads() && begin_thread();
     if (!threaded)
         for (i = 0; i < sound_count; i++)
-            look_at(&sounds[i]);
-    fprintf(stderr, "khrevita: mods: %d sounds\n", sound_count);
-    khr_mods_sound = 1;
+            if (sounds[i]->state == 0 && sounds[i]->wanted)
+                look_at(sounds[i]);
+    fprintf(stderr, "khrevita: mods: %d sounds\n", next->count);
+    __sync_synchronize();
+    do
+        old = index_next;
+    while (!__sync_bool_compare_and_swap(&index_next, old, next));
+    free(old); /* one the mixing side never took */
+    khr_mods_sound = 1; /* from now on: what plays must end when its mod is switched off */
+    if (threaded)
+        ask(); /* the new files are looked at */
 }

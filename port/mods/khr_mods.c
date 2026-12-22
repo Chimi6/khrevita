@@ -1,5 +1,7 @@
-/* The mods folder: which mods there are, their mod.ini, which are on, and the index of their files, made once at
- * the start (khr_mods.h; docs/port/mods.md). Our own code; the folder layout is khdays-port's. */
+/* The mods folder: which mods there are, their mod.ini, which are on, the index of their files, and switching them
+ * while the game runs (khr_mods.h; docs/port/mods.md "Switching"). Everything here runs on the game's thread; what the
+ * drawing, sound and decoding threads look at (Mod, ModFile) stays where it is once it was found. Our own code; the
+ * folder layout is khdays-port's. */
 #include "mods_int.h"
 
 #include "khr_runtime.h"
@@ -22,11 +24,13 @@
 #define MAX_PATH 400
 
 const char *khr_mods_folder;
-Mod *mods_list;
-ModFile *mods_files;
-int mods_file_count;
-static int mod_count, file_room, links_refused;
+static Mod *lists[2][MAX_MODS + 1]; /* one is in use while the next is put in order (the menu may be drawn meanwhile) */
+Mod *const *volatile mods_list = lists[0];
+volatile int mods_count;
+static int all_files, links_refused;
 static char root[256];
+static KhrRomRead card;
+static unsigned int card_size;
 
 void mods_log(const ModFile *f, const char *format, ...)
 {
@@ -35,13 +39,13 @@ void mods_log(const ModFile *f, const char *format, ...)
     va_start(a, format);
     vsnprintf(text, sizeof text, format, a);
     va_end(a);
-    fprintf(stderr, "khrevita: mods: [%s] %s: %s\n", mods_list[f->mod].folder, f->path, text);
+    fprintf(stderr, "khrevita: mods: [%s] %s: %s\n", f->mod->folder, f->path, text);
 }
 
 FILE *mods_open(const ModFile *f)
 {
     char path[sizeof root + 64 + MAX_PATH + 4];
-    snprintf(path, sizeof path, "%s/%s/%s", root, mods_list[f->mod].folder, f->path);
+    snprintf(path, sizeof path, "%s/%s/%s", root, f->mod->folder, f->path);
     return fopen(path, "rb");
 }
 
@@ -60,6 +64,13 @@ uint8_t *mods_load(const ModFile *f, uint32_t *size)
     if (in)
         fclose(in);
     return data;
+}
+
+int mods_by_load(const ModFile *a, const ModFile *b)
+{
+    if (a->mod != b->mod)
+        return a->mod->rank < b->mod->rank ? -1 : 1;
+    return a < b ? -1 : a > b;
 }
 
 const char *mods_in(const ModFile *f, const char *folder)
@@ -95,7 +106,7 @@ uint32_t mods_crc(uint32_t crc, const void *data, size_t size)
 static int good_name(const char *s)
 {
     size_t n = strlen(s);
-    if (n == 0 || n >= sizeof mods_list->folder)
+    if (n == 0 || n >= sizeof ((Mod *)0)->folder)
         return 0;
     for (; *s; s++)
         if ((unsigned char)*s < 0x20 || *s == 0x7f || *s == '=' || *s == '/' || *s == '\\')
@@ -183,7 +194,7 @@ static void setting_key(const Mod *m, char *key, size_t size)
 
 static int by_order(const void *a, const void *b)
 {
-    const Mod *x = a, *y = b;
+    const Mod *x = *(Mod *const *)a, *y = *(Mod *const *)b;
     int c;
     if (x->order != y->order)
         return x->order < y->order ? -1 : 1;
@@ -225,12 +236,15 @@ static int kind(const char *path, const struct dirent *e, uint32_t *size)
     return 0;
 }
 
-static void walk(int mod, const char *inside, int depth)
+static ModFile *found; /* a mod's files while it is walked through */
+static int found_count, found_room;
+
+static void walk(Mod *mod, const char *inside, int depth)
 {
     char path[sizeof root + 64 + MAX_PATH + 4], rel[MAX_PATH];
     const struct dirent *e;
     DIR *d;
-    snprintf(path, sizeof path, "%s/%s%s%s", root, mods_list[mod].folder, *inside ? "/" : "", inside);
+    snprintf(path, sizeof path, "%s/%s%s%s", root, mod->folder, *inside ? "/" : "", inside);
     if (!(d = opendir(path)))
         return;
     while ((e = readdir(d)) != NULL) {
@@ -240,28 +254,28 @@ static void walk(int mod, const char *inside, int depth)
             continue;
         if ((size_t)snprintf(rel, sizeof rel, "%s%s%s", inside, *inside ? "/" : "", e->d_name) >= sizeof rel ||
             depth >= MAX_DEPTH) {
-            fprintf(stderr, "khrevita: mods: [%s] %.60s...: path too long or too deep: left out\n", mods_list[mod].folder, inside);
+            fprintf(stderr, "khrevita: mods: [%s] %.60s...: path too long or too deep: left out\n", mod->folder, inside);
             continue;
         }
-        snprintf(path, sizeof path, "%s/%s/%s", root, mods_list[mod].folder, rel);
+        snprintf(path, sizeof path, "%s/%s/%s", root, mod->folder, rel);
         k = kind(path, e, &size);
         if (k == 1) {
             walk(mod, rel, depth + 1);
         } else if (k == 0 && *inside) { /* the mod's own folder holds mod.ini, readme... */
-            if (mods_file_count == file_room) {
-                const int room = file_room ? file_room * 2 : 256;
-                ModFile *grown = file_room < MAX_FILES ? realloc(mods_files, (size_t)room * sizeof *grown) : NULL;
+            if (found_count == found_room) {
+                const int room = found_room ? found_room * 2 : 256;
+                ModFile *grown = all_files + found_count < MAX_FILES ? realloc(found, (size_t)room * sizeof *grown) : NULL;
                 if (!grown) {
-                    fprintf(stderr, "khrevita: mods: too many files: [%s] is read in part\n", mods_list[mod].folder);
+                    fprintf(stderr, "khrevita: mods: too many files: [%s] is read in part\n", mod->folder);
                     break;
                 }
-                mods_files = grown;
-                file_room = room;
+                found = grown;
+                found_room = room;
             }
-            mods_files[mods_file_count].mod = mod;
-            mods_files[mods_file_count].size = size;
-            if ((mods_files[mods_file_count].path = strdup(rel)) != NULL)
-                mods_file_count++;
+            found[found_count].mod = mod;
+            found[found_count].size = size;
+            if ((found[found_count].path = strdup(rel)) != NULL)
+                found_count++;
         }
     }
     closedir(d);
@@ -291,98 +305,142 @@ static int find_root(void)
     return stat(root, &st) == 0 && S_ISDIR(st.st_mode);
 }
 
-void khr_mods_start(KhrRomRead rom_read, unsigned int rom_size)
+/* A mod's files are looked for when it is first on. */
+static void index_files(Mod *m)
 {
-    static const char *const folders[] = {"files", "text", "textures", "graphics", "sounds"};
-    const struct dirent *e;
-    unsigned long long t0;
-    DIR *d;
-    int i, k, used = 0;
-    if (!find_root()) {
-        if (getenv("KHR_TEX_DUMP"))
-            mods_tex_start();
+    static const char *const folders[] = {"files", "text", "textures", "graphics", "sounds"}; /* 1 << n: MODS_FILES... */
+    int k;
+    if (m->walked)
         return;
+    m->walked = 1;
+    found = NULL;
+    found_count = found_room = 0;
+    walk(m, "", 0);
+    if (found_count)
+        qsort(found, (size_t)found_count, sizeof *found, by_path);
+    m->files = found;
+    m->file_count = found_count;
+    all_files += found_count;
+    for (k = 0; k < m->file_count; k++) {
+        size_t n;
+        for (n = 0; n < sizeof folders / sizeof *folders && !mods_in(&m->files[k], folders[n]); n++)
+            ;
+        if (n == sizeof folders / sizeof *folders)
+            mods_log(&m->files[k], "not in files, text, textures, graphics or sounds: not used");
+        else
+            m->kinds |= 1 << n;
     }
-    t0 = khr_host_counter();
-    if (!(d = opendir(root)))
-        return;
-    mods_list = calloc(MAX_MODS, sizeof *mods_list);
-    while (mods_list && (e = readdir(d)) != NULL) {
-        char path[sizeof root + 300];
+    if (links_refused)
+        fprintf(stderr, "khrevita: mods: %d links inside mods not followed (a mod's files must be in its folder)\n", links_refused);
+    links_refused = 0;
+}
+
+/* The folders that are not known yet, added in their order; how many. */
+static int look_through(void)
+{
+    static int told;
+    Mod **next = lists[mods_list == lists[0]];
+    const struct dirent *e;
+    int i, count = mods_count;
+    DIR *d = opendir(root);
+    if (!d)
+        return 0;
+    memcpy(next, (const void *)mods_list, (size_t)count * sizeof *next);
+    while ((e = readdir(d)) != NULL) {
+        char path[sizeof root + 300], key[80];
         struct stat st;
+        Mod *m;
         if (e->d_name[0] == '.')
+            continue;
+        for (i = 0; i < count && strcmp(next[i]->folder, e->d_name); i++)
+            ;
+        if (i < count)
             continue;
         snprintf(path, sizeof path, "%s/%s", root, e->d_name);
         if (stat(path, &st) != 0 || !S_ISDIR(st.st_mode))
             continue; /* (a mod's folder itself may be a link: the player put it there) */
         if (!good_name(e->d_name)) {
-            fprintf(stderr, "khrevita: mods: a folder's name is empty, longer than 63 bytes or has '=' or a control character: left out\n");
+            if (!told++)
+                fprintf(stderr, "khrevita: mods: a folder's name is empty, longer than 63 bytes or has '=' or a control character: left out\n");
             continue;
         }
-        if (mod_count == MAX_MODS) {
+        if (count == MAX_MODS) {
             fprintf(stderr, "khrevita: mods: more than %d: the rest is left out\n", MAX_MODS);
             break;
         }
-        strcpy(mods_list[mod_count++].folder, e->d_name); /* good_name: it fits */
+        if (!(m = calloc(1, sizeof *m)))
+            break;
+        strcpy(m->folder, e->d_name); /* good_name: it fits */
+        m->target_count = -1;
+        manifest(m);
+        setting_key(m, key, sizeof key);
+        m->on = khr_setting_int(key, 1) != 0;
+        next[count++] = m;
     }
     closedir(d);
-    if (!mods_list)
-        mod_count = 0;
-    for (i = 0; i < mod_count; i++) {
-        char key[80];
-        manifest(&mods_list[i]);
-        setting_key(&mods_list[i], key, sizeof key);
-        mods_list[i].on = mods_list[i].started = khr_setting_int(key, 1) != 0;
+    if (count == mods_count)
+        return 0;
+    qsort(next, (size_t)count, sizeof *next, by_order);
+    for (i = 0; i < count; i++)
+        next[i]->rank = i;
+    __sync_synchronize();
+    mods_list = next;
+    __sync_synchronize();
+    i = count - mods_count;
+    mods_count = count;
+    return i;
+}
+
+void khr_mods_start(KhrRomRead rom_read, unsigned int rom_size)
+{
+    unsigned long long t0;
+    int i;
+    card = rom_read;
+    card_size = rom_size;
+    if (!find_root()) {
+        if (getenv("KHR_TEX_DUMP"))
+            mods_tex_update();
+        return;
     }
-    if (mod_count)
-        qsort(mods_list, (size_t)mod_count, sizeof *mods_list, by_order);
-    for (i = 0; i < mod_count; i++) {
-        const int first = mods_file_count;
-        if (mods_list[i].on)
-            walk(i, "", 0);
-        if (mods_file_count > first)
-            qsort(mods_files + first, (size_t)(mods_file_count - first), sizeof *mods_files, by_path);
-        fprintf(stderr, "khrevita: mods: %d. [%s] %s: %s", i + 1, mods_list[i].folder, mods_list[i].name,
-                mods_list[i].on ? "on" : "off\n");
-        if (mods_list[i].on)
-            fprintf(stderr, ", %d files\n", mods_file_count - first);
-        for (k = first; k < mods_file_count; k++) {
-            size_t n;
-            for (n = 0; n < sizeof folders / sizeof *folders && !mods_in(&mods_files[k], folders[n]); n++)
-                ;
-            if (n == sizeof folders / sizeof *folders)
-                mods_log(&mods_files[k], "not in files, text, textures, graphics or sounds: not used");
-        }
+    t0 = khr_host_counter();
+    look_through();
+    for (i = 0; i < mods_count; i++) {
+        Mod *m = mods_list[i];
+        if (m->on)
+            index_files(m);
+        m->applied = m->on;
+        fprintf(stderr, "khrevita: mods: %d. [%s] %s: %s", i + 1, m->folder, m->name, m->on ? "on" : "off\n");
+        if (m->on)
+            fprintf(stderr, ", %d files\n", m->file_count);
     }
-    if (links_refused)
-        fprintf(stderr, "khrevita: mods: %d links inside mods not followed (a mod's files must be in its folder)\n", links_refused);
-    used = mods_file_count;
-    if (used) {
+    if (mods_count) {
         mods_rom_start(rom_read, rom_size);
-        mods_sound_start(rom_read, rom_size);
+        mods_sound_update(rom_read, rom_size);
     }
-    mods_tex_start();
-    if (mod_count)
-        fprintf(stderr, "khrevita: mods: %d found, %d files, ready in %u ms\n", mod_count, used,
+    mods_tex_update();
+    if (mods_count)
+        fprintf(stderr, "khrevita: mods: %d found, %d files, ready in %u ms\n", mods_count, all_files,
                 (unsigned)((khr_host_counter() - t0) * 1000 / khr_host_counter_hz()));
 }
 
 int khr_mods_count(void)
 {
-    return mod_count;
+    return mods_count;
 }
 
 const char *khr_mods_name(int i)
 {
-    return mods_list[i].name;
+    return mods_list[i]->name;
 }
 
 const char *khr_mods_info(int i)
 {
     static char text[100]; /* two lines of the menu */
-    const Mod *m = &mods_list[i];
+    const Mod *m = mods_list[i];
     int n;
-    if (*m->description)
+    if (m->gone)
+        n = snprintf(text, sizeof text, "Its folder is no longer there.");
+    else if (*m->description)
         n = snprintf(text, sizeof text, "%s", m->description);
     else
         n = snprintf(text, sizeof text, "%s%s", *m->author ? "By " : "", m->author);
@@ -398,22 +456,125 @@ const char *khr_mods_info(int i)
 
 int khr_mods_on(int i)
 {
-    return mods_list[i].on;
+    return mods_used(mods_list[i]);
+}
+
+static void set_on(Mod *m, int on)
+{
+    m->on = on;
+    if (on)
+        index_files(m); /* what it holds says when it counts */
 }
 
 void khr_mods_toggle(int i)
 {
+    Mod *m = mods_list[i];
     char key[80];
-    mods_list[i].on = !mods_list[i].on;
-    setting_key(&mods_list[i], key, sizeof key);
-    khr_setting_set_int(key, mods_list[i].on);
+    if (m->gone)
+        return;
+    set_on(m, !m->on);
+    setting_key(m, key, sizeof key);
+    khr_setting_set_int(key, m->on);
 }
 
-int khr_mods_changed(void)
+/* MODS_NOW, MODS_ROOM or MODS_RESTART; -1: nothing about it waits. */
+static int when(Mod *m)
+{
+    if ((m->kinds & MODS_ROM) && mods_used(m) != m->in_rom)
+        return mods_rom_when(m);
+    return (m->kinds & (MODS_TEXTURES | MODS_SOUNDS)) && mods_used(m) != m->applied ? MODS_NOW : -1;
+}
+
+const char *khr_mods_when(int i)
+{
+    switch (when(mods_list[i])) {
+    case MODS_NOW: return "Counts now.";
+    case MODS_ROOM: return "Counts from the next room.";
+    case MODS_RESTART: return "Counts after a restart.";
+    default: return NULL;
+    }
+}
+
+int khr_mods_restart(void)
 {
     int i;
-    for (i = 0; i < mod_count; i++)
-        if (mods_list[i].on != mods_list[i].started)
+    for (i = 0; i < mods_count; i++)
+        if (when(mods_list[i]) == MODS_RESTART)
             return 1;
     return 0;
+}
+
+void khr_mods_look(void)
+{
+    int i, n;
+    if (!find_root())
+        root[0] = 0; /* every folder is gone */
+    for (i = 0; i < mods_count; i++) {
+        Mod *m = mods_list[i];
+        char path[sizeof root + 96];
+        struct stat st;
+        snprintf(path, sizeof path, "%s/%s", root, m->folder);
+        m->gone = !root[0] || stat(path, &st) != 0 || !S_ISDIR(st.st_mode);
+    }
+    if (root[0] && (n = look_through()) > 0) {
+        fprintf(stderr, "khrevita: mods: %d new\n", n);
+        for (i = 0; i < mods_count; i++)
+            if (mods_list[i]->on)
+                index_files(mods_list[i]);
+    }
+}
+
+void khr_mods_apply(void)
+{
+    int i, now = 0, rom = 0;
+    for (i = 0; i < mods_count; i++) {
+        Mod *m = mods_list[i];
+        rom |= (m->kinds & MODS_ROM) && mods_used(m) != m->in_rom;
+        if (m->applied == mods_used(m))
+            continue;
+        m->applied = mods_used(m);
+        now |= m->kinds;
+        fprintf(stderr, "khrevita: mods: [%s] switched %s\n", m->folder, m->applied ? "on" : "off");
+    }
+    if (now & MODS_TEXTURES)
+        mods_tex_update();
+    if (now & MODS_SOUNDS)
+        mods_sound_update(card, card_size);
+    if (rom)
+        mods_rom_prepare();
+}
+
+void khr_mods_scene(int scene)
+{
+    mods_rom_switch(scene);
+}
+
+void khr_mods_room(void)
+{
+    mods_rom_switch(0);
+}
+
+void khr_mods_shake(unsigned long frame)
+{
+    static int every = -1;
+    static uint32_t seed;
+    int i, n;
+    if (every < 0) {
+        const char *env = getenv("KHR_MODS_SHAKE"), *comma = env ? strchr(env, ',') : NULL;
+        seed = env ? (uint32_t)atoi(env) : 0;
+        every = !env ? 0 : comma ? atoi(comma + 1) : 300;
+    }
+    if (every <= 0 || !mods_count)
+        return;
+    seed = seed * 1103515245u + 12345u;
+    if ((seed >> 8) % (uint32_t)every)
+        return;
+    for (n = 1 + (int)(seed >> 5 & 1); n > 0; n--) {
+        seed = seed * 1103515245u + 12345u;
+        i = (int)((seed >> 8) % (uint32_t)mods_count);
+        set_on(mods_list[i], !mods_list[i]->on);
+        fprintf(stderr, "khrevita: mods: shake at frame %lu: [%s] %s, %s\n", frame, mods_list[i]->folder,
+                mods_list[i]->on ? "on" : "off", khr_mods_when(i) ? khr_mods_when(i) : "no change");
+    }
+    khr_mods_apply();
 }

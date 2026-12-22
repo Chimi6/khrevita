@@ -281,7 +281,7 @@ int func_02009c4c(void *userdata, void *buffer, unsigned int offset, unsigned in
 {
     (void)userdata;
     if (getenv("KHR_TRACE_CARD"))
-        fprintf(stderr, "khrevita: card read 0x%08x +0x%x -> %p\n", offset, length, buffer);
+        fprintf(stderr, "khrevita: card read 0x%08x +0x%x -> %p (frame %lu)\n", offset, length, buffer, khr_frame_number());
     return (int)khr_card_read(buffer, offset, length);
 }
 

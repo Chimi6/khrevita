@@ -7,21 +7,39 @@
 #include <stddef.h>
 #include <stdio.h>
 
+/* What a mod holds. */
+enum { MODS_FILES = 1, MODS_TEXT = 2, MODS_TEXTURES = 4, MODS_GRAPHICS = 8, MODS_SOUNDS = 16 };
+#define MODS_ROM (MODS_FILES | MODS_TEXT | MODS_GRAPHICS) /* what changes the game's files */
+
+/* A mod stays where it is in memory, with its files, once it was found: threads may be at work on them. */
 typedef struct Mod {
     char folder[64], name[64], author[64], version[24], description[160];
-    int order, on, started; /* started: on when the game started */
+    int order;
+    int on;      /* as the settings have it */
+    int applied; /* its textures and sounds are in use */
+    int in_rom;  /* its files, text and pictures are what the game finds on its card */
+    int gone;    /* its folder is no longer there */
+    int rank;    /* its place in the load order */
+    int walked, kinds, file_count;
+    int listed;  /* kinds of which the textures' and sounds' parts have its files */
+    struct ModFile *files; /* in order of their paths, once it was on */
+    int set;     /* its files belong together (khr_mods_rom.c): changed only while the game holds none of them */
+    int *targets, target_count; /* the card's files it changes; -1: not looked at yet */
+    int want;    /* khr_mods_rom.c, while it works */
 } Mod;
 
-/* A file of a mod that is on. The array is in load order: of two for the same thing the later wins. */
 typedef struct ModFile {
-    int mod;
+    Mod *mod;
     uint32_t size;
     char *path; /* inside the mod's folder, with '/' */
 } ModFile;
 
-extern Mod *mods_list;
-extern ModFile *mods_files;
-extern int mods_file_count;
+/* The mods there are, in load order: of two files for the same thing the later mod's wins. */
+extern Mod *const *volatile mods_list;
+extern volatile int mods_count;
+static inline int mods_used(const Mod *m) { return m->on && !m->gone; }
+/* Load order of two files (for qsort). */
+int mods_by_load(const ModFile *a, const ModFile *b);
 
 #if defined(__GNUC__)
 #define MODS_PRINTF(a, b) __attribute__((format(printf, a, b)))
@@ -45,7 +63,12 @@ static inline void mods_put16(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] 
 static inline void mods_put32(uint8_t *p, uint32_t v) { mods_put16(p, v); mods_put16(p + 2, v >> 16); }
 
 /* khr_mods_rom.c */
-void mods_rom_start(KhrRomRead read, unsigned int size);
+int mods_rom_start(KhrRomRead read, unsigned int size); /* mods are installed: the game's files can change; 0: they cannot */
+void mods_rom_prepare(void); /* what the mods that are on need is made ready (menu closed) */
+/* A point where the game's files may change: `scene` 0 a room is entered, else a scene begins (its number). */
+void mods_rom_switch(int scene);
+enum { MODS_NOW, MODS_ROOM, MODS_RESTART };
+int mods_rom_when(Mod *m); /* when a change of its files counts: MODS_ROOM or MODS_RESTART */
 /* The DS's LZ (0x10, 0x11): the decoded size, or -1 when the stream is not whole and valid. `out` may be NULL;
  * at most `limit` bytes are made (then the rest is not checked). */
 long mods_lz(const uint8_t *in, uint32_t size, uint8_t *out, uint32_t limit);
@@ -78,8 +101,10 @@ int mods_has_scripts(const char *name);
 /* khr_mods_sheet.c: the 2D tile sheet number `n` of a decoded file drawn anew from a PNG, in place */
 int mods_sheet_apply(uint8_t *data, uint32_t size, int n, const ModFile *png);
 
-void mods_tex_start(void);
-void mods_sound_start(KhrRomRead read, unsigned int size);
+/* The mods that are on have changed (or the program starts): the new index of textures, of sounds. Used from the next
+ * look-up on by whoever draws or mixes. */
+void mods_tex_update(void);
+void mods_sound_update(KhrRomRead read, unsigned int size);
 /* A PNG (8 bits: RGBA). NULL and a line when it cannot be read or is not `want` sized (0: any). */
 uint8_t *mods_png(const ModFile *f, int *w, int *h);
 
