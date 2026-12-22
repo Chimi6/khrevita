@@ -2,6 +2,11 @@
 
 Shortcuts taken and things left open, newest first.
 
+- The decomp submodule is on `us-port-fixes` (153233a04, `docs/PORT_FIXES_US.md` there): the port's own corrections now live in the decomp, which
+  still builds the ROM byte for byte. 72 patches and 6 gap fills removed; entries below that say "to send to the fork" for these are done in the fork, not upstream. Still patches here, as they
+  change the ROM's bytes: shifts of 32 or more, `MoveActorAndSnapToGround_02037870`, `UpdatePanelEditInput_0206d2e8`'s out-parameter (not looked at there yet).
+  106 `PXI_Init` names in the decomp are not reviewed. The redirect pass reads `external/kh-recoded-decomp/include` whatever `KHR_DECOMP` says.
+
 - Coverage (branch coverage, decomp us-abi2 6ef5a07b5, `docs/port/coverage.md`, boot log stops 112-117):
   - Decomp fixes to send to the fork and upstream, each a port patch: `src/ov021/data/Rodata_ov021_020b4ff4.c` (0x020d8549 is
     ov066's `CreateOv066SceneObject`, not ov061's bytes), `src/ov051/data/Rodata_ov051_020c73d0.c` (0x020d21e0 is

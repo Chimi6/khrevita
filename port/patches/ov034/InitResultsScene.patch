@@ -1,8 +1,0 @@
-# port gap fill (not a decomp fix): the EU InitResultsScene stands in for the unmatched US func_ov034_020ba3e0 (port/gapfill.json). The EU unit defines the scene's two pointer slots; the US ones are the BSS words data_ov034_020c0f80[0..1] that the other ov034 functions use, so here they are declarations, bound to those words.
---- a/eu/src/overlays/ov034/calls/InitResultsScene.c
-+++ b/eu/src/overlays/ov034/calls/InitResultsScene.c
-@@ -196,2 +196,2 @@
--ResultsWork *gResultsScreenWorkPointer;
--ResultsParams *gResultsScreenPointersPrefix;
-+extern ResultsWork *gResultsScreenWorkPointer;
-+extern ResultsParams *gResultsScreenPointersPrefix;
