@@ -566,7 +566,7 @@ static int mod_look(Texture *t, const KhrVramPages *vram)
         return 1;
     mod_drop(t);
     t->mod = n;
-    t->mod_wait = n ? frame - 1 : 0;
+    t->mod_wait = n ? ~0ul : 0; /* wanted, not asked for yet */
     return 0;
 }
 

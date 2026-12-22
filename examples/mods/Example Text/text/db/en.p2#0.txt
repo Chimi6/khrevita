@@ -1,0 +1,3 @@
+# Two commands
+name.0 = Swift Strike
+name.1 = Glide Cut

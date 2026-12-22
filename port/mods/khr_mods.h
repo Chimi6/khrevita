@@ -47,7 +47,17 @@ void khr_mods_tex_done(int n);
 /* KHR_TEX_DUMP=<folder>: a texture the game draws, written under the name a mod gives it. */
 void khr_mods_tex_seen(KhrTexId id, const uint8_t *rgba, int width, int height);
 
-/* --- sound (khr_mods_sound.c) --- */
-extern int khr_mods_sound;
+/* --- sound (khr_mods_sound.c); called by runtime/khr_sound.c with the driver's lock held --- */
+extern int khr_mods_sound; /* some mod has sounds */
+enum { KHR_MODS_SEQ = 1, KHR_MODS_SEQARC = 2, KHR_MODS_STRM = 3 };
+/* The mods' file for a sequence (its number), a sequence archive's entry (the archive's number, the entry) or a stream,
+ * -1 none (or not usable, or not looked at yet: the original is heard). */
+int khr_mods_sound_find(int kind, int number, int entry);
+/* One of the 20 voices (0-15 the ARM7 driver's sequence players, 16-19 the stream players): it plays `sound` for the
+ * start number `serial` (a new number starts it again) at `gain`; `playing`: the original still does; `stopped`: the
+ * game stopped it. Returns 1 when the original is not to be heard. */
+int khr_mods_sound_drive(int voice, int sound, unsigned int serial, int playing, int stopped, int paused, float gain);
+/* Adds the voices to a block at `rate`. */
+void khr_mods_sound_mix(float *l, float *r, int samples, unsigned int rate);
 
 #endif

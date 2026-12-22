@@ -286,9 +286,13 @@ static void folder(const uint8_t *fnt, uint32_t size, uint32_t id, const char *b
 
 static int read_tables(void)
 {
+    static int done;
     uint8_t head[16], *fnt;
     uint32_t fnt_at, fnt_size;
     int i;
+    if (done)
+        return sorted_count > 0;
+    done = 1;
     card(head, 0x40, sizeof head);
     fnt_at = mods_u32(head);
     fnt_size = mods_u32(head + 4);
@@ -330,6 +334,18 @@ static int find(const char *name)
             hi = mid;
     }
     return -1;
+}
+
+int mods_card_file(KhrRomRead read, unsigned int size, const char *name, uint32_t *at, uint32_t *length)
+{
+    int i;
+    card = read;
+    card_size = size;
+    if (!read_tables() || (i = find(name)) < 0)
+        return 0;
+    *at = fat_card[i * 2];
+    *length = fat_card[i * 2 + 1] - *at;
+    return 1;
 }
 
 static int ends(const char *name, const char *end)

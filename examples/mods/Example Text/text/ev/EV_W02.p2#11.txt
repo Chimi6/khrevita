@@ -1,0 +1,2 @@
+# The question at a backdoor (Traverse Town)
+0.en = A door made of light.\nStep through?

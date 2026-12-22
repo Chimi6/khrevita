@@ -348,7 +348,7 @@ void khr_mods_start(KhrRomRead rom_read, unsigned int rom_size)
     used = mods_file_count;
     if (used) {
         mods_rom_start(rom_read, rom_size);
-        mods_sound_start(rom_read);
+        mods_sound_start(rom_read, rom_size);
     }
     mods_tex_start();
     if (mod_count)

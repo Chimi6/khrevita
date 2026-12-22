@@ -48,6 +48,9 @@ void mods_rom_start(KhrRomRead read, unsigned int size);
  * at most `limit` bytes are made (then the rest is not checked). */
 long mods_lz(const uint8_t *in, uint32_t size, uint8_t *out, uint32_t limit);
 
+/* A file of the card: its place and size; 0 when there is none. */
+int mods_card_file(KhrRomRead read, unsigned int size, const char *name, uint32_t *at, uint32_t *length);
+
 /* khr_mods_text.c */
 #define TEXT_RAW 0x80000000u
 typedef struct TextEdit {
@@ -71,7 +74,7 @@ uint8_t *mods_text_apply(const char *name, int entry, const uint8_t *in, uint32_
 int mods_sheet_apply(uint8_t *data, uint32_t size, int n, const ModFile *png);
 
 void mods_tex_start(void);
-void mods_sound_start(KhrRomRead read);
+void mods_sound_start(KhrRomRead read, unsigned int size);
 /* A PNG (8 bits: RGBA). NULL and a line when it cannot be read or is not `want` sized (0: any). */
 uint8_t *mods_png(const ModFile *f, int *w, int *h);
 
