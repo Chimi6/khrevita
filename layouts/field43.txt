@@ -1,5 +1,5 @@
-# The field and battles, display mode Original 4:3: the upper screen at the DS's aspect over the picture's
-# height, at the left (725x544), and the whole lower screen in the bar at the right (`overlay`: shown or
-# hidden and placed by the settings), where touches reach it.
-shape upper to 0 0 725 544
-shape lower to 728 0 232 544 fit smooth overlay
+# The field view "4:3 centred" (the `view` setting 43): the upper screen at the DS's aspect over the picture's
+# height, centred, with black bars at both sides; the lower screen's map as an overlay box at the top right, as
+# in Widescreen (`overlay`: shown or hidden and placed by the settings, faded out with the lower screen).
+shape upper to 117 0 725 544
+shape lower 8 24 240 128 to 752 108 200 107 opacity 0.85 smooth overlay

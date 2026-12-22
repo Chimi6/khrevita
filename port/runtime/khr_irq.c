@@ -166,10 +166,13 @@ static void vblank(unsigned long long count)
     khr_display_vblank();
 }
 
-void khr_irq_poll(void)
+static int delivering; /* in deliver(): the display and the alarms read the tick themselves */
+
+/* the VBlanks and alarms that fell due raise their flags (and the display draws) */
+static void deliver(void)
 {
     unsigned long long due;
-    khr_prof_count(KHR_COUNT_POLLS, 1);
+    delivering = 1;
     switch_clock();
     due = ticks_due();
     if (due > ticks_done) {
@@ -179,10 +182,34 @@ void khr_irq_poll(void)
     }
     khr_sound_alarms();
     khr_alarm_poll();
+    delivering = 0;
+}
+
+void khr_irq_poll(void)
+{
+    khr_prof_count(KHR_COUNT_POLLS, 1);
+    deliver();
     /* every pending source, as the DS re-enters the handler at once while IE &
-     * IF is non-zero (one per poll let VBlank starve the higher bits) */
+     * IF is non-zero (one per poll let VBlank starve the higher bits); a handler may switch threads */
     for (int i = 0; i < 32 && khr_irq_take(); i++)
         ;
+}
+
+/* A place where the DS would take a due interrupt by itself (khr_runtime.h): on the host clock, a delivery
+ * point when a VBlank or the OS alarm is due and interrupts are enabled. Natively interrupts come only at
+ * delivery points, and some of the game's loops reach none while they wait for what an interrupt does. Met:
+ * after Start skips a movie the movie loop (RunMoviePlaybackState_020a7414, ov022, patched to call this)
+ * waits for the fade the VBlank moves on, with no delivery point left in it: the game froze there on the
+ * real clock. Reads of the OS tick (khr_tick.c) call it too, for loops timed by the tick. On the fast clock
+ * it does nothing (time there moves only when the game waits), so scripted runs keep their frames. */
+extern unsigned int khr_cpsr; /* hal/os_cpu.c */
+void khr_irq_async(void)
+{
+    if (fast || delivering || (khr_cpsr & 0x80u))
+        return;
+    if (ticks_due() <= ticks_done && khr_alarm_cycles_left() != 0)
+        return;
+    khr_irq_poll();
 }
 
 void khr_irq_wait(void)

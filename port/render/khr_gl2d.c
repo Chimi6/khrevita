@@ -487,6 +487,20 @@ static const char *compose_tail =
     "    gl_FragColor = vec4((c6 * 4.0 + floor(c6 / 16.0)) / 255.0, 1.0);\n"
     "}\n";
 
+/* The composition's end when nothing blends (BLDCNT has no effect and no second target) and the master
+ * brightness does nothing: the front layer's colour as it is, which is what compose_tail gives then (every
+ * blend, brightness and 3D-over-a-second-target weight is 0). Most fields and battles: about half the work. */
+static const char *compose_tail_plain =
+    "    float ko = mix(99.0, mod(o.r, 8.0) * 8.0, oop * bit(m, 16.0));\n"
+    "    vec3 co = floor(o.rgb / 8.0);\n"
+    "    float f1 = min(min(min(k0, k1), min(k2, k3)), min(ko, 98.0));\n"
+    "    vec4 s1 = vec4(sel(k0, f1), sel(k1, f1), sel(k2, f1), sel(k3, f1));\n"
+    "    vec2 r1 = vec2(sel(ko, f1), sel(98.0, f1));\n"
+    "    vec3 cf = c0.rgb * s1.x + c1.rgb * s1.y + c2.rgb * s1.z + c3.rgb * s1.w + co * r1.x + u_back.rgb * r1.y;\n"
+    "    vec3 c6 = cf * 2.0 + step(vec3(0.5), cf);\n"
+    "    gl_FragColor = vec4((c6 * 4.0 + floor(c6 / 16.0)) / 255.0, 1.0);\n"
+    "}\n";
+
 /* The composition's main: the layers' texels, the 3D, the OBJ and the windows, then compose_tail. */
 static const char *compose_main =
     "vec4 layer(vec4 t, float on) { return vec4(floor(t.rgb * 255.0 / 8.0 + 0.5), step(0.5, t.a) * on); }\n"
@@ -543,8 +557,10 @@ enum {
 static const char *const uniform_names[U_COUNT] = {"u_win0", "u_win1", "u_winm", "u_winf", "u_prio", "u_t1a",
                                                    "u_t1b",  "u_t2a",  "u_t2b",  "u_eff",  "u_misc", "u_back",
                                                    "u_3dp",  "u_span", "u_on",   "u_3d0"};
-static GLuint compose_prog;
-static GLint cu[U_COUNT];
+/* KHR_2D_PLAIN=0: always the full composition (measuring) */
+static int full_compose = -1;
+static GLuint compose_progs[2]; /* the full composition, and the plain one (compose_tail_plain) */
+static GLint cus[2][U_COUNT];
 static GLuint layer_prog[L_COUNT];
 static GLint lu[L_COUNT][6]; /* u_a, u_b, u_c, u_d, u_lmos, u_span */
 
@@ -553,22 +569,26 @@ static const char *const compose_attribs[] = {"a_pos", NULL};
 static int make_programs(void)
 {
     const char *const vs[] = {compose_vs, NULL};
-    const char *const cfs[] = {common_source, compose_head, compose_main, compose_tail, NULL};
-    int i, k;
-    compose_prog = khr_gl_program("2D composition", vs, cfs, compose_attribs);
-    if (!compose_prog)
-        return 0;
-    for (i = 0; i < U_COUNT; i++)
-        cu[i] = glGetUniformLocation(compose_prog, uniform_names[i]);
-    glUseProgram(compose_prog);
-    glUniform1i(glGetUniformLocation(compose_prog, "u_mem"), 0);
-    glUniform1i(glGetUniformLocation(compose_prog, "u_bg0"), 1);
-    glUniform1i(glGetUniformLocation(compose_prog, "u_bg1"), 2);
-    glUniform1i(glGetUniformLocation(compose_prog, "u_bg2"), 3);
-    glUniform1i(glGetUniformLocation(compose_prog, "u_bg3"), 4);
-    glUniform1i(glGetUniformLocation(compose_prog, "u_obj"), 5);
-    glUniform1i(glGetUniformLocation(compose_prog, "u_lines"), 6);
-    glUniform1i(glGetUniformLocation(compose_prog, "u_3d"), 7);
+    const char *const cfs[2][5] = {{common_source, compose_head, compose_main, compose_tail, NULL},
+                                   {common_source, compose_head, compose_main, compose_tail_plain, NULL}};
+    static const char *const names[2] = {"2D composition", "2D plain composition"};
+    int i, k, v;
+    for (v = 0; v < 2; v++) {
+        const GLuint prog = compose_progs[v] = khr_gl_program(names[v], vs, cfs[v], compose_attribs);
+        if (!prog)
+            return 0;
+        for (i = 0; i < U_COUNT; i++)
+            cus[v][i] = glGetUniformLocation(prog, uniform_names[i]);
+        glUseProgram(prog);
+        glUniform1i(glGetUniformLocation(prog, "u_mem"), 0);
+        glUniform1i(glGetUniformLocation(prog, "u_bg0"), 1);
+        glUniform1i(glGetUniformLocation(prog, "u_bg1"), 2);
+        glUniform1i(glGetUniformLocation(prog, "u_bg2"), 3);
+        glUniform1i(glGetUniformLocation(prog, "u_bg3"), 4);
+        glUniform1i(glGetUniformLocation(prog, "u_obj"), 5);
+        glUniform1i(glGetUniformLocation(prog, "u_lines"), 6);
+        glUniform1i(glGetUniformLocation(prog, "u_3d"), 7);
+    }
     for (k = 0; k < L_COUNT; k++) {
         static const char *const names[6] = {"u_a", "u_b", "u_c", "u_d", "u_lmos", "u_span"};
         static const char *const what[L_COUNT] = {"2D text BG", "2D affine BG", "2D extended affine BG",
@@ -1162,6 +1182,7 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
 static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigned int tex3d, int w3d, int h3d,
                     int scale, int cols)
 {
+    int plain = 0; /* the plain composition will do (compose_tail_plain) */
     const uint8_t *io = in->io + (engine ? 0x1000 : 0);
     const uint32_t dispcnt = rd32(io);
     unsigned display = (dispcnt >> 16) & 3, kinds = 0;
@@ -1288,6 +1309,12 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
         const int windows = (dispcnt >> 13) & 7;
         const uint16_t bldcnt = rd16(io + 0x50), bldalpha = rd16(io + 0x52);
         const uint16_t master = rd16(io + 0x6c);
+        const GLint *cu;
+        if (full_compose < 0)
+            full_compose = getenv("KHR_2D_PLAIN") && atoi(getenv("KHR_2D_PLAIN")) == 0;
+        plain = (bldcnt & 0x3fc0) == 0 && ((master >> 14) == 0 || (master >> 14) == 3 || coefficient(master) == 0) &&
+                !full_compose;
+        cu = cus[plain];
         const uint16_t backdrop = rd16(in->palette + (engine ? 0x400 : 0)) & 0x7fff;
         float t[2][6], on[4];
         int i;
@@ -1360,7 +1387,7 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     glBindFramebuffer(GL_FRAMEBUFFER, scr_fbo[engine]);
     glViewport(0, 0, (W + 2 * cols) * scale, H * scale);
     view_scissor(1);
-    glUseProgram(compose_prog);
+    glUseProgram(compose_progs[plain]);
     rec_apply();
     for (b = 0; b < 5; b++) {
         glActiveTexture(GL_TEXTURE1 + (GLenum)b);

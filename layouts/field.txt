@@ -1,6 +1,6 @@
-# The field and battles, display mode Widescreen: the upper screen filling the picture, its 3D drawn wide
-# (the game's projection widened to 16:9, the 2D HUD at its DS place in the middle), the lower screen's map
-# as an overlay at the top right, where the upper HUD leaves the 3D free (`overlay`: shown or hidden and
-# placed by the settings, faded out with the lower screen).
+# The field view "Widescreen" (the `view` setting wide, the default): the upper screen filling the picture, its
+# 3D drawn wide (the game's projection widened to 16:9, the 2D HUD at its DS place in the middle), the lower
+# screen's map as an overlay box at the top right, where the upper HUD leaves the 3D free (`overlay`: shown or
+# hidden and placed by the settings, faded out with the lower screen).
 shape upper to 0 0 960 544 wide
 shape lower 8 24 240 128 to 752 108 200 107 opacity 0.85 smooth overlay

@@ -21,7 +21,7 @@ channel, are left out), `wide` (upper screen only: the 3D is drawn wider than th
 rectangle's aspect, the 2D stays at its DS place in the middle; below), `overlay` (the bottom screen's box over
 the picture: shown or hidden and placed by the settings, faded out with the lower screen; below).
 
-`layouts/rules.txt`: `rule <layout> [if <condition> ...]` lines; the first whose conditions all hold picks
+`layouts/rules.txt`: `rule <layout> [if <condition> ...] [hide-overlays]` lines; the first whose conditions all hold picks
 the layout. A new choice is taken once it has held 8 frames. Conditions (`!` negates):
 
 | Condition | Holds when |
@@ -32,7 +32,7 @@ the layout. A new choice is taken once it has held 8 frames. Conditions (`!` neg
 | `world-select` | that byte is 3 |
 | `cutscene` | 0x02056e90 is 3 |
 | `pause` | 0x020569d0 is 1 |
-| `always`, `never` | a rule with `never` only loads a layout for choosing by hand |
+| `always`, `never` | a rule with `never` only loads a layout (for `KHR_LAYOUT`) |
 
 The bytes are read from the game's data image (`data_0205a8c0` etc.); `KHR_TRACE_LAYOUT=1` logs each scene
 change and layout switch. Checked with `islands.txt`: the area byte is 4 in the fields and battles of
@@ -40,57 +40,89 @@ Destiny Islands and the System Sector and 2 in the main menu and Stat Matrix.
 
 ## The layouts shipped
 
-- `field` (rule: `3d-upper playable !pause`), drawn in the display mode's variant (the `display` setting):
-  - Widescreen (`field.txt`, the default): the upper screen over the whole picture, `wide`; the lower screen's
-    map (8,24 240x128) at the top right (752,108 200x107), 85 % opaque, smoothed, `overlay`.
-  - Original 4:3 (`field43.txt`): the upper screen at the DS's aspect, 725x544 at the left; the whole lower
-    screen in the bar at the right (232 wide, `fit`, `overlay`), where it can be touched.
-  - Stretch (`fieldstretch.txt`): the 4:3 upper screen stretched over the whole picture (no widened camera),
-    the map box as in Widescreen.
-  Where the 3D cannot be widened (headless runs, `KHR_WIDE=0`) Widescreen shows as Original 4:3, so no picture
-  (the play tests' one-screen views among them) is ever stretched by accident. The lower screen's information
-  box (tutorials during battles) is shown only in 4:3 and in the side-by-side layout.
-- `menu` (everything else): both screens side by side at 2.5x (480x360 each), the upper on the left.
-- `stacked` (by hand): both screens stacked, as large as fits (362x272 each).
-- Built in (no files found): stacked.
+One field layout, drawn in the field view the settings choose (the `view` setting; these files are its
+variants, never chosen or cycled on their own):
 
-By hand: the settings menu's Layout item (Auto: the rules; or one locked, kept as `layout=`), F1 on Linux, or
-`KHR_LAYOUT=<name>` (env.txt on the Vita).
+| Field view | File | Picture |
+|---|---|---|
+| Widescreen (default) | `field.txt` | the upper screen over the whole picture, `wide`; the lower screen's map (8,24 240x128) as an overlay box at the top right (752,108 200x107), 85 % opaque, smoothed |
+| 4:3 centred | `field43.txt` | the upper screen at the DS's aspect over the picture's height, centred (117,0 725x544), black bars at both sides; the same overlay box |
+| 4:3 + side screen | `field43side.txt` | the upper screen 4:3 at the left edge at full height (725x544), the whole lower screen small at the right (235 wide, `fit`), where it can be touched; no overlay |
+| Stretch | `fieldstretch.txt` | the 4:3 upper screen stretched over the whole picture (no widened camera); the same overlay box |
 
-## Display modes and the bottom screen box
+Where the 3D cannot be widened (headless runs, `KHR_WIDE=0`) Widescreen shows as 4:3 centred, so no picture
+(the play tests' one-screen views among them) is ever stretched by accident. `menu.txt`: both screens side by
+side at 2.5x (480x360 each), the upper on the left. Built in (no files found): both screens stacked.
 
-Measured in the First District (real clock, 444 MHz, render thread): Widescreen 36.7 drawn fps, Original 4:3
-39.3 (the widened 3D target and composition are 338 columns instead of 256). The 4:3 bar shows the whole lower
-screen, so its 2D is drawn whole; Widescreen and Stretch show only the map box, and only that part of the lower
-screen is drawn (scissored); with the box off the lower screen is not drawn at all.
+Rules (`rules.txt`), used in the Auto layout mode: fields and battles (`3d-upper playable !pause !cutscene`)
+get the field view; cutscenes over the field (`3d-upper cutscene`) the field view full screen (the rule option
+`hide-overlays`: no overlay box); everything else (menus, the Stat Matrix, shops, saves, the title, movies)
+both screens side by side. In the Locked mode the field view is shown everywhere. `KHR_LAYOUT=<name>` forces
+one layout (tests); F1 on Linux steps through the field views.
 
-Overlays (`overlay` shapes) fade out with the lower screen: when its engine shows nothing (display off, forced
-blank) or the game darkens it to black (master brightness, or a darkening of every layer by BLDY), so an event that
-blanks the bottom screen no longer leaves a black box over the picture.
+The bottom screen in Widescreen, 4:3 centred and Stretch: the overlay box (`bottom=overlay`, the default; its
+place stored per layout file, moved in the menu) or hidden (`bottom=hidden`). Overlays (`overlay` shapes) fade
+out with the lower screen: when its engine shows nothing (display off, forced blank) or the game darkens it to
+black (master brightness, or a darkening of every layer by BLDY), so an event that blanks the bottom screen no
+longer leaves a black box over the picture. A screen the layout does not show is not drawn; one shown only in
+an overlay box is drawn every fourth frame (`KHR_2D_OVERLAY_EVERY`), and only the part the layout shows.
+
+Swap screens: every shape shows the other screen in its place, whole and at its aspect (a `wide` shape loses
+its widening; the overlay box keeps its width and takes the upper screen's 4:3 height). Filter: the shapes that
+are not overlays drawn with nearest (Sharp) or linear (Smooth) filtering.
 
 ## Settings
 
 `ux0:data/khrevita/settings.txt` on the Vita (Linux: `$KHR_SETTINGS`, else none): `KEY=VALUE` lines, written whole
 by the app when a setting changes; unknown keys are kept, so the format grows without breaking older files
-(`runtime/khr_settings.c`). Keys now:
+(`runtime/khr_settings.c`). Keys:
 
 | Key | Values |
 |---|---|
-| `display` | `wide` (default), `43`, `stretch` |
-| `overlay` | 1 (default) or 0: the bottom screen box |
-| `overlay_pos_<layout>` | `x,y`: the box's place in that layout's picture (default: the file's, top right) |
-| `layout` | `auto` (default: by the rules) or a layout's name, locked |
+| `layout` | `auto` (default: by the rules) or `locked` (the field view everywhere; any older layout name reads as locked) |
+| `view` | `wide` (default), `43`, `43side`, `stretch` (older files: `display=wide/43/stretch` is read when `view` is missing) |
+| `bottom` | `overlay` (default) or `hidden` (older files: `overlay=1/0`) |
+| `minimap` | 1 (default) or 0: the minimap overlay box |
+| `overlay_pos_<layout file>` | `x,y`: the box's place in that file's picture (empty or missing: the file's own, top right) |
+| `filter` | `sharp` (default) or `smooth` |
+| `swap` | 0 (default) or 1 |
+| `interp` | 1 (default) or 0: 60 fps interpolation (`KHR_INTERP` overrides it) |
+| `fps` | 0 (default) or 1: the fps counter |
 
-The settings menu (`render/khr_menu.c`): Start and Select pressed together on the Vita (the game uses each alone,
-never both: they reach the game 50 ms late so the chord can be told apart), F2 on Linux. The game waits while it
-is open (its clock held). A placeholder: Resume, Display, Bottom screen box, Layout, Quit game (asked again). A tap
-in the rear touch pad's top right corner toggles the box too. The designed menu comes separately.
+A tap in the rear touch pad's top right corner shows or hides the bottom screen (`bottom`).
 
-Planned (the owner's set, 2026-12-21), for the designed menu: layouts Side by side, Original 4:3, Widescreen and
-Stretch, each of the last three with the bottom screen as an overlay or hidden ("full screen"); a Swap screens
-binding; auto-per-scene vs locked layout; the box's position chosen with the D-pad; a Sharp/Smooth filter; the 60
-fps interpolation on/off and an fps counter. Keys for them go into the same file (`swap`, `filter`, `interp`,
-`fps`, `overlay_<layout>`).
+## Settings menu
+
+Opened with Start and Select together on the Vita (F2 on Linux). Start reaches the game at once; Select is held
+back for three VBlanks so that Start joining it makes the chord, which the game never sees (`render/khr_display.c`,
+`host_buttons`); pressing Start first and Select then opens the menu too, but the game has had that Start. The
+buttons held when the menu closes reach the game only after they are released. The game is paused while the menu
+is open (its clock held) and its last picture stays visible around the menu's panel, presented with the settings
+as they change: field view, bottom screen, filter and swap show at once over a field (the Overlays page and the
+box mover show the field view whatever the scene).
+
+Design (`render/khr_menu.c`, fonts from Noto Sans in `render/khr_font.h`): Kingdom Hearts-like deep blue panels
+with a light edge and a title band, the chosen item on a bright blue command bar, its current value at the right
+with arrows, a one-line (at most two) description of the chosen item under the list, and a button legend at the
+bottom (circle: select or change, cross: back, left/right: change). The panel sits at the left (36,36, 452 wide),
+so most of the picture stays visible. Text at 16-27 px, drawn on the CPU into a 960x544 picture sent to a texture
+only when the menu changes.
+
+| Page | Items (value, what the description line says) |
+|---|---|
+| Settings (main) | Resume; Display >; Overlays >; Performance >; Quit game |
+| Display | Layout mode (Auto / Locked); Field view (Widescreen / 4:3 centred / 4:3 + side screen / Stretch); Bottom screen (Overlay / Hidden; "Side screen", greyed, in 4:3 + side screen); Filter (Sharp / Smooth); Swap screens (Off / On) |
+| Overlays | Minimap (On / Off); Move minimap (the D-pad moves the box 8 dots a press over the live picture, a gold frame round it and a small bar at the bottom; circle or cross when done); Reset position |
+| Performance | 60 fps interpolation (On / Off); FPS counter (Off / On: drawn and game frames a second, top left) |
+| Quit game | "Quit Kingdom Hearts Re:coded?": No, keep playing (first) / Yes, quit |
+
+Controls: up/down choose, left/right change the value, circle selects (enters a page, toggles, runs), cross goes
+back (on the main page: resume), Start closes the menu from any page.
+
+Pictures for review: `KHR_MENU_DUMP=N[,N...]` writes the one-screen picture with the menu at those host polls
+(`menu_<N>.ppm`), `KHR_HOST_INPUT` scripts the player's buttons through the same chord and menu path
+(`docs/port/input_scripts.md`), and `tools/vita_gallery.py --remote <folder> --menu-labels "N=Name,..."` puts the
+pages in the Vita gallery. `KHR_MENU_TEST=N` still shows the menu over frame N of a headless run.
 
 ## Widescreen
 

@@ -161,6 +161,10 @@ from the same register, palette, OAM and VRAM model, following the reference's r
   BLDCNT's blending, brightening and darkening, the 3D's own alpha over a second target and the master
   brightness, all in the DS's integer steps (floats holding integers, exact below 2^24). Picks and effects
   are weights (step, mix), never branches: the Vita's shader compiler failed on branches on uniforms.
+- A second composition program for screens where nothing blends (BLDCNT with no effect and no second target, the
+  master brightness off): the front layer's colour only, which is what the full one gives then; about half the
+  GPU work, and most fields and battles qualify (`KHR_2D_PLAIN=0`: always the full one; docs/port/vita.md
+  "Toward 60 in fields").
 - The 3D layer is the 3D renderer's colour texture itself (premultiplied), turned into the layer's 6-bit
   colour and 5-bit alpha as the read-back did; with `KHR_SCALE=N` the 3D and the composition are drawn
   N x 256x192 (the 2D at the DS's dots). The read-back of the 3D is gone from the GPU path.

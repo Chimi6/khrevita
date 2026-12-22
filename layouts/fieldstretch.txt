@@ -1,4 +1,4 @@
-# The field and battles, display mode Stretch: the DS's 4:3 upper screen stretched over the whole picture,
-# the lower screen's map as an overlay at the top right (as in field.txt).
+# The field view "Stretch" (the `view` setting stretch): the DS's 4:3 upper screen stretched over the whole
+# picture, the lower screen's map as an overlay box at the top right (as in field.txt).
 shape upper to 0 0 960 544
 shape lower 8 24 240 128 to 752 108 200 107 opacity 0.85 smooth overlay

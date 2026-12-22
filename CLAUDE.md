@@ -220,14 +220,21 @@ then ask the user what to start.
   Soldier, the link) to floor 2's start (~13,000; no save). New debug aids: `KHR_DUMP_MESH` with `tools/meshmap.py`, multi-height
   and fine floor probes with `tools/levelmap.py`, `KHR_TELEPORT`, `KHR_FREECAM` (`docs/port/input_scripts.md`). 265 play-test
   shots, the same in two layouts.
+- Vita fixes and the settings menu (branch `vita-ux`; `docs/port/vita.md` "How to play" and "Toward 60 in fields",
+  `docs/port/layouts.md` "Settings menu"): skipping a movie with Start froze the game on the real clock (the movie loop
+  waits for a VBlank-driven fade with no delivery point left; `khr_irq_async` at that loop and at OS tick reads, host clock
+  only); Start reaches the game at once, only Select waits for the chord. One field layout in four field views (Widescreen,
+  4:3 centred, 4:3 + side screen, Stretch), the bottom screen as an overlay box or hidden, filter, swap, Auto/Locked; the
+  designed menu (Kingdom Hearts-like pages, Noto Sans bitmap fonts, live preview, minimap mover, fps counter);
+  `KHR_HOST_INPUT` and `KHR_MENU_DUMP` script and picture it. Field 36.5 -> 50.8 drawn fps (Widescreen, minimap on),
+  battle 43.5 -> 57: the minimap's screen drawn every 4th frame, a plain composition program when nothing blends.
 - Next: floor 2 of the stair lane's sector (pair blox; the bug Soldiers and the link on the y 14 top; the north-west half is
   walled off by grey blox, one column of which rides on a green pair blox: boot log traverse8), its floor 3, then Louie and the
   rest of Traverse Town. Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name
   among them). The Avatar Sector: find the code that fills the session's level/floorCount/layoutIndex/variant for stage 0x1a.
-  Also: real sound, overlay `.sinit`. Vita: 60 fps in fields (the 2D composition's GPU cost first, then the 3D's vertex CPU and
-  fragment cost; `docs/port/vita.md` Status); the designed settings menu (owner wants Auto layout switching to dual screens by
-  default; menu on Start+Select; movable/toggleable overlays).
+  Also: real sound, overlay `.sinit`. Vita: 60 fps in fields (50.8 now: the 3D's vertex CPU, 5 ms, then
+  the GPU wait at present and the in-between list; `docs/port/vita.md` "Toward 60 in fields"); the owner's review of the menu.
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from

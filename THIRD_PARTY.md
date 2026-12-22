@@ -33,3 +33,7 @@ source note at the top of each file:
 | `port/movie/mobiclip_frame_core.cpp`, `.h`, `port/movie/mobiclip_reference.cpp`, `.hpp` | `libs/mobiclip/video/portable/` (same names) | 93535afd7ca082f3d856bbf1cadae65be16d44ba |
 
 SDL2 (https://github.com/libsdl-org/SDL) is used under the zlib licence.
+
+The settings menu's bitmap fonts (`port/render/khr_font.h`, made by `tools/gen_font.py`) are printable
+ASCII rasterised from Noto Sans (Bold, SemiBold, Medium; Copyright 2022 The Noto Project Authors), under the
+SIL Open Font License 1.1, whose text is in `port/render/fonts/OFL.txt`.

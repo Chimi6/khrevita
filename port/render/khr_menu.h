@@ -1,4 +1,4 @@
-/* The port's own settings menu (render/khr_menu.c, docs/port/layouts.md "Settings"): opened with Start and
+/* The port's own settings menu (render/khr_menu.c, docs/port/layouts.md "Settings menu"): opened with Start and
  * Select together on the Vita (F2 on Linux); the game waits while it is open (render/khr_display.c). */
 #ifndef KHR_MENU_H
 #define KHR_MENU_H
@@ -14,5 +14,9 @@ int khr_menu_quit_chosen(void);
 /* The panel over the picture with the layout program (render/khr_layout.c), when open. */
 void khr_menu_draw_gl(unsigned int prog, int u_opacity, int u_tex, const int u_key[4]);
 void khr_menu_render(uint32_t *out);
+/* The fps counter's figures (drawn frames and the game's own a second), shown when the `fps` setting is on. */
+void khr_menu_set_fps(int drawn, int game);
+/* The `interp` setting: 60 fps interpolation on (default) or off. */
+int khr_menu_interp(void);
 
 #endif
