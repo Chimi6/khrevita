@@ -25,18 +25,25 @@ INCLUDE_RE = re.compile(r"^\s*include\s+(\S+)")
 def script_env(path):
     """The `# env KHR_X=value ...` directives of an input script and of the scripts it includes, as a dict (the
     including script's win): the switches the script was made with (KHR_CHEAT, KHR_TELEPORT). The game's own
-    parser takes them for comments, so whoever runs the script must set them."""
+    parser takes them for comments, so whoever runs the script must set them. KHR_TELEPORT lines add up (a list of
+    warps); an included script's keep their frames, so do not include one with an offset."""
     own, included = {}, {}
+
+    def add(d, items):
+        for k, v in items:
+            d[k] = d[k] + "+" + v if k == "KHR_TELEPORT" and k in d else v
+
     path = Path(path)
     for line in path.read_text().splitlines():
         m = ENV_RE.match(line)
         if m:
-            own.update(kv.split("=", 1) for kv in m.group(1).split())
+            add(own, (kv.split("=", 1) for kv in m.group(1).split()))
         m = INCLUDE_RE.match(line)
         if m:
             inc = Path(m.group(1))
-            included.update(script_env(inc if inc.is_absolute() else path.parent / inc))
-    return {**included, **own}
+            add(included, script_env(inc if inc.is_absolute() else path.parent / inc).items())
+    add(included, own.items())
+    return included
 
 
 def rom_path():

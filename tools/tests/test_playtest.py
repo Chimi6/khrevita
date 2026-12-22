@@ -109,3 +109,6 @@ def test_script_env_reads_directives_and_includes(tmp_path):
     (tmp_path / "b.txt").write_text("include a.txt\n# env KHR_CHEAT=god,strong KHR_X=1\n# env nothing\n")
     assert P.khrun.script_env(tmp_path / "a.txt") == {"KHR_CHEAT": "god"}
     assert P.khrun.script_env(tmp_path / "b.txt") == {"KHR_CHEAT": "god,strong", "KHR_X": "1"}
+    (tmp_path / "c.txt").write_text("# env KHR_TELEPORT=1:0,0,0\n# env KHR_TELEPORT=2:enemy\n")
+    (tmp_path / "d.txt").write_text("include c.txt\n# env KHR_TELEPORT=3:1,1,1\n")
+    assert P.khrun.script_env(tmp_path / "d.txt") == {"KHR_TELEPORT": "1:0,0,0+2:enemy+3:1,1,1"}

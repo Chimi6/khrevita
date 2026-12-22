@@ -11,6 +11,7 @@
 #include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 void khr_trace_script(void *vm, const unsigned char *cmd, void *handler, int has_table)
 {
@@ -71,6 +72,78 @@ static void khr_trace_scroll(void)
 #undef W
 }
 
+/* KHR_TELEPORT=<warp>[+<warp>...], a warp being <frame>:<x>,<y>,<z> or <frame>[-<last>/<period>]:enemy. At that traced
+ * frame the player is put there (world units), or 1.4 units behind the nearest live enemy (a stage actor with a link
+ * word; a guarded front blocks hits), every <period> frames up to <last>. For reaching a place without its walk; runs that use it are not
+ * play-throughs. Warps are independent of each other's order. */
+static void teleport(int *pos)
+{
+    extern unsigned char *g_stageManager_020a0508;
+    static struct { unsigned long next, last, period; int enemy; double at[3]; } warp[64];
+    static int n = -1;
+    unsigned long now = khr_frame_number();
+    int i, j;
+    if (n < 0) {
+        const char *p = getenv("KHR_TELEPORT");
+        n = 0;
+        while (p && *p) {
+            char what[8] = "";
+            int used = 0, ok;
+            if (n == 64) {
+                fprintf(stderr, "khrevita: KHR_TELEPORT: more than 64 warps\n");
+                exit(2);
+            }
+            memset(&warp[n], 0, sizeof warp[n]);
+            ok = sscanf(p, "%lu:%lf,%lf,%lf%n", &warp[n].next, &warp[n].at[0], &warp[n].at[1], &warp[n].at[2], &used) == 4;
+            if (!ok) {
+                used = 0;
+                ok = (sscanf(p, "%lu-%lu/%lu:%5[a-z]%n", &warp[n].next, &warp[n].last, &warp[n].period, what, &used) == 4 ||
+                      (used = 0, sscanf(p, "%lu:%5[a-z]%n", &warp[n].next, what, &used) == 2)) && !strcmp(what, "enemy");
+                warp[n].enemy = 1;
+            }
+            if (!ok || !used || (p[used] && p[used] != '+')) {
+                fprintf(stderr, "khrevita: KHR_TELEPORT: cannot read '%s'\n", p);
+                exit(2);
+            }
+            p += used + (p[used] == '+');
+            n++;
+        }
+    }
+    for (i = 0; i < n; i++) {
+        if (!warp[i].next || now < warp[i].next)
+            continue;
+        warp[i].next = warp[i].period && now + warp[i].period <= warp[i].last ? now + warp[i].period : 0;
+        if (warp[i].enemy) {
+            const int *best = NULL;
+            double least = 0;
+            for (j = 0; g_stageManager_020a0508 && j < 64; j++) {
+                const unsigned char *a = g_stageManager_020a0508 + 0x4b14 + j * 0x3c8;
+                const int *q = (const int *)(a + 0x2c0);
+                double x = (q[0] - pos[0]) / 4096.0, y = (q[1] - pos[1]) / 4096.0, z = (q[2] - pos[2]) / 4096.0;
+                if (!*(const unsigned int *)a || !(q[0] | q[1] | q[2]))
+                    continue;
+                if (!best || x * x + y * y + z * z < least)
+                    best = q, least = x * x + y * y + z * z;
+            }
+            if (!best)
+                continue;
+            warp[i].at[0] = best[0] / 4096.0;
+            warp[i].at[1] = best[1] / 4096.0 + 0.2;
+            warp[i].at[2] = best[2] / 4096.0;
+            {
+                /* behind it: its facing (x, z) is at +0xac and +0xb4 of the stage actor, 0x2c0 before its position */
+                const int *face = (const int *)((const unsigned char *)best - 0x2c0 + 0xac);
+                double fx = face[0] / 4096.0, fz = face[2] / 4096.0, len = __builtin_sqrt(fx * fx + fz * fz);
+                warp[i].at[0] -= len > 0.1 ? fx / len * 1.4 : 0;
+                warp[i].at[2] -= len > 0.1 ? fz / len * 1.4 : 1.4;
+            }
+        }
+        for (j = 0; j < 3; j++)
+            pos[j] = (int)(warp[i].at[j] * 4096);
+        fprintf(stderr, "WARP %lu %.1f %.1f %.1f\n", now, warp[i].at[0], warp[i].at[1], warp[i].at[2]);
+    }
+}
+
 void khr_trace_player(void)
 {
     static int every = -1;
@@ -104,26 +177,7 @@ void khr_trace_player(void)
         }
     }
     pos = (const int *)(slot + 0xbc);
-    {
-        /* KHR_TELEPORT=<frame>:<x>,<y>,<z>: at that traced frame, put the player there (world units). A
-         * debugging aid for looking round a room from a place not reached yet (the camera follows); runs
-         * that use it are not play-throughs. */
-        static long tframe = -2;
-        static double tp[3];
-        if (tframe == -2) {
-            const char *env = getenv("KHR_TELEPORT");
-            tframe = -1;
-            if (env && sscanf(env, "%ld:%lf,%lf,%lf", &tframe, &tp[0], &tp[1], &tp[2]) != 4)
-                tframe = -1;
-        }
-        if (tframe >= 0 && khr_frame_number() >= (unsigned long)tframe) {
-            int *w = (int *)(slot + 0xbc);
-            tframe = -1;
-            w[0] = (int)(tp[0] * 4096);
-            w[1] = (int)(tp[1] * 4096);
-            w[2] = (int)(tp[2] * 4096);
-        }
-    }
+    teleport((int *)(slot + 0xbc));
     fprintf(stderr, "POS %lu %.1f %.1f %.1f", khr_frame_number(), pos[0] / 4096.0, pos[1] / 4096.0,
             pos[2] / 4096.0);
     if ((cam = g_cameraManager_020c34e0)) {

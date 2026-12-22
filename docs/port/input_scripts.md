@@ -165,12 +165,15 @@ mapped (boot log, traverse8).
   `MFC <kind> <entry ids> n <normal> v <vertices>`. `python3 tools/meshmap.py <log> <out.png> [x0 x1 z0 z1] [--mark x,z]
   [--act FRAME]` draws them from above (floors filled by height, walls as lines; `--act` adds the actor slots as squares).
 - `KHR_TELEPORT=<frame>:<x>,<y>,<z>` puts Sora there at that traced frame (`KHR_TRACE_PLAYER` must be on). Inside a solid he
-  is stuck; on a floor he can walk, and the camera follows: a way to look round a place not reached yet.
+  is stuck; on a floor he can walk, and the camera follows: a way to look round a place not reached yet, or past a walking
+  puzzle. Several warps are joined by `+` (or given as one `# env KHR_TELEPORT=...` line each in a script);
+  `<frame>:enemy` lands behind the nearest live enemy, `<frame>-<last>/<period>:enemy` does so every period. Each prints
+  `WARP <frame> <x> <y> <z>`.
 - `KHR_FREECAM=<x>,<y>,<z>,<tx>,<ty>,<tz>` with `KHR_FREECAM_FROM=<frame>`: the camera looks from the first point at the
   second from that frame on (a port patch in `camera_commit_projection_0202a814`). Set it only after the frames you care
   about: the game's view tests follow the camera, so a run with it from boot plays differently.
 
-Runs with a teleport or a free camera are not play-throughs; the scripts never use them.
+Runs with a teleport or a free camera are not play-throughs; scripts that teleport say so in a `# env` line.
 
 ## Fights and side-scrolling stages: `KHR_TRACE_HITS`, `KHR_TRACE_HP`, `KHR_TRACE_SCROLL` (debugging)
 
