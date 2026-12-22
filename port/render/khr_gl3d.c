@@ -75,11 +75,15 @@ static const char *vertex_source =
  * (exact for 0/1 weights). SceShaccCg, the Vita's compiler behind vitaGL, stops with a "fatal
  * internal error" on this shader written with if/else on the texture's values (docs/port/vita.md). */
 static const char *fragment_head =
+#if defined(__vita__)
     "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
     "precision highp float;\n"
     "#else\n"
     "precision mediump float;\n"
     "#endif\n"
+#else /* NVIDIA's GL ES has highp but not the macro: at 16 bits the quad program lost the system sectors' walls */
+    "precision highp float;\n"
+#endif
     "uniform sampler2D u_tex;\n"
     "uniform sampler2D u_toon;\n"
     "uniform sampler2D u_fogtab;\n"
