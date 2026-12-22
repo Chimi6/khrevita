@@ -8,4 +8,8 @@
 2140-2143 A
 2382-2441 DOWN
 2584-2643 UP
+# shot 2380 The Gauntlet, before the fall
+# shot 2400 Falling, the door touched
+# shot 2470 The room below
 # shot 2582 Fallen into the pit under a door
+# shot 2640 Sora walks there
