@@ -329,6 +329,10 @@ then ask the user what to start.
   changes a pose is gone (`docs/port/render.md` "When a picture is drawn"): the 3D is drawn once the game has loaded that VBlank's textures.
 - Olympus Coliseum to its end (branch `story`, `docs/port/boot_log.md`): `traverse18.txt` to `traverse23.txt` play on from Layer 01 without `KHR_GOTO`,
   a save after each: Layers 01 to 05, Cloud, Cerberus, Hades, the world's end, Agrabah to "Find Jasmine!" (cheats and warps inside rooms). No new stops.
+- Sharper 3D (branch `upscale`; `docs/port/render.md` and `docs/port/vita.md` "Sharper 3D"): Display > 3D sharpness: Auto (by the power mode), Original, Sharp (twice the DS's
+  size), Sharpest (the screen's own pixels); the 2D stays at its dots and is laid over it. On the Vita Sharp costs about what Original did and Sharpest holds a true 60 at 444 / 222 in
+  the six scenes measured, so Performance has it. The battery test (`tools/battery_test.py`) takes any list of steps and ends each when its figure is good; the owner has still to run it.
+  781 play-test shots unchanged at the original size.
 - Next: play the story on from Agrabah's Alley (`traverse23.txt`'s save; worlds after that have only been started by jumps).
   Run the address and undefined-behaviour sanitizers over `traverse18` to `23` first (ARM and x86 save the same on all 57 scripts).
   Send the decomp fixes in `docs/tech_debt.md` to the

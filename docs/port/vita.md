@@ -707,6 +707,73 @@ Battery saver's busiest core would be at 85 to 95 % in the fights: too close to 
 3. *Neither*: 333 stays the floor, and the GPU's clock (55 to 222) is what the modes save with.
 A sensible order: run the battery test first; then try 1 by hand for one evening with Battery saver, and look at the profile's "cores busy" line and the battery; and only then decide on 2.
 
+### Sharper 3D (2026-12-22, branch `upscale`)
+
+`render.md` "Sharper 3D" says how it is drawn. GPU time of a picture in ms, average (longest), at the CPU / GPU clocks; bold: pictures missed in 6.5 s; no bold: 59.8 a second, all
+distinct (`KHR_TRACE_MOTION=1`). Widescreen, minimap on, the render, helper and geometry threads. `KHR_VITA_CLOCKS=<cpu>,<bus>,<gpu>,<xbar>,<sharpness>/...` steps through both.
+
+| Scene | 3D | 444 / 222 | 333 / 222 | 333 / 166 | 333 / 111 | 333 / 83 | cores at 333 |
+|---|---|---|---|---|---|---|---|
+| First District, walking | Original | 5.3 (5.6) | 5.6 (8.4) | 6.8 (7.3) | 10.4 (15.7) | 14.3 (17.5) | 39 / 63 / 74 |
+|  | Sharp | 8.5 (9.2) | 5.8 (6.3) | 7.3 (8.0) | 13.4 (18.1) **-1** | 14.0 (15.3) | 38 / 62 / 73 |
+|  | Sharpest | 8.2 (8.9) | 8.3 (9.3) | 10.6 (11.6) | 19.5 (35.9) **-5** |  | 39 / 62 / 73 |
+| system sector, floor 1 | Original | 6.2 (6.7) | 6.1 (6.3) | 8.3 (10.5) | 11.8 (12.0) | 15.6 (17.1) | 20 / 34 / 46 |
+|  | Sharp | 8.5 (13.8) | 8.3 (8.7) | 9.3 (9.8) | 13.7 (14.3) | 29.0 (36.8) **-11** | 21 / 36 / 47 |
+|  | Sharpest | 13.9 (17.9) | 12.8 (13.7) | 14.8 (15.5) | 54.6 (60.1) **-74** |  | 22 / 38 / 49 |
+| Lotus Forest fight | Original | 6.4 (12.2) **-1** | 6.5 (9.0) | 9.0 (11.3) | 11.1 (12.9) | 14.9 (19.5) | 28 / 51 / 60 |
+|  | Sharp | 6.7 (8.1) | 8.4 (9.9) | 8.4 (9.2) | 15.8 (19.3) | 17.5 (22.7) **-2** | 29 / 53 / 65 |
+|  | Sharpest | 10.1 (11.4) | 9.8 (11.2) | 12.7 (15.4) | 45.9 (52.1) **-27** |  | 29 / 53 / 65 |
+| Guard Armor | Original | 10.0 (14.8) | 7.0 (7.3) | 8.9 (9.2) | 13.7 (14.5) | 19.6 (29.2) **-3** | 24 / 48 / 57 |
+|  | Sharp | 9.6 (11.6) | 8.9 (9.9) | 12.5 (16.3) | 17.2 (20.1) | 55.0 (61.5) **-74** | 25 / 51 / 64 |
+|  | Sharpest | 13.6 (14.7) | 13.8 (16.2) | 21.4 (45.7) **-4** | 69.8 (80.4) **-138** |  | 25 / 50 / 63 |
+| turn battle, three fighters | Original | 11.2 (11.6) | 11.0 (11.4) | 14.2 (14.6) | 53.6 (81.0) **-71** | 70.4 (78.2) **-145** | 37 / 63 / 77 |
+|  | Sharp | 9.9 (11.6) | 7.3 (7.7) | 10.3 (20.4) **-1** | 13.5 (13.8) | 30.5 (91.6) **-25** | 36 / 62 / 76 |
+|  | Sharpest | 11.9 (13.0) | 11.0 (11.8) | 17.0 (20.7) **-2** | 52.2 (62.3) **-53** |  | 36 / 62 / 76 |
+| game's main menu | Original | 6.6 (6.7) | 6.6 (6.6) | 8.4 (8.7) | 12.9 (19.2) | 25.8 (36.8) **-7** | 14 / 23 / 41 |
+|  | Sharp | 4.2 (18.4) | 6.0 (18.4) | 7.1 (24.2) **-2** | 6.7 (23.1) **-1** | 12.5 (35.9) **-2** | 15 / 21 / 41 |
+|  | Sharpest | 5.5 (18.7) | 3.1 (4.0) | 5.9 (24.2) **-1** | 8.2 (23.5) **-1** |  | 14 / 22 / 41 |
+
+- **Sharp costs what Original does, or little more**, four times the pixels notwithstanding: its programs are short, and its 2D is composed only when it changes. Where the 2D blends over the
+  3D (the turn battles' panels) it is much cheaper: 13.5 ms for 53.6 at 111 MHz. The CPU's load is the same at every sharpness.
+- **Sharpest holds 60 in all six at a GPU of 222**, at a CPU of 444 and of 333 (one missed in one of two turn battle runs at 333); at 166 a few are missed in the fights, at 111 many.
+- Scenes move on while the clocks step, so columns compare roughly. The Guard Armor and the turn battle were mapped twice; the second runs are shown (333 / 83 from the first).
+  The sector's Shadows are beaten early on in its map.
+- As a player has them, 70 to 90 s each, distinct pictures in each 5 s: Performance (444 / 222, Sharpest) 300 of 300 throughout in the field, the sector, the forest and the Guard Armor.
+  Auto (Sharp) 293 to 300, settling at 333 / 83 in the field, 333 / 111 in the sector, the forest and the main menu, 333 / 111 to 166 in the turn battle, 333 / 166 to 222 at the Guard Armor.
+
+30 pictures a second (Battery saver), CPU 333:
+
+| Scene | 3D | 333 / 111 | 333 / 83 | 333 / 55 |
+|---|---|---|---|---|
+| First District | Original | 10.0 (10.5) | 20.3 (26.8) | 19.8 (30.5) |
+| First District | Original, the cheaper way | 6.8 (7.3) | 15.6 (16.6) | 24.1 (36.9) |
+| First District | Sharp | 10.8 (11.5) | 20.8 (22.1) | 20.2 (21.8) |
+| system sector | Original | 12.6 (17.8) | 16.1 (20.5) | 25.9 (31.0) |
+| system sector | Original, the cheaper way | 8.5 (15.6) | 12.3 (20.5) | 16.0 (22.1) |
+| system sector | Sharp | 17.3 (23.5) | 21.4 (26.2) | 29.8 (33.8) |
+| Guard Armor | Original | 14.0 (18.5) | 20.6 (34.3) | 27.6 (38.8) **-1** |
+| Guard Armor | Sharp | 20.7 (22.5) | 21.6 (22.5) | 34.4 (38.1) **-1** |
+| turn battle | Original | 21.2 (22.3) | 27.8 (29.7) | 104.6 (129.8) **-37** |
+| turn battle | Original, the cheaper way | 8.1 (9.0) | 14.1 (40.3) **-1** | 17.0 (38.3) **-1** |
+| turn battle | Sharp | 19.2 (39.0) **-1** | 20.9 (46.3) **-1** | 32.6 (79.5) **-2** |
+
+"The cheaper way" is the DS's own size drawn with the short programs and the 2D laid over it: the same picture but for the last step of a colour (3 to 4 of 255 on average). Battery saver
+draws so: 30 then holds at a GPU of 55 in the turn battle too, which it did not (one picture missed, before 37).
+
+**Multisampling** (`KHR_VITA_MSAA=4`, all targets): 0.4 to 3 ms more at 222 MHz. Sharp with it held 60 at 333 / 166 in the sector, the Guard Armor and the turn battle; Sharpest at 444 / 222 in all five scenes tried, with little room
+at the Guard Armor (16.8, longest 21.9, one missed). To choose it in the menu it would need a vitaGL of our own build (`HAVE_ACCURATE_MSAA=1`), so it is not offered.
+
+**The modes** (chosen by load and clocks; what each does for the battery is **not measured**):
+
+| Mode | Clocks (CPU / GPU) | Pictures | 3D (sharpness Auto) | Why |
+|---|---|---|---|---|
+| Auto | follows the work, 333 / 83 to 222 in these scenes | 60 | Sharp | no more GPU time than Original in most scenes |
+| Performance | 444 / 222 | 60 | Sharpest | holds with room everywhere measured |
+| Balanced | 333 / 166 | 60 | Sharp | holds (one picture missed in one run) |
+| Battery saver | follows the work, down to 333 / 55 | 30 | Original | the least GPU time |
+
+The first start makes 13 programs more (~3 s each, ~40 s once, with a black screen as for the others).
+
 ### Battery
 
 The profile's report (every 5 s) has a line of the cores' load, the clocks and the battery: percent, mAh left and full, millivolts,
