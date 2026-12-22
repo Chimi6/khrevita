@@ -514,7 +514,7 @@ static unsigned long unannounced;
 static Texture textures[TEXTURES];
 static unsigned long frame, uploads, twice;
 
-/* FNV-1a over `length` bytes of an area's pages from `address`. */
+/* A hash (after FNV-1a) of `length` bytes of an area's pages from `address`. */
 static uint32_t hash_area(const KhrVramPages *vram, int area, uint32_t address, uint32_t length, uint32_t wrap,
                           uint32_t h)
 {
@@ -526,8 +526,17 @@ static uint32_t hash_area(const KhrVramPages *vram, int area, uint32_t address, 
         khr_prof_count(KHR_COUNT_TEXHASH_KIB, n);
         if (page) {
             const uint8_t *p = page + a % KHR_VRAM_PAGE;
-            for (i = 0; i < n; i++)
-                h = (h ^ p[i]) * 16777619u;
+            if (!(((uintptr_t)p | n) & 3)) { /* (all there are: a word at a time) */
+                uint32_t w;
+                for (i = 0; i < n; i += 4) {
+                    memcpy(&w, p + i, 4);
+                    h = (h ^ w) * 16777619u;
+                    h ^= h >> 15;
+                }
+            } else {
+                for (i = 0; i < n; i++)
+                    h = (h ^ p[i]) * 16777619u;
+            }
         } else {
             h = (h ^ 0xa5u) * 16777619u;
         }
@@ -793,19 +802,25 @@ upload:
         return t; /* the mods' picture it has stands for this one too */
     khr_tex_decode(vram, key, pltt, decoded);
     n = t->width * t->height;
-    t->solid = 1;
-    t->full = t->partial = 0;
-    for (i = 0; i < n; i++) {
-        const uint32_t c = decoded[i];
-        const int r = (int)(c & 31), g = (int)((c >> 5) & 31), b = (int)((c >> 10) & 31), a = (int)((c >> 16) & 31);
-        t->solid &= a == 31;
-        t->full |= a == 31;
-        t->partial |= a != 0 && a != 31;
-        /* 6-bit colour (X*2+1) and 5-bit alpha, as the shader reads them back */
-        rgba[i * 4 + 0] = (uint8_t)((r ? r * 2 + 1 : 0) * 255 / 63);
-        rgba[i * 4 + 1] = (uint8_t)((g ? g * 2 + 1 : 0) * 255 / 63);
-        rgba[i * 4 + 2] = (uint8_t)((b ? b * 2 + 1 : 0) * 255 / 63);
-        rgba[i * 4 + 3] = (uint8_t)(a * 255 / 31);
+    {
+        static uint8_t six[32], five[32]; /* 6-bit colour (X*2+1) and 5-bit alpha, as the shader reads them back */
+        uint32_t alphas = 0;              /* those it has, a bit each */
+        if (!five[31])
+            for (i = 0; i < 32; i++) {
+                six[i] = (uint8_t)((i ? i * 2 + 1 : 0) * 255 / 63);
+                five[i] = (uint8_t)(i * 255 / 31);
+            }
+        for (i = 0; i < n; i++) {
+            const uint32_t c = decoded[i], a = (c >> 16) & 31;
+            alphas |= 1u << a;
+            rgba[i * 4 + 0] = six[c & 31];
+            rgba[i * 4 + 1] = six[(c >> 5) & 31];
+            rgba[i * 4 + 2] = six[(c >> 10) & 31];
+            rgba[i * 4 + 3] = five[a];
+        }
+        t->solid = alphas == 1u << 31;
+        t->full = alphas >> 31;
+        t->partial = (alphas & 0x7ffffffeu) != 0;
     }
     glBindTexture(GL_TEXTURE_2D, t->name);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);

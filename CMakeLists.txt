@@ -535,3 +535,9 @@ target_compile_options(qsort_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
 target_include_directories(qsort_test PRIVATE port/include port/hal)
 target_link_options(qsort_test PRIVATE ${KHR_ARCH_FLAGS})
 add_test(NAME qsort_test COMMAND qsort_test)
+
+# Whole textures decoded as texel by texel (port/tests/tex_test.c).
+add_executable(tex_test port/tests/tex_test.c port/gpu/texdecode.c)
+target_compile_options(tex_test PRIVATE ${KHR_ARCH_FLAGS} -O2 -g -Wall)
+target_link_options(tex_test PRIVATE ${KHR_ARCH_FLAGS})
+add_test(NAME tex_test COMMAND tex_test)
