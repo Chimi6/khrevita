@@ -479,7 +479,7 @@ static void adpcm_tables(void)
 }
 
 /* khr_sound_hw_render_channel for PCM and ADPCM with the linear reading (smooth 2), in integers and with the
- * channel's state in registers between the samples advance() must take: 16-bit samples out, within one step
+ * channel's state in registers between the samples advance() must take: 16-bit samples out, within a few steps
  * of the float version's. */
 void khr_sound_hw_render_linear(KhrSoundHw *hw, int n, const uint32_t *counts, int samples, int16_t *out)
 {

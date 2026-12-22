@@ -359,6 +359,12 @@ target_compile_options(g3d_replay PRIVATE ${KHR_ARCH_FLAGS} -O2 -g -Wall)
 target_link_options(g3d_replay PRIVATE ${KHR_ARCH_FLAGS})
 target_link_libraries(g3d_replay PRIVATE m)
 
+# The sound channels' integer rendering against the float one (port/tests/sound_test.c; ARM).
+add_executable(sound_test port/tests/sound_test.c port/sound/channels.c)
+target_compile_options(sound_test PRIVATE ${KHR_ARCH_FLAGS} -O2 -g -Wall)
+target_link_options(sound_test PRIVATE ${KHR_ARCH_FLAGS})
+target_link_libraries(sound_test PRIVATE m)
+
 # The input script parser's tests (port/tests/script_test.c): steps, more than 512 of them, includes.
 add_executable(script_test port/tests/script_test.c port/render/khr_script.c)
 target_compile_options(script_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
