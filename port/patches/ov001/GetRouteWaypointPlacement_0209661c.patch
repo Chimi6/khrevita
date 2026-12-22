@@ -1,0 +1,12 @@
+# arm-shift: a target of more than 32 points gives 1 << index with index 32 or more; ARM's LSL by a register then gives 0 (not done), x86 shifts by the low five bits and tests another point's bit. Found by the shift-trapping build in the Keyhole's shooter stages. Fix candidate for the fork.
+--- a/src/ov001/shared_engine/GetRouteWaypointPlacement_0209661c.c
++++ b/src/ov001/shared_engine/GetRouteWaypointPlacement_0209661c.c
+@@ -271,7 +271,7 @@
+     if (out != NULL) {
+         out->segment = (index + 1) % count;
+     }
+-    if (actor->doneMask & (1 << index)) {
++    if ((index & 0xff) < 32 && (actor->doneMask & (1 << (index & 0xff)))) { /* ARM: 1 << 32 or more is 0 */
+         return FALSE;
+     }
+     for (current = stageActor; current != NULL; current = GetLinkedStageActor_0209c2f0(current)) {

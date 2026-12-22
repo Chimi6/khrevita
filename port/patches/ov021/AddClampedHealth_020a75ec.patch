@@ -1,0 +1,16 @@
+# debug-hook: KHR_CHEAT=god (port/runtime/khr_cheat.c) drops the player's HP losses; without the variable nothing changes.
+--- a/src/ov021/unclassified_helpers/AddClampedHealth_020a75ec.c
++++ b/src/ov021/unclassified_helpers/AddClampedHealth_020a75ec.c
+@@ -13,10 +13,11 @@
+ 
+ extern void func_ov021_020a7568(BigObject *obj);
+ 
++extern int khr_cheat_health_delta(int delta);
+ BOOL AddClampedHealth_020a75ec(BigObject *obj, int delta)
+ {
+     HealthStats *health = obj->health;
+-    int value = health->current + delta;
++    int value = health->current + (delta = khr_cheat_health_delta(delta)); /* KHR_CHEAT */
+     int result = health->max;
+     if (value <= result) {
+         if (value < 0) {

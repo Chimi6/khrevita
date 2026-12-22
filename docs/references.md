@@ -16,3 +16,5 @@
   https://github.com/devnoname120/vitacompanion.
 - Wonderland's route (the Inklings, the Hedge Maze's Card Soldiers, the Bizarre Room, the system sectors): KH Wiki,
   https://www.khwiki.com/Walkthrough:Kingdom_Hearts_Re:coded/Wonderland (`docs/port/boot_log.md`, branch wonderland).
+- The Avatar Menu, Tag Mode, floor codes, challenges and rewards: KH Wiki, https://www.khwiki.com/Avatar_Menu and
+  https://www.khwiki.com/System_Sector (`docs/port/avatar_sector.md`).

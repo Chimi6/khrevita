@@ -6,12 +6,21 @@
 #include <sys/mman.h>
 #include <ucontext.h>
 
+#ifdef KHR_ASAN
+/* Checking builds: the sanitizer is told of every stack switch (docs/port/sanitize.md). */
+#include <sanitizer/asan_interface.h>
+#include <sanitizer/common_interface_defs.h>
+#endif
+
 struct khr_host_context {
     ucontext_t uc;
     void *stack;
     unsigned int stack_size;
     void (*entry)(void *);
     void *arg;
+#ifdef KHR_ASAN
+    void *fake_stack;
+#endif
 };
 
 static khr_host_context main_context;
@@ -28,6 +37,17 @@ static void start(unsigned int lo)
 {
     /* makecontext passes int arguments; one is enough on 32-bit */
     khr_host_context *self = (khr_host_context *)(unsigned long)lo;
+#ifdef KHR_ASAN
+    {
+        const void *bottom;
+        size_t size;
+        __sanitizer_finish_switch_fiber(0, &bottom, &size);
+        if (!main_context.stack_size) { /* the first switch leaves the host's own thread */
+            main_context.stack = (void *)bottom;
+            main_context.stack_size = (unsigned int)size;
+        }
+    }
+#endif
     self->entry(self->arg);
     fprintf(stderr, "khrevita: a host context's entry returned\n");
     abort();
@@ -50,6 +70,9 @@ static void *low_stack(unsigned int size)
         abort();
     }
     hint = (unsigned long)p + size + 0x1000; /* a gap page between stacks */
+#ifdef KHR_ASAN
+    ASAN_UNPOISON_MEMORY_REGION(p, size); /* an abandoned stack may have been here */
+#endif
     return p;
 }
 
@@ -75,10 +98,16 @@ void khr_host_context_switch(khr_host_context *from, khr_host_context *to)
 {
     khr_host_context_current();
     running = to;
+#ifdef KHR_ASAN
+    __sanitizer_start_switch_fiber(from ? &from->fake_stack : 0, to->stack, to->stack_size);
+#endif
     if (from)
         swapcontext(&from->uc, &to->uc);
     else
         setcontext(&to->uc);
+#ifdef KHR_ASAN
+    __sanitizer_finish_switch_fiber(from->fake_stack, 0, 0);
+#endif
 }
 
 void khr_host_context_destroy(khr_host_context *c)
@@ -96,7 +125,7 @@ void khr_host_context_stack(khr_host_context *c, unsigned long *sp, unsigned lon
 #else
     *sp = 0;
 #endif
-    *top = c->stack ? (unsigned long)c->stack + c->stack_size : 0;
+    *top = c->stack && c != &main_context ? (unsigned long)c->stack + c->stack_size : 0;
 }
 
 void khr_host_context_check(void)

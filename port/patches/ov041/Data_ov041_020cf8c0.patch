@@ -1,0 +1,45 @@
+# decomp bug (pointers as numbers): the turn battle's state functions are written as bare DS addresses, and the relocation list has no entries for them; named as symbols, as in Data_ov041_020cfaa8.c.
+--- a/src/ov041/data/Data_ov041_020cf8c0.c
++++ b/src/ov041/data/Data_ov041_020cf8c0.c
+@@ -2,11 +2,35 @@
+ 
+ #pragma explicit_zero_data on
+ 
++extern void func_ov041_020bf0cc(void);
++extern void func_ov041_020bf110(void);
++extern void func_ov041_020bf160(void);
++extern void func_ov041_020bf1f8(void);
++extern void func_ov041_020bf214(void);
++extern void func_ov041_020bf260(void);
++extern void func_ov041_020bf904(void);
++extern void func_ov041_020bfbc0(void);
++extern void func_ov041_020bf37c(void);
++extern void func_ov041_020bf454(void);
++extern void func_ov041_020bf590(void);
++extern void func_ov041_020bf80c(void);
++extern void func_ov041_020bfe64(void);
++extern void func_ov041_020bffd4(void);
++extern void func_ov041_020c0088(void);
++extern void func_ov041_020c01fc(void);
++extern void func_ov041_020c047c(void);
++extern void func_ov041_020c0480(void);
++extern void func_ov041_020c0630(void);
++extern void func_ov041_020c0658(void);
++extern void func_ov041_020c0794(void);
++extern void func_ov041_020c07cc(void);
++extern void func_ov041_020c093c(void);
++
+ u32 data_ov041_020cf8c0[23] = {
+-    0x020BF0CD, 0x020BF111, 0x020BF161, 0x020BF1F9,
+-    0x020BF215, 0x020BF261, 0x020BF905, 0x020BFBC1,
+-    0x020BF37D, 0x020BF455, 0x020BF591, 0x020BF80D,
+-    0x020BFE65, 0x020BFFD5, 0x020C0089, 0x020C01FD,
+-    0x020C047D, 0x020C0481, 0x020C0631, 0x020C0659,
+-    0x020C0795, 0x020C07CD, 0x020C093D,
++    (u32)func_ov041_020bf0cc, (u32)func_ov041_020bf110, (u32)func_ov041_020bf160, (u32)func_ov041_020bf1f8,
++    (u32)func_ov041_020bf214, (u32)func_ov041_020bf260, (u32)func_ov041_020bf904, (u32)func_ov041_020bfbc0,
++    (u32)func_ov041_020bf37c, (u32)func_ov041_020bf454, (u32)func_ov041_020bf590, (u32)func_ov041_020bf80c,
++    (u32)func_ov041_020bfe64, (u32)func_ov041_020bffd4, (u32)func_ov041_020c0088, (u32)func_ov041_020c01fc,
++    (u32)func_ov041_020c047c, (u32)func_ov041_020c0480, (u32)func_ov041_020c0630, (u32)func_ov041_020c0658,
++    (u32)func_ov041_020c0794, (u32)func_ov041_020c07cc, (u32)func_ov041_020c093c,
+ };

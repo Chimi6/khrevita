@@ -1,0 +1,12 @@
+# void-result: the session state's init handler: the ROM leaves the scene object it created in r0 and SetSessionState_02063200 keeps it as the state's handle (-1 means none yet, so it would be created again); the C defined it void. Fix candidate for the fork.
+--- a/src/ov022/reviewed_helpers/func_ov022_020a77f0.c
++++ b/src/ov022/reviewed_helpers/func_ov022_020a77f0.c
+@@ -2,6 +2,6 @@
+ extern int data_020b7be4;
+ extern int data_020b7be0;
+ 
+-void func_ov022_020a77f0(int arg0) {
+-    data_020b7be0 = func_0202a448(&data_020b7be4, arg0);
++int func_ov022_020a77f0(int arg0) {
++    return data_020b7be0 = func_0202a448(&data_020b7be4, arg0);
+ }

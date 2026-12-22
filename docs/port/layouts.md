@@ -88,6 +88,8 @@ by the app when a setting changes; unknown keys are kept, so the format grows wi
 | `swap` | 0 (default) or 1 |
 | `interp` | 1 (default) or 0: 60 fps interpolation (`KHR_INTERP` overrides it) |
 | `fps` | 0 (default) or 1: the fps counter |
+| `tag_letters` | seconds a balloon letter takes on average in Tag Mode with nobody near (50 at least); missing or 0: the DS's odds, some 40 minutes (`docs/port/avatar_sector.md`; not in the menu yet) |
+| `player_name`, `player_message` | the DS owner's nickname (10 characters, default Sora) and message (26) |
 
 A tap in the rear touch pad's top right corner shows or hides the bottom screen (`bottom`).
 

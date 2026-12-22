@@ -164,6 +164,7 @@ static void vblank(unsigned long long count)
     khr_dma_vblank();
     if (IO16(0x004) & 0x0008)
         khr_irq_raise(1);
+    khr_wm_vblank();
     khr_display_vblank();
 }
 

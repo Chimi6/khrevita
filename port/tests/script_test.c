@@ -46,6 +46,17 @@ int main(int argc, char **argv)
     CHECK(khr_script_keys(&sc, 32) == (KHR_KEY_B | KHR_KEY_X) && khr_script_keys(&sc, 33) == 0);
     CHECK(khr_script_keys(&sc, 40) == (KHR_KEY_B | KHR_KEY_X) && khr_script_keys(&sc, 51) == 0);
     khr_script_free(&sc);
+    {
+        int x = -1, y = -1;
+        khr_script_parse(&sc, "5-15 TOUCH@10,20>110,40;30 TOUCH@7,8;40 A");
+        CHECK(khr_script_has_touch(&sc, 0) && !khr_script_touch(&sc, 4, &x, &y) && khr_script_keys(&sc, 40) == KHR_KEY_A);
+        CHECK(khr_script_touch(&sc, 10, &x, &y) && x == 60 && y == 30 && khr_script_keys(&sc, 10) == 0);
+        CHECK(khr_script_touch(&sc, 30, &x, &y) && x == 7 && y == 8 && !khr_script_touch(&sc, 40, &x, &y));
+        khr_script_free(&sc);
+        khr_script_parse(&sc, "5 B");
+        CHECK(!khr_script_has_touch(&sc, 5));
+        khr_script_free(&sc);
+    }
 
     /* far more than 512 steps */
     snprintf(big_path, sizeof big_path, "%s/script_test_big.txt", dir);

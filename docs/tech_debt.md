@@ -2,6 +2,50 @@
 
 Shortcuts taken and things left open, newest first.
 
+- The checking builds' findings (branch sanitize, decomp us-abi2 6ef5a07b5, `docs/port/sanitize.md`): decomp fixes to send to the fork and
+  upstream, each a named port patch whose first line has the ROM evidence (`tools/romdis.py` prints the code):
+  - Results the C drops (the ROM leaves them in r0, a caller uses them through a table or a forwarder): `func_0200cc40`, `func_0200cd70`
+    (ROM archive open procedures), `func_0202178c` (stream read), `DispatchCommandHandler_020ad508` (cue factory),
+    `ScriptCmd_BindActorTarget_0208ddc8`, `ScriptCmd_ResetAndDispatch_020bdcc8`, `ScriptCmd_ResetAndDispatch_020be53c` (script commands),
+    `TestCapsuleAgainstCylinder_02040548`, `TestCylinderAgainstSegment_0203b5d4`, `func_02041064` (shape tests), `func_ov025_020b6310`
+    (party size), `_fp_init_02029570` (returns its argument) and the twelve session init handlers (`func_ov022_020a77f0`,
+    `func_ov028_020bafc8`, `func_ov029_020ba9b0`, `func_ov033_020ba8d4`, `func_ov036_020bc384`, `func_ov037_020bab78`, `func_ov038_020ba5fc`,
+    `MobiClip_SrcOpen` in overlays 30, 31, 32, 34 and 35). The fork's `abi_scan.py` does not follow indirect calls.
+  - Arguments the C drops: `func_ov059_020cbe80` (the gauge's owner, r1), `func_ov040_020bda6c` (the entry, r0) and
+    `NNS_SndPlayerPause_0202a280`, which is the engine heap's resize under a wrong name (heap, block, size).
+  - 64-bit arguments declared as words on one side: `CloseResultsSession_020bae34` (the random seed), `func_ov027_020b7828` (a tag's frame time).
+  - Uninitialised: `MoveActorAndSnapToGround_02037870`'s first query leaves the byte at +0x3e unset; the ROM does too. The port sets the 0 the
+    second query sets. What the DS's stack holds there was not measured (it needs an emulator). Up to `traverse11.txt` the 0 changes nothing on
+    x86; after the merge with main it changes 12 of 515 shots (`avatar4` 8,300, `traverse14` 5,970, ten of `traverse16` from 42,000: the shooter
+    stage plays a little differently, all scripts still end). A 13th, `traverse12` 7,750 (341 pixels of floor shading), has another cause, not traced.
+  - An out-parameter too narrow: `UpdatePanelEditInput_0206d2e8`'s `messageResult` is s16, the handlers store a word (found on `avatar1.txt`).
+  - Not patched, wrong declarations only: `audio_flush_reserved_commands_0200f080`'s ring has 9 slots, `MapLayout.groupCells` is [12][16].
+  - Port debt: arguments narrower than the caller declares them (`sansweep.py prototypes --narrow`, ~500 sites): ARM callees trust the
+    whole register as the ROM's do, x86 ones cut it. No value out of range is known; one would play differently on the PC only.
+
+- The Avatar Sector (branch avatar, decomp us-abi2 6ef5a07b5, `docs/port/avatar_sector.md`):
+  - Decomp fixes to send to the fork and upstream: US units for `func_ov015_02075034` and `func_ov015_02073e1c` from the EU sources
+    (same addresses and relocations; gap fills in `port/gapfill.json`); address suffixes on the data globals that lack them (ov002
+    `gMenuStateTable`, `gMenuStateCallbackTail`, `gMenuIntroUpdateCallback`, `gMenuCursorNextPoint`, `gMenuCursorState`; one each in
+    ov004, ov014, ov104).
+  - Misleading decomp names met: `LayoutEntry` in `SetupStageParams_020bdf10.c` is a floor challenge (number, rule), not a layout, and
+    `layoutIndex`/`variant` are the letter's challenge and floor code.
+  - Headless runs have no real-time clock unless `KHR_RTC` is set, to keep the older saves byte for byte; on the DS every save
+    carries the date. Turning it on for all is one line in `khr_rtc.c` once those saves may change.
+  - `tag_letters` is only in `settings.txt`: the owner should decide whether it belongs in the settings menu, and its default.
+  - `avatar2.txt` to `avatar6.txt` are long recordings of a bot's holds: after a change that moves a fight they must be made again.
+
+- Wonderland's end and Olympus Coliseum (branch wonderland2, decomp us-abi2 6ef5a07b5, `docs/port/boot_log.md` stops 99-103):
+  - Decomp fixes to send to the fork and upstream: `src/ov059/constant_variants/func_ov059_020cbe80.c` drops the second argument of
+    `GaugePanel_Update_020cfd1c` (the actor, `data_ov001_020cffa4`; in r1 in the ROM); `src/ov041/data/Data_ov041_020cf8c0.c` and
+    `Data_ov041_020cf958.c` write 53 functions as numbers, and `config/.../ov041/relocs.txt` lacks those entries and some literals'
+    (the one in `UpdateStageShadowActor_020c23cc`); ov035's calls to 0x020bd15c and 0x020bd284 are `module:none` and are ov041's.
+    Port patches in `port/patches/ov059/` and `ov041/`.
+  - `src/ov001/shared_engine/GetRouteWaypointPlacement_0209661c.c` shifts by an index of 32 or more (port patch in `port/patches/ov001/`);
+    `HitTestRoutePoints_02096234.c` has the same test, by a count of real points that never trapped: not patched.
+  - The link still guesses for 79 references (`problems` in `build/linux/link/link_report.json`); not all have been looked at.
+  - `traverse11.txt` to `traverse17.txt` use cheats and warps, so the paths they skip are untested (list in the boot log).
+
 - The Keyhole's stages, the Guard Armor and Wonderland (branch keyhole, decomp us-abi2 6ef5a07b5, `docs/port/boot_log.md` stop 98):
   - Decomp fix to send to the fork and upstream (wrong overlay in a name): `src/ov001/overlay_handling/OpenFieldSubScreenLayer_02071d6c.c`
     names the ov045 layer descriptor `data_020c0800`; the relocation is ambiguous (overlays 34 and 45) and a native link takes ov034's

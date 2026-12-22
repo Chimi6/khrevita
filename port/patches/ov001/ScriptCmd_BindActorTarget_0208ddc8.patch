@@ -1,0 +1,19 @@
+# void-result: a script command's start handler: the ROM leaves ScriptCmd_SetElemFieldIfFlagSet_0208de1c's result (0 wait, 1 done) in r0 and ScriptVm_RunFrame_02025b18 decides on it; the C defined it void, so the script went on, waited or ran the command again for ever by whatever eax held. Fix candidate for the fork.
+--- a/src/ov001/scripted_actor_behavior/ScriptCmd_BindActorTarget_0208ddc8.c
++++ b/src/ov001/scripted_actor_behavior/ScriptCmd_BindActorTarget_0208ddc8.c
+@@ -24,7 +24,7 @@
+ extern void ScriptCmd_SetElemField_02025e18(void *vm, ScriptElem *elem);
+ extern u32 ScriptCmd_SetElemFieldIfFlagSet_0208de1c(void *vm, ScriptElem *elem);
+ 
+-void ScriptCmd_BindActorTarget_0208ddc8(void *vm, ScriptElem *elem)
++u32 ScriptCmd_BindActorTarget_0208ddc8(void *vm, ScriptElem *elem)
+ {
+     int handle = ScriptVm_ReadOperandInt_02025de4(vm, elem->handleOperand);
+     int value = ScriptVm_ReadOperandInt_02025de4(vm, elem->valueOperand);
+@@ -38,5 +38,5 @@
+         elem->state = 1;
+     }
+     ScriptCmd_SetElemField_02025e18(vm, elem);
+-    ScriptCmd_SetElemFieldIfFlagSet_0208de1c(vm, elem);
++    return ScriptCmd_SetElemFieldIfFlagSet_0208de1c(vm, elem);
+ }

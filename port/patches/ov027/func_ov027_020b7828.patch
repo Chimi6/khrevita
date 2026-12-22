@@ -1,0 +1,17 @@
+# wide-argument: CreateTagRecord_020b7fc0's last parameter is a u64 (a frame's milliseconds); this unit passes it as two ints. CodeWarrior puts both forms at sp + 4, but the ARM EABI aligns a 64-bit argument to 8 (sp + 8), so on the Vita a message tag's animation took its frame time from the wrong word. Fix candidate for the fork.
+--- a/src/ov027/reviewed_helpers/func_ov027_020b7828.c
++++ b/src/ov027/reviewed_helpers/func_ov027_020b7828.c
+@@ -1,11 +1,11 @@
+-extern void func_020b7fc0(int self, int a, int b, int c, int d, int e, int f);
++extern void func_020b7fc0(int self, int a, int b, int c, int d, unsigned long long e);
+ void func_ov027_020b7828(int param_1, int param_2) {
+     unsigned int n = *(unsigned int *)param_2;
+     unsigned int i;
+     int p = param_2 + 4;
+     for (i = 0; i < n; i++) {
+         func_020b7fc0(param_1, *(unsigned short *)(p + 0xc), p + 0x10,
+-            *(unsigned short *)(p + 0xe), *(int *)(p + 4), *(int *)(p + 8), 0);
++            *(unsigned short *)(p + 0xe), *(int *)(p + 4), *(unsigned int *)(p + 8));
+         p += *(int *)p;
+     }
+ }

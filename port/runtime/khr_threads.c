@@ -12,7 +12,11 @@
 
 #include "khr_context.h"
 
+#ifdef KHR_ASAN
+#define KHR_THREAD_STACK (2048 * 1024) /* red zones make the frames larger */
+#else
 #define KHR_THREAD_STACK (512 * 1024)
+#endif
 #define MAX_THREADS 64
 
 /* OSContext as the assembly lays it out: cpsr, r0-r12, sp, lr, pc+4, svc sp,

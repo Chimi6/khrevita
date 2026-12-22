@@ -1,11 +1,11 @@
-# uninitialised: the first query's byte 0x3E is never set, so a hit's knockback followed whatever the stack held (another build of the port played the Keyhole differently); 0 is what it held in the builds the input scripts were made with.
+# uninitialised: the first of the two collision queries leaves the byte at query + 0x3e unset (so does the ROM: no store to sp + 0x3be before the first call of 0x020351cc), and SweepMoverWallHit_02034488 decides by it how a mover meets a moving target (pushed and sliding blox, lifts). On the DS it holds what the stack held, on this path the 0 the function's own second query stored there the last time; a build whose stack is laid out otherwise read anything and actors met the blox differently. Set to the 0 the second query sets. Fix candidate for the fork.
 --- a/src/arm9/spatial_queries/MoveActorAndSnapToGround_02037870.c
 +++ b/src/arm9/spatial_queries/MoveActorAndSnapToGround_02037870.c
-@@ -421,6 +421,7 @@
- 
-     hitContext.pass = 0;
-     query.unk_3C = 0;
-+    query.unk_3E = 0; /* port: left as the stack had it (CollisionQuery_Init_02034c74 sets 1; this unit 0 for its second query) */
+@@ -424,6 +424,7 @@
      query.unk_2C = 0x800;
      query.sweep = &sweep;
      query.unk_3D = 1;
++    query.unk_3E = 0; /* port: left unset by the ROM too */
+     query.onContact = MakeCallback(func_02036d20, &state);
+     query.filter = MakeCallback(func_02037528, &state);
+     hitContext.actor = actor;

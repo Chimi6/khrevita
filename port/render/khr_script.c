@@ -1,5 +1,5 @@
 /* Input scripts: buttons by frame number (KHR_INPUT, KHR_HOST_INPUT; format in docs/port/input_scripts.md).
- * A step is "FIRST[-LAST][/PERIOD[*HOLD]] KEYS"; a file holds one per line ('#' starts a comment) and may include
+ * A step is "FIRST[-LAST][/PERIOD[*HOLD]] KEYS", or "... TOUCH@X,Y[>X2,Y2]" for the stylus; a file holds one per line ('#' starts a comment) and may include
  * other files ("include PATH [OFFSET]"). The steps are kept in a growing array: there is no limit on their number. */
 #include "khr_script.h"
 
@@ -24,6 +24,30 @@ unsigned int khr_script_keys(const KhrScript *sc, unsigned long at)
     return keys;
 }
 
+int khr_script_has_touch(const KhrScript *sc, unsigned long at)
+{
+    int i;
+    for (i = 0; i < sc->len; i++)
+        if (sc->step[i].touch && at + 30 >= sc->step[i].first)
+            return 1;
+    return 0;
+}
+
+int khr_script_touch(const KhrScript *sc, unsigned long at, int *x, int *y)
+{
+    int i;
+    for (i = 0; i < sc->len; i++) {
+        const KhrScriptStep *st = &sc->step[i];
+        if (st->touch && at >= st->first && at <= st->last) {
+            const long n = (long)(st->last - st->first), k = (long)(at - st->first);
+            *x = st->x0 + (n ? (int)((st->x1 - st->x0) * k / n) : 0);
+            *y = st->y0 + (n ? (int)((st->y1 - st->y0) * k / n) : 0);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static const struct {
     const char *name;
     unsigned int bit;
@@ -33,7 +57,7 @@ static const struct {
     {"R", KHR_KEY_R},         {"L", KHR_KEY_L},       {"X", KHR_KEY_X},           {"Y", KHR_KEY_Y},
 };
 
-static unsigned int parse_keys(const char *s, const char *end)
+unsigned int khr_script_parse_keys(const char *s, const char *end)
 {
     unsigned int keys = 0;
     while (s < end) {
@@ -92,11 +116,20 @@ static void parse_step(KhrScript *sc, const char *s, const char *end, long offse
         const char *kend = q;
         while (kend < end && *kend != '#' && *kend != ' ' && *kend != '\t' && *kend != '\r')
             kend++;
-        st->keys = parse_keys(q, kend);
+        if (kend - q > 6 && !strncasecmp(q, "TOUCH@", 6)) {
+            int n = sscanf(q + 6, "%d,%d>%d,%d", &st->x0, &st->y0, &st->x1, &st->y1);
+            st->touch = n >= 2;
+            if (n < 4) {
+                st->x1 = st->x0;
+                st->y1 = st->y0;
+            }
+        } else {
+            st->keys = khr_script_parse_keys(q, kend);
+        }
     }
     first = (long)st->first + offset;
     last = (long)st->last + offset;
-    if (last < 0 || !st->keys)
+    if (last < 0 || (!st->keys && !st->touch))
         return;
     if (first < 0) { /* keep a periodic step's phase */
         long skip = -first;
