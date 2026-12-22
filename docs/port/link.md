@@ -152,6 +152,8 @@ the DS address behind every external name. The rules (in `tools/gen/link.py`):
   FS_UnloadOverlay clears it). The thunk passes 12 argument words through and returns the
   64-bit result pair (cdecl and AAPCS: the caller pops). `KHR_TRACE_OVERLAYS=1` shows each
   choice.
+- `link_report.json`'s `ambiguous` lists every reference whose DS relocation names several overlays: what each holds at the address
+  (`?`: dsd could not tell) and the choice. Read it after a decomp bump: a wrong one is a jump into another overlay's data.
 - `link.stamp` is written on every run so the executable relinks whenever an
   object changed.
 

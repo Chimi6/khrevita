@@ -1,0 +1,12 @@
+# out-parameter width: the handlers behind DispatchContextCommand_02066c78 (func_ov002_0206793c, func_ov002_02067974: strne r0, [r4]) store a word through this pointer. In the ROM the local has the whole word at sp + 0x14 to itself (the next one, offset, is at sp + 0x18); declared s16, GCC may put another local in its upper half. Fix candidate for the fork.
+--- a/src/ov014/panel_state/UpdatePanelEditInput_0206d2e8.c
++++ b/src/ov014/panel_state/UpdatePanelEditInput_0206d2e8.c
+@@ -147,7 +147,7 @@
+     PanelEntry *entry;
+     u32 selectable;
+     s16 move;
+-    s16 messageResult;
++    u32 messageResult; /* port: the handlers store 4 bytes */
+     BOOL offset[2];
+     u16 padHeld;
+     u16 category;

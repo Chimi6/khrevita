@@ -168,6 +168,7 @@ static void trace_state(int actors);
 void khr_trace_player(void)
 {
     static int every = -1;
+    khr_goto_vblank();
     if (every < 0) {
         const char *env = getenv("KHR_TRACE_PLAYER");
         every = env ? atoi(env) : 0;

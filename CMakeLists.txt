@@ -168,14 +168,17 @@ target_include_directories(game PRIVATE ${KHR_REDIRECT}/include ${KHR_DECOMP}/in
 set(KHR_PORT_SOURCES
   port/gfx/g3d_geometry.c
   port/gfx/g3d_interp.c
+  port/gfx/g3d_bench.c
   port/gpu/gpu2d.c
   port/gpu/gpu3d.c
   port/gpu/texdecode.c
   port/gpu/vram_map.c
   port/hal/bios.c
+  port/hal/g2d_canvas.c
   port/hal/gx_mtx.c
   port/hal/math_qsort.c
   port/hal/math_sha1.c
+  port/hal/menu_state.c
   port/hal/mi_copy.c
   port/hal/msl_rt.c
   port/hal/os_context.c
@@ -192,6 +195,8 @@ set(KHR_PORT_SOURCES
   port/render/khr_gl_present.c
   port/render/khr_layout.c
   port/render/khr_menu.c
+  port/render/khr_power.c
+  port/render/khr_battery.c
   port/render/khr_gx.c
   port/render/khr_render3d.c
   port/sound/channels.c
@@ -213,6 +218,7 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_dma.c
   port/runtime/khr_dsprot.c
   port/runtime/khr_fileid.c
+  port/runtime/khr_goto.c
   port/runtime/khr_trace.c
   port/runtime/khr_gxdump.c
   port/runtime/khr_hw.c
@@ -223,6 +229,7 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_rtc.c
   port/runtime/khr_wm.c
   port/runtime/khr_live.c
+  port/runtime/khr_reset.c
   port/runtime/khr_romfill.c
   port/runtime/khr_settings.c
   port/runtime/khr_shared.c
@@ -241,12 +248,14 @@ elseif(KHR_ARM_LINUX)
     port/host/arm/context_arm.c
     port/host/arm/context_switch.S
     port/host/arm/linux_arm.c
+    port/host/linux/coverage.c
     port/host/linux/div_fixup.c
     port/host/linux/gl_offscreen.c
     port/host/linux/watch.c)
 else()
   list(APPEND KHR_PORT_SOURCES
     port/host/linux/context_ucontext.c
+    port/host/linux/coverage.c
     port/host/linux/div_fixup.c
     port/host/linux/gl_offscreen.c
     port/host/linux/watch.c)
@@ -429,6 +438,19 @@ if(KHR_ARM_LINUX)
 endif()
 target_link_libraries(g3d_test PRIVATE ${KHR_GLES2_LIB} ${KHR_EGL_LIB} m)
 add_test(NAME g3d_test COMMAND g3d_test)
+
+# Recorded command streams (KHR_G3D_RECORD) replayed: NEON against plain C, bit for bit, and timed
+# (port/tests/g3d_replay.c; tools/arm.sh test runs it on build/g3d/*.g3d under qemu).
+add_executable(g3d_replay port/tests/g3d_replay.c port/gfx/g3d_geometry.c port/gfx/g3d_interp.c port/gfx/g3d_bench.c)
+target_compile_options(g3d_replay PRIVATE ${KHR_ARCH_FLAGS} -O2 -g -Wall)
+target_link_options(g3d_replay PRIVATE ${KHR_ARCH_FLAGS})
+target_link_libraries(g3d_replay PRIVATE m)
+
+# The sound channels' integer rendering against the float one (port/tests/sound_test.c; ARM).
+add_executable(sound_test port/tests/sound_test.c port/sound/channels.c)
+target_compile_options(sound_test PRIVATE ${KHR_ARCH_FLAGS} -O2 -g -Wall)
+target_link_options(sound_test PRIVATE ${KHR_ARCH_FLAGS})
+target_link_libraries(sound_test PRIVATE m)
 
 # The input script parser's tests (port/tests/script_test.c): steps, more than 512 of them, includes.
 add_executable(script_test port/tests/script_test.c port/render/khr_script.c)

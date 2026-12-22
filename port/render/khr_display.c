@@ -40,6 +40,7 @@
 
 #include "../gfx/g3d.h"
 #include "../gfx/g3d_interp.h"
+#include "khr_power.h"
 #include "../gpu/gpu2d.h"
 #include "khr_render3d.h"
 #include "khr_gl2d.h"
@@ -72,6 +73,7 @@ static int gl_scale = 1;
 static unsigned long check_period;
 static int gl_failed2d;
 static int last_gpu_frame; /* the frame being dumped was composed on the GPU */
+static int trace_motion = -1; /* KHR_TRACE_MOTION: the 3D pictures that differ from the one before counted ("moved") */
 static int interp_on = -1;  /* KHR_INTERP: 3D between the game's frames (60 fps) */
 static int gpu_timing;      /* KHR_PROF_GPU=1: wait for the GPU after the 3D and after the 2D (measuring) */
 
@@ -301,6 +303,7 @@ static uint32_t rd32_io(const uint8_t *io)
  * thread still drawing (after waiting up to KHR_RENDER_WAIT microseconds, default 8000) is not drawn (the
  * game is never held back longer). Without one, both run here at the VBlank. Dumps and the 2D check draw
  * here. */
+typedef struct Ahead Ahead;
 typedef struct Frame {
     unsigned long frame;
     uint8_t io[KHR_IO_SIZE], pal[KHR_PAL_SIZE], oam[KHR_OAM_SIZE];
@@ -311,9 +314,11 @@ typedef struct Frame {
     int present_only; /* the picture presented again as it is (the settings menu over it) */
     unsigned long dump_menu; /* with present_only: the picture written as a menu dump at this host poll (KHR_MENU_DUMP) */
     int view; /* only the parts of the screens the layout shows are drawn (with a window; not for dumps or checks) */
+    struct Ahead *ahead; /* what the helper made for its 3D list (NULL: nothing) */
     int half_2d; /* a 2D-only screen drawn at most every other frame (KHR_2D_HALF, on with the render thread) */
 } Frame;
 
+#define BETWEEN_SERIAL 0x80000000u /* set in the serial of a picture between two lists */
 static Frame fr;
 static KhrG3dList rlists[2]; /* the drawing's copies of the last two lists shown: rlists[rcur] the newer */
 static int rcur;
@@ -349,6 +354,118 @@ static void frame_inputs(Frame *f)
     }
 }
 
+/* --- The 3D made ready ahead of its VBlank ------------------------------------------------------------
+ * With a render thread, a helper thread on the third core starts on each list the moment the game closes it, a
+ * VBlank before it can be shown: the picture between it and the one before, and both pictures' vertices, which
+ * otherwise are the largest part of the render thread's work and all fall due in the frame that shows it. The
+ * render thread takes what is ready (waits for what is being made), and makes itself what was not asked for.
+ * Two sets of results, by the list's serial, so that one is drawn while the next is made. */
+struct Ahead {
+    KhrG3dList older, newer;     /* the lists' polygons and vertices are the engine's (khr_g3d_after_swap) */
+    KhrG3dList between;          /* the helper's own */
+    KhrGl3dBuilt *built[2];      /* the between picture's vertices, the newer list's */
+    int want_between, textures_on, cols;
+    volatile uint32_t serial;    /* the newer list's; 0: nothing */
+    volatile int stage;          /* 1 the between picture is there (or was not wanted), 2 the newer's vertices too */
+};
+static Ahead ahead[2];
+static unsigned long list_gap; /* VBlanks between the last two lists shown */
+static volatile int want_helper;
+static volatile int helper; /* 1: there is a helper thread */
+static void *sem_ahead, *sem_stage;
+static Ahead *volatile ahead_job;
+static KhrG3dList last_closed; /* where the list closed last lies */
+static volatile unsigned long drawn_frame; /* the last frame the render thread finished */
+static int ahead_cols, ahead_textures = 1;
+
+static void ahead_wait(Ahead *a, int stage)
+{
+    while (a->stage < stage)
+        khr_host_sem_wait(sem_stage, 1000);
+    __sync_synchronize();
+}
+
+static void helper_thread(void)
+{
+    static KhrG3dInterp work;
+    for (;;) {
+        Ahead *a;
+        khr_host_sem_wait(sem_ahead, 0);
+        a = ahead_job;
+        __sync_synchronize();
+        if (!a || a->stage)
+            continue;
+        khr_prof_begin(KHR_PROF_AHEAD);
+        a->between.serial = 0;
+        if (a->want_between && khr_g3d_interpolate(&work, &a->older, &a->newer, 0.5f, &a->between) &&
+            a->between.npolys > 0) {
+            a->between.serial = a->newer.serial | BETWEEN_SERIAL;
+            khr_gl3d_build(a->built[0], &a->between, a->textures_on, a->cols);
+        } else {
+            a->between.serial = 0;
+        }
+        __sync_synchronize();
+        a->stage = 1;
+        khr_host_sem_post(sem_stage);
+        khr_gl3d_build(a->built[1], &a->newer, a->textures_on, a->cols);
+        __sync_synchronize();
+        a->stage = 2;
+        khr_host_sem_post(sem_stage);
+        khr_prof_end(KHR_PROF_AHEAD);
+    }
+}
+
+/* the game's thread, at a SwapBuffers: the helper is done with the lists it reads before the engine reuses one */
+static void before_swap(void)
+{
+    if (ahead_job)
+        ahead_wait(ahead_job, 2);
+}
+
+static void after_swap(const KhrG3dList *list)
+{
+    Ahead *a = &ahead[list->serial & 1];
+    const int follows = last_closed.serial != 0 && last_closed.serial + 1 == list->serial;
+    if (fr.ahead == a && drawn_frame != fr.frame) { /* the picture being drawn uses it: this list goes without */
+        last_closed = *list;
+        return;
+    }
+    a->serial = 0;
+    a->older = last_closed;
+    a->newer = *list;
+    a->want_between = interp_on && follows && list_gap == 2;
+    a->textures_on = ahead_textures;
+    a->cols = ahead_cols;
+    last_closed = *list;
+    if (a->newer.npolys == 0)
+        return;
+    a->stage = 0;
+    a->serial = list->serial;
+    __sync_synchronize();
+    ahead_job = a;
+    khr_host_sem_post(sem_ahead);
+}
+
+/* The helper's work for the picture of `f`, or NULL. */
+static const KhrG3dList *ahead_list(const Frame *f)
+{
+    Ahead *a = f->ahead;
+    const KhrG3dList *newer = &rlists[rcur];
+    int between;
+    if (!a || a->serial == 0 || a->serial != newer->serial)
+        return NULL;
+    between = f->between && a->want_between && rlists[rcur ^ 1].serial + 1 == newer->serial;
+    if (f->between && !between && rlists[rcur ^ 1].serial + 1 == newer->serial)
+        return NULL; /* a between picture nobody asked for: made here */
+    ahead_wait(a, between ? 1 : 2);
+    if (between && a->between.serial == 0)
+        return NULL;
+    khr_gl3d_use_built(a->built[between ? 0 : 1]);
+    if (between)
+        khr_prof_count(KHR_COUNT_BETWEEN, 1);
+    return between ? &a->between : newer;
+}
+
 /* The 3D list to draw: on the VBlank a new list comes (every other one, 30 a second) the picture halfway
  * between it and the one before, on the next the new one itself: the 3D moves every VBlank, half a game
  * frame (17 ms) late (gfx/g3d_interp.h). When lists come every VBlank, or further apart, or not one
@@ -357,7 +474,12 @@ static const KhrG3dList *list_to_draw(const Frame *f)
 {
     static KhrG3dInterp work;
     static KhrG3dList between;
-    const KhrG3dList *newer = &rlists[rcur], *older = &rlists[rcur ^ 1];
+    const KhrG3dList *newer = &rlists[rcur], *older = &rlists[rcur ^ 1], *ready;
+    khr_prof_begin(KHR_PROF_INTERP);
+    ready = ahead_list(f); /* (waiting for the helper counts as the interpolation's) */
+    khr_prof_end(KHR_PROF_INTERP);
+    if (ready)
+        return ready;
     if (!f->between || older->serial == 0 || older->serial + 1 != newer->serial)
         return newer;
     khr_prof_begin(KHR_PROF_INTERP);
@@ -367,6 +489,7 @@ static const KhrG3dList *list_to_draw(const Frame *f)
     }
     khr_prof_end(KHR_PROF_INTERP);
     khr_prof_count(KHR_COUNT_BETWEEN, 1);
+    between.serial = newer->serial | BETWEEN_SERIAL; /* not the list itself (khr_gl3d_draw draws a list once) */
     return &between;
 }
 
@@ -389,6 +512,8 @@ static void count_fps(void)
     }
 }
 
+static unsigned long long frame_start; /* when the render thread got it */
+
 /* the frame drawn and presented (from its own copies of the registers) */
 static void frame_draw(Frame *f)
 {
@@ -396,7 +521,7 @@ static void frame_draw(Frame *f)
     KhrGpu2dState st[2];
     static int drew_last[2], skipped[2];
     unsigned int tex3d = 0;
-    int w3d = 0, h3d = 0, e, i;
+    int w3d = 0, h3d = 0, e, i, redrawn = 0;
     memset(&in, 0, sizeof in);
     in.io = f->io;
     in.palette = f->pal;
@@ -409,6 +534,20 @@ static void frame_draw(Frame *f)
     khr_gl3d_set_columns(f->cols);
     if (rd32_io(f->io) & 8) { /* DISPCNT: BG0 is the 3D */
         const KhrG3dList *list = list_to_draw(f);
+        if (trace_motion < 0)
+            trace_motion = getenv("KHR_TRACE_MOTION") && atoi(getenv("KHR_TRACE_MOTION"));
+        if (trace_motion && list) { /* how many of the pictures shown one after the other differ (places only) */
+            static uint32_t before;
+            uint32_t h = 2166136261u;
+            int v;
+            for (v = 0; v < list->nverts; v++) {
+                uint32_t w[2];
+                memcpy(w, &list->verts[v].x, sizeof w);
+                h = ((h ^ w[0]) * 16777619u ^ w[1]) * 16777619u;
+            }
+            khr_prof_count(KHR_COUNT_MOVED, h != before);
+            before = h;
+        }
         khr_prof_begin(KHR_PROF_3D);
         if (list)
             tex3d = khr_render3d_gl(list, f->io, &f->pages, gl_scale, render2d == R2D_CHECK ? layer3d : NULL, &w3d,
@@ -422,10 +561,12 @@ static void frame_draw(Frame *f)
             }
             in.layer3d = layer3d;
         }
+        khr_gl2d_set_3d_version(khr_gl3d_version());
         if (gpu_timing)
             glFinish(); /* KHR_PROF_GPU: the GPU's time counted where its work is sent */
         khr_prof_end(KHR_PROF_3D);
     }
+    khr_power_gpu_starts(); /* the 3D's scene is sent: the GPU begins to shade */
     khr_prof_begin(KHR_PROF_2D);
     for (e = 0; e < 2; e++) {
         uint32_t *dst = pixels + ((e == 0) == (f->top_is_a != 0) ? 0 : W * H);
@@ -451,6 +592,7 @@ static void frame_draw(Frame *f)
         skipped[e] = 0;
         ok = !needs_3d && khr_gl2d_frame(&in, &st[e], e, tex3d, w3d, h3d, gl_scale, e == 0 ? f->cols : 0);
         drew_last[e] = ok && khr_gl2d_drew(e);
+        redrawn |= !ok || drew_last[e];
         if (!ok) {
             st[e] = before;
             khr_gpu2d_frame(&in, &st[e], e, dst, NULL);
@@ -475,19 +617,57 @@ static void frame_draw(Frame *f)
         khr_prof_frame();
         return;
     }
-    khr_prof_begin(KHR_PROF_PRESENT);
-    if (!(khr_host_gl_current() && khr_host_present_gl(f->top_is_a ? 0 : 1, NULL)))
-        khr_host_present(pixels, W, H * 2);
-    khr_prof_end(KHR_PROF_PRESENT);
+    {
+        /* nothing on the screen changed since the picture presented last: it stays (presented anew a few times a
+         * second all the same) */
+        static unsigned int shown3d, look;
+        static int kept;
+        const unsigned int now3d = khr_gl3d_version(), now_look = khr_layout_look() * 31u + khr_menu_look() * 7u + (unsigned int)f->top_is_a;
+        if (f->threaded && !redrawn && now3d == shown3d && now_look == look && ++kept < 15) {
+            khr_prof_count(KHR_COUNT_KEPT, 1);
+        } else {
+            kept = 0;
+            shown3d = now3d;
+            look = now_look;
+            khr_prof_begin(KHR_PROF_PRESENT);
+            if (!(khr_host_gl_current() && khr_host_present_gl(f->top_is_a ? 0 : 1, NULL)))
+                khr_host_present(pixels, W, H * 2);
+            khr_prof_end(KHR_PROF_PRESENT);
+        }
+    }
     count_fps();
     khr_prof_frame();
 }
 
 static void menu_dump_write(const uint32_t *one, unsigned long step);
 
+/* the helper started by the thread that draws, once the 3D is set up (its memory comes from GL) */
+static void helper_start(void)
+{
+    int i;
+    want_helper = 0;
+    for (i = 0; i < 2; i++) {
+        ahead[i].built[0] = khr_gl3d_built_new();
+        ahead[i].built[1] = khr_gl3d_built_new();
+        if (!ahead[i].built[0] || !ahead[i].built[1])
+            return;
+    }
+    sem_ahead = khr_host_sem(0);
+    sem_stage = khr_host_sem(0);
+    if (!sem_ahead || !sem_stage || !khr_host_helper_thread(helper_thread))
+        return;
+    fprintf(stderr, "khrevita: 3D helper thread\n");
+    khr_g3d_before_swap = before_swap;
+    __sync_synchronize();
+    khr_g3d_after_swap = after_swap;
+    helper = 1;
+}
+
 static void render_thread(void)
 {
     for (;;) {
+        if (want_helper && khr_gl3d_version() > 0)
+            helper_start();
         khr_prof_begin(KHR_PROF_IDLE);
         khr_host_sem_wait(sem_go, 0);
         khr_prof_end(KHR_PROF_IDLE);
@@ -502,11 +682,15 @@ static void render_thread(void)
             khr_host_sem_post(sem_free);
             continue;
         }
+        frame_start = khr_host_counter();
         khr_prof_begin(KHR_PROF_INPUTS);
         frame_inputs(&fr);
         khr_prof_end(KHR_PROF_INPUTS);
         khr_host_sem_post(sem_taken);
         frame_draw(&fr);
+        khr_power_frame((unsigned int)((khr_host_counter() - frame_start) * 1000000ull / khr_host_counter_hz()));
+        __sync_synchronize();
+        drawn_frame = fr.frame;
         khr_host_sem_post(sem_free);
     }
 }
@@ -515,14 +699,15 @@ static void render_thread(void)
 static void gpu_vblank(int last_dump)
 {
     static uint32_t last_serial;
-    static unsigned long last_change, gap;
+    static unsigned long last_change, last_drawn;
+    static unsigned int missed_frames;
     Frame *f = &fr;
     const KhrG3dList *shown = khr_g3d_shown();
     int changed = 0, i, cols = 0;
     KhrGpuInput in;
     const int top_is_a = (*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) != 0;
     /* KHR_INTERP overrides the setting (the settings menu's 60 fps interpolation; headless runs: off) */
-    interp_on = getenv("KHR_INTERP") ? atoi(getenv("KHR_INTERP")) != 0 : !headless && khr_menu_interp();
+    interp_on = getenv("KHR_INTERP") ? atoi(getenv("KHR_INTERP")) != 0 : !headless && khr_menu_interp() && !khr_power_native_rate();
     if (threaded < 0) {
         const char *env = getenv("KHR_RENDER_THREAD");
         threaded = 0;
@@ -535,6 +720,7 @@ static void gpu_vblank(int last_dump)
             sem_taken = khr_host_sem(0);
             sem_free = khr_host_sem(1);
             threaded = sem_go && sem_taken && sem_free && khr_host_render_thread(render_thread);
+            want_helper = threaded && (!getenv("KHR_3D_AHEAD") || atoi(getenv("KHR_3D_AHEAD")) != 0);
         }
         khr_prof_threaded(threaded);
         half_2d = threaded && (!getenv("KHR_2D_HALF") || atoi(getenv("KHR_2D_HALF")) != 0);
@@ -546,8 +732,9 @@ static void gpu_vblank(int last_dump)
         cols = khr_layout_wide_columns(); /* KHR_WIDE=2 forces it headless too (pictures to look at; the run differs) */
     khr_projection_aspect = (unsigned int)(0x1555 * (KHR_SCREEN_W + 2 * cols) / KHR_SCREEN_W);
     /* whether this VBlank shows a new list, two VBlanks after the one before (then drawn in between) */
-    if (shown && shown->serial != last_serial) {
-        gap = frame_no - last_change;
+    /* (khr_g3d_take_shown leaves an older list behind once the render thread has taken the new one) */
+    if (shown && shown->serial > last_serial) {
+        list_gap = frame_no - last_change;
         last_change = frame_no;
         last_serial = shown->serial;
         changed = 1;
@@ -557,11 +744,20 @@ static void gpu_vblank(int last_dump)
     memset(&in, 0, sizeof in);
     in.io = khr_hw_io;
     if (threaded) {
+        khr_power_vblank(game_lists, missed_frames);
+        if (khr_power_native_rate() && !changed && frame_no - last_drawn < 2) {
+            /* Battery saver: the game's own frames only (30 a second), not the same picture again between them */
+            khr_gpu2d_skip_frame(&in, &state[0], 0);
+            khr_gpu2d_skip_frame(&in, &state[1], 1);
+            return;
+        }
+        last_drawn = frame_no;
         khr_prof_begin(KHR_PROF_HANDOFF);
         if (khr_host_sem_wait(sem_free, render_wait_us) != 0) {
             /* still drawing the last frame: this one is not drawn; the windows' state moves on */
             khr_prof_end(KHR_PROF_HANDOFF);
             khr_prof_count(KHR_COUNT_SKIPPED, 1);
+            missed_frames++;
             khr_gpu2d_skip_frame(&in, &state[0], 0);
             khr_gpu2d_skip_frame(&in, &state[1], 1);
             return;
@@ -580,7 +776,10 @@ static void gpu_vblank(int last_dump)
     khr_gpu2d_skip_frame(&in, &state[1], 1);
     f->top_is_a = top_is_a;
     f->cols = cols;
-    f->between = interp_on && changed && gap == 2;
+    f->between = interp_on && changed && list_gap == 2;
+    f->ahead = helper && shown ? &ahead[last_serial & 1] : NULL;
+    ahead_cols = cols;
+    ahead_textures = khr_hw_io[0x60] & 1;
     f->want_pixels = render2d == R2D_CHECK;
     f->dump = 0;
     f->half_2d = half_2d;
@@ -711,8 +910,10 @@ static void menu_dump_soft(void)
 static void menu_loop(void)
 {
     unsigned int held = ~0u, keys = 0;
+    unsigned int look = 0, still = 0, polls = 0;
     khr_clock_hold(1);
     khr_menu_open();
+    khr_power_idle(1);
     while (khr_menu_active() && !khr_menu_quit_chosen()) {
         keys = host_poll();
         khr_menu_keys(keys & ~held);
@@ -729,13 +930,19 @@ static void menu_loop(void)
                 }
                 khr_host_present_gl(top_is_a ? 0 : 1, NULL);
             }
+        } else if (khr_menu_look() == look && ++still < 30 && !menu_dump_due()) {
+            ; /* the menu as it was: the picture stays */
         } else if (khr_host_sem_wait(sem_free, menu_dump_due() ? 0 : 100000) == 0) { /* a dump waits its turn */
+            look = khr_menu_look();
+            still = 0;
             fr.present_only = 1;
             fr.dump_menu = menu_dump_due() ? host_step : 0;
             khr_host_sem_post(sem_go);
             khr_host_sem_wait(sem_taken, 0);
         }
         khr_host_sleep_ms(16);
+        if (++polls % 300 == 0)
+            khr_prof_note("khrevita: settings menu open\n");
     }
     if (khr_menu_quit_chosen()) {
         fprintf(stderr, "khrevita: exit (menu)\n");
@@ -743,6 +950,7 @@ static void menu_loop(void)
         khr_host_quit();
     }
     khr_menu_request = 0;
+    khr_power_idle(0);
     menu_suppress = keys; /* the button that closed it (Cross, Start) is not the game's */
     khr_clock_hold(0);
 }
@@ -759,7 +967,8 @@ void khr_display_vblank(void)
     khr_trace_sync();
     khr_trace_triggers();
     khr_host_context_check();
-    if (khr_prof_on() && (frame_no == 1 || frame_no % 600 == 0))
+    /* (not on the host clock: on the Vita the line's write to the card held the game up ~20 ms every ten seconds) */
+    if (khr_prof_on() && (frame_no == 1 || (frame_no % 600 == 0 && khr_fast_clock())))
         fprintf(stderr, "khrevita: frame %lu\n", frame_no);
     {
         /* KHR_EXIT_FRAME=N: end the run cleanly at frame N (timed device runs) */
@@ -770,6 +979,27 @@ void khr_display_vblank(void)
             fprintf(stderr, "khrevita: exit (frame %lu)\n", frame_no);
             fflush(stderr);
             exit(0);
+        }
+    }
+    {
+        /* KHR_G3D_RECORD=<file>:<frame>:<vblanks>: the geometry engine's command stream from that frame on,
+         * for replaying and measuring it (gfx/g3d.h, port/tests/g3d_replay.c) */
+        static long record_at = -1;
+        static char record_path[256];
+        if (record_at < 0) {
+            const char *env = getenv("KHR_G3D_RECORD");
+            const char *colon = env ? strchr(env, ':') : NULL;
+            record_at = 0;
+            if (colon && (size_t)(colon - env) < sizeof record_path) {
+                memcpy(record_path, env, (size_t)(colon - env));
+                record_path[colon - env] = 0;
+                record_at = atol(colon + 1);
+            }
+        }
+        if (record_at > 0 && frame_no == (unsigned long)record_at) {
+            const char *count = strchr(strchr(getenv("KHR_G3D_RECORD"), ':') + 1, ':');
+            if (!khr_g3d_record(record_path, count ? (uint32_t)atol(count + 1) : 300))
+                fprintf(stderr, "khrevita: cannot record the 3D commands to %s\n", record_path);
         }
     }
     khr_prof_begin(KHR_PROF_SYNC);

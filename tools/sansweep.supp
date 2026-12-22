@@ -13,6 +13,7 @@ stack-buffer-overflow  MTX_Concat43_01ff98c0 < ApplyPartRotationToGeometry_02089
 stack-buffer-overflow  GX_SendFifo48B_01ffa1c4 < G3_LoadMtx43_01ffa170 < NNSi_G3dFuncSbcNODEMIX_01ffec28   # the 3x3 vector matrix sent as 4x3 in mode 2: the position loaded next in mode 1 replaces the row
 stack-buffer-overflow  ActorEntry_Init_020357d8 < InitPlayerActorModel_020c7460       # 2 of 4 attribute bytes set; the ROM copies its stack's padding too, and only objects' bytes 2 and 3 are read
 use-after-poison  CacheStageEntrySlot_02098f64 < BeginStageEntries_02099aec           # slot 0 gives index 0xffff: the ROM writes 0 and 0x99a at the same offset (0x218a74) past the manager
+use-after-poison  SyncStageEntryPosition_02098fbc < ResolveStageActorSpawnPos_02091d18   # the reading side of the same slot 0 (index 0xffff): the ROM reads the position there too, and the arena has the DS's layout
 alignment  func_ov027_020ba2a8                             # message sizes at even addresses: the DS's rotated LDR puts the text's closing NUL in the top half, so it reads the same size
 alignment  TickCellAnimation_02015684                      # an index-only frame (2 bytes) through the SRT type; only the index is read
 stack-buffer-overflow  InitSequencer_020b4aac < InitStageObjectActor_02090d98        # CreateStageActor's 3-halfword record read as 4: the ROM copies the stack's padding too, and nothing reads header[3]
@@ -23,3 +24,4 @@ null  LoadEffectSlot_020d42a8                              # `params` is a playe
 bounds  ApplyHitToEnemyGroup_020958f4                      # guardRates[guardIndex - 1] with guardIndex 0 reads the field before the table, as the ROM does
 bounds  FindStageObjectByOwner_020995c4                    # one-element array standing for a table
 bounds  PropagateMatrixNodeVisit_020c5778                  # one-element array standing for the grid
+alignment  CensorBannedWords_02066130                    # the word list's sizes at even addresses: the DS's rotated LDR puts the word's closing NUL in the top half, so it reads the same size

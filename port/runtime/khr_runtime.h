@@ -47,6 +47,7 @@ long long khr_sound_cycles_left(void);
 unsigned long long khr_host_counter(void);
 unsigned long long khr_host_counter_hz(void);
 void khr_host_sleep_ms(unsigned int ms);
+void khr_host_sleep_us(unsigned int us);
 
 /* --- VRAM banks (khr_vram.c) ----------------------------------------------- */
 /* Takes up VRAMCNT changes: a bank leaving a BG/OBJ range is copied back into its own storage,
@@ -178,6 +179,7 @@ void khr_trace_warp(const double to[3]); /* the field's player to that place (wo
 void khr_trace_probe(double x0, double x1, double z0, double z1, double y, double step);
 void khr_trace_sync(void); /* KHR_TRACE_SYNC=<file>: the oracle's state line (khr_synctrace.c) */
 void khr_trace_player(void); /* KHR_TRACE_PLAYER=N: the field player's position every N frames */
+void khr_goto_vblank(void); /* KHR_GOTO, KHR_SETBITS: another area, session bits (khr_goto.c) */
 void khr_trace_triggers(void); /* KHR_TRACE_TRIGGERS=1: the field event triggers when they change */
 /* The host: opens the window (0 on success). */
 int khr_host_video_init(void);
@@ -186,6 +188,9 @@ int khr_host_video_init(void);
 extern int khr_menu_request;
 /* The host: ends the process cleanly (the settings menu's "Quit game"). */
 void khr_host_quit(void);
+/* The game's soft reset: start the program again with that boot parameter (runtime/khr_reset.c). */
+void khr_host_restart(int param);
+void khr_reset_init(void);
 /* The host: handles pending events; returns the DS buttons held (KHR_KEY_*). */
 unsigned int khr_host_poll(void);
 /* The host: shows a w x h picture of 0x00RRGGBB pixels. */
@@ -214,6 +219,8 @@ void khr_setting_set_int(const char *key, int value);
  * only it issues GL calls from then on. Semaphores to hand frames over: `khr_host_sem_wait` returns 0
  * when taken, -1 when `timeout_us` (0: forever) went by. */
 int khr_host_render_thread(void (*fn)(void));
+/* A second one for work ahead of the drawing (no GL), below the sound's priority. 0: none. */
+int khr_host_helper_thread(void (*fn)(void));
 void *khr_host_sem(int initial);
 void khr_host_sem_post(void *sem);
 int khr_host_sem_wait(void *sem, unsigned int timeout_us);

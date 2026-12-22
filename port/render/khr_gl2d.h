@@ -31,6 +31,7 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *state, int engine, unsi
                    int scale, int columns);
 
 /* The part of engine `engine`'s screen that is shown (DS dots): the next frames draw only that (0 0 256 192: all). */
+void khr_gl2d_set_3d_version(unsigned int version); /* the 3D picture of the next frames (khr_gl3d_version) */
 void khr_gl2d_set_view(int engine, int x, int y, int w, int h);
 
 /* Whether engine `engine`'s last khr_gl2d_frame drew anything (0: its layers and composition were all as before). */

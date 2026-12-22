@@ -1,0 +1,44 @@
+/* Power modes (render/khr_power.c; settings menu > Performance): the clocks the Vita runs at, fixed or following
+ * the work. Hosts without clocks to set (Linux) take the settings and do nothing. Our own code. */
+#ifndef KHR_POWER_H
+#define KHR_POWER_H
+
+enum { KHR_POWER_AUTO, KHR_POWER_PERFORMANCE, KHR_POWER_BALANCED, KHR_POWER_SAVER, KHR_POWER_COUNT };
+
+int khr_power_mode(void); /* the `power` setting */
+void khr_power_set_mode(int mode);
+void khr_power_use_mode(int mode); /* without keeping it in the settings */
+const char *khr_power_title(int mode);
+
+/* 1: no pictures between the game's own, and only its own are shown (Battery saver). */
+int khr_power_native_rate(void);
+
+/* The game's thread, at each VBlank. `lists`: the game's 3D frames so far; `missed`: VBlanks whose picture could
+ * not be drawn so far. */
+void khr_power_vblank(unsigned int lists, unsigned int missed);
+/* The drawing, at each frame done: how long it took from its VBlank. */
+void khr_power_frame(unsigned int us);
+/* The GPU's time for a picture, measured on a few of them: the drawing says when the GPU starts on it, and the host,
+ * just before it swaps, asks khr_power_probe; if 1 it waits for the GPU (glFinish) and calls khr_power_gpu_done. */
+void khr_power_gpu_starts(void);
+int khr_power_probe(void);
+void khr_power_gpu_done(void);
+/* How long the swap held the drawing up: a GPU that falls behind shows there first, before a picture is missed. */
+void khr_power_swap(unsigned int us);
+/* The settings menu open (the game held): the lowest clocks. */
+void khr_power_idle(int on);
+
+/* The host: sets the clocks in MHz (0: it has none), and the time each of the game's cores has been idle since the
+ * start, in microseconds (0: not known). */
+int khr_host_set_clocks(int cpu, int bus, int gpu, int xbar);
+void khr_host_get_clocks(int mhz[4]); /* the four in force */
+int khr_host_core_idle(unsigned long long idle_us[3]);
+
+/* The host's battery figures; 0: none. */
+typedef struct KhrBattery {
+    int percent, remaining_mah, full_mah, millivolts, on_charger;
+} KhrBattery;
+int khr_host_battery(KhrBattery *b);
+void khr_battery_vblank(unsigned int pictures); /* the battery test (khr_battery.c) */
+
+#endif

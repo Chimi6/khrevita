@@ -2,6 +2,22 @@
 
 Shortcuts taken and things left open, newest first.
 
+- Coverage (branch coverage, decomp us-abi2 6ef5a07b5, `docs/port/coverage.md`, boot log stops 112-117):
+  - Decomp fixes to send to the fork and upstream, each a port patch: `src/ov021/data/Rodata_ov021_020b4ff4.c` (0x020d8549 is
+    ov066's `CreateOv066SceneObject`, not ov061's bytes), `src/ov051/data/Rodata_ov051_020c73d0.c` (0x020d21e0 is
+    `func_ov054_020d21e0`), `src/ov001/unclassified_helpers/func_ov001_02062bf4.c` (0x020baadc is ov029's
+    `InstallOv029SceneHandlers`). US units for `func_ov077_020c5c1c`, `func_02016cac` and `func_02017a58` from the EU sources (their
+    inline CLZ keeps two from compiling natively).
+  - Port bug, open, in `port/render`: the 3D list swapped at a VBlank is drawn before the game's VBlank handler has loaded the
+    textures and palettes that belong to it, so an event's pose change shows a black silhouette for one frame (800:40 event 28,
+    frame 5,200: `KHR_GOTO=2200:800,0+2400:0,40,1,-1,28`). Drawing the list shown so far, or drawing after the handler, would match
+    the DS; either moves every dumped picture by a frame.
+  - The Vita has no `khr_host_restart` (`port/runtime/khr_reset.c`): "Title Screen" leaves the game there. `sceAppMgrLoadExec`
+    with the parameter would do.
+  - `KHR_GOTO` and the sweeps make states the story does not; the 21 places that stop are listed in `docs/port/coverage.md`.
+  - `finish1.txt` to `finish4.txt` and the room scripts are random fights, not recordings of a route: after a change that moves a
+    fight only their pictures change.
+
 - The checking builds' findings (branch sanitize, decomp us-abi2 6ef5a07b5, `docs/port/sanitize.md`): decomp fixes to send to the fork and
   upstream, each a named port patch whose first line has the ROM evidence (`tools/romdis.py` prints the code):
   - Results the C drops (the ROM leaves them in r0, a caller uses them through a table or a forwarder): `func_0200cc40`, `func_0200cd70`
@@ -18,6 +34,7 @@ Shortcuts taken and things left open, newest first.
     second query sets. What the DS's stack holds there was not measured (it needs an emulator). Up to `traverse11.txt` the 0 changes nothing on
     x86; after the merge with main it changes 12 of 515 shots (`avatar4` 8,300, `traverse14` 5,970, ten of `traverse16` from 42,000: the shooter
     stage plays a little differently, all scripts still end). A 13th, `traverse12` 7,750 (341 pixels of floor shading), has another cause, not traced.
+  - An out-parameter too narrow: `UpdatePanelEditInput_0206d2e8`'s `messageResult` is s16, the handlers store a word (found on `avatar1.txt`).
   - Not patched, wrong declarations only: `audio_flush_reserved_commands_0200f080`'s ring has 9 slots, `MapLayout.groupCells` is [12][16].
   - Port debt: arguments narrower than the caller declares them (`sansweep.py prototypes --narrow`, ~500 sites): ARM callees trust the
     whole register as the ROM's do, x86 ones cut it. No value out of range is known; one would play differently on the PC only.
@@ -42,7 +59,8 @@ Shortcuts taken and things left open, newest first.
     Port patches in `port/patches/ov059/` and `ov041/`.
   - `src/ov001/shared_engine/GetRouteWaypointPlacement_0209661c.c` shifts by an index of 32 or more (port patch in `port/patches/ov001/`);
     `HitTestRoutePoints_02096234.c` has the same test, by a count of real points that never trapped: not patched.
-  - The link still guesses for 79 references (`problems` in `build/linux/link/link_report.json`); not all have been looked at.
+  - The link's 79 `problems` were the port's own GL names, not guesses; the references whose relocation names several overlays are
+    listed as `ambiguous` in `build/linux/link/link_report.json` and have all been read (branch coverage).
   - `traverse11.txt` to `traverse17.txt` use cheats and warps, so the paths they skip are untested (list in the boot log).
 
 - The Keyhole's stages, the Guard Armor and Wonderland (branch keyhole, decomp us-abi2 6ef5a07b5, `docs/port/boot_log.md` stop 98):

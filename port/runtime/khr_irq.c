@@ -233,12 +233,15 @@ void khr_irq_wait(void)
                                              (double)frequency) + 1;
         unsigned long long now = khr_host_counter();
         if (next > now) {
+            /* the game's last store before it waits is its SwapBuffers, which the register hook would only see at the
+             * VBlank (render/khr_gx.c): the list closed now, the 3D's helper has the wait to work in */
+            khr_gx_flush();
             khr_prof_begin(KHR_PROF_WAIT);
-            unsigned int ms = (unsigned int)((next - now) * 1000 / frequency);
-            if (ms)
-                khr_host_sleep_ms(ms);
-            while (khr_host_counter() < next)
-                ;
+            /* asleep to the end: a spin of the last part of a millisecond cost 3 % of a core all the time */
+            do {
+                khr_host_sleep_us((unsigned int)((next - now) * 1000000 / frequency) + 1);
+                now = khr_host_counter();
+            } while (now < next);
             khr_prof_end(KHR_PROF_WAIT);
         }
     }
@@ -255,6 +258,7 @@ void khr_irq_wait(void)
  * about six), and taking each repeat as a spin made every such frame last six
  * VBlanks. */
 #define SPIN_READS 256
+#define HOST_SPIN_READS 32
 extern unsigned int data_020569cc[];
 unsigned int func_01ff80d4(void)
 {
@@ -264,6 +268,14 @@ unsigned int func_01ff80d4(void)
         if (++same >= SPIN_READS) {
             same = 0;
             advance_to_next_event();
+        }
+    } else if (!fast && data_020569cc[0] == last) {
+        /* the same spin on the host clock (a movie's loop between its frames: a core at 94 % on the Vita): asleep a
+         * little at a time, as alarms and the movie's own work may end it before the next VBlank */
+        if (++same >= HOST_SPIN_READS && ticks_due() <= ticks_done) {
+            khr_prof_begin(KHR_PROF_WAIT);
+            khr_host_sleep_us(200);
+            khr_prof_end(KHR_PROF_WAIT);
         }
     } else {
         same = 0;

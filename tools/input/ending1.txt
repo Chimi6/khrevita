@@ -1,0 +1,29 @@
+# The ending from the last movie on: area 899, the credits, the battle report and the clear data's save, by KHR_GOTO from the save
+# of traverse16.txt.
+# env KHR_GOTO=2300:899,99
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2450-2454 A
+2550-2554 B
+2600-2604 B
+26000-26004 A
+30000-36000/90*4 A
+# shot 2800 The ending 1
+# shot 4800 The ending 2
+# shot 6800 The ending 3
+# shot 8800 The ending 4
+# shot 10800 The ending 5
+# shot 12800 The ending 6
+# shot 14800 The ending 7
+# shot 16800 The ending 8
+# shot 18800 The ending 9
+# shot 20800 The ending 10
+# shot 22800 The ending 11
+# shot 24800 The ending 12
+# shot 26800 The ending 13
+# shot 28800 The ending 14
+# shot 30800 The ending 15
+# shot 32800 The ending 16
+# shot 34800 The ending 17

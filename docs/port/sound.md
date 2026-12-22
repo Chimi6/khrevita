@@ -134,9 +134,13 @@ core; channel-major blocks, inline PCM/ADPCM steps, linear reads, one-pass categ
 24 %. No crackles: 0 underruns and 0 skips in every window of every run since the skip threshold was raised (it was 4
 buffers; the Vita's sceAudioOut returns in bursts).
 
+Since 2026-12-22 (branch `vita-eff`) the linear channels are read in integers with their state in registers
+(`khr_sound_hw_render_linear`; ADPCM by a table of differences), summed four samples at a time with NEON, and a block the limiter has
+nothing to do in goes straight to the ring: 25 % -> 15 % of core 2 at 444 MHz in the field with 15 channels. `sound_test`
+(`tools/arm.sh test`) compares it with the float version: the same channel state after every block, samples within 5 of 65,536.
+
 ## Left
 
-- The mixer's cost on the Vita (24 % of core 2 in a battle): NEON over the block, fixed point, or fewer runs.
 - Movie audio is the game's own (its ring and its alarm); the sync is the game's, not checked against the frames on the
   device by ear.
 - Capture units are not modelled (the game sets none up in the play tests); SOUNDCNT's output selectors neither.

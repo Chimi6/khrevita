@@ -20,7 +20,6 @@ import os
 import re
 import shutil
 import struct
-import subprocess
 import sys
 import time
 import zlib
@@ -66,6 +65,25 @@ CHAIN = {
     "avatar4": "awakening",
     "avatar5": "awakening",
     "avatar6": "awakening",
+    "reports1": "traverse16",
+    "menus1": "traverse16",
+    "theater1": "traverse16",
+    "finish1": "traverse16",
+    "finish2": "traverse16",
+    "finish3": "traverse16",
+    "finish4": "traverse16",
+    "agrabah1": "traverse16",
+    "agrabah2": "traverse16",
+    "agrabah3": "traverse16",
+    "bastion1": "traverse16",
+    "bastion2": "traverse16",
+    "riku1": "traverse16",
+    "oblivion1": "traverse16",
+    "oblivion2": "traverse16",
+    "oblivion3": "traverse16",
+    "olympus1": "traverse16",
+    "olympus2": "traverse16",
+    "ending1": "traverse16",
 }
 
 MAX_DUMPS = 64  # KHR_DUMP_FRAME holds at most 64 frames (DUMP_MAX, port/render/khr_display.c)
@@ -212,7 +230,8 @@ def summarize_checks2d(log):
     return {"frames": frames, "with_diff": differ, "worst_differ": worst, "largest": largest} if frames else None
 
 
-def run_script(name, shots, binary, rom, workdir, savein, render3d, timeout, render2d=None, wide=False):
+def run_script(name, shots, binary, rom, workdir, savein, render3d, timeout, render2d=None, wide=False,
+               extra=None):
     """Run one input script, dumping its checkpoint frames into workdir. Returns a result dict."""
     workdir.mkdir(parents=True, exist_ok=True)
     sav = workdir / "run.sav"
@@ -229,6 +248,7 @@ def run_script(name, shots, binary, rom, workdir, savein, render3d, timeout, ren
         "KHR_DUMP_FRAME": ",".join(str(f) for f in frames),
     }
     env.update(khrun.script_env(INPUT_DIR / (name + ".txt")))
+    env.update(extra or {})
     if render3d:
         env["KHR_RENDER3D"] = render3d
     if render2d:
@@ -239,8 +259,7 @@ def run_script(name, shots, binary, rom, workdir, savein, render3d, timeout, ren
         env["KHR_RENDER2D"] = "gpu"
         env["KHR_WIDE"] = "2"
     t0 = time.time()
-    proc = subprocess.run(game_command(binary, env, rom), cwd=REPO, capture_output=True, text=True,
-                          timeout=timeout, errors="replace")
+    proc = khrun.bounded(game_command(binary, env, rom), timeout)
     log = proc.stdout + proc.stderr
     (workdir / "log.txt").write_text(log)
     checks = summarize_checks(log)
@@ -495,6 +514,10 @@ def main(argv=None):
     ap.add_argument("--jobs", type=int, default=4, help="scripts to run at once")
     ap.add_argument("--timeout", type=int, default=1800, help="seconds per script run")
     ap.add_argument("--out", default=str(OUT_ROOT))
+    ap.add_argument("--keep-saves", metavar="DIR", help="copy each script's final save to DIR/<script>.sav (game data: "
+                    "under build/)")
+    ap.add_argument("--coverage", metavar="FILE", help="mark the functions the runs of --binary enter in FILE "
+                    "(KHR_COVERAGE; docs/port/coverage.md)")
     ap.add_argument("--wide", action="store_true", help="also run every script with the widened camera (the Vita's "
                     "Widescreen mode) for _wide.png views: not frame-deterministic against the 4:3 chain (each "
                     "starts from the chain's save, but the widened view tests change how the game plays)")
@@ -535,7 +558,9 @@ def main(argv=None):
         savein = (awork if which == "a" else results)[src]["save"] if src else None
         if which == "wide":
             return run_script(n, shotlist[n], b, rom, wd, savein, None, args.timeout, wide=True)
-        return run_script(n, shotlist[n], b, rom, wd, savein, args.render3d, args.timeout, args.render2d)
+        return run_script(n, shotlist[n], b, rom, wd, savein, args.render3d, args.timeout, args.render2d,
+                          extra={"KHR_COVERAGE": str(Path(args.coverage).resolve())} if args.coverage and which == "main"
+                          else None)
 
     for runs, which, b in ((results, "main", binary), (awork, "a", abin), (wwork, "wide", binary)):
         if which == "a" and not abin:
@@ -553,6 +578,12 @@ def main(argv=None):
                     print("%s%s: %.0fs, exit %d" % (n, {"main": "", "a": " (build A)", "wide": " (wide)"}[which], r["seconds"],
                                                     r["returncode"]), flush=True)
             pending = [n for n in pending if n not in runs]
+
+    if args.keep_saves:
+        keep = Path(args.keep_saves)
+        keep.mkdir(parents=True, exist_ok=True)
+        for n in names:
+            shutil.copyfile(results[n]["save"], keep / (n + ".sav"))
 
     shots = []
     for n in names:

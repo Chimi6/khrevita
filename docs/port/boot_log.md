@@ -3,6 +3,37 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-22: every room of the game, started one by one (branch coverage, decomp us-abi2 6ef5a07b5)
+
+Run: `tools/areasweep.py` (rooms at each step of their story, every scripted event), random menu, touch and battle runs, and
+nineteen new play-test scripts. What ran and what never did: `docs/port/coverage.md` (61.9 % of the functions before, 88.1 %
+after; 92.0 % of the code bytes). New worlds: the rest of Olympus Coliseum (Layers 02-30 with Hercules and Cloud, the Behemoth),
+Agrabah, Hollow Bastion with Donald and Goofy, Riku's data, Castle Oblivion, the ending and the later visits; new modes: the
+Debug Reports, the Theater, all deck commands and finish commands, a lost turn battle. None of it is a play-through.
+
+| Stop | What | Cause and fix |
+|---|---|---|
+| 112 | stubs `func_ov076_020c8b50`, `_020c8b58` in the Command Matrix | original assembly: HAL C (`port/hal/menu_state.c`) |
+| 113 | stub `func_ov077_020c5c1c` (help on the Gear Matrix, found by reading the stub list) | gap fill from the EU source; with it G2D's 1D OBJ canvas (`func_02016cac`, `func_02017a58`), HAL C |
+| 114 | "Title Screen" in the save menu hung for ever in `OSi_DoResetSystem` | it is the console's soft reset: the program starts again with the game's boot parameter (`runtime/khr_reset.c`; on the Vita, which has no `khr_host_restart` yet, it leaves the game) |
+| 115 | jump into data at a finish command (overlay 0x42) | `data_ov021_020b500c` names ov061's bytes at 0x020d8549; ov066's constructor is meant: patch |
+| 116 | no crash: ov053's code ran for the Sora beside Donald and Goofy | `data_ov051_020c73d0` names ov053's initializer for overlay 0x36, ov054: patch |
+| 117 | not reached: session state 3 would jump into ov033's data | `func_ov001_02062bf4` means ov029's installer: patch |
+
+The Debug Reports crashed too (`GetBGExtPlttSlot_0202aee4`, a register base added to an integer); the sanitize branch had fixed it.
+
+**Ambiguous references.** The link report lists (`ambiguous`) the 344 references whose relocation names several overlays, with
+what each overlay holds there and the one chosen. All were read; stops 115 to 117 are the wrong ones. The "79 guessed
+references" of older notes are the port's own GL and EGL names: since `wonderland2` no game reference is resolved by a guess.
+
+**The key on the START-GOAL bar blinks by design.** It is a sprite of the map screen (ov023, `ResetMapMenuCursor_020b69bc`) with a
+running animation; no code hides it. Over 512 frames of stage 3 it is shown for 40 and gone for 44, without a break.
+
+**Open: a pose change can flash black.** In Castle Oblivion's event 28 Sora is a black silhouette for one VBlank
+(5,200) as his picture changes. `khr_display_vblank` draws at the start of the VBlank with the 3D list swapped at that moment,
+but before the game's VBlank handler has loaded the new palette; the DS draws the new list after it. Any texture or palette sent
+in the VBlank is one frame late in this way. Left alone: the fix is in `port/render` and changes every picture by a frame.
+
 ## 2026-12-21: the route under checking builds (branch sanitize, decomp us-abi2 6ef5a07b5)
 
 No new part of the game; the chain to `traverse11.txt` run under sanitizers and with calls and uninitialised locals checked

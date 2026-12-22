@@ -372,6 +372,51 @@ int khr_layout_screen_view(int lower, int *x, int *y, int *w, int *h)
     return 1;
 }
 
+unsigned int khr_layout_look(void)
+{
+    const Layout *l;
+    unsigned int h = 2166136261u;
+    int i, k;
+    if (!loaded)
+        load();
+    l = cur();
+    for (i = 0; i < l->nshapes; i++) {
+        Shape s;
+        float v[6];
+        const unsigned char *b = (const unsigned char *)v;
+        const int on = shape_drawn(l, &l->shape[i], &s);
+        v[0] = on ? s.dx : -1;
+        v[1] = on ? s.dy : -1;
+        v[2] = on ? s.dw : -1;
+        v[3] = on ? s.dh : -1;
+        v[4] = on ? s.opacity : -1;
+        v[5] = (float)(on ? s.lower : -1) + 4.0f * (float)khr_layout_smooth();
+        for (k = 0; k < (int)sizeof v; k++)
+            h = (h ^ b[k]) * 16777619u;
+    }
+    return h;
+}
+
+int khr_layout_overlay_shown(int *x, int *y, int *w, int *h)
+{
+    const Layout *l;
+    int i;
+    if (!loaded)
+        load();
+    l = cur();
+    for (i = l->nshapes - 1; i >= 0; i--) {
+        Shape s;
+        if (!l->shape[i].overlay || !shape_drawn(l, &l->shape[i], &s))
+            continue;
+        *x = (int)s.dx;
+        *y = (int)s.dy;
+        *w = (int)s.dw;
+        *h = (int)s.dh;
+        return 1;
+    }
+    return 0;
+}
+
 int khr_layout_screen_overlay_only(int lower)
 {
     const Layout *l;

@@ -90,6 +90,10 @@ Only frame ranges and keys: no game data.
 | `traverse15.txt` | (cheats, warps) the Clearing, the Rose Garden and the last Inklings (16/16), and a save in the Bizarre Room (~8,820) |
 | `traverse16.txt` | (cheats, warps) Alice's lists, the Queen's Castle, the Keyhole's three shooter stages, the Trickmaster, the world's end, and a save in Olympus Coliseum's Vestibule (~71,320) |
 | `traverse17.txt` | (cheats, warps) the Labyrinth's Layer 01: seven turn battles, Hades, Hercules, the north room (~24,000; no save yet) |
+| `reports1.txt`, `menus1.txt`, `theater1.txt` | from the same save (edited): the Debug Reports with all trophies' notices; Select a World and "Title Screen" with the soft reset; the title's Theater |
+| `finish1.txt` to `finish4.txt` | (cheats, warps, `KHR_GOTO`) eight deck commands each and a finish command: Zone of Ruin, Speed Combo, Spinner Saw, D-Fira |
+| `agrabah1`-`3`, `bastion1`-`2`, `riku1`, `oblivion1`-`3`, `olympus1`-`2` | (cheats, warps, `KHR_GOTO`) one place each of the worlds the chain has not reached; `# env` names the room |
+| `ending1.txt` | (`KHR_GOTO`) the last movie, the battle report and the clear data's save |
 | `avatar1.txt` | with a copy of the save `awakening.txt` writes: the Avatar Menu, Tag Mode alone (a letter a minute asked for), a balloon letter (~11,000), its scratch card by stylus, the Avatar Sector's first floor, a save (~18,050) |
 | `avatar2.txt` | the same save with 90 letters put in (`# savedit`): floors 1-3 of the Avatar Sector (~8,900, ~13,500, ~20,100), the rewards, a save (~21,300). Cheats |
 | `avatar3.txt` | with a copy of the save `avatar2.txt` writes: floors 4-6 (~24,500). Cheats |
@@ -248,13 +252,15 @@ mesh dump). Runs go through `tools/container.sh` (or straight in when already in
 
 ## Cheats: `KHR_CHEAT` (debugging)
 
-`KHR_CHEAT=god`, `strong` or `god,strong` (off unless set; `port/runtime/khr_cheat.c`, called from debug-hook patches at the
+`KHR_CHEAT=god`, `strong`, `clock` or several with commas (off unless set; `port/runtime/khr_cheat.c`, called from debug-hook patches at the
 game's damage code) lets a script cover ground without winning every fight fairly:
 
 - `god`: Sora loses no HP (`AddClampedHealth_020a75ec`, the real-time modes; `ResolveEntryHit_020c4d38`, the turn battles).
   Hits still land, knock him back and show in `KHR_TRACE_HITS`; healing works.
 - `strong`: his hits do 50 times the damage (`ComputeAttackDamage_020ac6cc`; in turn battles the hit's final damage).
   A guarded front still blocks.
+
+- `clock`: any hit fills the clock gauge by a level (`AddGaugePoints_02073074`): Overclock abilities, then the finish command.
 
 A script made with them says so in a directive, `# env KHR_CHEAT=god,strong`. The game takes that line for a comment;
 `tools/khrun.py` (and the search tools) and `tools/playtest.py` set the variables it names, also from included scripts.
@@ -280,6 +286,28 @@ climb ladders, and finds a way on perhaps one floor in five; `--warp` puts Sora 
 A script's line `# savedit ARGS` makes `tools/playtest.py` start it from a copy of its chain save changed by
 `tools/savedit.py edit` with those arguments. `KHR_SET_<KEY>=<value>` in an `# env` line sets a port setting,
 `KHR_RTC=2011-01-11T12:00:00` the clock (`docs/port/avatar_sector.md`).
+
+## Going to a room: `KHR_GOTO`, `KHR_SETBITS` (debugging)
+
+`port/runtime/khr_goto.c`; steps are joined by `+` and each waits for a running field:
+
+- `KHR_GOTO=<frame>:<area>,<entry>[,<mode>[,<step>[,<event>]]]` leaves for another area as the script command "request
+  area change" does. An area is the number of a room-script file `mi/mi/<area>`: 100 Destiny Islands, 200 Traverse Town,
+  300 Wonderland, 400 Olympus Coliseum, 500 Agrabah, 600 Hollow Bastion, 700 Riku's data, 800 Castle Oblivion, 899 the
+  ending, 900 the system sectors; `<n>01` are the later visits (mode 2 by itself).
+- `KHR_GOTO=<frame>:0,<room>[,<door>[,<step>[,<event>]]]` then asks for a room of that area as a door does, again every 60
+  frames until it is there (an opening event may come first), and takes a checkpoint, so "Retry" works. The step is the
+  area's story (session bits 0x3300, 8 wide), which most room scripts look at. A hub room (40, in Olympus 98) shows the
+  event numbered by 0x361d and goes on from it as the story does. -1 leaves a value alone.
+- `KHR_SETBITS=<frame>:<bit>[/<width>]=<value>` writes session bits.
+
+`KHR_GOTO=2200:500,0+2400:0,40,1,-1,4` is Agrabah's event 4 and the fight after it. Steps and events the story does not
+have together give states the game never makes: a script without a matching case runs off its end (`ScriptVm_RunFrame`
+for ever), an event attaches an actor that is not there (a read near address 0, which the DS answers). See
+`docs/port/coverage.md` before calling such a stop a bug.
+
+`KHR_RESET_INPUT=<script>`: the input after the game resets the console ("Title Screen" in the save menu,
+`port/runtime/khr_reset.c`); the program starts again and its frames count from 0. Without it a headless run ends there.
 
 ## Field objects: `KHR_TRACE_FOBJ` (debugging)
 
