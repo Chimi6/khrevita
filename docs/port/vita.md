@@ -675,16 +675,16 @@ slow allocation and wait of every thread, kept in memory and written to `ux0:dat
   stop, 39 were the card (a first read of a place 3 to 9 ms, then 0.3 per KiB, and the same files anew each time) and some 40 were ours: the thread switch read 80 KiB of
   stack guards, 0.4 ms, two or more times for each read (the SDK reads in a thread of its own). No upload, shader, log write or allocation was in a long frame.
 - **The fix**: `khr_card.c` keeps what was read in 32 KiB blocks (16 MiB, `KHR_CARD_CACHE=<MiB>`), and a thread below all others reads the folders fights use once after
-  the start (38 MiB, `KHR_CARD_AHEAD=0`: not), then ends. A switch looks at the 1 KiB an overrun reaches first; the VBlank's check looks at the rest.
+  the start (38 MiB, `KHR_CARD_AHEAD=0`: not), then ends. A stack's guard is read whole at its first switch since the VBlank and at the VBlank after, at other switches only the 1 KiB an overrun reaches first.
 - A sound used for the first time still comes from the card (the 41 MiB of `sd` are not read ahead).
 
 90 s of game at 444 (`KHR_POWER=performance`), the game's frames that worked more than 33 ms / the longest:
 
 | Scene | before | after |
 |---|---|---|
-| Lotus Forest fight (300:4) | 10 / 2125 ms (81 to 105 in the fight, the others loading a battle) | 6 / 452 ms, all six loading a battle |
-| system sector battle | 0 / 15.8 ms | not measured |
-| Guard Armor (200:34) | 0 / 26.0 ms | not measured |
+| Lotus Forest fight (300:4) | 10 / 2125 ms (81 to 105 in the fight, the others loading a battle) | 6 / 454 ms, all six loading a battle |
+| system sector battle | 0 / 15.8 ms | 0 / 10.4 ms |
+| Guard Armor (200:34) | 0 / 26.0 ms | 0 / 25.8 ms |
 
 **222 MHz (PREDICTED, not measured; the system does not grant it to an app).** Load at 222 = load at 333 + 2 x (load at 333 - load at 444), cores 0 / 1 / 2, in %:
 
