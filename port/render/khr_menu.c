@@ -315,7 +315,7 @@ static void item_text(int item, const char **label, const char **value, const ch
         break;
     case IT_FILTER:
         *label = "Filter";
-        *value = khr_layout_smooth() ? "Smooth" : "Sharp";
+        *value = khr_layout_smooth() ? "Smooth" : "Crisp";
         *desc = khr_layout_smooth() ? "Softens the DS's pixels when they are scaled up." : "Keeps the DS's pixels crisp.";
         break;
     case IT_SWAP:

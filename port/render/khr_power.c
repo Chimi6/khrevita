@@ -230,7 +230,7 @@ void khr_power_worked(unsigned int us)
         worked_over++;
 }
 
-/* KHR_VITA_CLOCKS=<cpu>,<bus>,<gpu>,<xbar>[/<the next>...] (measuring): those, whatever the mode; several are each
+/* KHR_VITA_CLOCKS=<cpu>,<bus>,<gpu>,<xbar>[,<3D sharpness 0-2>][/<the next>...] (measuring): those, whatever the mode; several are each
  * kept for STEP VBlanks of the host clock, the last one to the end. After each a line sums it up: what the system
  * granted, the pictures and game frames a second, the cores, the longest frame, the GPU (tools/power_map.py). */
 #define STEP 480
@@ -239,9 +239,11 @@ static const char *fixed_next;
 
 static void fixed_step(void)
 {
-    int c[4] = {444, 222, 222, 166};
-    if (!fixed_next || sscanf(fixed_next, "%d,%d,%d,%d", &c[0], &c[1], &c[2], &c[3]) < 1)
+    int c[4] = {444, 222, 222, 166}, level = -1;
+    if (!fixed_next || sscanf(fixed_next, "%d,%d,%d,%d,%d", &c[0], &c[1], &c[2], &c[3], &level) < 1)
         return;
+    if (level >= 0 && level < KHR_SHARP_COUNT)
+        khr_sharp_use(level);
     khr_host_set_clocks(c[0], c[1], c[2], c[3]);
     fprintf(stderr, "khrevita: power: clocks set to %d %d %d %d\n", c[0], c[1], c[2], c[3]);
     fixed_next = strchr(fixed_next, '/');
@@ -299,9 +301,9 @@ static void fixed_vblank(unsigned int lists, unsigned int missed)
         const double us = (double)(now - at0) * 1e6 / (double)khr_host_counter_hz();
         int granted[4] = {0, 0, 0, 0};
         khr_host_get_clocks(granted);
-        fprintf(stderr, "khrevita: map CPU %d bus %d GPU %d xbar %d: %.1f pictures/s (%.1f moved), %.1f game frames/s, missed %u, late VBlanks %u, slow game frames %u, longest %.1f ms; cores %d%% %d%% %d%%; "
+        fprintf(stderr, "khrevita: map CPU %d bus %d GPU %d xbar %d 3D %s: %.1f pictures/s (%.1f moved), %.1f game frames/s, missed %u, late VBlanks %u, slow game frames %u, longest %.1f ms; cores %d%% %d%% %d%%; "
                         "longest frame %.1f ms; GPU %.1f ms a picture, at most %.1f\n",
-                granted[0], granted[1], granted[2], granted[3], (frames_drawn - drawn0) * 1e6 / us,
+                granted[0], granted[1], granted[2], granted[3], khr_sharp_title(khr_sharp()), (frames_drawn - drawn0) * 1e6 / us,
                 (frames_moved - moved0) * 1e6 / us, (lists - lists0) * 1e6 / us, missed - missed0, vblanks_late - late0, worked_over,
                 worked_longest / 1000.0, (int)(100.5 - 100.0 * (double)(idle_now[0] - idle0[0]) / us),
                 (int)(100.5 - 100.0 * (double)(idle_now[1] - idle0[1]) / us),
