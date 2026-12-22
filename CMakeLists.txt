@@ -371,6 +371,14 @@ if(VITA)
     -Wl,--no-enum-size-warning
     # room after the text segment for the SCE module data vita-elf-create appends
     -Wl,--defsym=__sce_headroom=0x10000)
+  option(KHR_STALLS "time card accesses, uploads, waits and frames (checking build, host/vita/stalls.c)" OFF)
+  if(KHR_STALLS)
+    target_sources(khrevita PRIVATE port/host/vita/stalls.c)
+    foreach(name func_02009c4c sceIoRead sceIoWrite sceIoOpen sceIoClose sceIoLseek malloc free glCompileShader
+        glLinkProgram glProgramBinary glTexImage2D glTexSubImage2D khr_host_sem_wait khr_host_present_gl khr_power_worked)
+      target_link_options(khrevita PRIVATE -Wl,--wrap=${name})
+    endforeach()
+  endif()
   target_link_libraries(khrevita PRIVATE vitaGL vitashark SceShaccCgExt mathneon taihen_stub SceShaccCg_stub
     SceKernelDmacMgr_stub SceGxm_stub SceDisplay_stub SceCtrl_stub SceTouch_stub SceAppMgr_stub SceAppUtil_stub
     SceCommonDialog_stub SceSysmodule_stub SceIme_stub ScePower_stub SceKernelThreadMgr_stub SceAudio_stub m c)
