@@ -330,7 +330,7 @@ then ask the user what to start.
 - Olympus Coliseum to its end (branch `story`, `docs/port/boot_log.md`): `traverse18.txt` to `traverse23.txt` play on from Layer 01 without `KHR_GOTO`,
   a save after each: Layers 01 to 05, Cloud, Cerberus, Hades, the world's end, Agrabah to "Find Jasmine!" (cheats and warps inside rooms). No new stops.
 - Next: play the story on from Agrabah's Alley (`traverse23.txt`'s save; worlds after that have only been started by jumps).
-  First find why `traverse18`'s and `traverse20`'s saves differ on ARM (two data bytes; boot log), and run the sanitizer sweep over `traverse18` to `23`.
+  Run the address and undefined-behaviour sanitizers over `traverse18` to `23` first (ARM and x86 save the same on all 57 scripts).
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the OpenFieldSubScreenLayer overlay name among them).
