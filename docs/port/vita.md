@@ -507,9 +507,9 @@ The GPU's time does not tell them apart (within 1 ms either way). The cost is th
 at 333 with all of them, and Auto settles where it did. **Proposal: 31 in every mode** (it is so): turning bits off would save nothing the clocks could use. The scenes with 40 more draw calls (sectors with many
 translucent textures) were not reached.
 
-**To measure** (branch `arm-route`): the render thread now sleeps from the VBlank until the game has made its VRAM loads. Pictures skipped and
-the game's handoff time in the field walk and a system sector, against the build before; the picture at the end of the thread's 16.7 ms is what
-could suffer. Checked only with a render and a helper thread put in the Linux build for a test (event 28's 26 frames the same as without).
+**The wait for the textures** (branch `arm-route`: the render thread sleeps from the VBlank until the game has made its VRAM loads), measured with the geometry engine's
+thread: no picture skipped for it (field, system sector battle, Guard Armor at 444 / 222, 333 / 222 and 333 / 111: 0 of 390 each); the game's handoff in the field 1.4 to 1.8 ms, as before
+(1.4 to 1.6).
 
 ### Power modes
 
@@ -641,13 +641,14 @@ Cores 0 / 1 / 2 busy at 333 / 222 (first step of each map), and what held:
 | First District, walking | 71 / 42 / 72 | 42 / 69 / 75 | 31 / 51 / 63 | 333 / 111 | 333 / 55 |
 | Lotus Forest fight (300:4) | 86 / 32 / 55, the game at 28.2 | 49 / 63 / 71, 29.6 | 35 / 48 / 54 | 333 / 222 (at 166: 2 missed) | 333 / 111 |
 | turn battle, three fighters (400:22) | 79 / 30 / 72 | 47 / 64 / 77 | 35 / 49 / 62 | 333 / 222 (at 166: 3 missed) | 333 / 111 |
-| Guard Armor (200:34) | 68 / 24 / 57 | 37 / 51 / 61 | 26 / 38 / 46 | 333 / 83 | 333 / 55 |
+| Guard Armor (200:34) | 68 / 24 / 57 | 37 / 51 / 61 | 26 / 38 / 46 | 333 / 111 (at 83: 0 and 8 missed in two runs) | 333 / 55 |
 | system sector battle | 64 / 28 / 60 | 35 / 55 / 65 | 26 / 41 / 52 | 333 / 83 | 333 / 55 |
 | turn battle, Behemoth (400:25) | 50 / 19 / 45 | not measured | | 333 / 166 (before) | |
 | shooter stage (300:30) | 52 / 22 / 52 | not measured | | 333 / 111 (before; 83: 1 missed) | |
 | game's main menu | 26 / 15 / 37 | not measured | | 333 / 166 (before; 111: 2 missed) | |
 
-"Held" is no picture missed in 6.5 s at 59.8 (29.9) a second. Scenes move on while the clocks step, so a map compares clocks only roughly. In the forest five game frames in 6.5 s still take three VBlanks or
+The last build (cores 0 and 1 for the engine, the drawing fixes, the wait for the textures) at 333 / 222: field 48 / 68 / 79, system sector battle 34 / 59 / 66, Guard Armor 32 / 53 / 62; at 444: 31 / 61 / 60,
+27 / 46 / 51, 24 / 40 / 47. "Held" is no picture missed in 6.5 s at 59.8 (29.9) a second. Scenes move on while the clocks step, so a map compares clocks only roughly. In the forest five game frames in 6.5 s still take three VBlanks or
 more at 333: single stops of 60 to 100 ms (a room's load: 1 s), at 444 too in some runs; the card's reads are the likely cause, not looked into.
 With the CPU freed the GPU is what decides: the forest and the turn battle take 9-11 ms a picture at 222 MHz and some 50 at 111.
 
@@ -657,7 +658,7 @@ does not show them). The CPU's step down reckons with loads as they really grow 
 
 **Mods** (the four of `examples/mods`): ready in 227 to 233 ms; the field and the system sector's battle keep their frame time, 59.8 pictures and no sound underrun, as without.
 
-**Longer runs**: @LONG@ `traverse5.txt` whole (fast clock) leaves the Linux build's save, byte for byte.
+**Longer runs**: 16 minutes on the real clock in the Hedge Maze and the Lotus Forest (300:4) under Auto: no crash, no sound underrun, the pictures all distinct but in room changes and scenes. `traverse5.txt` whole (fast clock) leaves the Linux build's save, byte for byte.
 
 **222 MHz (PREDICTED, not measured; the system does not grant it to an app).** Load at 222 = load at 333 + 2 x (load at 333 - load at 444), cores 0 / 1 / 2, in %:
 
