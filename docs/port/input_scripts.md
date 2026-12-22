@@ -160,6 +160,24 @@ mapped (boot log, traverse8).
 
 Runs with a teleport or a free camera are not play-throughs; the scripts never use them.
 
+## Fights and side-scrolling stages: `KHR_TRACE_HITS`, `KHR_TRACE_HP`, `KHR_TRACE_SCROLL` (debugging)
+
+- `KHR_TRACE_HITS=1`: every strike the player lands (`ApplyHitToTarget_020ac33c`, a debug-hook patch) as
+  `STRIKE <frame> pl <player> target <event id> dmg <damage> blocked <0|1> result <bits> hp <hp>/<max> at <x> <y> <z>`
+  (the target's HP after the hit, from `GetStageEventTargetInfo_02087960`; `blocked 1` is a guarded hit), and every hit an
+  ov052 actor (Sora) takes (`ApplyIncomingHit_020ce2e8`, patch) as `HIT <frame> <actor> pl <player> type <t> at ... hp
+  <hp>/<max> ret <0|1> flags <f> result <r> dmg <d>`. Target ids are reused: tell a boss by its maximum HP (the Keyhole's large
+  Heartless 95, the Guard Armor 253). That is how stage 2's large Heartless was found beatable (boot log, keyhole).
+- `KHR_TRACE_HP=1` (with `KHR_TRACE_PLAYER`): `HPC <frame> <hp>/<max>` whenever the player's HP changes, also for damage that
+  does not pass `ApplyIncomingHit` (falls into a side-scrolling stage's pits, 12 HP each; crushes).
+- `KHR_TRACE_SCROLL=1` (with `KHR_TRACE_PLAYER`): in the side-scrolling stages, the camera (ov042: x range, follow flags at
+  +0x140, the scroll step at +0x11c) and ov030's camera triggers (`UpdateCameraTriggers_020baccc`: x/y crossing, delay,
+  scroll step ("orbit" fields), camera mode). A stage scrolls by the step a trigger sets; the field script re-arms dormant
+  triggers (`ClearSceneEntry_020bb424`, script command 02:2d) when an event such as a fight's end needs the scroll to go on.
+
+The fights of `traverse9.txt` were found by random searches over input patterns scored from these lines (damage done, HP
+left, progress, triggers fired); the harness is not checked in (it lives with the run's scratch files).
+
 ## Field objects: `KHR_TRACE_FOBJ` (debugging)
 
 `KHR_TRACE_FOBJ=<frame>` (with `KHR_TRACE_PLAYER` and `KHR_TRACE_ACTORS`) prints, from that frame on at every traced frame, the

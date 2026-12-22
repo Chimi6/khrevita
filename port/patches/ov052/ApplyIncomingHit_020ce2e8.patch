@@ -1,0 +1,25 @@
+# debug-hook: KHR_TRACE_HITS (port/runtime/khr_trace.c) prints every hit an actor takes (its HP after, the hit's flags and result); without the variable nothing changes.
+--- a/src/ov052/unclassified_helpers/ApplyIncomingHit_020ce2e8.c
++++ b/src/ov052/unclassified_helpers/ApplyIncomingHit_020ce2e8.c
+@@ -70,7 +70,7 @@
+ extern void MarkStateThreeFlag_020cfd84(Actor *actor);
+ extern void AwardPartyGaugePoints_0206ded8(int player, int points);
+ 
+-BOOL ApplyIncomingHit_020ce2e8(Actor *actor, HitSource *source)
++static BOOL ApplyIncomingHit_impl(Actor *actor, HitSource *source)
+ {
+     VecFx32 hitPos = source->hitPos;
+     u64 flags;
+@@ -186,3 +186,12 @@
+     }
+     return TRUE;
+ }
++
++extern void khr_trace_hit(void *actor, int hp, int max, int ret, unsigned int flags, unsigned int result, int damage);
++BOOL ApplyIncomingHit_020ce2e8(Actor *actor, HitSource *source)
++{
++    BOOL ret = ApplyIncomingHit_impl(actor, source);
++    const u16 *hp = (const u16 *)actor->info; /* KHR_TRACE_HITS (port/runtime/khr_trace.c) */
++    khr_trace_hit(actor, hp[1], hp[2], ret, source->flags, source->result, source->damage);
++    return ret;
++}

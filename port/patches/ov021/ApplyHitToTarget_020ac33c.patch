@@ -1,0 +1,19 @@
+# debug-hook: KHR_TRACE_HITS (port/runtime/khr_trace.c) prints every strike the player lands on a stage target (its damage, blocked bit and the target's HP after); without the variable nothing changes.
+--- a/src/ov021/object_state/ApplyHitToTarget_020ac33c.c
++++ b/src/ov021/object_state/ApplyHitToTarget_020ac33c.c
+@@ -118,6 +118,7 @@
+ 
+ #define CLAMP_SLOT(x) ((x) > 2 ? 2 : ((x) < 0 ? 0 : (x)))
+ 
++extern void khr_trace_strike(int player, int id, int damage, int blocked, unsigned int result);
+ BOOL ApplyHitToTarget_020ac33c(HitTarget *target, PathSegment *segment)
+ {
+     PlayerEntry *entry;
+@@ -255,6 +256,7 @@
+         result = 0x80000000;
+         critical = FALSE;
+     }
++    khr_trace_strike(segment->player, (u16)segment->id, hit.damage, hit.blocked, result); /* KHR_TRACE_HITS */
+     segment->result = result;
+     return critical;
+ }
