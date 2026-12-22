@@ -339,7 +339,10 @@ then ask the user what to start.
 - Hollow Bastion to Castle Oblivion's second room (branch `story3`, `docs/port/boot_log.md`): `traverse31.txt` to `traverse42.txt`, without `KHR_GOTO`:
   the emblem pieces, Pete, Riku, Riku's data, the Dragon, Sora's Heartless, the first card (cheats and warps inside rooms). Patched, for upstream: a door that opened
   or not by what the stack held, and a write past an array as Sora is pushed out of a box.
-- Next: play the story on from Castle Oblivion's Entrance Hall (`traverse42.txt`'s save, step 4: the Traverse Town card; what follows has only been started by jumps).
+- The story to its end (branch `story4`, `docs/port/boot_log.md`): `traverse43.txt` to `traverse50.txt`, without `KHR_GOTO`: Castle Oblivion's other five
+  rooms, Roxas, Namine, the ending, the credits, the clear save and a further visit of Traverse Town from it (cheats and warps inside rooms). No new stops:
+  the whole story now runs from New Game to the clear save.
+- Next: what the story leaves out: Questplorations, Score Attack, Replay Episode, Olympus's lower layers, and a play-through without cheats and warps.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the OpenFieldSubScreenLayer overlay name among them).

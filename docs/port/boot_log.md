@@ -3,6 +3,23 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-22: Castle Oblivion's rooms, Roxas, the ending and the clear save, without jumps (branch story4, decomp us-abi2 6ef5a07b5)
+
+Run: `traverse43.txt` to `traverse50.txt`, each from the save of the one before, made with `tools/storybot.py`. No `KHR_GOTO`, no `KHR_SETBITS`,
+no `KHR_HIT`; `KHR_CHEAT=god,strong` and warps inside rooms: not a fair play-through. **No new stops, no patches.**
+
+- `traverse43`: Traverse Town: the Heartless round Huey, the three brothers sent back to Cid ("Yes" each time: "No" leaves the room as it was),
+  Louie behind his blox, the last Heartless, Cid (step 6), a save;
+- `traverse44`: Wonderland: Alice, the Rabbit, two Card Soldiers, the watch, the Cat behind his blox; four answers end the room (step 8), a save;
+- `traverse45`: the Coliseum: Hercules's round (ends on time), Cloud's, Hades's (step 10), a save;
+- `traverse46`: Agrabah: Iago flies out of one of 26 boxes and is caught (step 12), a save;
+- `traverse47`: Hollow Bastion: three doors with two switches each, Pete, the glass bridges, Maleficent (step 14), a save;
+- `traverse48`: Roxas (steps 15 and 16), a save; `traverse49`: the last card, the King and Namine, the ending movie, the credits and the last
+  movie at full length, the battle report, the clear save (with its crown), the title screen;
+- `traverse50`: the clear save loaded (the Entrance Hall), Select a World with every world open, a Questploration of Traverse Town, a save there.
+
+**Skipped by warps:** the walks and climbs in the rooms, Agrabah's way from box to box, and all of Hollow Bastion's bridges but the first.
+
 ## 2026-12-22: Hollow Bastion from the emblem pieces to Castle Oblivion, without jumps (branch story3, decomp us-abi2 6ef5a07b5)
 
 Run: `traverse31.txt` to `traverse42.txt`, each from the save of the one before, made with `tools/storybot.py`. No `KHR_GOTO`, no `KHR_SETBITS`;
