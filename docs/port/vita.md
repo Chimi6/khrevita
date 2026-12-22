@@ -644,8 +644,8 @@ Cores 0 / 1 / 2 busy at 333 / 222 (first step of each map), and what held:
 | Guard Armor (200:34) | 68 / 24 / 57 | 37 / 51 / 61 | 26 / 38 / 46 | 333 / 111 (at 83: 0 and 8 missed in two runs) | 333 / 55 |
 | system sector battle | 64 / 28 / 60 | 35 / 55 / 65 | 26 / 41 / 52 | 333 / 83 | 333 / 55 |
 | turn battle, Behemoth (400:25) | 50 / 19 / 45 | not measured | | 333 / 166 (before) | |
-| shooter stage (300:30) | 52 / 22 / 52 | not measured | | 333 / 111 (before; 83: 1 missed) | |
-| game's main menu | 26 / 15 / 37 | not measured | | 333 / 166 (before; 111: 2 missed) | |
+| shooter stage (300:30) | 52 / 22 / 52 | 32 / 42 / 57 | 26 / 34 / 42 | 333 / 111 (83 before: 1 missed) | |
+| game's main menu | 26 / 15 / 37 | 20 / 23 / 41 | 16 / 18 / 31 | 333 / 222 (111: 2 missed; 166 held before) | |
 
 The last build (cores 0 and 1 for the engine, the drawing fixes, the wait for the textures) at 333 / 222: field 48 / 68 / 79, system sector battle 34 / 59 / 66, Guard Armor 32 / 53 / 62; at 444: 31 / 61 / 60,
 27 / 46 / 51, 24 / 40 / 47. "Held" is no picture missed in 6.5 s at 59.8 (29.9) a second. Scenes move on while the clocks step, so a map compares clocks only roughly. In the forest five game frames in 6.5 s still take three VBlanks or
@@ -658,16 +658,18 @@ does not show them). The CPU's step down reckons with loads as they really grow 
 
 **Mods** (the four of `examples/mods`): ready in 227 to 233 ms; the field and the system sector's battle keep their frame time, 59.8 pictures and no sound underrun, as without.
 
+**The battery test** (`tools/battery_test.py`): `start` launches, the script walks, the test waits for the charger to be unplugged (it was on the charger: nothing is measured), `end` puts the normal `env.txt` back.
+
 **Longer runs**: 16 minutes on the real clock in the Hedge Maze and the Lotus Forest (300:4) under Auto: no crash, no sound underrun, the pictures all distinct but in room changes and scenes. `traverse5.txt` whole (fast clock) leaves the Linux build's save, byte for byte.
 
 **222 MHz (PREDICTED, not measured; the system does not grant it to an app).** Load at 222 = load at 333 + 2 x (load at 333 - load at 444), cores 0 / 1 / 2, in %:
 
 | Scene | 60 pictures | 30 (Battery saver) |
 |---|---|---|
-| First District | 64 / 105 / 99 | 54 / 63 / 69 |
+| First District (last build) | 82 / 82 / 117 | 49 / 76 / 59 |
 | Lotus Forest fight | 77 / 93 / 105 | 60 / 71 / 59 |
 | turn battle | 71 / 94 / 107 | 59 / 70 / 67 |
-| Guard Armor | 59 / 77 / 91 | 39 / 51 / 51 |
+| Guard Armor (last build) | 48 / 79 / 92 | 49 / 60 / 53 |
 | system sector battle | 53 / 83 / 91 | 45 / 55 / 56 |
 
 So 30 should hold at 222 with a quarter of each core to spare; 60 should not in fields and large fights (the drawing's helper and the geometry engine together need more than two cores have). At 166
