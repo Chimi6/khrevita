@@ -137,7 +137,7 @@ end of `func_02014008` (a patch), right after the handler when the game was at w
 to its loads before the DS draws either), and otherwise at the game's next sleep or the next VBlank. The 2D stays that of the VBlank, so no
 picture moves: 0 of 737 play-test shots changed, and of event 28's frames 5190-5215 only 5,200. With the render thread the game
 hands over twice, the 2D and the list at the VBlank, the textures after the loads; the thread sleeps in between (42 us on average on a PC,
-host clock; the Vita's is not measured: `KHR_PROF_HANDOFF`, and pictures skipped).
+host clock; the Vita's is not measured).
 
 Checked on the oracle: the ROM, sent to the same event by writing what `KHR_GOTO` writes, changes Sora's picture from one frame to
 the next without a black one, and in the 3,500 frames from there on no frame is darker than both its neighbours by 400 pixels.
