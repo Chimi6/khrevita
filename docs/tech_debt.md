@@ -8,7 +8,7 @@ Shortcuts taken and things left open, newest first.
     (khdays-port's `tiles2d.c`), and whole screens would need the dump to put the tiles together.
   - What a model, map or script holds past its header is not checked: a wrong one can stop the game.
   - Textures the game makes while it runs (13 of 519 seen in the play tests) are not in the dump; `KHR_TEX_DUMP` has them.
-  - Text lengths are limited to the longest in the file, a guess that held in the play tests; the boxes' real sizes are not known.
+  - Text lengths are limited by rules that held in the play tests (`docs/port/mods.md` "Text"); each message's own buffer and box are not looked up.
   - Letters outside ASCII in a mod's name show as "?" on the Mods page (the menu's font).
 - Coverage (branch coverage, decomp us-abi2 6ef5a07b5, `docs/port/coverage.md`, boot log stops 112-117):
   - Decomp fixes to send to the fork and upstream, each a port patch: `src/ov021/data/Rodata_ov021_020b4ff4.c` (0x020d8549 is

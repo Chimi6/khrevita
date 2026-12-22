@@ -44,8 +44,13 @@ Four formats, found out from the ROM and checked by reading every text file of i
 | `mv/MV.p2`, `mi/mi/*` (inside "CAKP") | the same scripts; command 0x0103 with an operand of kind 2 shows a subtitle, one block of commands a language (0x0500 with the test "language is N") |
 
 Edited texts go to the end of the pool or table and the one word that names them is changed; lists and rows are written
-anew. The limit on a text's length is the longest text of its file, as a guess at what the game's code and boxes take: a
-mod with all 11,290 English texts filled up to it was played through the play tests (below).
+anew. The game copies texts, unchecked, into buffers of 32, 64 (also each line of a dialog) or 256 characters, so a text of up
+to 31 characters may grow to 31, a longer one to its file's longest, with lines of at most 63 and no more of them than the
+file has. A first rule by length alone crashed in a tutorial's dialog. All 11,290 English texts filled up to these limits: the 48
+play-test scripts, each from its usual save, end as they should (texts run out of their boxes, nothing stops).
+
+A script is read into a buffer of a fixed size (8 to 64 KiB, a session's from a table), unchecked when it is compressed. With mods' files
+`func_020257c4` (`khr_arena.c`) makes each 16 KiB larger, and neither text nor a replaced script may add more than that.
 
 ## 3D textures (`khr_mods_tex.c`, `render/khr_gl3d.c`)
 
@@ -81,3 +86,9 @@ a thread of its own. Headless, it is all done at once on the game's thread, so t
   count). Each script's log is kept beside its pictures.
 - Every file of the game as a mod: `tools/mods.py dump --kinds files`, the `files` folder inside a mod, and the play tests with
   `--diff-against` a run without: 0 of 697 shots differ.
+
+## Cost
+
+Linux, headless, processor time of `traverse5.txt` to frame 12,000 with the mixer on, six runs each on a busy machine: main 4.4-5.7 s, this
+branch with no mods 4.3-5.6 s, with the four examples 4.6-4.8 s. The 48 scripts' saves with no mods are main's, byte for byte.
+The start took 1-2 ms with the examples, 24 ms with 5,194 textures, 7 s with 9,253 replaced files (each is opened once). Not measured on the Vita.

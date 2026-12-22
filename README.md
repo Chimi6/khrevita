@@ -20,3 +20,5 @@ What comes from outside the repository
 
 Reports on the decomp (no ROM needed): `python3 -m tools.gen inventory|gaps|summary|units|survey|hwaddr`,
 summarised in `docs/port/`.
+
+Mods (textures, text, sounds and files replaced without a rebuild): `docs/mods.md`.
