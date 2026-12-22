@@ -57,7 +57,7 @@ STATE_FIELDS = {
 }
 # ... and of a floor record's word at +0x38
 FLOOR_FIELDS = {
-    "title": (0, 4), "level": (4, 5), "challenge": (9, 5), "code": (14, 3), "seen": (17, 1), "infects": (18, 1),
+    "title": (0, 4), "level": (4, 5), "challenge": (9, 5), "code": (14, 3), "seen": (17, 1), "flag18": (18, 1),
     "cleared": (19, 1), "emblem": (20, 4), "fixed": (24, 1),
 }
 CODES = ["Breezy", "Twisty", "Tricky", "Sparkly", "Feisty", "Bumpy"]
