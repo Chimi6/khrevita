@@ -761,6 +761,27 @@ void khr_display_vblank(void)
             exit(0);
         }
     }
+    {
+        /* KHR_G3D_RECORD=<file>:<frame>:<vblanks>: the geometry engine's command stream from that frame on,
+         * for replaying and measuring it (gfx/g3d.h, port/tests/g3d_replay.c) */
+        static long record_at = -1;
+        static char record_path[256];
+        if (record_at < 0) {
+            const char *env = getenv("KHR_G3D_RECORD");
+            const char *colon = env ? strchr(env, ':') : NULL;
+            record_at = 0;
+            if (colon && (size_t)(colon - env) < sizeof record_path) {
+                memcpy(record_path, env, (size_t)(colon - env));
+                record_path[colon - env] = 0;
+                record_at = atol(colon + 1);
+            }
+        }
+        if (record_at > 0 && frame_no == (unsigned long)record_at) {
+            const char *count = strchr(strchr(getenv("KHR_G3D_RECORD"), ':') + 1, ':');
+            if (!khr_g3d_record(record_path, count ? (uint32_t)atol(count + 1) : 300))
+                fprintf(stderr, "khrevita: cannot record the 3D commands to %s\n", record_path);
+        }
+    }
     khr_prof_begin(KHR_PROF_SYNC);
     khr_vram_sync();
     khr_gx_vblank();

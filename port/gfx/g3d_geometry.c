@@ -11,6 +11,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(__ARM_NEON) && !defined(KHR_G3D_NO_NEON)
+#include <arm_neon.h>
+#define HAVE_NEON 1
+int khr_g3d_neon = 1;
+#else
+#define HAVE_NEON 0
+int khr_g3d_neon = 0;
+#endif
+
 /* --- Not modelled: said once ------------------------------------------------ */
 
 enum {
@@ -38,11 +47,73 @@ typedef struct Mtx {
 
 static const Mtx identity = {{0x1000, 0, 0, 0, 0, 0x1000, 0, 0, 0, 0, 0x1000, 0, 0, 0, 0, 0x1000}};
 
+#if HAVE_NEON
+/* The fixed-point arithmetic with NEON: the same 64-bit products and sums (wrapping alike), shifted and
+ * narrowed as the C casts do (vshrn keeps the low 32 bits of the shifted sum), so the results are the same
+ * bits. */
+static Mtx mul_neon(const Mtx *a, const Mtx *b)
+{
+    Mtx r;
+    int i;
+    const int32x2_t b0l = vld1_s32(&b->m[0]), b0h = vld1_s32(&b->m[2]), b1l = vld1_s32(&b->m[4]),
+                    b1h = vld1_s32(&b->m[6]), b2l = vld1_s32(&b->m[8]), b2h = vld1_s32(&b->m[10]),
+                    b3l = vld1_s32(&b->m[12]), b3h = vld1_s32(&b->m[14]);
+    for (i = 0; i < 4; ++i) {
+        const int32_t *ar = &a->m[i * 4];
+        int64x2_t lo = vmull_n_s32(b0l, ar[0]), hi = vmull_n_s32(b0h, ar[0]);
+        lo = vmlal_n_s32(lo, b1l, ar[1]);
+        hi = vmlal_n_s32(hi, b1h, ar[1]);
+        lo = vmlal_n_s32(lo, b2l, ar[2]);
+        hi = vmlal_n_s32(hi, b2h, ar[2]);
+        lo = vmlal_n_s32(lo, b3l, ar[3]);
+        hi = vmlal_n_s32(hi, b3h, ar[3]);
+        vst1_s32(&r.m[i * 4], vshrn_n_s64(lo, 12));
+        vst1_s32(&r.m[i * 4 + 2], vshrn_n_s64(hi, 12));
+    }
+    return r;
+}
+
+/* (x, y, z, 1) * m, the clip matrix's form (the translation row with 12 fractional bits). */
+static void transform_neon(const Mtx *m, int32_t x, int32_t y, int32_t z, int32_t *out)
+{
+    int64x2_t lo = vshll_n_s32(vld1_s32(&m->m[12]), 12), hi = vshll_n_s32(vld1_s32(&m->m[14]), 12);
+    lo = vmlal_n_s32(lo, vld1_s32(&m->m[0]), x);
+    hi = vmlal_n_s32(hi, vld1_s32(&m->m[2]), x);
+    lo = vmlal_n_s32(lo, vld1_s32(&m->m[4]), y);
+    hi = vmlal_n_s32(hi, vld1_s32(&m->m[6]), y);
+    lo = vmlal_n_s32(lo, vld1_s32(&m->m[8]), z);
+    hi = vmlal_n_s32(hi, vld1_s32(&m->m[10]), z);
+    vst1_s32(out, vshrn_n_s64(lo, 12));
+    vst1_s32(out + 2, vshrn_n_s64(hi, 12));
+}
+#endif
+
+/* (x, y, z, 1) * m into out[0..3], each >> 12 with the translation row << 12 (the vertex, box and position
+ * tests' form). */
+static void transform(const Mtx *m, int32_t x, int32_t y, int32_t z, int32_t *out)
+{
+    int j;
+#if HAVE_NEON
+    if (khr_g3d_neon) {
+        transform_neon(m, x, y, z, out);
+        return;
+    }
+#endif
+    for (j = 0; j < 4; ++j)
+        out[j] = (int32_t)(((int64_t)x * m->m[j] + (int64_t)y * m->m[4 + j] + (int64_t)z * m->m[8 + j] +
+                            ((int64_t)m->m[12 + j] << 12)) >>
+                           12);
+}
+
 /* a * b */
 static Mtx mul(const Mtx *a, const Mtx *b)
 {
     Mtx r;
     int i, j, k;
+#if HAVE_NEON
+    if (khr_g3d_neon)
+        return mul_neon(a, b);
+#endif
     for (i = 0; i < 4; ++i) {
         for (j = 0; j < 4; ++j) {
             int64_t sum = 0;
@@ -159,6 +230,15 @@ static uint32_t cur_params[32];
 static uint8_t fifo_cmds[4];
 static int fifo_ncmds, fifo_index, fifo_left;
 
+/* Recording (khr_g3d_record): the file, the VBlanks left, and whether it starts at the next SwapBuffers. */
+static FILE *rec;
+static uint32_t rec_left;
+static int rec_waiting;
+/* the lists shown while recording, hashed (to check that the replay builds the same) */
+static uint32_t rec_all = 2166136261u, rec_count, rec_first_serial;
+enum { REC_VBLANK = 0x80, REC_STATUS = 0x81, REC_WIDEN = 0x82, REC_RESET = 0x83, REC_SNAPSHOT = 0x84 };
+static void rec_put(unsigned kind, int n, const uint32_t *p);
+
 /* --- Lists: memory of their own ------------------------------------------------ */
 
 int khr_g3d_list_reserve(KhrG3dList *l, int32_t polys, int32_t verts)
@@ -274,6 +354,9 @@ static void clear_list(List *l)
 
 void khr_g3d_reset(void)
 {
+    if (rec)
+        rec_put(REC_RESET, 0, NULL);
+    {
     uint32_t *keys = g.stream_keys, *counts = g.stream_counts;
     int32_t capacity = g.stream_capacity;
     int i;
@@ -299,6 +382,7 @@ void khr_g3d_reset(void)
     cur_cmd = 0;
     cur_have = 0;
     fifo_ncmds = fifo_index = fifo_left = 0;
+    }
 }
 
 /* --- Matrices --------------------------------------------------------------- */
@@ -725,14 +809,7 @@ static void vertex(int32_t x, int32_t y, int32_t z)
         g.t = (int32_t)((((int64_t)x * g.tex.m[1] + (int64_t)y * g.tex.m[5] + (int64_t)z * g.tex.m[9]) >> 20) +
                         g.raw_t);
     }
-    c.x = (int32_t)(((int64_t)x * m->m[0] + (int64_t)y * m->m[4] + (int64_t)z * m->m[8] + ((int64_t)m->m[12] << 12)) >>
-                    12);
-    c.y = (int32_t)(((int64_t)x * m->m[1] + (int64_t)y * m->m[5] + (int64_t)z * m->m[9] + ((int64_t)m->m[13] << 12)) >>
-                    12);
-    c.z = (int32_t)(((int64_t)x * m->m[2] + (int64_t)y * m->m[6] + (int64_t)z * m->m[10] + ((int64_t)m->m[14] << 12)) >>
-                    12);
-    c.w = (int32_t)(((int64_t)x * m->m[3] + (int64_t)y * m->m[7] + (int64_t)z * m->m[11] + ((int64_t)m->m[15] << 12)) >>
-                    12);
+    transform(m, x, y, z, &c.x);
     c.r = expand5(g.color[0]);
     c.g = expand5(g.color[1]);
     c.b = expand5(g.color[2]);
@@ -801,10 +878,7 @@ static void box_test(const uint32_t *p)
     for (i = 0; i < 8; ++i) {
         const int64_t cx = x + ((i & 1) ? w : 0), cy = y + ((i & 2) ? h : 0), cz = z + ((i & 4) ? d : 0);
         memset(&corner[i], 0, sizeof(Clip));
-        corner[i].x = (int32_t)((cx * m->m[0] + cy * m->m[4] + cz * m->m[8] + ((int64_t)m->m[12] << 12)) >> 12);
-        corner[i].y = (int32_t)((cx * m->m[1] + cy * m->m[5] + cz * m->m[9] + ((int64_t)m->m[13] << 12)) >> 12);
-        corner[i].z = (int32_t)((cx * m->m[2] + cy * m->m[6] + cz * m->m[10] + ((int64_t)m->m[14] << 12)) >> 12);
-        corner[i].w = (int32_t)((cx * m->m[3] + cy * m->m[7] + cz * m->m[11] + ((int64_t)m->m[15] << 12)) >> 12);
+        transform(m, (int32_t)cx, (int32_t)cy, (int32_t)cz, &corner[i].x);
     }
     g.box_result = 0;
     for (f = 0; f < 6 && !g.box_result; ++f) {
@@ -907,6 +981,7 @@ static List *free_list(void)
  * apply to the list after them), and the next one starts. The DS holds whatever follows a SwapBuffers
  * until the VBlank; here it goes into the next list at once, which comes to the same picture. */
 static uint32_t swaps;
+static void rec_snapshot(void);
 
 static void swap_buffers(uint32_t params)
 {
@@ -931,6 +1006,8 @@ static void swap_buffers(uint32_t params)
     /* the DS takes SwapBuffers' bits for the next list: the one this command starts */
     g.swap_params = params & 3;
     g.widen = g.widen_next;
+    if (rec && rec_waiting)
+        rec_snapshot();
 }
 
 uint32_t khr_g3d_swap_count(void)
@@ -938,8 +1015,20 @@ uint32_t khr_g3d_swap_count(void)
     return swaps;
 }
 
+static void rec_vblank(void);
+
 int khr_g3d_vblank(void)
 {
+    const int recording = rec != NULL && !rec_waiting;
+    if (rec)
+        rec_vblank();
+    if (recording && nclosed > 0 && closed[0]->serial > rec_first_serial) {
+        /* the lists the recording replays into, hashed as the replay hashes them (g3d_bench.c) */
+        rec_all = (rec_all ^ khr_g3d_list_hash(closed[0])) * 16777619u;
+        rec_count++;
+    }
+    if (recording && !rec)
+        fprintf(stderr, "g3d: recorded %u lists, all lists' hash %08x\n", rec_count, rec_all);
     if (nclosed == 0)
         return 0;
     if (shown->serial != 0) {
@@ -975,6 +1064,10 @@ const KhrG3dList *khr_g3d_previous(void)
 void khr_g3d_set_widen(float k)
 {
     g.widen_next = (int32_t)lroundf(k * WIDEN_ONE);
+    if (rec) {
+        const uint32_t w = (uint32_t)g.widen_next;
+        rec_put(REC_WIDEN, 1, &w);
+    }
 }
 
 /* --- Commands ----------------------------------------------------------------- */
@@ -987,6 +1080,8 @@ void khr_g3d_command(unsigned cmd, const uint32_t *p)
     int i, r, c;
     if (khr_g3d_trace)
         khr_g3d_trace(cmd, p, valid_command(cmd) ? param_count[cmd] : 0, swaps);
+    if (rec && !rec_waiting)
+        rec_put(cmd, valid_command(cmd) ? param_count[cmd] : 0, p);
     switch (cmd) {
     case 0x10: g.mode = p[0] & 3; break;
     case 0x11: stack_push(); break;
@@ -1212,6 +1307,8 @@ void khr_g3d_port(uint32_t offset, uint32_t value)
 
 void khr_g3d_status_written(uint32_t value)
 {
+    if (rec && !rec_waiting)
+        rec_put(REC_STATUS, 1, &value);
     if (value & 0x8000) {
         g.stack_error = 0;
         g.proj_sp = 0;
@@ -1244,4 +1341,170 @@ uint32_t khr_g3d_read(uint32_t offset)
         return (uint32_t)g.vec.m[(i / 3) * 4 + i % 3];
     }
     return 0;
+}
+
+/* --- Recording and replay ------------------------------------------------------------ */
+
+/* A recording: "KG3D", the format (1) and the snapshot's size, then records of a word (the kind: a command
+ * number or REC_*, and its word count << 8) and that many words. The snapshot, right after a SwapBuffers,
+ * holds the engine's state (`g`, its table pointers left as they are) and the command decoding's. */
+typedef struct Snapshot {
+    uint32_t swaps;
+    uint32_t cur_cmd, cur_have, cur_params[32];
+    uint32_t fifo_ncmds, fifo_index, fifo_left;
+    uint8_t fifo_cmds[4];
+} Snapshot;
+
+#define REC_VERSION 1u
+
+static void rec_put(unsigned kind, int n, const uint32_t *p)
+{
+    const uint32_t head = (uint32_t)kind | (uint32_t)n << 8;
+    fwrite(&head, 4, 1, rec);
+    if (n > 0)
+        fwrite(p, 4, (size_t)n, rec);
+}
+
+static void rec_snapshot(void)
+{
+    Snapshot s;
+    uint32_t head[2];
+    memset(&s, 0, sizeof s);
+    s.swaps = swaps;
+    rec_first_serial = swaps;
+    s.cur_cmd = cur_cmd;
+    s.cur_have = (uint32_t)cur_have;
+    memcpy(s.cur_params, cur_params, sizeof cur_params);
+    s.fifo_ncmds = (uint32_t)fifo_ncmds;
+    s.fifo_index = (uint32_t)fifo_index;
+    s.fifo_left = (uint32_t)fifo_left;
+    memcpy(s.fifo_cmds, fifo_cmds, 4);
+    head[0] = (uint32_t)sizeof g;
+    head[1] = (uint32_t)sizeof s;
+    {
+        const uint32_t kind = REC_SNAPSHOT | (uint32_t)(((sizeof g + sizeof s + 3) / 4) + 2) << 8;
+        fwrite(&kind, 4, 1, rec);
+    }
+    fwrite(head, 4, 2, rec);
+    fwrite(&g, sizeof g, 1, rec);
+    fwrite(&s, sizeof s, 1, rec);
+    {
+        static const uint8_t pad[4];
+        fwrite(pad, 1, (4 - (sizeof g + sizeof s) % 4) % 4, rec);
+    }
+    rec_waiting = 0;
+}
+
+static void rec_vblank(void)
+{
+    if (rec_waiting)
+        return;
+    rec_put(REC_VBLANK, 0, NULL);
+    if (--rec_left == 0) {
+        fclose(rec);
+        rec = NULL;
+        fprintf(stderr, "g3d: recording done\n");
+    }
+}
+
+int khr_g3d_record(const char *path, uint32_t vblanks)
+{
+    static const uint32_t head[2] = {0x4433474bu /* "KG3D" */, REC_VERSION};
+    if (rec || vblanks == 0)
+        return 0;
+    rec = fopen(path, "wb");
+    if (rec == NULL)
+        return 0;
+    fwrite(head, 4, 2, rec);
+    rec_left = vblanks;
+    rec_waiting = 1;
+    return 1;
+}
+
+int khr_g3d_replay(const void *data, uint32_t size, void (*each)(const KhrG3dList *shown, void *arg), void *arg)
+{
+    const uint32_t *w = (const uint32_t *)data, *end = w + size / 4;
+    int vblanks = 0;
+    if (size < 8 || w[0] != 0x4433474bu || w[1] != REC_VERSION)
+        return -1;
+    w += 2;
+    khr_g3d_reset();
+    while (w < end) {
+        const unsigned kind = *w & 0xff;
+        const uint32_t n = *w >> 8;
+        const uint32_t *p = w + 1;
+        if (p + n > end)
+            return -1;
+        w = p + n;
+        if (kind < 0x80) {
+            khr_g3d_command(kind, p);
+            continue;
+        }
+        switch (kind) {
+        case REC_VBLANK:
+            ++vblanks;
+            if (khr_g3d_vblank() && each)
+                each(shown, arg);
+            break;
+        case REC_STATUS: khr_g3d_status_written(p[0]); break;
+        case REC_WIDEN: g.widen_next = (int32_t)p[0]; break;
+        case REC_RESET: khr_g3d_reset(); break;
+        case REC_SNAPSHOT: {
+            Snapshot s;
+            uint32_t *keys = g.stream_keys, *counts = g.stream_counts;
+            int32_t capacity = g.stream_capacity;
+            if (n < 2 || p[0] != sizeof g || p[1] != sizeof s)
+                return -1;
+            memcpy(&g, p + 2, sizeof g);
+            memcpy(&s, (const uint8_t *)(p + 2) + sizeof g, sizeof s);
+            g.stream_keys = keys;
+            g.stream_counts = counts;
+            g.stream_capacity = capacity;
+            g.stream_used = 0;
+            if (capacity > 0)
+                memset(keys, 0, sizeof(uint32_t) * (size_t)capacity);
+            swaps = s.swaps;
+            cur_cmd = s.cur_cmd;
+            cur_have = (int)s.cur_have;
+            memcpy(cur_params, s.cur_params, sizeof cur_params);
+            fifo_ncmds = (int)s.fifo_ncmds;
+            fifo_index = (int)s.fifo_index;
+            fifo_left = (int)s.fifo_left;
+            memcpy(fifo_cmds, s.fifo_cmds, 4);
+            break;
+        }
+        default: return -1;
+        }
+    }
+    return vblanks;
+}
+
+static uint32_t hash_bytes(uint32_t h, const void *data, size_t n)
+{
+    const uint8_t *b = (const uint8_t *)data;
+    size_t i;
+    for (i = 0; i < n; ++i)
+        h = (h ^ b[i]) * 16777619u;
+    return h;
+}
+
+uint32_t khr_g3d_list_hash(const KhrG3dList *l)
+{
+    uint32_t h = 2166136261u;
+    h = hash_bytes(h, &l->npolys, sizeof l->npolys);
+    h = hash_bytes(h, &l->nverts, sizeof l->nverts);
+    h = hash_bytes(h, &l->swap_params, sizeof l->swap_params);
+    h = hash_bytes(h, &l->beyond_ds, sizeof l->beyond_ds);
+    if (l->npolys > 0)
+        h = hash_bytes(h, l->polys, sizeof(Polygon) * (size_t)l->npolys);
+    if (l->nverts > 0)
+        h = hash_bytes(h, l->verts, sizeof(Vertex) * (size_t)l->nverts);
+    h = hash_bytes(h, &l->npre, sizeof l->npre);
+    if (l->npre > 0) {
+        h = hash_bytes(h, l->pre, sizeof(Polygon) * (size_t)l->npre);
+        h = hash_bytes(h, l->pre_info, sizeof(KhrG3dPreInfo) * (size_t)l->npre);
+    }
+    if (l->npre_verts > 0)
+        h = hash_bytes(h, l->pre_verts, sizeof(KhrG3dPreVertex) * (size_t)l->npre_verts);
+    return h;
 }

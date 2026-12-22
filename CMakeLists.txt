@@ -109,6 +109,7 @@ target_include_directories(game PRIVATE ${KHR_REDIRECT}/include ${KHR_DECOMP}/in
 set(KHR_PORT_SOURCES
   port/gfx/g3d_geometry.c
   port/gfx/g3d_interp.c
+  port/gfx/g3d_bench.c
   port/gpu/gpu2d.c
   port/gpu/gpu3d.c
   port/gpu/texdecode.c
@@ -349,6 +350,13 @@ if(KHR_ARM_LINUX)
 endif()
 target_link_libraries(g3d_test PRIVATE ${KHR_GLES2_LIB} ${KHR_EGL_LIB} m)
 add_test(NAME g3d_test COMMAND g3d_test)
+
+# Recorded command streams (KHR_G3D_RECORD) replayed: NEON against plain C, bit for bit, and timed
+# (port/tests/g3d_replay.c; tools/arm.sh test runs it on build/g3d/*.g3d under qemu).
+add_executable(g3d_replay port/tests/g3d_replay.c port/gfx/g3d_geometry.c port/gfx/g3d_bench.c)
+target_compile_options(g3d_replay PRIVATE ${KHR_ARCH_FLAGS} -O2 -g -Wall)
+target_link_options(g3d_replay PRIVATE ${KHR_ARCH_FLAGS})
+target_link_libraries(g3d_replay PRIVATE m)
 
 # The input script parser's tests (port/tests/script_test.c): steps, more than 512 of them, includes.
 add_executable(script_test port/tests/script_test.c port/render/khr_script.c)
