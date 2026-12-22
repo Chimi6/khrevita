@@ -566,7 +566,7 @@ GPU work that could change by mode, field, ms at 222 MHz, and what the player wo
 Fit of the game's thread (field, ms a VBlank): 8.8 at 444 and 11.4 at 333, so 1.0 + 3,460 / MHz: nine tenths follow the clock. At 222 that
 is 16.6 of 16.7 ms: core 0 full, so neither 60 nor 30 (both need the same game work) would hold at 222 today.
 
-What a lower target would take, by what it saves on the core that is full (core 0, a game frame at 444: 17.6 ms):
+(Before the geometry engine had its own thread; the figures since are in "The geometry engine on another core" below.) What a lower target would take, by what it saves on the core that is full (core 0, a game frame at 444: 17.6 ms):
 1. The geometry engine on another core (its words queued by the game's thread): ~8 ms. Core 0 at 222 would then be ~58 % busy, and
    Battery saver's other cores have the room. This alone makes 30 at 222 possible, if 222 can be had.
 2. The game's own code (~7 ms): `-O3` or profile-guided for the hot units; the actor and collision code was not profiled.
@@ -591,6 +591,68 @@ game goes on well after waking.
 **FPS counter** (Performance > FPS counter): off or in a corner (top right first); where the minimap's box is in the way it goes just below it (above, in
 the bottom corners; beside it when there is no room). A 200x28 picture redrawn once a second: 0.3 ms
 of the render thread, 0.6 of the GPU at 111 MHz.
+
+### The geometry engine on another core (2026-12-22, branch `geometry-core`)
+
+**Before it** (main c612965): fields, bosses and battles that had not been measured, by `KHR_GOTO` from the save of `traverse16.txt` (it works on the Vita).
+Two of them did not hold 60 at a CPU of 333: core 0 was at 86 % in the Lotus Forest fight (300:4, five enemies) and the game itself fell to 28 frames
+a second.
+
+- **The queue** (`gfx/g3d_queue.c`): the game's thread puts the command words, port stores and GXSTAT stores in a ring; the engine's thread runs them. At a VBlank the
+  game waits for the lists whose SwapBuffers came before it, so every picture shows the list it showed without the thread, and no list can be
+  closing while lists are handed over.
+- **What the game reads back**: some 45 times a game frame the clip matrix and the vector matrix (`G3X_GetClipMtx`, `G3X_GetVectorMtx`), the stack levels, the
+  busy bit. Waiting for the engine at each would undo the gain. So the game's thread keeps a **shadow**: it follows the same words, runs the matrix commands and the tests
+  only and steps over the rest four commands at a time, and answers from that, the same bits. Only RAM_COUNT waits for the engine (the game never reads it).
+- `KHR_GEOMETRY_THREAD=0|1|check` (1 on the Vita, 0 on Linux by default): `check` compares every read with the engine's own and ends the run with status 3 at a
+  difference. Checked: the full play test with `check` and with 0, `g3d_test`'s made-up stream (every command, words cut anywhere) on x86 and ARM, and the same under
+  clang's thread sanitizer.
+- **Where it runs**: any core, below the priority of the game, the drawing and the helper. On core 1 at the drawing's priority 13 pictures in 6.5 s were missed;
+  there below it, a drawing that fell behind starved it, and the game with it (37 missed at a GPU of 111).
+- **The game's own code** was sampled (`KHR_SAMPLE`, `tools/sample.py`, Linux): it is flat, no function of the game above 2 % of its thread (on x86), so no unit is worth `-O3`. The runtime's hooks were not:
+  the divider computed its 64-bit quotient at each look at its registers (three or more a division, and the Cortex-A9 has no integer division), and a pointer to GXFIFO taken
+  for a block send made the hook look at all 128 port words. Both fixed: core 0 at 333 71 -> 60 % in the field, 86 -> 69 % in the forest, before the queue.
+
+Cores 0 / 1 / 2 busy at 333 / 222 (first step of each map), and what held:
+
+| Scene | before | now | now at 444 | lowest clocks for 60 | lowest for 30 (Battery saver) |
+|---|---|---|---|---|---|
+| First District, walking | 71 / 42 / 72 | 42 / 69 / 75 | 31 / 51 / 63 | 333 / 111 | 333 / 55 |
+| Lotus Forest fight (300:4) | 86 / 32 / 55, the game at 28.2 | 49 / 63 / 71, 29.6 | 35 / 48 / 54 | 333 / 222 (at 166: 2 missed) | 333 / 111 |
+| turn battle, three fighters (400:22) | 79 / 30 / 72 | 47 / 64 / 77 | 35 / 49 / 62 | 333 / 222 (at 166: 3 missed) | 333 / 111 |
+| Guard Armor (200:34) | 68 / 24 / 57 | 37 / 51 / 61 | 26 / 38 / 46 | 333 / 83 | @GUARD30@ |
+| system sector battle | 64 / 28 / 60 | 35 / 55 / 65 | 26 / 41 / 52 | 333 / 83 | @BATTLE30@ |
+| turn battle, Behemoth (400:25) | 50 / 19 / 45 | not measured | | 333 / 166 (before) | |
+| shooter stage (300:30) | 52 / 22 / 52 | not measured | | 333 / 111 (before; 83: 1 missed) | |
+| game's main menu | 26 / 15 / 37 | not measured | | 333 / 166 (before; 111: 2 missed) | |
+
+"Held" is no picture missed in 6.5 s at 59.8 (29.9) a second. Scenes move on while the clocks step, so a map compares clocks only roughly. In the forest five game frames in 6.5 s still take three VBlanks or
+more at 333: single stops of 60 to 100 ms (a room's load: 1 s), at 444 too in some runs; the card's reads are the likely cause, not looked into.
+With the CPU freed the GPU is what decides: the forest and the turn battle take 9-11 ms a picture at 222 MHz and some 50 at 111.
+
+**Auto** now also looks at the game's own frames: two that take more than their two VBlanks in a quarter of a second, or one in three looks of four, put the CPU up (the average load of a core
+does not show them). It settles at: @AUTO@
+
+**222 MHz (PREDICTED, not measured; the system does not grant it to an app).** Load at 222 = load at 333 + 2 x (load at 333 - load at 444), cores 0 / 1 / 2, in %:
+
+| Scene | 60 pictures | 30 (Battery saver) |
+|---|---|---|
+| First District | 64 / 105 / 99 | 54 / 63 / 69 |
+| Lotus Forest fight | 77 / 93 / 105 | 60 / 71 / 59 |
+| turn battle | 71 / 94 / 107 | @TURN222@ |
+| Guard Armor | 59 / 77 / 91 | @GUARD222@ |
+| system sector battle | 53 / 83 / 91 | @BATTLE222@ |
+
+So 30 should hold at 222 with a quarter of each core to spare; 60 should not in fields and large fights (the drawing's helper and the geometry engine together need more than two cores have). At 166
+Battery saver's busiest core would be at 85 to 95 %: too close to count on. Memory and the GPU do not follow the CPU's clock, and what a lower clock saves in watts is not known either: the battery test has not been run.
+
+**What going below 333 would take (the owner's decision; nothing was installed or changed):**
+1. *A PSVshell profile* for KHRV00001 with the CPU at 222: PSVshell is on the console already, nothing new runs in the kernel, and it is undone in its menu. But it holds one clock for everything: loads, movies
+   (which fall short at 333 already) and the 60 modes too, and the port's Auto could no longer raise the CPU. It suits a player who always uses Battery saver.
+2. *A small kernel module of our own*, through which the port asks for 222 in Battery saver only and for more when a load or a fight needs it. The better result for a mode of the menu, but it is code in the kernel: it
+   must be written, tested with the risk of a console that has to be restarted by hand, installed by every player, and kept from fighting PSVshell over the clocks.
+3. *Neither*: 333 stays the floor, and the GPU's clock (55 to 222) is what the modes save with.
+A sensible order: run the battery test first; then try 1 by hand for one evening with Battery saver, and look at the profile's "cores busy" line and the battery; and only then decide on 2.
 
 ### Battery
 
@@ -636,6 +698,8 @@ The table is written after each mode, so a test cut short keeps what it had. It 
   51.4): a keyless present program and the profile's report off the render thread ("60 in fields and battles").
 - Since (branch `vita-eff`): real in-between pictures at 60 (they were never drawn before), a third of the render thread's work, 60 at a
   333 MHz CPU, power modes, the battery test ("True 60, cheaper frames, power modes" above).
+- Since (branch `geometry-core`): the geometry engine on a thread of its own, the game's core at half its load, and 60 at 333 in the fights that did not hold it
+  ("The geometry engine on another core" above).
 - Earlier next, for margin: the 2D composition's GPU cost (one program per state, as the 3D's variants: no windows, no
   blending, no master brightness; or composing straight from VRAM without the layer passes), the 3D's vertex
   CPU (5 ms) and fragment cost, and the render thread's VBlank-locked hand-off (idle 2-3 ms a frame). Sound.
