@@ -1,0 +1,12 @@
+# uninitialised: SumStageTotals_020bc984 sets the HP totals of the fighters in the battle only (kinds 0xff, 0xfe, 0xfd: Sora, Hercules, Cloud; 0x020bc9a0-0x020bc9b4), and this function then stores all three, so after a battle without Hercules or Cloud the session (bits 0x3703, 0x3713, in the save) gets what the stack held, as on the DS. x86 stored 24 for Cloud where ARM stored 1 (traverse20.txt). It does no harm: CommitSideResult_020bb114 writes full HP when one joins. 0 here (stored as 1) makes every build write the same save.
+--- a/src/ov041/unclassified_helpers/StageStateFinish_020c07cc.c
++++ b/src/ov041/unclassified_helpers/StageStateFinish_020c07cc.c
+@@ -563,7 +563,7 @@
+ {
+     StageContext *context = gMovieContextState_020bc4e0;
+     StageWork *work = context->stageWork;
+-    int totals[5];
++    int totals[5] = {0}; /* port: the ROM leaves an absent fighter's as the stack has it */
+     int i;
+     int value;
+     StageEntry *entry;

@@ -24,12 +24,13 @@ the next step onto trigger `cloud`; a button mash takes that answer every time. 
 **Skipped by warps:** the walks between the rooms, Layer 02's colour walls 1 and 2, the layers' bug level walls, parts of Layer 05's bridge, the
 Palace Gates' enemies.
 
-**On ARM** (`tools/playtest.py --arm`) all shots are the same, but the saves of `traverse18` and `traverse20` differ from x86's. In `traverse20` it
-is two bytes of data, file 0x718 (x86 3, ARM 0) and 0x71f (x86 0, ARM 0x20), with the SHA-1 and the mirror; `traverse18`'s bytes were not
-looked at. The field and the cause are not known. The state trace also "parts" in `traverse18` to `traverse21`; looked at in `traverse20`, that is
-two frames at a room change in which the camera's fields hold host addresses, not a difference in play. The sanitizer build has not run over these scripts.
+**On ARM** (`tools/playtest.py --arm`) all 57 scripts leave x86's saves and all 781 shots are the same. At first `traverse18` and `traverse20` did not: after a
+turn battle `StageStateFinish_020c07cc` (ov041) stores the HP of Hercules and Cloud (session bits 0x3703, 0x3713) even when they were not in it, and takes it
+from the stack; the ROM does the same, and it does no harm (full HP is written when one joins). Patched to one value. The state trace "parts" in `traverse18` to
+`traverse21`; looked at in `traverse20`, that is two frames at a room change in which the camera's fields hold host addresses. Builds with two contents for
+uninitialised locals give the same pictures and saves for `traverse17` to `traverse23`; the address and undefined-behaviour sanitizers have not run over them.
 
-Open: those save bytes; the Alley (Main Street's west doors, step 2), then the rest of Agrabah.
+Open: the Alley (Main Street's west doors, step 2), then the rest of Agrabah.
 
 ## 2026-12-22: every fight to its end (branch coverage2, decomp us-abi2 6ef5a07b5)
 

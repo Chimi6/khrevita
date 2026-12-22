@@ -2,6 +2,9 @@
 
 Shortcuts taken and things left open, newest first.
 
+- Decomp note for the fork (ov041 `StageStateFinish_020c07cc`, port patch): `totals` is uninitialised for fighters not in the battle, in the ROM too; the 0 the port
+  puts there changes the ROM's bytes, so it stays a port patch.
+
 - Mods (branch mods, `docs/port/mods.md`):
   - Never run on the Vita: the start's time with many files, a PNG's decoding beside the game, long sounds from the card.
   - 2D pictures stay at the DS's size and are tile sheets as they lie in the file; higher resolutions would need the GPU 2D to look tiles up
