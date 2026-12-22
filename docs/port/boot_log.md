@@ -3,6 +3,51 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-22: Wonderland: the Clearing's save, the Hedge Maze, the Bizarre Room and System Sector A (branch wonderland, decomp us-abi2 6ef5a07b5)
+
+Run: the chain to `traverse9.txt` (now saves in the Clearing, ~75,230), then with a copy of its save `tools/input/traverse10.txt`
+(saves in the Bizarre Room, ~15,580), then with a copy of that save `tools/input/traverse11.txt` (System Sector A to "Terminal
+open!", ~10,100; no save yet). No new stops: nothing in Wonderland so far was a port bug.
+
+**Scripts and tools.** Input scripts have no step limit now (`port/render/khr_script.c`, moved out of `khr_display.c`; tests in
+`build/linux/script_test`) and take `include PATH [OFFSET]`; a run dumps up to 64 frames (play tests: 64 shots a script).
+`KHR_TRACE_ACTORS`' `STG` lines add the stage actors' facing (`face`, the one `ApplyHitToEnemyGroup_020958f4`'s guard test
+reads). The search harnesses are checked in (`tools/khrun.py`, `fightsearch.py`, `sneak.py`, `walk.py`, `flank.py`;
+`docs/port/input_scripts.md` "Searching for inputs").
+
+**The Clearing.** "Retrieve the Inkling!": the Inkling stands on a stack of blox in the south-east corner (5.2, 3.8, 12.2), two
+held jumps up; Alice ("Find more Inklings!") and the save point by the north gate (a scene object of type 2: save points are type
+2 in Wonderland's fields). Map icons: red circles are Inklings, blue circles people to talk to, the white square the save point.
+
+**The Hedge Maze.** A Card Soldier that sees Sora stops him ("Halt! Who goes there!?") and sends him back. The six guards walk
+fixed closed rounds (the `STG` lines; their slots change order, so tracks are chained by distance) at 0.025 a frame, faster once
+an Inkling is found, and they see about 7 units ahead: `tools/sneak.py` plans in space and time on a half-unit grid, replanning
+after every 40-frame leg. The Ace of Spades in the north-east is not hostile (a talk); an Inkling is in the north-west corner
+(the KH Wiki walkthrough has the White Rabbit in the north-east; this one counted as 02/15). Source:
+https://www.khwiki.com/Walkthrough:Kingdom_Hearts_Re:coded/Wonderland.
+
+**The Bizarre Room's Large Body** (161 HP, a guarded front; Sora LV 2, 64 HP, about 5 a hit, 27 a hit taken): random patterns
+lose 27 HP in the first 150 frames whatever they do; `tools/flank.py` (reading its facing, keeping behind it) took it to 68 HP
+with no hit taken, `tools/fightsearch.py` finished it (~11,946, Sora at 19 HP). A game over in a field room reloads the room with
+full HP (an earlier version won only after one). The red liquid grows Sora on the table; the full-size room's spawn groups (radius
+~3.5) are walked round to the Doorknob ("Find the backdoor!"); its save point heals (64/64) before the save.
+
+**System Sector A** (the backdoor on the table, reached from the floor by a chair: a running jump over its arm onto the seat,
+then onto the table): three rooms whose layout differs between entries; the bug room's two bug baddies (one of 61 HP, a bug Large
+Body of 154 HP) fall to attacking in place and to flank.py plus fightsearch.py. Ledges 3 high are climbed by a jump into a ledge
+grab (Sora hangs, the camera turns to the wall, UP climbs; `tools/walk.py` does it). Open: the terminal is back in the entry room's
+y 3 level (4.5, 3.0, -7.5), where its Soldiers and a 112-HP Heartless beat Sora at 20 HP, and a game over in a sector restarts the
+floor.
+
+**Avatar Sector.** Nothing new on its unlock this time (still: world 0x15's 13-floor sector sets session bit 0x380c, see traverse7).
+
+**Main's sound merge.** After merging main (the ARM7 sound driver in C) the saves `traverse9.txt` and `traverse10.txt` write differ
+from before in a few bytes (offsets 1777, 1784 and 10496, mirrored in the second copy, and the two SHA-1s); every play-test frame
+is the same (0 of 345 shots changed) and `traverse11.txt` reaches the same last frame. Two layouts (`build/linux`, `build/linux-a`)
+give the same pictures at all 345 shots and the same saves, and the shift-trapping build runs `traverse9.txt` to `traverse11.txt`
+clean with the same saves and frames. Gallery: worth a look, `traverse11` 9,300 (a large black shape over the lower left of the bug
+room, likely the camera inside a wall or the Large Body's body; not checked).
+
 ## 2026-12-22: the Keyhole's stages 2 and 3, the Guard Armor and Wonderland (branch keyhole, decomp us-abi2 6ef5a07b5)
 
 Run: the chain to `traverse8.txt`, then with a copy of its save `KHR_INPUT=@tools/input/traverse9.txt` (now ends in Wonderland's

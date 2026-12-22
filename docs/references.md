@@ -14,3 +14,5 @@
   is adapted for 60 fps (`THIRD_PARTY.md`).
 - Vita homebrew setup: https://vita.hacks.guide; dev bridge vitacompanion:
   https://github.com/devnoname120/vitacompanion.
+- Wonderland's route (the Inklings, the Hedge Maze's Card Soldiers, the Bizarre Room, the system sectors): KH Wiki,
+  https://www.khwiki.com/Walkthrough:Kingdom_Hearts_Re:coded/Wonderland (`docs/port/boot_log.md`, branch wonderland).

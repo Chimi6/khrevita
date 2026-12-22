@@ -16,7 +16,7 @@ next. Design: `docs/superpowers/specs/2026-12-20-linux-port-design.md`.
 New session with no other instructions: read the Hard rules, then Status below,
 then ask the user what to start.
 
-## Status and next steps (as of 2026-12-21)
+## Status and next steps (as of 2026-12-22)
 - Done: design approved; repository skeleton; plan 1 (foundation): build container
   (`tools/container.sh`), report tools (`python3 -m tools.gen ...`, tests in
   `tools/tests/`).
@@ -256,8 +256,18 @@ then ask the user what to start.
   core. Headless runs stay deterministic (`KHR_SOUND_WAV` writes what would be heard); 289 play-test shots and the
   saves the same as before. Vita: fields and battles still 59.8 fps, 0 underruns, the audio thread ~24 % of core 2, the
   game's thread under 1 ms a second. Settings menu > Sound: master, music, effects and voices volumes.
-- Next: extend `traverse9.txt` in Wonderland to its first save point (the Inklings, "Rescue the girl!"), then a `traverse10.txt`
-  from it. Raising the 512-step script limit (`port/render/khr_display.c`) would ease the long searched fights.
+- Wonderland (branch `wonderland`, `docs/port/boot_log.md`): no new stops. `traverse9.txt` now saves at the Clearing's save point
+  (~75,230); `tools/input/traverse10.txt` (from it): the Hedge Maze past the Card Soldiers, an Inkling (02/15), the Bizarre Room's
+  Large Body, the red liquid, the Doorknob ("Find the backdoor!") and a save there (~15,580); `tools/input/traverse11.txt`: System
+  Sector A's three rooms to the bug baddies' fall and "Terminal open!" (~10,100; no save). Input scripts have no step limit and an
+  `include` directive (`port/render/khr_script.c`, `script_test`); 64 dumped frames a run; `STG` lines carry the facing. Search
+  tools checked in: `tools/khrun.py`, `fightsearch.py` (beam search over fight patterns), `sneak.py` (past patrolling guards),
+  `walk.py` (over levels, jumps and ledge grabs), `flank.py` (a guarded enemy from behind). 345 play-test shots, the same in two
+  layouts.
+- Next: `traverse11.txt`: reach System Sector A's terminal (the entry room's Soldiers and a 112-HP Heartless beat Sora at 20 HP;
+  heal or fight there with flank.py/fightsearch.py), then the Hedge Maze's backdoor, the Lotus Forest, the Aimless Path, the Rose
+  Garden, Alice's memory, the Queen, the Crank Tower and the Trickmaster (KH Wiki walkthrough). Sora is LV 2 (64 HP): fights are
+  hard; chips (Strength/HP +) from Bizarre Room's prize blox would help.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the OpenFieldSubScreenLayer overlay name among them). The Avatar Sector: find the code that fills the session's level/floorCount/layoutIndex/variant for stage 0x1a.
