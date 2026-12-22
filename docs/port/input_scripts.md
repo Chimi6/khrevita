@@ -94,6 +94,11 @@ Only frame ranges and keys: no game data.
 | `traverse19.txt` to `traverse21.txt` | (cheats, warps) Layers 02 (Hercules), 03 (Cloud) and 04 (Cloud and Hercules), a save in the Save Room after each |
 | `traverse22.txt` | (cheats, warps) Layer 05: Cerberus, Hades, the world's end, the movie and a save in Agrabah's Plaza (~18,780) |
 | `traverse23.txt` | (cheats, warps) Main Street, the Palace Gates, "Find Jasmine!" and a save in the Plaza (~8,380) |
+| `traverse24.txt` | (cheats, warps) the Alley: Jasmine, Jafar and the fight, "Find Aladdin!" and a save in the Plaza (~10,630) |
+| `traverse25.txt` | (cheats, warps) the lamp, time stops, Iago caught three times in the green rooms, and a save at the Cave of Wonders' entrance (~29,700) |
+| `traverse26.txt`, `traverse27.txt` | (cheats, warps) the cave's two backdoors with their system sectors, the Hall of Beginnings, and a save in each: the Hall (~7,330), the Gauntlet (~22,460) |
+| `traverse28.txt` | (cheats, warps) the lift, Jafar, the Keyhole, Jafar as a genie, the world's end, Disney Castle, and a save at Hollow Bastion's Castle Gates (~39,180) |
+| `traverse29.txt`, `traverse30.txt` | (cheats, warps; `KHR_HIT` in the hall) the castle doors, the Waterway's switches, Goofy (~15,660), Donald (~7,230), a save at the Castle Gates after each |
 | `reports1.txt`, `menus1.txt`, `theater1.txt` | from the same save (edited): the Debug Reports with all trophies' notices; Select a World and "Title Screen" with the soft reset; the title's Theater |
 | `finish1.txt` to `finish4.txt` | (cheats, warps, `KHR_GOTO`) eight deck commands each and a finish command: Zone of Ruin, Speed Combo, Spinner Saw, D-Fira |
 | `agrabah1`-`3`, `bastion1`, `riku1`, `oblivion1`-`3`, `olympus1` | (cheats, warps, `KHR_GOTO`) one place each of the worlds the chain has not reached; `# env` names the room |
@@ -274,9 +279,12 @@ With the variable unset the chain's saves are the same byte for byte as before t
 
 ## Live sessions: `KHR_LIVE`, `tools/floorbot.py` (debugging)
 
+`tools/storybot.py` plays a short plan over a live session (doors, triggers, talks, questions, system sectors, fights) and writes it as an
+ordinary script: `traverse24.txt` to `traverse30.txt` were made with it.
+
 `KHR_LIVE=1`: the game prints `LIVE <frame>` on stderr and waits for a line on stdin whenever the last one has run out:
 `hold N KEYS` (`-` for none), `state [mesh]` (the lines of `KHR_TRACE_ACTORS`, now), `probe X0 X1 Z0 Z1 Y STEP` (floor heights),
-`dump`, `warp X Y Z`, `quit` (`port/runtime/khr_live.c`). One process looks and decides thousands of times, where the search tools
+`dump`, `warp X Y Z`, `teleport WARP` (as `KHR_TELEPORT` writes it; a script with that line plays the same), `bits B/W` (session bits), `quit` (`port/runtime/khr_live.c`). One process looks and decides thousands of times, where the search tools
 start a run per leg; the holds written as a script then play the same without it (not after a warp).
 `KHR_TRACE_ACTORS` has two more lines for it: `TGT <id> <x> <y> <z> hp <hp>/<max> boss .. locked .. hidden ..` (live battle
 targets, drawn or not; a locked one is a shot) and `SEC enemies <done>/<total> floor .. room .. terminal .. rooms ..` (a system
