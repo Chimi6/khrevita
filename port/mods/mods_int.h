@@ -35,6 +35,8 @@ FILE *mods_open(const ModFile *f);
 uint8_t *mods_load(const ModFile *f, uint32_t *size);
 /* The part of a path after `folder`/ ("files", "text"...), NULL when it is not in it. */
 const char *mods_in(const ModFile *f, const char *folder);
+/* Whether files are decoded on threads: not headless, where pictures must not depend on them (KHR_MODS_THREADS=1: tests). */
+int mods_threads(void);
 uint32_t mods_crc(uint32_t crc, const void *data, size_t size); /* zlib's crc32: 0 to start */
 
 static inline uint32_t mods_u16(const uint8_t *p) { return (uint32_t)(p[0] | p[1] << 8); }

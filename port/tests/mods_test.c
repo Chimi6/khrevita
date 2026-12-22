@@ -616,6 +616,37 @@ static void sounds_play(void)
     CHECK(top > 0.12f && l[100] > 0.12f && l[300] == 0);
 }
 
+/* The same with the threads that decode beside the game. */
+static void threads(void)
+{
+    static uint8_t p[40000], w[600000];
+    static float l[512], r[512];
+    const KhrTexId id = {1, 10};
+    int i, k, n, width, height, state = 0, heard = 0;
+    setenv("KHR_MODS_THREADS", "1", 1);
+    put_file("A/textures/wall-00000001_0000000a.png", p, png(p, 32, 0));
+    put_file("A/sounds/seq/tune.wav", w, wav(w, 200000, 16));
+    begin();
+    n = khr_mods_tex_find(id);
+    for (i = 0; i < 2000 && !khr_mods_tex_get(n, 16, 16, 0, &width, &height, &state) && !state; i++)
+        usleep(1000);
+    CHECK(state == 1 && width == 32);
+    khr_mods_tex_done(n);
+    for (i = 0; i < 2000 && (n = khr_mods_sound_find(KHR_MODS_SEQ, 0, 0)) < 0; i++)
+        usleep(1000);
+    CHECK(n >= 0);
+    for (k = 1; k < 40; k++) { /* started again and again, as notes of a menu are */
+        khr_mods_sound_drive(0, n, (unsigned)k, 1, 0, 0, 1.0f);
+        for (i = 0; i < k; i++) {
+            memset(l, 0, sizeof l), memset(r, 0, sizeof r);
+            khr_mods_sound_mix(l, r, 512, 48000);
+            heard += l[511] > 0.12f;
+            usleep(300);
+        }
+    }
+    CHECK(heard > 300); /* of 780 blocks */
+}
+
 static void sounds_bad(void)
 {
     static uint8_t w[2000];
@@ -708,7 +739,7 @@ int main(int argc, char **argv)
         void (*test)(void);
     } tests[] = {T(no_mods), T(whole_file), T(entries), T(conflict), T(conflict_same_order), T(turned_off), T(broken_manifest),
                  T(wrong_sizes), T(wrong_kind), T(missing), T(outside), T(odd_names), T(text), T(text_nowhere),
-                 T(compressed_already), T(textures), T(sounds_play), T(sounds_bad)};
+                 T(compressed_already), T(textures), T(sounds_play), T(threads), T(sounds_bad)};
     const int n = (int)(sizeof tests / sizeof *tests);
     int i, bad = 0;
     char scratch[256];

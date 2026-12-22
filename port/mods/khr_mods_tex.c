@@ -442,7 +442,7 @@ void mods_tex_start(void)
             pictures[n] = *q;
         }
         picture_count = n + 1;
-        threaded = !khr_headless() && start_thread();
+        threaded = mods_threads() && start_thread();
         fprintf(stderr, "khrevita: mods: %d textures\n", picture_count);
         if (render && (!strcmp(render, "soft") || !strcmp(render, "check")))
             fprintf(stderr, "khrevita: mods: the software 3D (KHR_RENDER3D=%s) draws the game's own textures, not the mods'\n", render);

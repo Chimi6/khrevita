@@ -623,7 +623,7 @@ void mods_sound_start(KhrRomRead read, unsigned int size)
         sounds[n] = *b;
     }
     sound_count = n + 1;
-    threaded = !khr_headless() && begin_thread();
+    threaded = mods_threads() && begin_thread();
     if (!threaded)
         for (i = 0; i < sound_count; i++)
             look_at(&sounds[i]);

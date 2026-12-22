@@ -68,6 +68,12 @@ const char *mods_in(const ModFile *f, const char *folder)
     return strncasecmp(f->path, folder, n) == 0 && f->path[n] == '/' ? f->path + n + 1 : NULL;
 }
 
+int mods_threads(void)
+{
+    const char *env = getenv("KHR_MODS_THREADS");
+    return env ? atoi(env) != 0 : !khr_headless();
+}
+
 uint32_t mods_crc(uint32_t crc, const void *data, size_t size)
 {
     static uint32_t table[256];
