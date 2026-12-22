@@ -27,6 +27,9 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import khrun  # noqa: E402
+
 REPO = Path(__file__).resolve().parent.parent
 INPUT_DIR = REPO / "tools" / "input"
 OUT_ROOT = REPO / "docs" / "generated" / "playtest"
@@ -213,6 +216,7 @@ def run_script(name, shots, binary, rom, workdir, savein, render3d, timeout, ren
         "KHR_DUMP_DIR": str(workdir),
         "KHR_DUMP_FRAME": ",".join(str(f) for f in frames),
     }
+    env.update(khrun.script_env(INPUT_DIR / (name + ".txt")))
     if render3d:
         env["KHR_RENDER3D"] = render3d
     if render2d:

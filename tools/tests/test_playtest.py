@@ -102,3 +102,10 @@ def test_embed_images_makes_a_self_contained_page(tmp_path):
     assert e["shots"][1]["png"] is None
     page = P.render_gallery(e)
     assert "s_1.png" not in page and "data:image/png;base64," in page
+
+
+def test_script_env_reads_directives_and_includes(tmp_path):
+    (tmp_path / "a.txt").write_text("# env KHR_CHEAT=god\n10 A\n# environment KHR_NO=1\n")
+    (tmp_path / "b.txt").write_text("include a.txt\n# env KHR_CHEAT=god,strong KHR_X=1\n# env nothing\n")
+    assert P.khrun.script_env(tmp_path / "a.txt") == {"KHR_CHEAT": "god"}
+    assert P.khrun.script_env(tmp_path / "b.txt") == {"KHR_CHEAT": "god,strong", "KHR_X": "1"}

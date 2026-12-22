@@ -4,7 +4,7 @@ tools/fightsearch.py; docs/port/input_scripts.md "Searching for inputs").
 
 A run starts from a copy of a save file, plays a script (the checked-in script that leads up to the place, added with
 the `include` directive, then the candidate's steps) and stops at a given frame (the game exits after its last
-dumped frame). Runs go through tools/container.sh unless already inside the container. Saves and dumps are game
+dumped frame). A script's `# env` directives are honoured. Runs go through tools/container.sh unless already inside the container. Saves and dumps are game
 data: they stay under build/ (gitignored)."""
 import os
 import re
@@ -16,6 +16,27 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_ROM = REPO.parent / "Kingdom Hearts - Re-coded (USA) (En,Fr,Es).nds"
 WORK = REPO / "build" / "search"
+
+
+ENV_RE = re.compile(r"^\s*#\s*env\s+(KHR_[A-Z0-9_]+=\S+(?:\s+KHR_[A-Z0-9_]+=\S+)*)\s*$")
+INCLUDE_RE = re.compile(r"^\s*include\s+(\S+)")
+
+
+def script_env(path):
+    """The `# env KHR_X=value ...` directives of an input script and of the scripts it includes, as a dict (the
+    including script's win): the switches the script was made with (KHR_CHEAT, KHR_TELEPORT). The game's own
+    parser takes them for comments, so whoever runs the script must set them."""
+    own, included = {}, {}
+    path = Path(path)
+    for line in path.read_text().splitlines():
+        m = ENV_RE.match(line)
+        if m:
+            own.update(kv.split("=", 1) for kv in m.group(1).split())
+        m = INCLUDE_RE.match(line)
+        if m:
+            inc = Path(m.group(1))
+            included.update(script_env(inc if inc.is_absolute() else path.parent / inc))
+    return {**included, **own}
 
 
 def rom_path():
@@ -76,6 +97,7 @@ def run(save_in, steps, last_frame, env=None, include=None, binary="build/linux/
             shutil.copyfile(save_in, sav)
         e = {"KHR_HEADLESS": "1", "KHR_SAVE": str(sav), "KHR_INPUT": "@" + str(script), "KHR_DUMP_DIR": str(d),
              "KHR_DUMP_FRAME": str(last_frame)}
+        e.update(script_env(script))
         e.update(env or {})
         cmd = ["env", *["%s=%s" % kv for kv in e.items()], str(REPO / binary), str(rom_path())]
         if not os.environ.get("CONTAINER_ID"):
