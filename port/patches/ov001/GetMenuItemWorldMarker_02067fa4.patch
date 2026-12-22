@@ -1,0 +1,20 @@
+# debug-hook: a room reached by KHR_GOTO (port/runtime/khr_goto.c) may lack the door's marker; the game's own doors always have theirs, so without the variable nothing changes.
+--- a/src/ov001/field_objects/GetMenuItemWorldMarker_02067fa4.c
++++ b/src/ov001/field_objects/GetMenuItemWorldMarker_02067fa4.c
+@@ -20,6 +20,7 @@
+ extern void *FindGroupItemById_02067108(u32 id, int groupIndex);
+ extern int OS_SPrintf_02002428();
+ extern WorldMarker *FindWorldCollisionEntry_02036548(void *name);
++extern WorldMarker *khr_goto_marker(void);
+ 
+ void GetMenuItemWorldMarker_02067fa4(int variant, u32 itemId, VecFx32 *position, u16 *angle)
+ {
+@@ -33,6 +34,8 @@
+         OS_SPrintf_02002428(name, data_ov001_0209eaa0, data_ov001_0209ea98, itemId, variant);
+     }
+     marker = FindWorldCollisionEntry_02036548(name);
++    if (marker == NULL)
++        marker = khr_goto_marker();
+     position->x = marker->position.x;
+     position->y = marker->position.y;
+     position->z = marker->position.z;

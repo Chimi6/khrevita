@@ -174,9 +174,11 @@ set(KHR_PORT_SOURCES
   port/gpu/texdecode.c
   port/gpu/vram_map.c
   port/hal/bios.c
+  port/hal/g2d_canvas.c
   port/hal/gx_mtx.c
   port/hal/math_qsort.c
   port/hal/math_sha1.c
+  port/hal/menu_state.c
   port/hal/mi_copy.c
   port/hal/msl_rt.c
   port/hal/os_context.c
@@ -216,6 +218,7 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_dma.c
   port/runtime/khr_dsprot.c
   port/runtime/khr_fileid.c
+  port/runtime/khr_goto.c
   port/runtime/khr_trace.c
   port/runtime/khr_hw.c
   port/runtime/khr_irq.c
@@ -225,6 +228,7 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_rtc.c
   port/runtime/khr_wm.c
   port/runtime/khr_live.c
+  port/runtime/khr_reset.c
   port/runtime/khr_romfill.c
   port/runtime/khr_settings.c
   port/runtime/khr_shared.c
@@ -242,12 +246,14 @@ elseif(KHR_ARM_LINUX)
     port/host/arm/context_arm.c
     port/host/arm/context_switch.S
     port/host/arm/linux_arm.c
+    port/host/linux/coverage.c
     port/host/linux/div_fixup.c
     port/host/linux/gl_offscreen.c
     port/host/linux/watch.c)
 else()
   list(APPEND KHR_PORT_SOURCES
     port/host/linux/context_ucontext.c
+    port/host/linux/coverage.c
     port/host/linux/div_fixup.c
     port/host/linux/gl_offscreen.c
     port/host/linux/watch.c)

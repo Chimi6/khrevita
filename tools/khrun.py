@@ -74,6 +74,18 @@ def rom_path():
     return Path(os.environ.get("KHR_ROM") or DEFAULT_ROM)
 
 
+def bounded(cmd, timeout):
+    """Run a game command (run in the container already or through tools/container.sh) for at most `timeout` seconds and
+    return the finished process; subprocess.TimeoutExpired when time ran out. The clock is a `timeout` beside the game:
+    killing the distrobox client on the host, as subprocess's own timeout does, leaves the game running in the container."""
+    at = next(i for i, c in enumerate(cmd) if c == "env")
+    cmd = [*cmd[:at], "timeout", "-k", "10", str(timeout), *cmd[at:]]
+    proc = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, errors="replace")
+    if proc.returncode in (124, 137):
+        raise subprocess.TimeoutExpired(cmd, timeout, proc.stdout, proc.stderr)
+    return proc
+
+
 class Run:
     """One finished run: its log, its save file (a path, or None) and parsed traces."""
 
@@ -133,7 +145,7 @@ def run(save_in, steps, last_frame, env=None, include=None, binary="build/linux/
         cmd = ["env", *["%s=%s" % kv for kv in e.items()], str(REPO / binary), str(rom_path())]
         if not os.environ.get("CONTAINER_ID"):
             cmd = [str(REPO / "tools" / "container.sh"), "run", *cmd]
-        proc = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, errors="replace", timeout=timeout)
+        proc = bounded(cmd, timeout)
         save = None
         if keep_save and sav.exists():
             save = WORK / ("save_%s.sav" % d.name)

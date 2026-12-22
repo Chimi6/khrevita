@@ -1,0 +1,20 @@
+# wrong overlay: the finish commands' table (constructor, overlay) names ov061's byte data at 0x020d8549 beside overlay 0x42; the relocation is ambiguous (overlays 61, 62, 66, 67) and only ov066, the overlay loaded with it, holds code there. Natively the finish command jumped into data. Fix candidate for the fork.
+--- a/src/ov021/data/Rodata_ov021_020b4ff4.c
++++ b/src/ov021/data/Rodata_ov021_020b4ff4.c
+@@ -1,6 +1,6 @@
+ #include "nitro/types.h"
+ 
+-extern u8 data_ov061_020d8549[];
++extern void CreateOv066SceneObject_020d8548(void);
+ extern void CreateAuraBattleObject_020d8400(void);
+ extern void CreateBossBattleObject_020d83dc(void);
+ extern void CreateBurstBattleObject_020d8360(void);
+@@ -37,7 +37,7 @@
+     (void *)0x00000040,
+     (void *)CreateAuraBattleObject_020d8400,
+     (void *)0x00000041,
+-    (void *)data_ov061_020d8549,
++    (void *)CreateOv066SceneObject_020d8548,
+     (void *)0x00000042,
+     (void *)CreateOv067BossObject_020d83c4,
+     (void *)0x00000043,

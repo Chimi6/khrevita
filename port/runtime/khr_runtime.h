@@ -176,6 +176,7 @@ void khr_trace_now(int mesh); /* the state KHR_TRACE_ACTORS prints, now; mesh: e
 void khr_trace_warp(const double to[3]); /* the field's player to that place (world units) */
 void khr_trace_probe(double x0, double x1, double z0, double z1, double y, double step);
 void khr_trace_player(void); /* KHR_TRACE_PLAYER=N: the field player's position every N frames */
+void khr_goto_vblank(void); /* KHR_GOTO, KHR_SETBITS: another area, session bits (khr_goto.c) */
 void khr_trace_triggers(void); /* KHR_TRACE_TRIGGERS=1: the field event triggers when they change */
 /* The host: opens the window (0 on success). */
 int khr_host_video_init(void);
@@ -184,6 +185,9 @@ int khr_host_video_init(void);
 extern int khr_menu_request;
 /* The host: ends the process cleanly (the settings menu's "Quit game"). */
 void khr_host_quit(void);
+/* The game's soft reset: start the program again with that boot parameter (runtime/khr_reset.c). */
+void khr_host_restart(int param);
+void khr_reset_init(void);
 /* The host: handles pending events; returns the DS buttons held (KHR_KEY_*). */
 unsigned int khr_host_poll(void);
 /* The host: shows a w x h picture of 0x00RRGGBB pixels. */

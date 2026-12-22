@@ -4,7 +4,11 @@
  * link time so the host owns `main`) and see how far boot gets.
  *
  * Usage: khrevita [rom.nds]   (or the KHR_ROM environment variable) */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include <SDL.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/resource.h>
@@ -29,6 +33,7 @@ void khr_code_tables_init(void); /* runtime/khr_codetables.c */
 /* The game's main runs on a context of its own, whose stack is below
  * 0x80000000 like every game thread's (host/linux/context_ucontext.c). */
 void khr_watch_init(void); /* host/linux/watch.c: KHR_WATCH */
+void khr_coverage_init(void); /* host/linux/coverage.c: KHR_COVERAGE */
 
 unsigned long long khr_host_counter(void)
 {
@@ -158,10 +163,38 @@ void khr_host_quit(void)
     exit(0);
 }
 
+/* The game's soft reset: this program again. A headless run ends here, unless KHR_RESET_INPUT names the input for the
+ * time after the reset (the frames start at 0 again). */
+static char **program_args;
+
+void khr_host_restart(int param)
+{
+    const char *next = getenv("KHR_RESET_INPUT");
+    char text[16];
+    sigset_t none;
+    if (khr_headless()) {
+        if (!next || !*next)
+            exit(0);
+        setenv("KHR_INPUT", next, 1);
+        unsetenv("KHR_RESET_INPUT");
+    }
+    snprintf(text, sizeof text, "%d", param);
+    setenv("KHR_RESET_PARAM", text, 1);
+    fflush(NULL);
+    SDL_Quit();
+    closefrom(3);
+    sigemptyset(&none);
+    sigprocmask(SIG_SETMASK, &none, NULL);
+    execv("/proc/self/exe", program_args);
+    perror("khrevita: restart");
+    exit(1);
+}
+
 int main(int argc, char **argv)
 {
     const char *rom = argc > 1 ? argv[1] : getenv("KHR_ROM");
 
+    program_args = argv;
     setvbuf(stderr, 0, _IONBF, 0);
     if (!getenv("KHR_CORE")) {
         /* a stub abort per run would otherwise leave a core dump each time */
@@ -170,6 +203,7 @@ int main(int argc, char **argv)
     }
     khr_install_crash_handler();
     khr_watch_init();
+    khr_coverage_init();
     if (getenv("KHR_WATCHDOG"))
         alarm((unsigned)atoi(getenv("KHR_WATCHDOG")));
     if (SDL_Init(SDL_INIT_TIMER) != 0) {
@@ -186,6 +220,7 @@ int main(int argc, char **argv)
     khr_placed_init();
     khr_code_tables_init();
     khr_shared_init(rom);
+    khr_reset_init();
     khr_card_open(rom);
     khr_time_start();
     fprintf(stderr, "khrevita: calling the game's main\n");

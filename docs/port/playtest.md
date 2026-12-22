@@ -7,7 +7,7 @@ so broken graphics are easy to spot. Screenshots are game data: the output is un
 
 ## Run
 
-    python3 tools/playtest.py --rom "<rom.nds>"        # all scripts, about 150 s, 345 shots
+    python3 tools/playtest.py --rom "<rom.nds>"        # all scripts, about 5 minutes, 697 shots
 
 The script calls the game through `tools/container.sh run` (the binary is `build/linux/khrevita`;
 build it first, `docs/port/build.md`). The ROM defaults to `$KHR_ROM` or the `.nds` beside the repository.
@@ -19,7 +19,10 @@ document portal the PNGs beside `index.html` cannot load and show black).
 
 Options:
 - `--scripts islands traverse`: only these (the scripts whose save they need run too: `traverse` needs
-  `islands`, which needs `awakening`; the chain is `awakening -> continue_awakening, islands -> traverse -> traverse2 -> traverse3 -> traverse4 -> traverse5 -> traverse6 -> traverse7 -> traverse8 -> traverse9 -> traverse10 -> ... -> traverse17`, and `awakening -> avatar1, avatar2 -> avatar3, avatar4, avatar5, avatar6`).
+  `islands`, which needs `awakening`; the chain is `awakening -> continue_awakening, islands -> traverse -> traverse2 -> traverse3 -> traverse4 -> traverse5 -> traverse6 -> traverse7 -> traverse8 -> traverse9 -> traverse10 -> ... -> traverse17`, and `awakening -> avatar1, avatar2 -> avatar3, avatar4, avatar5, avatar6`, and `traverse16 ->` the nineteen scripts
+  of single places (`reports1` ... `ending1`)).
+- `--keep-saves DIR` keeps each script's save (under `build/`); `--coverage FILE` marks the functions the runs enter
+  (`docs/port/coverage.md`).
 - `--diff`: compare each shot with the previous run (or `--diff-against <run folder>`) and mark the
   ones whose pixels changed ("changed N px" badge; `only changed` filter in the page).
 - `--with-a [build/linux-a]`: also run a comparison build; shots that differ from it get an "A differs"

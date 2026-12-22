@@ -1,0 +1,14 @@
+# port gap fill (not a decomp fix): the EU OpenSlotHelpPrompt stands in for the unmatched US func_ov077_020c5c1c (port/gapfill.json). The EU unit defines the third help record; the US one is the data unit's data_ov077_020ca280, so here it is a declaration, bound to that.
+--- a/eu/src/overlays/ov077/calls/OpenSlotHelpPrompt.c
++++ b/eu/src/overlays/ov077/calls/OpenSlotHelpPrompt.c
+@@ -7,9 +7,7 @@
+     s32 slot;
+ } ItemMenuWork;
+ 
+-SlotHelpPromptDefinition gEquipmentOtherSlotHelpPrompt = {
+-    0x4a, 0x51, 2, 1, 0x40, 0x58, 0
+-};
++extern SlotHelpPromptDefinition gEquipmentOtherSlotHelpPrompt;
+ 
+ typedef char ItemMenuModeOffset[(u32)&((ItemMenuWork *)0)->mode == 0x11ff4 ? 1 : -1];
+ typedef char ItemMenuSlotOffset[(u32)&((ItemMenuWork *)0)->slot == 0x11ff8 ? 1 : -1];

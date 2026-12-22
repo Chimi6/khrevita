@@ -139,6 +139,8 @@ class Resolution:
     images: dict[str, tuple[str, int, int]] = field(default_factory=dict)  # module -> array, base, size
     stub_relocs: list[tuple[str, int, str]] = field(default_factory=list)
     # (data stub, offset, target expression): pointers in ROM-filled stubs (khr_romfill.c)
+    ambiguous: list[dict] = field(default_factory=list)
+    # references whose DS relocation names several overlays, with what each holds there and the choice
     dispatch: dict[str, tuple[int, list[tuple[str, str]]]] = field(default_factory=dict)
     # thunk name -> (DS address, [(module, target)]): calls to an address that
     # several overlays which can be loaded with the caller hold (khr_overlay_pick)
@@ -572,6 +574,26 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
                                       for m in funcs])
         return name
 
+    def note_ambiguous(u: Unit, name: str, target: str) -> None:
+        lo, hi = (u.address, u.end or u.address + u.size) if u.address is not None else (0, 0)
+        a = u.bindings.get(name)
+        if a is None:
+            m = SUFFIX_RE.search(name)
+            a = int(m.group(1), 16) if m else None
+        if a is None or u.module not in modules:
+            return
+        for site, (to, text) in modules[u.module].relocs.items():
+            if lo <= site < hi and to & ~1 == a & ~1 and "," in text:
+                held = []
+                for m in reloc_modules(text):
+                    sym = next((modules[m].symbols[c] for c in (to, to & ~1) if c in modules[m].symbols), None)
+                    held.append(f"{m} " + (f"{'thumb ' if sym.thumb else ''}{sym.kind}{'?' if sym.ambiguous else ''} "
+                                           f"{canon.get((m, sym.address), sym.name)}" if sym else "nothing"))
+                res.ambiguous.append({"source": u.source, "name": name, "address": f"{to:#010x}", "chosen": target,
+                                      "held": held, "coresident": [m for m in reloc_modules(text)
+                                                                    if coresident(u.module, m)]})
+                return
+
     # --- references ----------------------------------------------------------------
     wanted: dict[str, dict[str, str]] = defaultdict(dict)   # name -> {source: target}
     for source in order:
@@ -662,6 +684,7 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
                                                None, 0 if called else DATA_STUB_DEFAULT,
                                                "unknown name")
             wanted[name][source] = target
+            note_ambiguous(u, name, target)
 
     # the port's references to game names (HAL C naming a game global or routine)
     for name, called in sorted((port_wants or {}).items()):
@@ -961,6 +984,7 @@ def report(res: Resolution, units: dict[str, Unit], compiled: int) -> dict:
         "left_to_host": {k: len(v) for k, v in sorted(res.left_to_host.items())},
         "interior": res.interior,
         "problems": res.problems,
+        "ambiguous": res.ambiguous,
         "overridden_by_port": res.overridden,
         "images": {m: {"array": a, "base": f"{b:#010x}", "size": z}
                    for m, (a, b, z) in sorted(res.images.items())},

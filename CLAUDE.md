@@ -285,6 +285,15 @@ then ask the user what to start.
   (variadic argument lists, a register base added to an integer: the record menu crashed; 8/16-bit results widened). The armhf build now
   plays `awakening`, `islands`, `traverse` and `traverse2` to the same saves as x86 (Tidus's battle no longer parts). x86 frames and saves
   unchanged (345 shots). Run the sanitizer sweep after new scripts or patches.
+- Every room started one by one (branch `coverage`, `docs/port/coverage.md`, boot log stops 112-117): 88.1 % of the ROM's functions
+  (92.0 % of its code bytes) have now run natively, 61.9 % before. New: `KHR_COVERAGE` with `tools/coverage.py` (functions entered, by
+  one-shot breakpoints in the ordinary binary), `KHR_GOTO` and `tools/areasweep.py` (any room at any step of its story: 752 places, 731
+  end well, 21 are states the game does not make), `KHR_CHEAT=clock`; nineteen play-test scripts (`reports1` ... `ending1`): the Debug Reports,
+  the Theater, finish commands, Agrabah, Hollow Bastion with Donald and Goofy, Riku's data, Castle Oblivion, Olympus's lower layers,
+  the ending. Not play-throughs. Fixes: "Title Screen" (the console's soft reset) hung for ever, a finish command and Sora's part in a party
+  bound to the wrong overlay, five routines without native code. A timed-out search or play test now ends its game in the container.
+  Open: an event's pose change can flash black for one frame (`docs/tech_debt.md`; in `port/render`). 697 play-test shots, the same in
+  two layouts with the same saves; the 515 older ones unchanged.
 - True 60, cheaper frames and power modes on the Vita (branch `vita-eff`; `docs/port/vita.md` "True 60, cheaper frames, power modes"): with the
   render thread no picture between two lists was ever drawn (the 3D moved at 30 while the counter said 60); fixed, and paid for by a helper thread
   on the third core that makes the 3D ready a VBlank ahead, NEON and fewer copies in the geometry engine (recorded streams replayed: `KHR_G3D_RECORD`,
@@ -292,7 +301,7 @@ then ask the user what to start.
   sector's battle hold 59.8 with real motion at CPU 333 / GPU 111 (needed 444 / 222). Settings > Performance > Power: Auto, Performance, Balanced, Battery
   saver (30); FPS counter in a corner; the clocks the system grants an app (CPU 333 or 444 only); the owner's battery test
   (`tools/battery_test.py`). Fixed: an occasional crash as a field loads (a packed file id taken for a name). 515 play-test shots as main's.
-- Next: Layer 01's exit and the layers below (Cloud, Cerberus, Hades), then Agrabah, Hollow Bastion and Castle Oblivion.
+- Next: play the story on from Layer 01's exit (each world has been started, none beyond Wonderland played through).
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the OpenFieldSubScreenLayer overlay name among them).
