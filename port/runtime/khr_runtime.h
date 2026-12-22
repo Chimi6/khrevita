@@ -166,6 +166,9 @@ void khr_gxdump_write(const char *dir, unsigned long frame);
 #define KHR_KEY_Y 0x800u
 /* At each VBlank: input in, both screens rendered, presented and/or dumped. */
 void khr_display_vblank(void);
+/* The game has loaded what it loads in this VBlank: the 3D of the VBlank's picture is drawn, with the textures and palettes
+ * of now (render/khr_display.c). Does nothing when it has been. */
+void khr_display_loaded(void);
 /* KHR_HEADLESS=1: no window. */
 int khr_headless(void);
 /* VBlanks (frames) so far. */

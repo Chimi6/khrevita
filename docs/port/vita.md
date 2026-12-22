@@ -352,7 +352,8 @@ Now (`render/khr_display.c`): the drawing, the in-between list and presenting ru
 second core (`khr_host_render_thread`; the game's runtime thread is pinned to the first). At each VBlank the game
 copies the registers, palettes and OAM (20 KiB) and the VRAM page table into the frame, hands over the 3D list
 (no copy: `khr_g3d_take_shown`), and waits only while the render thread takes what reads the game's memory: the
-2D memory sync and the 3D textures (`khr_gl3d_prepare`), ~1 ms. A VBlank that finds the thread still drawing (after
+2D memory sync and the 3D textures (`khr_gl3d_prepare`), ~1 ms. (Since branch `arm-route` in two parts: the textures once the game
+has loaded them, `render.md` "When a picture is drawn".) A VBlank that finds the thread still drawing (after
 waiting up to 8 ms, `KHR_RENDER_WAIT`) is not drawn; the game never waits longer. `KHR_RENDER_THREAD=0` draws on
 the game's thread as before; `KHR_RENDER_SYNC=1` hands over but waits for the whole frame (measuring). Other cuts:
 polygons inside the view volume skip clipping (the game's lists and the in-between ones: the play tests run ~35 %
@@ -490,6 +491,10 @@ What was done, field walk (`t5_field` then left and right for ever), 444 MHz, Wi
 **A crash found on the way, fixed**: `khr_is_file_id` could take a packed file id for a file name when the id, as an address, happened
 to point at a letter and a NUL in the program's own memory, which changes with every build and start (address layout): a field's
 load then read a NULL model. Ids are now recognised by the container they unpack to.
+
+**To measure** (branch `arm-route`): the render thread now sleeps from the VBlank until the game has made its VRAM loads. Pictures skipped and
+the game's handoff time in the field walk and a system sector, against the build before; the picture at the end of the thread's 16.7 ms is what
+could suffer. Checked only with a render and a helper thread put in the Linux build for a test (event 28's 26 frames the same as without).
 
 **To measure** (branch `render-fixes`, `render.md` "Like the DS"; not measured yet): the field walk and the system sectors' first room with
 `KHR_3D_DS=31` (default), `0` (as before) and `30` (without the opaque texels' second draws, the only part with GPU work): `batches`, the

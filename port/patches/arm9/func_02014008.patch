@@ -1,0 +1,17 @@
+# port: the queue of VRAM loads that main empties when a VBlank has woken it (main.c: OS_WaitVBlankIntr, then this) is through, so the 3D of that VBlank's picture can be drawn, as the DS does from line 214 on (port/render/khr_display.c).
+--- a/src/arm9/graphics_queue/func_02014008.c
++++ b/src/arm9/graphics_queue/func_02014008.c
+@@ -5,6 +5,7 @@
+ extern char data_0205a8d0;
+ extern char data_0205a8d0_budget;
+ 
++extern void khr_display_loaded(void);
+ void func_02014008(void) {
+     int *queueState = (int *)&data_0205a8d0;
+     int *command;
+@@ -22,4 +23,5 @@
+             command = func_02013f74(queueState);
+         } while (func_02013f94(queueState) != 0);
+     }
++    khr_display_loaded();
+ }

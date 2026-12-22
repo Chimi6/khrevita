@@ -22,10 +22,9 @@ Shortcuts taken and things left open, newest first.
     `func_ov054_020d21e0`), `src/ov001/unclassified_helpers/func_ov001_02062bf4.c` (0x020baadc is ov029's
     `InstallOv029SceneHandlers`). US units for `func_ov077_020c5c1c`, `func_02016cac` and `func_02017a58` from the EU sources (their
     inline CLZ keeps two from compiling natively).
-  - Port bug, open, in `port/render`: the 3D list swapped at a VBlank is drawn before the game's VBlank handler has loaded the
-    textures and palettes that belong to it, so an event's pose change shows a black silhouette for one frame (800:40 event 28,
-    frame 5,200: `KHR_GOTO=2200:800,0+2400:0,40,1,-1,28`). Drawing the list shown so far, or drawing after the handler, would match
-    the DS; either moves every dumped picture by a frame.
+  - The 2D of a picture is that of the frame before the VBlank, the 3D beside it the list that VBlank shows: by the DS's order of
+    things the 2D of after the VBlank belongs to that list, so ours should be a frame late against the 3D. Not checked on the oracle, never
+    seen as a fault; moving it moves every dumped picture's 2D by a frame.
   - The Vita has no `khr_host_restart` (`port/runtime/khr_reset.c`): "Title Screen" leaves the game there. `sceAppMgrLoadExec`
     with the parameter would do.
   - `KHR_GOTO` and the sweeps make states the story does not; the 21 places that stop are listed in `docs/port/coverage.md`.
