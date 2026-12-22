@@ -7,6 +7,7 @@ enum { KHR_POWER_AUTO, KHR_POWER_PERFORMANCE, KHR_POWER_BALANCED, KHR_POWER_SAVE
 
 int khr_power_mode(void); /* the `power` setting */
 void khr_power_set_mode(int mode);
+void khr_power_use_mode(int mode); /* without keeping it in the settings */
 const char *khr_power_title(int mode);
 
 /* 1: no pictures between the game's own, and only its own are shown (Battery saver). */
@@ -32,5 +33,12 @@ void khr_power_idle(int on);
 int khr_host_set_clocks(int cpu, int bus, int gpu, int xbar);
 void khr_host_get_clocks(int mhz[4]); /* the four in force */
 int khr_host_core_idle(unsigned long long idle_us[3]);
+
+/* The host's battery figures; 0: none. */
+typedef struct KhrBattery {
+    int percent, remaining_mah, full_mah, millivolts, on_charger;
+} KhrBattery;
+int khr_host_battery(KhrBattery *b);
+void khr_battery_vblank(unsigned int pictures); /* the battery test (khr_battery.c) */
 
 #endif

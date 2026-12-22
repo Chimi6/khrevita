@@ -3,11 +3,11 @@
  * On the owner's Vita the system grants an application a CPU of 333 or 444 MHz (less is asked for in vain), a bus of
  * 222 and a GPU of 41 to 222: so there are two CPU steps and a few GPU ones, chosen apart. Performance is the top of
  * both, Balanced the lower CPU step with a middle GPU. Auto and Battery saver follow the work. Every WINDOW VBlanks they
- * look at the busiest core's share and the longest frame (the CPU's work from its VBlank to the picture sent); before a
- * GPU step down, at the GPU's time for one picture (waited for that once). A step down is taken only when the figures,
- * longer by the clocks' ratio, still fit with room, for a while; near the limit it is a step up at once. A GPU that
- * falls behind holds up the swap before a picture is missed: that, and missed pictures, put the GPU (and with the latter
- * the CPU) back to the top without waiting for the window's end. A step that had to be taken back is not tried again for a
+ * look at the busiest core's share and the time a frame takes (from its VBlank to the picture sent); before a
+ * GPU step down, at the GPU's time for one picture (waited for that once). A step down is taken only when there has been
+ * room for a while (the CPU's: with the figures longer by the clocks' ratio); near the limit it is a step up at once. A GPU that
+ * falls behind holds up the swap before a picture is missed: that puts the GPU a step up, and missed pictures
+ * both back to the top, without waiting for the window's end. A step that had to be taken back is not tried again for a
  * time that doubles each time, so that a scene on the edge does not swing. */
 #include "khr_power.h"
 
@@ -73,6 +73,12 @@ static void start_steps(void)
     to_steps(khr_power_mode() == KHR_POWER_BALANCED ? 0 : CPU_TOP, khr_power_mode() == KHR_POWER_BALANCED ? GPU_MIDDLE : GPU_TOP); /* Auto comes down as the work allows */
 }
 
+void khr_power_use_mode(int m)
+{
+    khr_power_mode();
+    mode = m;
+}
+
 void khr_power_set_mode(int m)
 {
     if (m < 0 || m >= KHR_POWER_COUNT)
@@ -83,13 +89,14 @@ void khr_power_set_mode(int m)
     fprintf(stderr, "khrevita: power mode %s\n", titles[m]);
 }
 
-static volatile unsigned int frames_drawn;
+static volatile unsigned int frames_drawn, frames_us;
 
 void khr_power_frame(unsigned int us)
 {
     frames_drawn++;
     if (us > longest)
         longest = us;
+    frames_us += us;
 }
 
 static unsigned long long gpu_from; /* (the drawing's thread) */
@@ -222,17 +229,21 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
     static unsigned int count, missed_before, look, bad;
     static unsigned long long idle_before[3], at_before;
     static Governed on_cpu, on_gpu;
+    static unsigned int gpu_before, gpu_failed[GPU_TOP + 1]; /* the GPU's time before the last step down; before the ones that failed */
     static int last_mode = -1, trace = -1;
     unsigned long long idle_now[3], now;
     double share = 0, us, load, budget;
-    unsigned int frame, done;
+    static unsigned int drawn_before, us_before;
+    unsigned int frame, done, drawn;
+    const int cpu_was = cpu, gpu_was = gpu;
     int c;
     if (clocks_fixed()) {
         fixed_vblank(lists, missed);
         return;
     }
-    if (idle)
+    if (idle || khr_fast_clock()) /* (the fast clock of a scripted run's start: as fast as it can) */
         return;
+    khr_battery_vblank(frames_drawn);
     if (khr_power_mode() != last_mode) {
         last_mode = khr_power_mode();
         memset(&on_cpu, 0, sizeof on_cpu);
@@ -240,6 +251,7 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
         count = bad = 0;
         at_before = 0;
         gpu_done = 0;
+        memset(gpu_failed, 0, sizeof gpu_failed);
         start_steps();
     }
     if (last_mode == KHR_POWER_PERFORMANCE || last_mode == KHR_POWER_BALANCED)
@@ -257,13 +269,15 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
         if (trace && (gpu < GPU_TOP || cpu < CPU_TOP))
             fprintf(stderr, "khrevita: power: up from CPU %d GPU %d: %s\n", cpu_steps[cpu], gpu_steps[gpu],
                     bad >= 2 ? "pictures missed" : "the GPU is behind");
-        if (gpu < GPU_TOP)
+        if (gpu < GPU_TOP) {
             failed(&on_gpu, look);
+            gpu_failed[gpu] = gpu_before;
+        }
         if (bad >= 2 && held_up < 2 && cpu < CPU_TOP) {
             failed(&on_cpu, look);
             to_steps(CPU_TOP, GPU_TOP);
         } else {
-            to_steps(cpu, GPU_TOP);
+            to_steps(cpu, bad >= 2 ? GPU_TOP : gpu < GPU_TOP ? gpu + 1 : gpu);
         }
         held_up = bad = 0;
         gpu_done = 0;
@@ -281,18 +295,18 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
     }
     memcpy(idle_before, idle_now, sizeof idle_before);
     at_before = now;
-    frame = longest;
-    longest = 0;
+    /* the average, not the longest: one frame in a window that waits for a helper or the card is no miss */
+    drawn = frames_drawn - drawn_before;
+    frame = drawn ? (frames_us - us_before) / drawn : 0;
+    drawn_before += drawn;
+    us_before = frames_us;
     done = gpu_done;
     look++;
     if (us <= 0)
         return;
     load = share / FULL;
-    if (frame / budget > load)
-        load = frame / budget;
-    if (trace)
-        fprintf(stderr, "khrevita: power: CPU %d GPU %d; busiest core %d%%, longest frame %u us, GPU %u us a picture\n",
-                cpu_steps[cpu], gpu_steps[gpu], (int)(share * 100 + 0.5), frame, done);
+    if (frame / (budget * 0.8) > load)
+        load = frame / (budget * 0.8);
     /* the CPU */
     if (load > 1.0 && cpu < CPU_TOP) {
         failed(&on_cpu, look);
@@ -305,13 +319,21 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
     }
     /* the GPU: its time is asked for when a step down is due, and decides at the next look */
     gpu_done = 0;
-    if (gpu == 0 || (int)(look - on_gpu.until) < 0) {
+    if (gpu == 0) {
         on_gpu.calm = 0;
     } else if (done) {
+        /* part of the time goes with the memory's speed, not the GPU's clock (half the clock took a field's pictures from
+         * 10.4 ms to 11.4), so the clocks' ratio would refuse steps that hold: a step is tried when there is room, and
+         * one that failed again only after its time, or when the pictures are clearly cheaper than they were then */
         on_gpu.calm = 0;
-        if ((double)done * gpu_steps[gpu] / gpu_steps[gpu - 1] < budget * 0.95)
+        if (done < budget * 0.74 && ((int)(look - on_gpu.until) >= 0 || done < gpu_failed[gpu - 1] * 0.85)) {
+            gpu_before = done;
             to_steps(cpu, gpu - 1);
+        }
     } else if (++on_gpu.calm >= CALM) {
         probe = 1;
     }
+    if (trace && (cpu != cpu_was || gpu != gpu_was || look % 20 == 0)) /* (the card's writes hold the game up: few) */
+        fprintf(stderr, "khrevita: power: CPU %d GPU %d -> %d %d; busiest core %d%%, a frame %u us, GPU %u us a picture\n",
+                cpu_steps[cpu_was], gpu_steps[gpu_was], cpu_steps[cpu], gpu_steps[gpu], (int)(share * 100 + 0.5), frame, done);
 }

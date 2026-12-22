@@ -146,6 +146,16 @@ void khr_host_get_clocks(int mhz[4])
     mhz[3] = scePowerGetGpuXbarClockFrequency();
 }
 
+int khr_host_battery(KhrBattery *b)
+{
+    b->percent = scePowerGetBatteryLifePercent();
+    b->remaining_mah = scePowerGetBatteryRemainCapacity();
+    b->full_mah = scePowerGetBatteryFullCapacity();
+    b->millivolts = scePowerGetBatteryVolt();
+    b->on_charger = scePowerIsPowerOnline() != 0;
+    return 1;
+}
+
 int khr_host_core_idle(unsigned long long idle_us[3])
 {
     SceKernelSystemInfo info;

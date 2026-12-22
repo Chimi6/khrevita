@@ -134,6 +134,7 @@ set(KHR_PORT_SOURCES
   port/render/khr_layout.c
   port/render/khr_menu.c
   port/render/khr_power.c
+  port/render/khr_battery.c
   port/render/khr_gx.c
   port/render/khr_render3d.c
   port/sound/channels.c
