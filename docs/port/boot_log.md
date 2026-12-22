@@ -3,6 +3,21 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-21: the route under checking builds (branch sanitize, decomp us-abi2 6ef5a07b5)
+
+No new part of the game; the chain to `traverse11.txt` run under sanitizers and with calls and uninitialised locals checked
+(`docs/port/sanitize.md` has the method, the findings and what was left alone).
+
+| # | Stop | Where | Fix |
+|---|---|---|---|
+| 107 | (sanitizer build) a file opened by name "fails" | `FSi_InvokeCommand` <- `func_0200cc40`, void | patch: return the result |
+| 108 | (sanitizer build) a store into code | `SpawnCueHandler_020acd14` <- `DispatchCommandHandler_020ad508`, void | patch: return the cue |
+| 109 | (recorded calls) the event script never ends | `ScriptVm_RunFrame_02025b18` <- `ScriptCmd_ResetAndDispatch_020bdcc8` and two more, void | patches: return the handler's result |
+| 110 | fault 0x04000009 opening the record menu | `GetBGExtPlttSlot_0202aee4` (`addr += HW_REG_BASE`) | redirect rule |
+| 111 | (armhf) Tidus's battle plays differently | random seed, `CloseResultsSession_020bae34`: a u64 for two words | patch: pass words |
+
+Frames and saves of the ordinary build: the same before and after (345 shots).
+
 ## 2026-12-21: the Avatar Sector (branch avatar, decomp us-abi2 6ef5a07b5)
 
 Run: `avatar1.txt` to `avatar6.txt` (`docs/port/input_scripts.md`); how it all works, what was checked and what was not:

@@ -23,6 +23,9 @@ What is rewritten (the same sites `hwaddr.py` counts):
 - headers under `include/` that do either get a rewritten copy in an overlay
   include directory searched before the decomp's.
 
+A register block's base added to an integer (`addr += HW_REG_BASE;`, a register's offset read from a table)
+maps the sum: `addr = KHR_HW_U(addr + HW_REG_BASE);`.
+
 Also (an ABI rule, not an address): a function declared or defined to return a
 struct or union by value gets `__attribute__((callee_pop_aggregate_return(0)))`.
 mwcc returns such values through a hidden pointer in r0 that is simply the
@@ -45,6 +48,17 @@ A `typedef` of `long long`/`double` (`u64`, `s64`, and through them `OSTick`) ge
 union body become `khr_s64_a4`/`khr_u64_a4`/`khr_f64_a4` (typedefs with that alignment,
 `port/include/khr_hw.h`). A typedef may lower alignment; sizes and argument passing are
 unchanged.
+
+Also (an ABI rule): a variadic function's argument list. The decomp takes it as the address after the
+last named parameter's (`((u32)&fmt & ~3) + 4`, also as the `va_start` macro, or `&mode` handed on as a
+list that starts at the parameter itself), which is the stack only as mwcc lays it out: the compiler may
+keep `fmt` anywhere (under AddressSanitizer it does). These become `KHR_VA_U(fmt)`, the compiler's own
+`va_start` (`port/include/khr_hw.h`), and `KHR_VA_U(mode) - 4`.
+
+Also (an ABI rule): a function defined with an 8- or 16-bit result returns `int`, its value converted at each
+`return`. On ARM the callee widens such a result, and the decomp often declares the function `int` where it is
+called; on i386 the upper half of eax is whatever the callee left there (`u16 FixedPointAtan2` gave
+0xffffa000 for 0xa000, and its callers indexed a table with it).
 
 `KHR_HW` keeps a pointer type (`void *`), so offset arithmetic written as
 `(T *)(BASE + 8)` still works: the literal became `KHR_HW(BASE)` and char
@@ -210,6 +224,43 @@ def align64_edits(clean: str) -> list[tuple[int, int, str]]:
     return edits
 
 
+# `((u32)&fmt & ~3u) + 4`: the arguments after the last named one
+VA_LIST_RE = re.compile(r"\(\s*\(\s*(?:unsigned\s+int|int|u32)\s*\)\s*&\s*\(?\s*([A-Za-z_]\w*)\s*\)?\s*&\s*~3[uU]?\s*\)"
+                        r"\s*\+\s*4\b")
+VARIADIC_DEF_RE = re.compile(r"([A-Za-z_]\w*)\s*,\s*\.\.\.\s*\)\s*\{")
+
+
+def variadic_edits(clean: str) -> list[tuple[int, int, str]]:
+    """The arguments of variadic functions (see the module docstring)."""
+    edits = [(m.start(), m.end(), f"KHR_VA_U({m.group(1)})") for m in VA_LIST_RE.finditer(clean)]
+    for m in VARIADIC_DEF_RE.finditer(clean):
+        end = _matching_brace(clean, m.end() - 1)
+        for use in re.finditer(r"(?<=[(,])\s*&\s*%s\s*(?=[,)])" % m.group(1), clean[m.end():end]):
+            edits.append((m.end() + use.start(), m.end() + use.end(), f"(void *)(KHR_VA_U({m.group(1)}) - 4)"))
+    return edits
+
+
+NARROW = r"(?:u8|s8|u16|s16|fx16|(?:unsigned\s+|signed\s+)?(?:char|short(?:\s+int)?))"
+NARROW_DEF_RE = re.compile(r"(?m)^(%s)\s+([A-Za-z_]\w*)\s*\(([^;{}]*)\)\s*\{" % NARROW)
+RETURN_RE = re.compile(r"\breturn\b([^;]+);")
+
+
+def narrow_result_edits(clean: str) -> list[tuple[int, int, str]]:
+    """8- and 16-bit results returned as int (see the module docstring)."""
+    edits = []
+    for m in NARROW_DEF_RE.finditer(clean):
+        end = _matching_brace(clean, m.end() - 1)
+        if end < 0:
+            continue
+        edits.append((m.start(1), m.end(1), "int"))
+        for decl in re.finditer(r"(?m)^(?:[ \t]*extern\s+)?(%s)\s+%s\s*\([^;{}]*\)\s*;" % (NARROW, m.group(2)), clean):
+            edits.append((decl.start(1), decl.end(1), "int"))
+        for r in RETURN_RE.finditer(clean, m.end(), end):
+            edits.append((r.start(1), r.start(1), f" ({m.group(1)})("))
+            edits.append((r.end(1), r.end(1), ")"))
+    return edits
+
+
 def expression_defines(text: str, known: dict[str, int]) -> dict[str, int]:
     """Object-like macros whose body is integer arithmetic over literals and macros
     already known, e.g. `#define HW_X (HW_MAIN_MEM + 0x007ffc30)`: name -> value."""
@@ -256,6 +307,8 @@ LEAF_RE = re.compile(r"\bu32\s+value\d+\s*=\s*(0[xX]0?[4-7][0-9a-fA-F]{6})([uUlL
 BASE_ADD_RE = re.compile(
     r"(?:(?<=\+)|(?<=\+ ))(0[xX]0?(?:5000[04]00|6[0246]00000|6800000|7000[04]00))([uUlL]*)(?!\w)"
     r"|(?<![\w.])(0[xX]0?(?:5000[04]00|6[0246]00000|6800000|7000[04]00))([uUlL]*)(?=\s*\+)")
+# a base added to an integer that is cast later: `addr += HW_REG_BASE;` (a register's offset from a table)
+BASE_INCREMENT_RE = re.compile(r"\b([A-Za-z_]\w*)(\s*)\+=(\s*)([A-Za-z_]\w*|0[xX][0-9a-fA-F]+[uUlL]*)(?=\s*;)")
 MAIN_RE = re.compile(r"(?<![\w.])(0[xX]0?(?:2[0-9a-fA-F]{6}|1ff[89a-fA-F][0-9a-fA-F]{3}))([uUlL]*)(?!\w)")
 
 
@@ -410,6 +463,14 @@ def rewrite(text: str, literal_macros: dict[str, int] | None = None,
             hook = hooks and address in HOOKED
             edits.append((m.start(1), m.end(2),
                           f"KHR_U(KHR_HW_HOOK({m.group(1)}))" if hook else f"KHR_HW_U({m.group(1)})"))
+    if hooks:
+        for m in BASE_INCREMENT_RE.finditer(clean):
+            base = literal.get(m.group(4))
+            if base is None and m.group(4)[0] == "0":
+                base = int(re.sub(r"[uUlL]+$", "", m.group(4)), 16)
+            if base is None or base & 0xffffff or not redirected(base):
+                continue
+            edits.append((m.start(), m.end(), f"{m.group(1)} = KHR_HW_U({m.group(1)} + {m.group(4)})"))
     if hooks:   # function code only (data units keep their constants)
         for m in BASE_ADD_RE.finditer(clean):
             g = 1 if m.group(1) else 3
@@ -447,6 +508,8 @@ def rewrite(text: str, literal_macros: dict[str, int] | None = None,
             edits.append((m.start(2), m.end(2), f"KHR_HW_U({m.group(2)})"))
     if hooks:   # function code: the aggregate-return rule (see the module docstring)
         edits += aggregate_return_edits(clean)
+        edits += variadic_edits(clean)
+        edits += narrow_result_edits(clean)
     edits += bitfield_container_edits(clean)
     edits += align64_edits(clean)
     edits = sorted(set(edits))
