@@ -126,3 +126,23 @@ def test_savedit_directive_changes_the_copy_only(tmp_path):
     script.write_text("10 A\n")
     P.khrun.prepare_save(script, src, dst)
     assert dst.read_bytes() == before
+
+
+def test_first_parting_names_the_frame_and_the_fields(tmp_path):
+    line = "%d 2 0 1 5 0 0 1 2 3 4 5 6 7 8 9 00000000%08x 64 %x 77\n"
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.write_text("".join(line % (f, f, f) for f in range(1, 6)))
+    b.write_text("".join(line % (f, f + (f >= 4), f) for f in range(1, 6)))
+    assert P.first_parting(a, a) is None
+    assert P.first_parting(a, b) == (4, ["random seed"])
+    b.write_text("".join(line % (f, f, f) for f in range(1, 4)))
+    assert P.first_parting(a, b) == (4, ["end of the run"])
+
+
+def test_arm_binaries_run_under_qemu(tmp_path):
+    arm, x86 = tmp_path / "arm", tmp_path / "x86"
+    arm.write_bytes(b"\x7fELF" + b"\0" * 14 + b"\x28\0")
+    x86.write_bytes(b"\x7fELF" + b"\0" * 14 + b"\x03\0")
+    cmd = P.game_command(arm, {"KHR_HEADLESS": "1"}, "rom.nds")
+    assert "qemu-arm" in cmd and cmd[cmd.index("env") + 1] == "KHR_HEADLESS=1" and cmd[-2:] == [str(arm), "rom.nds"]
+    assert "qemu-arm" not in P.game_command(x86, {}, "rom.nds")
