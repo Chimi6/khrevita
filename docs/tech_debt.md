@@ -16,6 +16,15 @@ Shortcuts taken and things left open, newest first.
   change the ROM's bytes: shifts of 32 or more, `MoveActorAndSnapToGround_02037870`, `UpdatePanelEditInput_0206d2e8`'s out-parameter (not looked at there yet).
   106 `PXI_Init` names in the decomp are not reviewed. The redirect pass reads `external/kh-recoded-decomp/include` whatever `KHR_DECOMP` says.
 
+- The geometry engine on its own thread (branch `geometry-core`, `docs/port/vita.md` "The geometry engine on another core"):
+  - The GPU is the next limit on the Vita: large fights (Lotus Forest, three-fighter turn battles) take 9-11 ms a picture at 222 MHz and some
+    50 at 111, so they cannot use a low GPU clock. Not profiled there.
+  - Single game frames of 60-100 ms in fights at any clock; the card's reads are suspected, not looked into.
+  - Battery saver still records each polygon before clipping, which only the in-between pictures need.
+  - `khr_g3d_set_widen` does not go through the queue; only tests call it.
+  - `band_ys` (`khr_gl3d.c`) is shared by the helper and the drawing's own builds; it is used only with `KHR_BAND=1`.
+  - A CPU below 333 MHz is the owner's decision (what it takes is in the same section); its figures there are predictions.
+
 - Coverage (branch coverage, decomp us-abi2 6ef5a07b5, `docs/port/coverage.md`, boot log stops 112-117):
   - Decomp fixes to send to the fork and upstream, each a port patch: `src/ov021/data/Rodata_ov021_020b4ff4.c` (0x020d8549 is
     ov066's `CreateOv066SceneObject`, not ov061's bytes), `src/ov051/data/Rodata_ov051_020c73d0.c` (0x020d21e0 is

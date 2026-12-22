@@ -294,6 +294,9 @@ then ask the user what to start.
   bound to the wrong overlay, five routines without native code. A timed-out search or play test now ends its game in the container.
   Open: an event's pose change can flash black for one frame (`docs/tech_debt.md`; in `port/render`). 697 play-test shots, the same in
   two layouts with the same saves; the 515 older ones unchanged.
+- The geometry engine on a thread of its own (branch `geometry-core`; `docs/port/vita.md` "The geometry engine on another core"): the game's words go through a queue, and a shadow of
+  the matrices on the game's thread answers what the game reads back (`KHR_GEOMETRY_THREAD=0|1|check`). With it the DS's divider is no longer recomputed at each look. The game's core went from 71 to 42 % in the field and from 86 to 49 %
+  in the heaviest fight measured, which 333 MHz did not hold before. 30 at 222 MHz should hold (a prediction): going below 333 is the owner's decision, and what it takes is written there.
 - True 60, cheaper frames and power modes on the Vita (branch `vita-eff`; `docs/port/vita.md` "True 60, cheaper frames, power modes"): with the
   render thread no picture between two lists was ever drawn (the 3D moved at 30 while the counter said 60); fixed, and paid for by a helper thread
   on the third core that makes the 3D ready a VBlank ahead, NEON and fewer copies in the geometry engine (recorded streams replayed: `KHR_G3D_RECORD`,

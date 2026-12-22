@@ -491,10 +491,20 @@ What was done, field walk (`t5_field` then left and right for ever), 444 MHz, Wi
 to point at a letter and a NUL in the program's own memory, which changes with every build and start (address layout): a field's
 load then read a NULL model. Ids are now recognised by the container they unpack to.
 
-**To measure** (branch `render-fixes`, `render.md` "Like the DS"; not measured yet): the field walk and the system sectors' first room with
-`KHR_3D_DS=31` (default), `0` (as before) and `30` (without the opaque texels' second draws, the only part with GPU work): `batches`, the
-render thread's submit time, the helper's vertices, the GPU's 3D (`KHR_PROF_GPU=1`). Expected: 3 to 9 draw calls more in fields, 10 to 44
-in system sectors.
+**The drawing fixes on the Vita** (`KHR_3D_DS`, `render.md` "Like the DS"; build with the geometry engine's thread, 6.5 s a step, helper and submit in ms a VBlank over the steps' first two):
+
+| Scene | `KHR_3D_DS` | cores 0 / 1 / 2 at 444 | at 333 | helper | submit | batches | missed at 444 / 222, 333 / 222, 333 / 111, 333 / 83 |
+|---|---|---|---|---|---|---|---|
+| First District, walking | 31 (default) | 31 / 54 / 69 | 45 / 67 / 84 | 8.5-10.9 | 3.0-3.6 | 266 | 0, 0, 0, 8 |
+| | 30 (no second draws) | 31 / 54 / 68 | 44 / 67 / 83 | 8.5-11.0 | 3.0-3.5 | 263 | 0, 0, 2, 5 |
+| | 0 (as before) | 31 / 53 / 65 | 43 / 72 / 77 | 7.8-10.1 | 3.0-3.5 | 263 | 0, 0, 0, 6 |
+| system sector, first floor | 31 | 27 / 42 / 55 | 33 / 57 / 68 | 6.5-7.1 | 1.6 | 134 | 0, 0, 0, 0 |
+| | 30 | 27 / 42 / 55 | 33 / 57 / 68 | 6.5-7.2 | 1.6 | 130 | 0, 0, 0, 0 |
+| | 0 | 27 / 42 / 53 | 34 / 55 / 68 | 6.2-6.8 | 1.6 | 129 | 0, 0, 0, 0 |
+
+The GPU's time does not tell them apart (within 1 ms either way). The cost is the helper's (0.3 to 0.8 ms a VBlank, from the bands of twisted quads and the rows), 4 to 7 % of core 2 in the field; the second draws are 3 to 5 calls here. 60 holds
+at 333 with all of them, and Auto settles where it did. **Proposal: 31 in every mode** (it is so): turning bits off would save nothing the clocks could use. The scenes with 40 more draw calls (sectors with many
+translucent textures) were not reached.
 
 ### Power modes
 
@@ -612,8 +622,9 @@ a second.
 - `KHR_GEOMETRY_THREAD=0|1|check` (1 on the Vita, 0 on Linux by default): `check` compares every read with the engine's own and ends the run with status 3 at a
   difference. Checked: the full play test with `check` and with 0, `g3d_test`'s made-up stream (every command, words cut anywhere) on x86 and ARM, and the same under
   clang's thread sanitizer.
-- **Where it runs**: any core, below the priority of the game, the drawing and the helper. On core 1 at the drawing's priority 13 pictures in 6.5 s were missed;
-  there below it, a drawing that fell behind starved it, and the game with it (37 missed at a GPU of 111).
+- **Where it runs**: cores 0 and 1, whichever is idle, below the priority of the game and the drawing (`KHR_GEOMETRY_CORE`). On core 1 at the drawing's priority 13
+  pictures in 6.5 s were missed; there below it, a drawing that fell behind starved it, and the game with it (37 missed at a GPU of 111); on any core it could land beside the helper and
+  the sound and left core 2 at 84-92 % in the field (the table's "now" is from that build; with cores 0 and 1 the field is at 59 / 57 / 79, drawing fixes included).
 - **The game's own code** was sampled (`KHR_SAMPLE`, `tools/sample.py`, Linux): it is flat, no function of the game above 2 % of its thread (on x86), so no unit is worth `-O3`. The runtime's hooks were not:
   the divider computed its 64-bit quotient at each look at its registers (three or more a division, and the Cortex-A9 has no integer division), and a pointer to GXFIFO taken
   for a block send made the hook look at all 128 port words. Both fixed: core 0 at 333 71 -> 60 % in the field, 86 -> 69 % in the forest, before the queue.
@@ -625,8 +636,8 @@ Cores 0 / 1 / 2 busy at 333 / 222 (first step of each map), and what held:
 | First District, walking | 71 / 42 / 72 | 42 / 69 / 75 | 31 / 51 / 63 | 333 / 111 | 333 / 55 |
 | Lotus Forest fight (300:4) | 86 / 32 / 55, the game at 28.2 | 49 / 63 / 71, 29.6 | 35 / 48 / 54 | 333 / 222 (at 166: 2 missed) | 333 / 111 |
 | turn battle, three fighters (400:22) | 79 / 30 / 72 | 47 / 64 / 77 | 35 / 49 / 62 | 333 / 222 (at 166: 3 missed) | 333 / 111 |
-| Guard Armor (200:34) | 68 / 24 / 57 | 37 / 51 / 61 | 26 / 38 / 46 | 333 / 83 | @GUARD30@ |
-| system sector battle | 64 / 28 / 60 | 35 / 55 / 65 | 26 / 41 / 52 | 333 / 83 | @BATTLE30@ |
+| Guard Armor (200:34) | 68 / 24 / 57 | 37 / 51 / 61 | 26 / 38 / 46 | 333 / 83 | 333 / 55 |
+| system sector battle | 64 / 28 / 60 | 35 / 55 / 65 | 26 / 41 / 52 | 333 / 83 | 333 / 55 |
 | turn battle, Behemoth (400:25) | 50 / 19 / 45 | not measured | | 333 / 166 (before) | |
 | shooter stage (300:30) | 52 / 22 / 52 | not measured | | 333 / 111 (before; 83: 1 missed) | |
 | game's main menu | 26 / 15 / 37 | not measured | | 333 / 166 (before; 111: 2 missed) | |
@@ -636,7 +647,8 @@ more at 333: single stops of 60 to 100 ms (a room's load: 1 s), at 444 too in so
 With the CPU freed the GPU is what decides: the forest and the turn battle take 9-11 ms a picture at 222 MHz and some 50 at 111.
 
 **Auto** now also looks at the game's own frames: two that take more than their two VBlanks in a quarter of a second, or one in three looks of four, put the CPU up (the average load of a core
-does not show them). It settles at: @AUTO@
+does not show them). The CPU's step down reckons with loads as they really grow (75 % at 333 for 63 at 444) and with the three cores together. It settles at 333 / 111 in the field
+(trying 83 now and then); the other scenes: @AUTO@
 
 **222 MHz (PREDICTED, not measured; the system does not grant it to an app).** Load at 222 = load at 333 + 2 x (load at 333 - load at 444), cores 0 / 1 / 2, in %:
 
@@ -644,12 +656,12 @@ does not show them). It settles at: @AUTO@
 |---|---|---|
 | First District | 64 / 105 / 99 | 54 / 63 / 69 |
 | Lotus Forest fight | 77 / 93 / 105 | 60 / 71 / 59 |
-| turn battle | 71 / 94 / 107 | @TURN222@ |
-| Guard Armor | 59 / 77 / 91 | @GUARD222@ |
-| system sector battle | 53 / 83 / 91 | @BATTLE222@ |
+| turn battle | 71 / 94 / 107 | 59 / 70 / 67 |
+| Guard Armor | 59 / 77 / 91 | 39 / 51 / 51 |
+| system sector battle | 53 / 83 / 91 | 45 / 55 / 56 |
 
 So 30 should hold at 222 with a quarter of each core to spare; 60 should not in fields and large fights (the drawing's helper and the geometry engine together need more than two cores have). At 166
-Battery saver's busiest core would be at 85 to 95 %: too close to count on. Memory and the GPU do not follow the CPU's clock, and what a lower clock saves in watts is not known either: the battery test has not been run.
+Battery saver's busiest core would be at 85 to 95 % in the fights: too close to count on. Memory and the GPU do not follow the CPU's clock, and what a lower clock saves in watts is not known either: the battery test has not been run.
 
 **What going below 333 would take (the owner's decision; nothing was installed or changed):**
 1. *A PSVshell profile* for KHRV00001 with the CPU at 222: PSVshell is on the console already, nothing new runs in the kernel, and it is undone in its menu. But it holds one clock for everything: loads, movies
