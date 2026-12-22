@@ -5,11 +5,11 @@
  * (host pointers do not fit the DS packet's 26 bits).
  *
  * Services so far:
- * - SOUND (tag 7): a command list arrives; the list is walked (SHARED_WORK,
- *   and the alarms: SETUP_ALARM, START_TIMER, STOP_TIMER fire on the host clock;
- *   records the shared work area) and its tag is marked finished in the shared
- *   work's finishCommandTag, as the ARM7 driver does after running it. No
- *   sound is made yet.
+ * - SOUND (tag 7): a command list arrives and goes to the ARM7 sound driver
+ *   (khr_sound.c, docs/port/sound.md), which runs it and marks its tag finished;
+ *   the list is also walked here for the ARM9's alarms (SETUP_ALARM, START_TIMER,
+ *   STOP_TIMER), which fire on the bus clock. With the driver off (KHR_SOUND=0)
+ *   the tag is marked finished here and no sound is made.
  * - The SPI devices (NVRAM 4, touch panel 6, power manager 8, microphone 9):
  *   a request of one or more words (start bit 25, end bit 24, the command in
  *   bits 8-14 of the first word) is answered on its last word with "done,
@@ -102,6 +102,8 @@ static void sound(uint32_t data)
 {
     const SndCommand *c;
     unsigned int i;
+    /* the ARM7's sound driver (khr_sound.c) runs the list; the alarms below stay here, timed as before */
+    const int driver = khr_sound_word(data);
     for (c = (const SndCommand *)(uintptr_t)data; c; c = c->next) {
         switch (c->id) {
         case SND_COMMAND_SHARED_WORK:
@@ -129,8 +131,8 @@ static void sound(uint32_t data)
             break;
         }
     }
-    if (snd_shared_work)
-        snd_shared_work[0]++; /* finishCommandTag */
+    if (snd_shared_work && !driver)
+        snd_shared_work[0]++; /* finishCommandTag (the driver moves it itself) */
 }
 
 long long khr_sound_cycles_left(void)
@@ -152,6 +154,11 @@ void khr_sound_alarms(void)
     unsigned long long now = now_cycles();
     unsigned int i;
     int fired;
+    for (i = 0; i < SND_ALARMS; i++)
+        if (alarms[i].active && alarms[i].due <= now) {
+            khr_sound_sync(); /* the channels have played the ring's quarter the game will refill */
+            break;
+        }
     for (i = 0; i < SND_ALARMS; i++) {
         for (fired = 0; alarms[i].active && alarms[i].due <= now && fired < 4; fired++) {
             khr_pxi_reply(TAG_SOUND, i | alarms[i].id << 8, 0);
