@@ -1,0 +1,28 @@
+# Castle Oblivion's Hollow Bastion: Pete against the clock.
+# Not a play-through: the room is reached by KHR_GOTO from the save of traverse16.txt, with cheats and warps.
+# env KHR_GOTO=2200:800,0+2400:0,6,1,12 KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10 KHR_TELEPORT=9000:0,0.3,10+9500:0,0.3,2+10200-13500/150:fight
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2500-13500/40*4 A
+4000-13500/170*4 X
+4055-13500/110*12 B
+2600-4800/400*4 START
+2720-4800/400*4 START
+4200-13500/960*90 UP
+4440-13500/960*90 LEFT
+4680-13500/960*90 DOWN
+4920-13500/960*90 RIGHT
+# shot 5400 Castle Oblivion's Hollow Bastion 1
+# shot 6136 Castle Oblivion's Hollow Bastion 2
+# shot 6872 Castle Oblivion's Hollow Bastion 3
+# shot 7609 Castle Oblivion's Hollow Bastion 4
+# shot 8345 Castle Oblivion's Hollow Bastion 5
+# shot 9300 Castle Oblivion's Hollow Bastion 6
+# shot 9818 Castle Oblivion's Hollow Bastion 7
+# shot 10800 Castle Oblivion's Hollow Bastion 8
+# shot 11290 Castle Oblivion's Hollow Bastion 9
+# shot 12027 Castle Oblivion's Hollow Bastion 10
+# shot 12763 Castle Oblivion's Hollow Bastion 11
+# shot 13500 Castle Oblivion's Hollow Bastion 12

@@ -39,7 +39,7 @@ binary (US BK9E rev 0, 0x2642c bytes at ROM 0x15da00, loaded at 0x02380000) was 
 Changes to khdays-port's files: names (`khr_`), Re:coded's addresses, `snd7_stop` logs once and goes on where it ended
 the process (a full alarm list, an out-of-range player or variable, READ_DRIVER_INFO), and in `channels.c` a block
 renderer for the mixer (below). Not taken: khdays-port's stream reader (the game's own stream player fills its rings
-here, and the channels read them), mods' sounds, the DS's 10-bit mixer, the voices past sixteen (`allow_voices` stays
+here, and the channels read them), its reading of mods' sounds (ours is `port/mods/khr_mods_sound.c`, docs/port/mods.md), the DS's 10-bit mixer, the voices past sixteen (`allow_voices` stays
 0: notes steal channels as on the DS).
 
 ## Time and determinism

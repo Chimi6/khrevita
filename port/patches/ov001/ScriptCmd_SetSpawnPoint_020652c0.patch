@@ -1,0 +1,18 @@
+# debug-hook: tells KHR_GOTO (port/runtime/khr_goto.c) that the room's script gave Sora a place; it only sets a flag that nothing reads without the variable.
+--- a/src/ov001/shared_engine/ScriptCmd_SetSpawnPoint_020652c0.c
++++ b/src/ov001/shared_engine/ScriptCmd_SetSpawnPoint_020652c0.c
+@@ -14,6 +14,7 @@
+ extern int func_02023dbc(int dividend, int divisor);
+ extern void StoreSessionSpawnPoint_02063524(int index, const VecFx32 *position, u16 angle);
+ 
++extern void khr_goto_place(void);
+ BOOL ScriptCmd_SetSpawnPoint_020652c0(ScriptContext *context, ScriptOperand *operands)
+ {
+     VecFx32 position;
+@@ -26,5 +27,6 @@
+     degrees = ScriptVm_ReadOperandInt_02025de4(context, &operands[3]);
+     index = ScriptVm_ReadOperandInt_02025de4(context, &operands[4]);
+     StoreSessionSpawnPoint_02063524(index, &position, func_02023dbc(degrees << 16, 360));
++    khr_goto_place(); /* KHR_GOTO */
+     return TRUE;
+ }

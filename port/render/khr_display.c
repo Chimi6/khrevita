@@ -226,6 +226,7 @@ static void dump(void)
     }
     if (getenv("KHR_DUMP_POLYS"))
         dump_polys();
+    khr_gxdump_write(dump_dir, frame_no); /* KHR_DUMP_GX */
     if (getenv("KHR_DUMP_ARENA")) {
         extern void khr_arena_dump(const char *path);
         snprintf(path, sizeof path, "%s/arena_%05lu.bin", dump_dir, frame_no);
@@ -966,6 +967,7 @@ void khr_display_vblank(void)
         setup();
     frame_no++;
     khr_trace_player();
+    khr_trace_sync();
     khr_trace_triggers();
     khr_host_context_check();
     /* (not on the host clock: on the Vita the line's write to the card held the game up ~20 ms every ten seconds) */

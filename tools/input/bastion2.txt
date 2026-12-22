@@ -1,25 +1,28 @@
-# Hollow Bastion: the Keyhole.
+# Hollow Bastion: Riku's last round, won with KHR_HIT (Sora has no Keyblade there), the movie and the next place.
 # Not a play-through: the room is reached by KHR_GOTO from the save of traverse16.txt, with cheats and warps.
-# env KHR_GOTO=2200:600,0+2400:0,16,1,21 KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10 KHR_TELEPORT=4400-9000/500:enemy
+# env KHR_GOTO=2200:600,0+2400:0,16,1,20 KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10 KHR_TELEPORT=8100-21000/150:fight KHR_HIT=9000-21000/150
 1700-1705 A
 2000-2003 A
 2100-2103 LEFT
 2140-2143 A
-2500-9000/40*4 A
-2600-4100/400*4 START
-2720-4100/400*4 START
-4200-9000/960*100 UP
-4440-9000/960*100 LEFT
-4680-9000/960*100 DOWN
-4920-9000/960*100 RIGHT
-4300-9000/170*4 X
-# shot 3300 Hollow Bastion 1
-# shot 3870 Hollow Bastion 2
-# shot 4440 Hollow Bastion 3
-# shot 5010 Hollow Bastion 4
-# shot 5580 Hollow Bastion 5
-# shot 6150 Hollow Bastion 6
-# shot 6720 Hollow Bastion 7
-# shot 7290 Hollow Bastion 8
-# shot 7860 Hollow Bastion 9
-# shot 8430 Hollow Bastion 10
+2500-21000/40*4 A
+4000-21000/170*4 X
+4055-21000/110*12 B
+2600-8100/400*4 START
+2720-8100/400*4 START
+4200-21000/960*90 UP
+4440-21000/960*90 LEFT
+4680-21000/960*90 DOWN
+4920-21000/960*90 RIGHT
+# shot 5400 Hollow Bastion 1
+# shot 6818 Hollow Bastion 2
+# shot 8236 Hollow Bastion 3
+# shot 9654 Hollow Bastion 4
+# shot 11072 Hollow Bastion 5
+# shot 12490 Hollow Bastion 6
+# shot 13909 Hollow Bastion 7
+# shot 15327 Hollow Bastion 8
+# shot 16745 Hollow Bastion 9
+# shot 18163 Hollow Bastion 10
+# shot 19581 Hollow Bastion 11
+# shot 21000 Hollow Bastion 12

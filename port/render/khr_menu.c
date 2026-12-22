@@ -1,8 +1,8 @@
 /* The port's own settings menu (khr_menu.h; the design in docs/port/layouts.md "Settings menu"). Start and
  * Select together open it on the Vita (F2 on Linux); the game waits, its picture behind the menu, which shows
- * display changes as they are made. Pages: the main one (Resume, Display, Overlays, Sound, Performance, Quit
- * game), Display, Overlays (with the minimap box moved over the picture), Sound (volumes), Performance, and the
- * quit question. The
+ * display changes as they are made. Pages: the main one (Resume, Display, Overlays, Sound, Performance, Mods, Quit
+ * game), Display, Overlays (with the minimap box moved over the picture), Sound (volumes), Performance, Mods
+ * (each on or off) and the quit question. The
  * menu is drawn in software into a 960x544 picture of its own (fonts: render/khr_font.h, from Noto Sans),
  * sent to a texture when it changes and laid over the presented picture; the same picture goes over the
  * software one-screen view in dumps. Also the fps counter (khr_menu_set_fps). Our own code. */
@@ -15,6 +15,7 @@
 
 #include "khr_font.h"
 #include "khr_layout.h"
+#include "../mods/khr_mods.h"
 #include "khr_power.h"
 #include "khr_runtime.h"
 
@@ -23,28 +24,31 @@
 
 /* --- Pages and items ---------------------------------------------------------------------------------- */
 
-enum { PAGE_MAIN, PAGE_DISPLAY, PAGE_OVERLAYS, PAGE_PERF, PAGE_QUIT, PAGE_MOVE, PAGE_SOUND, PAGE_COUNT };
+enum { PAGE_MAIN, PAGE_DISPLAY, PAGE_OVERLAYS, PAGE_PERF, PAGE_QUIT, PAGE_MOVE, PAGE_SOUND, PAGE_MODS, PAGE_COUNT };
 
 enum {
-    IT_RESUME, IT_DISPLAY, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_QUIT,       /* main */
+    IT_RESUME, IT_DISPLAY, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_MODS, IT_QUIT, /* main */
     IT_MODE, IT_VIEW, IT_BOTTOM, IT_FILTER, IT_SWAP,                      /* display */
     IT_MINIMAP, IT_MOVE, IT_RESET,                                        /* overlays */
     IT_POWER, IT_INTERP, IT_FPS,                                                 /* performance */
     IT_NO, IT_YES,                                                        /* quit */
     IT_VOLUME, IT_VOLUME_MUSIC, IT_VOLUME_SFX,                            /* sound */
+    IT_NO_MODS, IT_MOD,                                                   /* mods: IT_MOD + n, the last */
 };
 
-static const int page_items[PAGE_COUNT][7] = {
-    {IT_RESUME, IT_DISPLAY, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_QUIT, -1},
+#define ROWS 7 /* the most rows a page shows (the Mods page scrolls) */
+static const int page_items[PAGE_COUNT][ROWS + 1] = {
+    {IT_RESUME, IT_DISPLAY, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_MODS, IT_QUIT, -1},
     {IT_MODE, IT_VIEW, IT_BOTTOM, IT_FILTER, IT_SWAP, -1},
     {IT_MINIMAP, IT_MOVE, IT_RESET, -1},
     {IT_POWER, IT_INTERP, IT_FPS, -1},
     {IT_NO, IT_YES, -1},
     {-1},
     {IT_VOLUME, IT_VOLUME_MUSIC, IT_VOLUME_SFX, -1},
+    {IT_NO_MODS, -1}, /* or the mods there are: item_at */
 };
 static const char *const page_titles[PAGE_COUNT] = {"Settings", "Display", "Overlays", "Performance", "Quit game",
-                                                    "Move minimap", "Sound"};
+                                                    "Move minimap", "Sound", "Mods"};
 
 static volatile int active;
 static int page, sel[PAGE_COUNT], quit_now;
@@ -53,9 +57,16 @@ static volatile unsigned int version = 1; /* moves on whenever what is shown cha
 static int item_count(int p)
 {
     int n = 0;
-    while (n < 7 && page_items[p][n] >= 0)
+    if (p == PAGE_MODS && khr_mods_count())
+        return khr_mods_count();
+    while (page_items[p][n] >= 0)
         n++;
     return n;
+}
+
+static int item_at(int p, int i)
+{
+    return p == PAGE_MODS && khr_mods_count() ? IT_MOD + i : page_items[p][i];
 }
 
 static int interp_setting(void)
@@ -122,6 +133,10 @@ static const char *volume_key(int item)
 /* an item's value changed by `dir` (+1 / -1); 0 when it has none */
 static int change(int item, int dir)
 {
+    if (item >= IT_MOD) {
+        khr_mods_toggle(item - IT_MOD);
+        return 1;
+    }
     switch (item) {
     case IT_MODE: khr_layout_set_auto(!khr_layout_auto()); return 1;
     case IT_VIEW: khr_layout_set_view((khr_layout_view() + KHR_VIEW_COUNT + dir) % KHR_VIEW_COUNT); return 1;
@@ -161,6 +176,7 @@ static void select_item(int item)
     case IT_OVERLAYS: go(PAGE_OVERLAYS); break;
     case IT_SOUND: go(PAGE_SOUND); break;
     case IT_PERF: go(PAGE_PERF); break;
+    case IT_MODS: go(PAGE_MODS); break;
     case IT_QUIT: go(PAGE_QUIT); break;
     case IT_MOVE:
         if (khr_layout_minimap() && khr_layout_bottom())
@@ -183,7 +199,7 @@ static void back(void)
     else if (page == PAGE_MOVE)
         go(PAGE_OVERLAYS);
     else {
-        static const int parent_item[PAGE_COUNT] = {0, 1, 2, 4, 5, 0, 3};
+        static const int parent_item[PAGE_COUNT] = {0, 1, 2, 4, 6, 0, 3, 5};
         sel[PAGE_MAIN] = parent_item[page];
         go(PAGE_MAIN);
     }
@@ -222,11 +238,11 @@ void khr_menu_keys(unsigned int pressed)
         if (page == PAGE_QUIT)
             sel[page] = 1 - sel[page];
         else
-            change(page_items[page][sel[page]], pressed & KHR_KEY_LEFT ? -1 : 1);
+            change(item_at(page, sel[page]), pressed & KHR_KEY_LEFT ? -1 : 1);
     }
     if (pressed & KHR_KEY_A) {
         if (n)
-            select_item(page_items[page][sel[page]]);
+            select_item(item_at(page, sel[page]));
     } else if (pressed & KHR_KEY_B) {
         back();
     }
@@ -240,12 +256,20 @@ static void item_text(int item, const char **label, const char **value, const ch
     const int v = khr_layout_view();
     *value = NULL;
     *greyed = 0;
+    if (item >= IT_MOD) {
+        *label = khr_mods_name(item - IT_MOD);
+        *value = khr_mods_on(item - IT_MOD) ? "On" : "Off";
+        *desc = khr_mods_info(item - IT_MOD);
+        return;
+    }
     switch (item) {
     case IT_RESUME: *label = "Resume"; *desc = "Back to the game."; break;
     case IT_DISPLAY: *label = "Display"; *desc = "How the two DS screens fill the Vita's screen."; break;
     case IT_OVERLAYS: *label = "Overlays"; *desc = "The minimap box over the field: show, hide or move it."; break;
     case IT_SOUND: *label = "Sound"; *desc = "The volume of everything, of the music and of the effects."; break;
     case IT_PERF: *label = "Performance"; *desc = "Battery use, smoother motion and the frame counter."; break;
+    case IT_MODS: *label = "Mods"; *desc = "Turn each mod on or off."; break;
+    case IT_NO_MODS: *label = "No mods found"; *desc = "Each mod is a folder in the mods folder."; *greyed = 1; break;
     case IT_QUIT: *label = "Quit game"; *desc = "Close khReVita. Progress since your last save is lost."; break;
     case IT_MODE:
         *label = "Layout mode";
@@ -564,7 +588,9 @@ static int button(int x, int y, char which)
 static void render_menu(void)
 {
     const int n = item_count(page);
-    const int rows_h = (page == PAGE_QUIT ? 2 : n) * ROW_H;
+    const int shown = n > ROWS ? ROWS : n;
+    const int first = sel[page] < ROWS ? 0 : sel[page] - ROWS + 1; /* the first row shown */
+    const int rows_h = shown * ROW_H;
     const int ph = 72 + (page == PAGE_QUIT ? 56 : 0) + rows_h + 14 + 62 + 44;
     const int px = PANEL_X, py = PANEL_Y;
     const char *label, *value, *desc;
@@ -575,14 +601,19 @@ static void render_menu(void)
     panel(px + 2, py + 2, PANEL_W - 4, 58, 12, 0x2c58b8, 0x15307a, 200, 0, 0); /* title band */
     text(&khr_font_small, px + 24, py + 4, page == PAGE_MAIN ? "khReVita" : "Settings", SOFT, 255);
     text(&khr_font_title, px + 22, py + 21, page_titles[page], WHITE, 255);
+    if (n > ROWS) { /* where in the list */
+        char at[32];
+        snprintf(at, sizeof at, "%d / %d", sel[page] + 1, n);
+        text(&khr_font_small, px + PANEL_W - 24 - text_width(&khr_font_small, at), py + 28, at, SOFT, 255);
+    }
     y = py + 72;
     if (page == PAGE_QUIT) {
         text(&khr_font_item, px + 28, y, "Quit Kingdom Hearts Re:coded?", GOLD, 255);
         text(&khr_font_small, px + 28, y + 28, "Progress since your last save will be lost.", SOFT, 255);
         y += 56;
     }
-    for (i = 0; i < n; i++, y += ROW_H) {
-        const int it = page_items[page][i];
+    for (i = first; i < first + shown; i++, y += ROW_H) {
+        const int it = item_at(page, i);
         const int chosen = i == sel[page];
         item_text(it, &label, &value, &desc, &greyed);
         if (chosen) {
@@ -591,6 +622,19 @@ static void render_menu(void)
             panel(px + 16, y + 4, PANEL_W - 32, (ROW_H - 8) / 2, 6, 0x8ab4ff, 0x4f8cff, 90, 0, 0);
         }
         x = px + 32;
+        if (it >= IT_MOD) { /* a mod's name may be long, and in letters the font has not */
+            static char name[64];
+            size_t c, k = 0;
+            for (c = 0; label[c] && k + 1 < sizeof name; c++)
+                if ((label[c] & 0xc0) != 0x80) /* one '?' for each such letter */
+                    name[k++] = label[c] >= 32 && label[c] < 127 ? label[c] : '?';
+            name[k] = 0;
+            while (k > 1 && text_width(&khr_font_item, name) > PANEL_W - 170) {
+                name[--k] = 0;
+                name[k - 1] = '.';
+            }
+            label = name;
+        }
         text(&khr_font_item, x, y + 8, label, greyed ? GREY : chosen ? WHITE : SOFT, 255);
         if (value) {
             const int vw = text_width(&khr_font_item, value);
@@ -608,8 +652,11 @@ static void render_menu(void)
     y += 14;
     panel(px + 14, y, PANEL_W - 28, 2, 0, 0x8fb8ff, 0x8fb8ff, 120, 0, 0);
     if (n) {
-        item_text(page_items[page][sel[page]], &label, &value, &desc, &greyed);
-        wrapped(&khr_font_small, px + 24, y + 10, PANEL_W - 48, desc, 0xe6ecff);
+        item_text(item_at(page, sel[page]), &label, &value, &desc, &greyed);
+        if (page == PAGE_MODS && khr_mods_changed())
+            wrapped(&khr_font_small, px + 24, y + 10, PANEL_W - 48, "Start khReVita again to use the changes.", GOLD);
+        else
+            wrapped(&khr_font_small, px + 24, y + 10, PANEL_W - 48, desc, 0xe6ecff);
     }
     y += 62;
     x = px + 24;
