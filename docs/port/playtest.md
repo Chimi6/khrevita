@@ -43,7 +43,7 @@ A comment line in an input script, ignored by the game's parser:
 
     # shot 21200 First battle: command deck
 
-`tools/playtest.py` dumps those frames (at most 32 per script). Each script has them in a block at its
+`tools/playtest.py` dumps those frames (at most 64 per script). Each script has them in a block at its
 end. Frame numbers shift when a fix changes how the game waits, as the scripts' own frames do: after such
 a change look at the gallery and fix the numbers (a checkpoint with no image shows "no image"). A script
 that is to feed another must run past its save (`islands.txt`'s last shot is after "Save complete").

@@ -51,7 +51,7 @@ CHAIN = {
     "traverse9": "traverse8",
 }
 
-MAX_DUMPS = 32  # KHR_DUMP_FRAME holds at most 32 frames
+MAX_DUMPS = 64  # KHR_DUMP_FRAME holds at most 64 frames (DUMP_MAX, port/render/khr_display.c)
 
 SHOT_RE = re.compile(r"^\s*#\s*shot\s+(\d+)\s+(.+?)\s*$")
 CHECK_RE = re.compile(r"3D check frame (\d+): (\d+) of (\d+) pixels differ, (\d+) by more")

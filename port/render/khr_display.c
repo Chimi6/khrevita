@@ -62,7 +62,8 @@ static KhrGpu2dState state[2];
 static KhrVramPages pages;
 static unsigned long frame_no;
 static int headless = -1;
-static unsigned long dump_frames[32];
+#define DUMP_MAX 64
+static unsigned long dump_frames[DUMP_MAX];
 static int dump_count;
 static char dump_dir[256] = "build";
 enum { R2D_SOFT, R2D_GPU, R2D_CHECK };
@@ -91,7 +92,7 @@ static void setup(void)
         snprintf(dump_dir, sizeof dump_dir, "%s", env);
     if ((env = getenv("KHR_DUMP_FRAME"))) {
         char *p = (char *)env;
-        while (*p && dump_count < 32) {
+        while (*p && dump_count < DUMP_MAX) {
             dump_frames[dump_count++] = strtoul(p, &p, 10);
             while (*p == ',' || *p == ' ')
                 p++;
