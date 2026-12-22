@@ -179,3 +179,21 @@ def test_64bit_members_are_4_aligned():
     assert "{ u32 a; khr_s64_a4 t; khr_u64_a4 u; khr_f64_a4 d; } S;" in new
     assert "long long f(long long a) { double z = a; return z; }" in new   # not a struct body
     assert count == 5
+
+
+def test_variadic_argument_lists_come_from_the_compiler():
+    new, n = redirect.rewrite("void *f(char *d, const char *fmt, ...) {\n"
+                     "    return g(d, fmt, (void *)(((unsigned int)&fmt & ~3u) + 4));\n}\n")
+    assert n == 1 and "(void *)(KHR_VA_U(fmt))" in new
+    new, n = redirect.rewrite("#define va_start(ap, last) ((ap) = (char *)(((int)&(last) & ~3) + 4))\n")
+    assert n == 1 and "((ap) = (char *)(KHR_VA_U(last)))" in new
+    new, n = redirect.rewrite("int f(void *menu, int mode, ...) { if (mode) mode &= 3; return g(menu, &mode, 1); }\n")
+    assert n == 1 and "g(menu,(void *)(KHR_VA_U(mode) - 4), 1)" in new
+    assert redirect.rewrite("int f(int mode) { return g(&mode); }\n")[1] == 0
+
+
+def test_base_added_to_an_integer_variable():
+    new, n = redirect.rewrite("#define HW_REG_BASE 0x04000000\nu32 f(int i) { u32 a = t[i]; a += HW_REG_BASE; "
+                              "return *(u16 *)a; }\n")
+    assert n == 1 and "a = KHR_HW_U(a + HW_REG_BASE);" in new
+    assert redirect.rewrite("void f(void) { flags += 0x04000010; n += 3; }\n")[1] == 0
