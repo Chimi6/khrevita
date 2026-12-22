@@ -301,6 +301,11 @@ then ask the user what to start.
   sector's battle hold 59.8 with real motion at CPU 333 / GPU 111 (needed 444 / 222). Settings > Performance > Power: Auto, Performance, Balanced, Battery
   saver (30); FPS counter in a corner; the clocks the system grants an app (CPU 333 or 444 only); the owner's battery test
   (`tools/battery_test.py`). Fixed: an occasional crash as a field loads (a packed file id taken for a name). 515 play-test shots as main's.
+- The oracle (branch `oracle`, `docs/port/oracle.md`): `tools/oracle.py` compares the port with an emulated DS (a GPL frontend over
+  melonDS's core, outside this repository): `replay` has the DS draw the port's own frames, `follow` plays the scripts on the ROM, kept
+  in step by the game's state, `sound` compares passages. Found: play is bit-exact outside fights that part, 12 of 29 scripts reach their
+  end on the ROM, saves go both ways, the 2D is exact; four 3D drawing faults (two GL only) are listed there, not fixed yet.
+  New: `KHR_DUMP_GX`, `KHR_TRACE_SYNC`, `KHR_FAST=2` (the DS's clock rate).
 - Next: play the story on from Layer 01's exit (each world has been started, none beyond Wonderland played through).
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,

@@ -88,7 +88,10 @@ Shortcuts taken and things left open, newest first.
   - Not modelled: the capture units, SOUNDCNT's output selectors (channels 1 and 3 routed apart), READ_DRIVER_INFO (each
     logged once if the game ever uses it); the voices past sixteen khdays-port can add are left off.
   - The fast clock counts bus cycles at twice the VBlank rate's (`CYCLES_PER_VBLANK`), so headless sound (WAVs) runs at
-    half the frames' speed; the play tests' frames depend on it, so it stays.
+    half the frames' speed; the play tests' frames depend on it, so it stays (`KHR_FAST=2` gives the DS's rate, on which
+    the scripts from `first_battle.txt` on need walking again).
+- Differences from an emulated DS (`docs/port/oracle.md` "Results"): opaque texels of translucent textures drawn as translucent in
+  GL, equal depth over a back face, vertices not cut to whole pixels, thin parts under their neighbours in GL.
   - The volume categories rest on this ROM's sound archive player numbers and on NitroSystem's sequence player layout
     (`data_0205d8b8`, `data_0205dcf8`).
 
