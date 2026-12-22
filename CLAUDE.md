@@ -272,10 +272,16 @@ then ask the user what to start.
   paths they skip are listed in the boot log. Fixes: ov059's gauge thunk (register pass-through), MATH_QSort in C, ov041's state
   tables (functions as numbers), a wide shift, and the link's choice of overlay where no relocation says. The save bytes that changed with sound
   are the DS's (an event waits for its effects to end).
+- The Avatar Sector (branch `avatar`, `docs/port/avatar_sector.md`): the title's Avatar Menu runs: Tag Mode with nobody near (balloon
+  letters, scratch cards), the 100-floor sector, its rewards and saves. `avatar1.txt` to `avatar6.txt` play a letter and floors 1-6, 9, 10,
+  95 and 100 (with cheats); a bot with warps cleared 98 of 100. New: `tools/savedit.py` (edits a copy of a save), `tools/floorbot.py`
+  over live sessions (`KHR_LIVE`), stylus steps and `# savedit` lines in scripts, the real-time clock, a wireless manager that finds
+  nobody, settings `tag_letters` and `player_name`. Not yet tried on the Vita.
 - Next: Layer 01's exit and the layers below (Cloud, Cerberus, Hades), then Agrabah, Hollow Bastion and Castle Oblivion.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
-  the OpenFieldSubScreenLayer overlay name among them). The Avatar Sector: find the code that fills the session's level/floorCount/layoutIndex/variant for stage 0x1a.
+  the OpenFieldSubScreenLayer overlay name among them).
+  The Avatar Sector: a menu item for `tag_letters`, a run on the Vita, the unchecked parts listed in its document.
   Also: overlay `.sinit`; sound on the device: listen to movie audio and sync, NEON mixer.
   Vita: margin for busier scenes (the 3D's vertex CPU and GL calls on the render thread, the geometry engine
   on the game's; `docs/port/vita.md` "60 in fields and battles"); the owner's review of the menu.

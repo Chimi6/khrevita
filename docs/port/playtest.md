@@ -19,7 +19,7 @@ document portal the PNGs beside `index.html` cannot load and show black).
 
 Options:
 - `--scripts islands traverse`: only these (the scripts whose save they need run too: `traverse` needs
-  `islands`, which needs `awakening`; the chain is `awakening -> continue_awakening, islands -> traverse -> traverse2 -> traverse3 -> traverse4 -> traverse5 -> traverse6 -> traverse7 -> traverse8 -> traverse9 -> traverse10 -> ... -> traverse17`).
+  `islands`, which needs `awakening`; the chain is `awakening -> continue_awakening, islands -> traverse -> traverse2 -> traverse3 -> traverse4 -> traverse5 -> traverse6 -> traverse7 -> traverse8 -> traverse9 -> traverse10 -> ... -> traverse17`, and `awakening -> avatar1, avatar2 -> avatar3, avatar4, avatar5, avatar6`).
 - `--diff`: compare each shot with the previous run (or `--diff-against <run folder>`) and mark the
   ones whose pixels changed ("changed N px" badge; `only changed` filter in the page).
 - `--with-a [build/linux-a]`: also run a comparison build; shots that differ from it get an "A differs"

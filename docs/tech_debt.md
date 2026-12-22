@@ -2,6 +2,18 @@
 
 Shortcuts taken and things left open, newest first.
 
+- The Avatar Sector (branch avatar, decomp us-abi2 6ef5a07b5, `docs/port/avatar_sector.md`):
+  - Decomp fixes to send to the fork and upstream: US units for `func_ov015_02075034` and `func_ov015_02073e1c` from the EU sources
+    (same addresses and relocations; gap fills in `port/gapfill.json`); address suffixes on the data globals that lack them (ov002
+    `gMenuStateTable`, `gMenuStateCallbackTail`, `gMenuIntroUpdateCallback`, `gMenuCursorNextPoint`, `gMenuCursorState`; one each in
+    ov004, ov014, ov104).
+  - Misleading decomp names met: `LayoutEntry` in `SetupStageParams_020bdf10.c` is a floor challenge (number, rule), not a layout, and
+    `layoutIndex`/`variant` are the letter's challenge and floor code.
+  - Headless runs have no real-time clock unless `KHR_RTC` is set, to keep the older saves byte for byte; on the DS every save
+    carries the date. Turning it on for all is one line in `khr_rtc.c` once those saves may change.
+  - `tag_letters` is only in `settings.txt`: the owner should decide whether it belongs in the settings menu, and its default.
+  - `avatar2.txt` to `avatar6.txt` are long recordings of a bot's holds: after a change that moves a fight they must be made again.
+
 - Wonderland's end and Olympus Coliseum (branch wonderland2, decomp us-abi2 6ef5a07b5, `docs/port/boot_log.md` stops 99-103):
   - Decomp fixes to send to the fork and upstream: `src/ov059/constant_variants/func_ov059_020cbe80.c` drops the second argument of
     `GaugePanel_Update_020cfd1c` (the actor, `data_ov001_020cffa4`; in r1 in the ROM); `src/ov041/data/Data_ov041_020cf8c0.c` and

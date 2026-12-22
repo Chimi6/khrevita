@@ -37,6 +37,9 @@ or a file, `KHR_INPUT=@path`, one step per line, `#` starting a comment:
 - `KEYS`: joined by `+`: `A B X Y L R START SELECT UP DOWN LEFT RIGHT` (any case).
   `:` or blanks separate the range from the keys.
 
+The stylus: `FIRST-LAST TOUCH@X,Y` holds it on a dot of the lower screen, `TOUCH@X,Y>X2,Y2` draws it from one dot to the
+other over the step (scratch cards). The panel answers from half a second before a script's first such step.
+
 Any number of steps (`port/render/khr_script.c`; the limit of 512 is gone). A file may include another:
 
     include PATH [OFFSET]
@@ -83,6 +86,10 @@ Only frame ranges and keys: no game data.
 | `traverse15.txt` | (cheats, warps) the Clearing, the Rose Garden and the last Inklings (16/16), and a save in the Bizarre Room (~8,820) |
 | `traverse16.txt` | (cheats, warps) Alice's lists, the Queen's Castle, the Keyhole's three shooter stages, the Trickmaster, the world's end, and a save in Olympus Coliseum's Vestibule (~71,320) |
 | `traverse17.txt` | (cheats, warps) the Labyrinth's Layer 01: seven turn battles, Hades, Hercules, the north room (~24,000; no save yet) |
+| `avatar1.txt` | with a copy of the save `awakening.txt` writes: the Avatar Menu, Tag Mode alone (a letter a minute asked for), a balloon letter (~11,000), its scratch card by stylus, the Avatar Sector's first floor, a save (~18,050) |
+| `avatar2.txt` | the same save with 90 letters put in (`# savedit`): floors 1-3 of the Avatar Sector (~8,900, ~13,500, ~20,100), the rewards, a save (~21,300). Cheats |
+| `avatar3.txt` | with a copy of the save `avatar2.txt` writes: floors 4-6 (~24,500). Cheats |
+| `avatar4.txt`, `avatar5.txt`, `avatar6.txt` | the `awakening.txt` save with the sector cleared to floor 8, 94, 99: floors 9 and 10 (the wager), 95, and 100 (Data-Riku, the rewards, "Legend"). Cheats |
 | `field_walk.txt` | the same to the field, then Sora walks DOWN, LEFT, RIGHT and UP round the Station of Awakening's platform (frames 9,000-9,600), avoiding the centre, whose event starts the story (`first_battle.txt`) |
 
 Regression check (the field's HUD on the bottom screen at frame 14,900):
@@ -248,6 +255,27 @@ game's damage code) lets a script cover ground without winning every fight fairl
 A script made with them says so in a directive, `# env KHR_CHEAT=god,strong`. The game takes that line for a comment;
 `tools/khrun.py` (and the search tools) and `tools/playtest.py` set the variables it names, also from included scripts.
 With the variable unset the chain's saves are the same byte for byte as before the switches.
+
+## Live sessions: `KHR_LIVE`, `tools/floorbot.py` (debugging)
+
+`KHR_LIVE=1`: the game prints `LIVE <frame>` on stderr and waits for a line on stdin whenever the last one has run out:
+`hold N KEYS` (`-` for none), `state [mesh]` (the lines of `KHR_TRACE_ACTORS`, now), `probe X0 X1 Z0 Z1 Y STEP` (floor heights),
+`dump`, `warp X Y Z`, `quit` (`port/runtime/khr_live.c`). One process looks and decides thousands of times, where the search tools
+start a run per leg; the holds written as a script then play the same without it (not after a warp).
+`KHR_TRACE_ACTORS` has two more lines for it: `TGT <id> <x> <y> <z> hp <hp>/<max> boss .. locked .. hidden ..` (live battle
+targets, drawn or not; a locked one is a shot) and `SEC enemies <done>/<total> floor .. room .. terminal .. rooms ..` (a system
+sector's floor; a nonzero room holds bug baddies).
+
+`tools/floorbot.py` clears system sector floors that way (run it in the container; usage in the file): rooms with bug baddies
+first, over levels, gaps and bounce blox, then the terminal. It is no player: it needs `KHR_CHEAT=god,strong`, cannot push blox or
+climb ladders, and finds a way on perhaps one floor in five; `--warp` puts Sora where it finds none. Made-up floors
+(`tools/savedit.py --avatar-names`) let you look for one it can walk.
+
+## Starting from an edited save: `# savedit`
+
+A script's line `# savedit ARGS` makes `tools/playtest.py` start it from a copy of its chain save changed by
+`tools/savedit.py edit` with those arguments. `KHR_SET_<KEY>=<value>` in an `# env` line sets a port setting,
+`KHR_RTC=2011-01-11T12:00:00` the clock (`docs/port/avatar_sector.md`).
 
 ## Field objects: `KHR_TRACE_FOBJ` (debugging)
 

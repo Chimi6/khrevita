@@ -3,6 +3,18 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-21: the Avatar Sector (branch avatar, decomp us-abi2 6ef5a07b5)
+
+Run: `avatar1.txt` to `avatar6.txt` (`docs/port/input_scripts.md`); how it all works, what was checked and what was not:
+`docs/port/avatar_sector.md`. Floors 1-6, 9, 10, 95 and 100 play as scripts, with `KHR_CHEAT=god,strong`; a warping bot cleared 98 of the
+100. The floors themselves needed no fix: the stops were in the menus around them.
+
+| Stop | Where | Cause and fix |
+|---|---|---|
+| 104 | crash opening the Avatar Menu (`UpdateMenuContext_02064328`, a NULL state function) | `gMenuStateTable` and `gMenuStateCallbackTail` have no address in their names, so the link stubbed the table with its first word only; `place_unsuffixed` in `tools/gen/link.py` puts such globals at their DS addresses |
+| 105 | stub `func_ov015_02075034` opening a balloon letter | gap fill (EU `FormatResultPanelText`); with it `func_ov015_02073e1c` (EU `WH_StateInStartScan`), which Tag Mode's scan calls |
+| 106 | black screen leaving Tag Mode | the wireless manager never answered: `port/runtime/khr_wm.c` |
+
 ## 2026-12-22: Wonderland's end, the shooter stages and Olympus Coliseum's turn battles (branch wonderland2, decomp us-abi2 6ef5a07b5)
 
 Run: the chain to `traverse10.txt`, then `traverse11.txt` to `traverse17.txt`, each from the save of the one before. These seven
