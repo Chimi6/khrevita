@@ -24,7 +24,12 @@ the next step onto trigger `cloud`; a button mash takes that answer every time. 
 **Skipped by warps:** the walks between the rooms, Layer 02's colour walls 1 and 2, the layers' bug level walls, parts of Layer 05's bridge, the
 Palace Gates' enemies.
 
-Open: the Alley (Main Street's west doors, step 2), then the rest of Agrabah.
+**On ARM** (`tools/playtest.py --arm`) all shots are the same, but the saves of `traverse18` and `traverse20` differ from x86's. In `traverse20` it
+is two bytes of data, file 0x718 (x86 3, ARM 0) and 0x71f (x86 0, ARM 0x20), with the SHA-1 and the mirror; `traverse18`'s bytes were not
+looked at. The field and the cause are not known. The state trace also "parts" in `traverse18` to `traverse21`; looked at in `traverse20`, that is
+two frames at a room change in which the camera's fields hold host addresses, not a difference in play. The sanitizer build has not run over these scripts.
+
+Open: those save bytes; the Alley (Main Street's west doors, step 2), then the rest of Agrabah.
 
 ## 2026-12-22: every fight to its end (branch coverage2, decomp us-abi2 6ef5a07b5)
 

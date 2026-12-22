@@ -12,6 +12,7 @@ include traverse17.txt
 30580-30583 A
 30640-30643 LEFT
 30680-30683 A
+# shot 25400 A turn battle in the north room
 # shot 26100 The way out
 # shot 26500 Layer Review
 # shot 26850 The Save Room

@@ -1,5 +1,5 @@
 # Agrabah's first steps from the save that traverse22.txt writes (slot 1, the Plaza): the north door to Main Street and on to the
-# Palace Gates, a talk with a townsman there (event 3), the scene of trigger ev_ala1 (step 2, "Find Jasmine!"), back through both
+# Palace Gates, a talk with Aladdin there (event 3), the scene of trigger ev_ala1 (step 2, "Find Jasmine!"), back through both
 # doors, the Plaza's event (ev_jas1) and a save there in slot 1 (~8,380). Made with cheats and warps
 # (docs/port/input_scripts.md "Cheats"): not a fair play-through. Skipped by warps: the walks inside the rooms and the Palace
 # Gates' enemies; the doors are walked through. Run with KHR_SAVE naming a copy of the save.
