@@ -17,6 +17,8 @@ enum {
     KHR_PROF_COMPARE, /* of the upload: finding the changed VRAM and palette bytes */
     KHR_PROF_TEXTURES, /* of the 3D: textures checked, decoded and sent */
     KHR_PROF_VERTICES, /* of the 3D: the vertices made (fans and bands) */
+    KHR_PROF_SUBMIT, /* of the 3D: the vertices sent and the batches drawn (GL calls) */
+    KHR_PROF_SWAP, /* of presenting: the buffer swap (where the CPU waits for the GPU) */
     KHR_PROF_FINISH, /* of the interpolation: the in-between list clipped and put in drawing order */
     KHR_PROF_N
 };
@@ -35,6 +37,8 @@ enum {
     KHR_COUNT_SKIPPED,    /* VBlanks not drawn: the render thread was still busy (total in the window) */
     KHR_COUNT_BETWEEN,    /* frames drawn from an in-between 3D list (total in the window) */
     KHR_COUNT_LISTS,      /* 3D lists the game finished (its own frames, 30 a second at full speed; total) */
+    KHR_COUNT_POLYS,      /* 3D polygons drawn */
+    KHR_COUNT_BATCHES,    /* 3D draw calls */
     KHR_COUNT_N
 };
 
