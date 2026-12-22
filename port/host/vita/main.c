@@ -687,7 +687,7 @@ static int runtime_thread(SceSize len, void *argp)
     /* the watchdog guards test runs (a script given); a hand-played game never exits by itself */
     if (getenv("KHR_INPUT"))
         setenv("KHR_WATCHDOG", "30", 0);
-    khr_settings_load(DIR "/settings.txt"); /* the settings menu's choices (docs/port/layouts.md) */
+    khr_settings_load(getenv("KHR_SETTINGS") ? getenv("KHR_SETTINGS") : DIR "/settings.txt"); /* the settings menu's choices (docs/port/layouts.md) */
     /* the most the system offers, for the start; then the power mode's (render/khr_power.c; KHR_VITA_CLOCKS) */
     khr_host_set_clocks(444, 222, 222, 166);
     fprintf(stderr, "khrevita: Vita build, CPU %d MHz, bus %d MHz, GPU %d MHz\n", scePowerGetArmClockFrequency(),
