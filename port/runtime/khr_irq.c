@@ -249,11 +249,25 @@ void khr_irq_poll(void)
  * after Start skips a movie the movie loop (RunMoviePlaybackState_020a7414, ov022, patched to call this)
  * waits for the fade the VBlank moves on, with no delivery point left in it: the game froze there on the
  * real clock. Reads of the OS tick (khr_tick.c) call it too, for loops timed by the tick. On the fast clock
- * it does nothing (time there moves only when the game waits), so scripted runs keep their frames. */
+ * time moves only when the game waits, so there it does nothing until it has been called 65,536 times with the clock
+ * standing still: the same loop, met when Start skips a movie whose sound no longer waits (the run hung for ever). */
 void khr_irq_async(void)
 {
-    if (fast || delivering || (khr_cpsr & 0x80u))
+    if (delivering || (khr_cpsr & 0x80u))
         return;
+    if (fast) {
+        static unsigned long long still_at;
+        static unsigned int calls;
+        if (vcycles != still_at) {
+            still_at = vcycles;
+            calls = 0;
+        } else if (++calls >= 0x10000) {
+            calls = 0;
+            advance_to_next_event();
+            poll(1);
+        }
+        return;
+    }
     if (ticks_due() <= ticks_done && khr_alarm_cycles_left() != 0)
         return;
     poll(1);

@@ -36,3 +36,4 @@ use-after-poison  UpdatePatrolMove_02083f9c              # targetPoint below 0 (
 use-after-poison  trace_state                            # the port's own POS trace, as a room goes: the camera's block is freed already
 bounds  SlotMenu_DrawRecordLabel_020c7c20          # labels[] is declared with 16 entries; SlotMenu_DrawSlotModels_020c7708 declares the same table to 0x11f18
 bounds  InitItemListEntries_020c5fd4               # slots[0x200] runs on into records[600], the next member of the same type
+use-after-poison  < GXS_LoadBG3Char_02007be0 < func_02013ee4 < func_02014008        # a floor challenge's board is built twice in one frame (CreateBoardScreen_020b6800, then ResetBoardCursor_020b72e4): the second build frees the six pictures the first one queued, loads them again and queues them again, so the first upload reads freed blocks and the second is right, as on the DS
