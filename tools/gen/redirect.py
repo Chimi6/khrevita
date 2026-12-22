@@ -55,6 +55,11 @@ list that starts at the parameter itself), which is the stack only as mwcc lays 
 keep `fmt` anywhere (under AddressSanitizer it does). These become `KHR_VA_U(fmt)`, the compiler's own
 `va_start` (`port/include/khr_hw.h`), and `KHR_VA_U(mode) - 4`.
 
+Also (an ABI rule): a function defined with an 8- or 16-bit result returns `int`, its value converted at each
+`return`. On ARM the callee widens such a result, and the decomp often declares the function `int` where it is
+called; on i386 the upper half of eax is whatever the callee left there (`u16 FixedPointAtan2` gave
+0xffffa000 for 0xa000, and its callers indexed a table with it).
+
 `KHR_HW` keeps a pointer type (`void *`), so offset arithmetic written as
 `(T *)(BASE + 8)` still works: the literal became `KHR_HW(BASE)` and char
 arithmetic on it matches the integer arithmetic. `mainram` addresses are left
@@ -232,6 +237,27 @@ def variadic_edits(clean: str) -> list[tuple[int, int, str]]:
         end = _matching_brace(clean, m.end() - 1)
         for use in re.finditer(r"(?<=[(,])\s*&\s*%s\s*(?=[,)])" % m.group(1), clean[m.end():end]):
             edits.append((m.end() + use.start(), m.end() + use.end(), f"(void *)(KHR_VA_U({m.group(1)}) - 4)"))
+    return edits
+
+
+NARROW = r"(?:u8|s8|u16|s16|fx16|(?:unsigned\s+|signed\s+)?(?:char|short(?:\s+int)?))"
+NARROW_DEF_RE = re.compile(r"(?m)^(%s)\s+([A-Za-z_]\w*)\s*\(([^;{}]*)\)\s*\{" % NARROW)
+RETURN_RE = re.compile(r"\breturn\b([^;]+);")
+
+
+def narrow_result_edits(clean: str) -> list[tuple[int, int, str]]:
+    """8- and 16-bit results returned as int (see the module docstring)."""
+    edits = []
+    for m in NARROW_DEF_RE.finditer(clean):
+        end = _matching_brace(clean, m.end() - 1)
+        if end < 0:
+            continue
+        edits.append((m.start(1), m.end(1), "int"))
+        for decl in re.finditer(r"(?m)^(?:[ \t]*extern\s+)?(%s)\s+%s\s*\([^;{}]*\)\s*;" % (NARROW, m.group(2)), clean):
+            edits.append((decl.start(1), decl.end(1), "int"))
+        for r in RETURN_RE.finditer(clean, m.end(), end):
+            edits.append((r.start(1), r.start(1), f" ({m.group(1)})("))
+            edits.append((r.end(1), r.end(1), ")"))
     return edits
 
 
@@ -483,6 +509,7 @@ def rewrite(text: str, literal_macros: dict[str, int] | None = None,
     if hooks:   # function code: the aggregate-return rule (see the module docstring)
         edits += aggregate_return_edits(clean)
         edits += variadic_edits(clean)
+        edits += narrow_result_edits(clean)
     edits += bitfield_container_edits(clean)
     edits += align64_edits(clean)
     edits = sorted(set(edits))

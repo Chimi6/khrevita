@@ -197,3 +197,11 @@ def test_base_added_to_an_integer_variable():
                               "return *(u16 *)a; }\n")
     assert n == 1 and "a = KHR_HW_U(a + HW_REG_BASE);" in new
     assert redirect.rewrite("void f(void) { flags += 0x04000010; n += 3; }\n")[1] == 0
+
+
+def test_narrow_results_are_widened_by_the_callee():
+    new, n = redirect.rewrite("extern u16 f(int a);\nu16 f(int a)\n{\n    if (a) {\n        return 0xa000;\n    }\n"
+                              "    return g(a, 1);\n}\n")
+    assert new == ("extern int f(int a);\nint f(int a)\n{\n    if (a) {\n        return (u16)( 0xa000);\n    }\n"
+                   "    return (u16)( g(a, 1));\n}\n")
+    assert redirect.rewrite("int f(void) { return 1; }\nstatic u8 g(void) { return 1; }\nu16 *h(void) { return 0; }\n")[1] == 0
