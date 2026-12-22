@@ -39,3 +39,10 @@ def test_indirect_calls_are_told_by_the_code_before_the_return_address():
     assert sansweep.is_indirect_call(b"\x90\xff\xd0", 3)
     assert sansweep.is_indirect_call(b"\xff\x50\x10", 3)
     assert not sansweep.is_indirect_call(b"\xe8\x00\x00\x00\x00", 5)
+
+
+def test_call_sequences_keeps_the_order_and_the_place(tmp_path):
+    dump = tmp_path / "f.c.c.007t.gimple"
+    dump.write_text("void f (int phase)\n[a.c:3:1] {\n  [a.c:4:9] _1 = rand (1);\n  [a.c:4:19] _2 = rand (2);\n"
+                    "  [a.c:4:2] _3 (_1, _2);\n}\n")
+    assert sansweep.call_sequences(dump) == {"f": [("rand", 4, 9), ("rand", 4, 19), ("(pointer)", 4, 2)]}
