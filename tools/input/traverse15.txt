@@ -1,0 +1,77 @@
+# Wonderland's last Inklings from the save that traverse14.txt writes (slot 1, the Tea Party Garden's save point): the
+# Aimless Path and gate02 to the Clearing, gate12 to the Rose Garden (three Inklings), gate10 to the Lotus Forest (two),
+# gate04 to the Hedge Maze (the friendly Card Soldier, given one from the list for another), gate15 to the Bizarre Room (the
+# Cheshire Cat and the shelf, 16/16) and a save at its save point in slot 1 (~8,820). Made with cheats and warps
+# (docs/port/input_scripts.md "Cheats"): not a fair play-through. Skipped by warps: the Rose Garden's portal maze, the walks
+# past the Card Soldiers and the Bizarre Room's climbs. Run with KHR_SAVE naming a copy of the save.
+# env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=2300:-0.2,0.3,6.2
+# env KHR_TELEPORT=2700:-19.0,0.3,15.6
+# env KHR_TELEPORT=2900:-5.0,0.3,2.7
+# env KHR_TELEPORT=3590:2.5,0.3,-10.9
+# env KHR_TELEPORT=3800:16.8,0.3,11.0
+# env KHR_TELEPORT=4000:-13.5,0.3,11.7
+# env KHR_TELEPORT=4250:-0.2,0.3,14.0
+# env KHR_TELEPORT=4600:3.8,0.3,7.4
+# env KHR_TELEPORT=4800:-11.8,0.3,4.7
+# env KHR_TELEPORT=5100:-18.3,0.3,7.0
+# env KHR_TELEPORT=5300:16.0,0.3,-16.2
+# env KHR_TELEPORT=7000:1.7,0.3,-17.0
+# env KHR_TELEPORT=7300:12.9,4.6,-7.0
+# env KHR_TELEPORT=8100:-11.8,3.0,10.4
+# env KHR_TELEPORT=8400:-6.0,0.3,-12.2
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2310-2400 DOWN
+2710-2790 LEFT
+2910-2990 UP
+3600-3608 UP
+3630-3633 A
+3700-3780/40*4 A
+3810-3818 UP
+3840-3843 A
+3910-3990/40*4 A
+4010-4018 UP
+4040-4043 A
+4110-4190/40*4 A
+4260-4340 LEFT
+4610-4614 DOWN
+4640-4643 A
+4710-4790/40*4 A
+4810-4814 DOWN
+4840-4843 A
+4910-4990/40*4 A
+5110-5190 RIGHT
+5310-5314 UP
+5340-5343 A
+5420-5700/40*4 A
+5800-6134/30*4 DOWN
+6180-6183 A
+6260-6900/40*4 A
+7010-7090 UP
+7310-7315 UP
+7340-7343 A
+7420-7960/40*4 A
+8110-8115 UP
+8140-8143 A
+8220-8300/40*4 A
+8480-8680/40*4 A
+8780-8783 LEFT
+8820-8823 A
+# shot 2750 The Aimless Path: gate02
+# shot 2850 The Clearing
+# shot 3050 The Rose Garden from above
+# shot 3250 The Rose Garden's north room
+# shot 3620 The Rose Garden: the first Inkling
+# shot 3830 The second
+# shot 4030 The third
+# shot 4500 The Lotus Forest: gate09's ledge
+# shot 4835 The Lotus Forest: two more
+# shot 5335 The Hedge Maze: the friendly Card Soldier
+# shot 6175 His list of Inklings
+# shot 7200 The Bizarre Room
+# shot 7710 The Cheshire Cat
+# shot 8390 Give Alice Inklings!
+# shot 8900 Save complete (Wonderland: Bizarre Room)
