@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import khrun  # noqa: E402
 import playtest  # noqa: E402
 
 REPO = playtest.REPO
@@ -66,6 +67,7 @@ def main():
         # the script cut at the frame, then stopped
         env = dict(os.environ, KHR_HEADLESS="1", KHR_SAVE=str(save), KHR_DUMP_DIR=str(WORK), KHR_DUMP_FRAME=str(args.frame),
                    KHR_INPUT="@" + str(playtest.INPUT_DIR / (args.script + ".txt")))
+        env.update(khrun.script_env(playtest.INPUT_DIR / (args.script + ".txt")))    # cheats and warps, as sansweep.py
         subprocess.run(["timeout", "300", str(binary), args.rom], cwd=REPO, env=env, capture_output=True)
         return ppm.read_bytes() if ppm.exists() else None
 
