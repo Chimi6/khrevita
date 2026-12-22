@@ -61,8 +61,10 @@ int khr_host_video_init(void)
      * phycont and all user memory but 16 MiB): the game draws a 256x192 picture per screen, a few
      * textures and one FBO. vitaGL falls back to newlib's heap when a pool runs out (extra mem).
      * The return value says whether the resolution fell back, not whether it worked. */
+    /* KHR_VITA_MSAA=2|4 (measuring): this vitaGL has multisampling for all targets at once or none, from the start on */
+    const int msaa = getenv("KHR_VITA_MSAA") ? atoi(getenv("KHR_VITA_MSAA")) : 0;
     vglInitWithCustomSizes(0x100000, 960, 544, KHR_VGL_RAM, KHR_VGL_CDRAM, KHR_VGL_PHYCONT, 0,
-                           SCE_GXM_MULTISAMPLE_NONE);
+                           msaa == 4 ? SCE_GXM_MULTISAMPLE_4X : msaa == 2 ? SCE_GXM_MULTISAMPLE_2X : SCE_GXM_MULTISAMPLE_NONE);
     vglWaitVblankStart(GL_FALSE);
     if (!getenv("KHR_3D_STREAM") || atoi(getenv("KHR_3D_STREAM"))) {
         khr_gl3d_stream_alloc = stream_alloc;

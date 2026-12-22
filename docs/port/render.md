@@ -230,6 +230,36 @@ Result (2026-12-21, Linux, offscreen EGL on Mesa): all eight input scripts with 
 loads to Traverse Town: **0 pixels differ** in every frame (no tolerance needed). `tools/playtest.py
 --render2d check` reports the same for its 98 shots.
 
+## Sharper 3D (Display > 3D sharpness; `khr_sharp`, `khr_layout_sharp_size`)
+
+The DS's vertices have fractions of a pixel, so the same list can be drawn at any size. Three levels:
+
+| Level | The 3D's picture (Widescreen field) | Shown |
+|---|---|---|
+| Original | 338 x 192, the DS's own | as before, byte for byte |
+| Sharp | 676 x 384, twice that | scaled to the screen with linear filtering |
+| Sharpest | 960 x 544: one pixel for each the layout shows (725 x 544 in 4:3, 480 x 360 in menus) | as it is |
+
+- **The 2D stays at the DS's dots and is laid over it.** Engine A's screen is then not put together at the 3D's size (the full composition
+  costs the Vita ~8 ms for 65,000 pixels): the compositor makes a 2D-only picture of 256 (338) x 192, `rgb` what the 2D adds and `alpha` how much
+  of the 3D comes through (`split_*` in `khr_gl2d.c`), and the layout draws `rgb + alpha x 3D` straight to the screen (`khr_gl2d_lay`). Windows, blending,
+  brightness and master brightness are all linear in the 3D's colour, so one factor says it all. It is drawn again only when the 2D changes, not for every 3D picture.
+  Where the rear plane is not opaque (menus, the title) a second picture holds what lies behind the 3D.
+- **Short programs** ("3D lean"): modulated polygons without the DS's 6-bit steps, the fog's table read ready mixed. Decals, toon and fog on alpha alone keep the
+  full programs. `KHR_3D_LEAN=0` draws all with the full ones.
+- Rows: the "at least one row" rule (`fix_rows`) goes by the larger picture's rows, wire frames are as thick as before.
+- Not for screens shown in a see-through or keyed box, the software 3D, or `KHR_RENDER2D=check`.
+- `KHR_SHARP=0|1|2` or `<w>x<h>` sets it for a run (headless with `KHR_RENDER2D=gpu`).
+
+Checks: `g3d_test` draws every case at 2x and 3x too (inside areas of one colour no pixel differs). With the 3D at 256x192 and the full programs, the laid picture
+against the play tests' 781 shots: 757 have no pixel more than 12 of 255 off (the 3D keeps 6 bits a colour here, the DS's composition 5); of the other 24 the worst are
+edges of translucent 3D over a screen that is no blending target (230 pixels round the title's logo), which the DS shows unblended.
+All 781 were drawn at Sharpest and compared: what differs is finer edges and textures. Lines and slivers the DS's dots fell between now show (the First District's falling
+letters have a thin vertical line). The picture is 1 of 255 darker on average.
+
+**Multisampling**: vitaGL has `GL_EXT_multisampled_render_to_texture` only when built with `HAVE_ACCURATE_MSAA=1`; VitaSDK's package is not, so its MSAA is for every
+target or none, from the start on (`KHR_VITA_MSAA=2|4`, measuring; figures in `vita.md`).
+
 ## 60 fps (`gfx/g3d_interp.c`, adapted from khdays-port)
 
 The game sends a 3D list every other VBlank. With `KHR_INTERP` (on with a window and on the Vita; off

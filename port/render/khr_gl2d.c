@@ -131,6 +131,7 @@ typedef struct LayerCache {
 static LayerCache layer_cache[2][5];
 static struct {
     int valid, scale, cols, blank, soft;
+    int split, back; /* composed apart from the 3D; with what is behind it */
     unsigned int version3d; /* the 3D picture composed in (khr_gl3d_version) */
     Rec rec;
     uint8_t lines[W][2];
@@ -626,6 +627,132 @@ static const char *hud_fs =
     "    gl_FragColor = vec4((c * 8.0 + step(vec3(0.5), c) * (4.0 + floor(c / 8.0))) / 255.0, 1.0);\n"
     "}\n";
 
+/* --- The 2D apart from a sharper 3D (khr_gl2d_set_split) ---
+ * Engine A's 2D at the DS's dots, to be laid over a 3D picture of any size by whoever shows the screen: what it adds
+ * (rgb) and how much of the 3D it lets through (alpha), so a pixel is rgb + alpha * the 3D's. That holds for all the DS
+ * does with the 3D (in front, behind, blended, brightened) but the 3D's own translucency: what lies behind the 3D goes
+ * to a second picture (`back`), needed only where the rear plane is not opaque.
+ *
+ * The general form: compose_main with the 3D black and opaque, compose_tail's steps, and the 3D's share beside them. */
+static const char *split_3d = "vec4 split_none(out float a5) { a5 = 31.0; return vec4(0.0, 0.0, 0.0, 1.0); }\n"
+                              "#define bg_3d(f, a) split_none(a)\n";
+static const char *split_tail =
+    "    float ko = mix(99.0, mod(o.r, 8.0) * 8.0, oop * bit(m, 16.0));\n"
+    "    vec3 co = floor(o.rgb / 8.0);\n"
+    "    float kb = 98.0;\n"
+    "    float f1 = min(min(min(k0, k1), min(k2, k3)), min(ko, kb));\n"
+    "    float f2 = min(min(min(k0 + 1000.0 * step(k0, f1), k1 + 1000.0 * step(k1, f1)),\n"
+    "                       min(k2 + 1000.0 * step(k2, f1), k3 + 1000.0 * step(k3, f1))),\n"
+    "                   min(ko + 1000.0 * step(ko, f1), kb + 1000.0 * step(kb, f1)));\n"
+    "    vec4 s1 = vec4(sel(k0, f1), sel(k1, f1), sel(k2, f1), sel(k3, f1));\n"
+    "    vec2 r1 = vec2(sel(ko, f1), sel(kb, f1));\n"
+    "    vec4 s2 = vec4(sel(k0, f2), sel(k1, f2), sel(k2, f2), sel(k3, f2));\n"
+    "    vec2 r2 = vec2(sel(ko, f2), sel(kb, f2));\n"
+    "    vec3 cf = c1.rgb * s1.y + c2.rgb * s1.z + c3.rgb * s1.w + co * r1.x + u_back.rgb * r1.y;\n"
+    "    vec3 cs = c1.rgb * s2.y + c2.rgb * s2.z + c3.rgb * s2.w + co * r2.x + u_back.rgb * r2.y;\n"
+    "    float t1 = dot(u_t1a, s1) + u_t1b.x * r1.x + u_t1b.y * r1.y;\n"
+    "    float t2 = dot(u_t2a, s2) + u_t2b.x * r2.x + u_t2b.y * r2.y;\n"
+    "    float semi = r1.x * mod(mod(o.g, 8.0), 2.0) * t2;\n"
+    "    float eon = floor(m / 32.0);\n"
+    "    float e1 = sel(u_eff.w, 1.0), e2 = sel(u_eff.w, 2.0), e3 = sel(u_eff.w, 3.0);\n"
+    "    float some = 1.0 - s1.x * t2 * e1 * u_misc.y;\n" /* compose_tail's 1 - cond */
+    "    float dblend = some * eon * max(semi, t1 * e1 * t2);\n"
+    "    float dbright = some * eon * (1.0 - semi) * t1 * e2;\n"
+    "    float ddark = some * eon * (1.0 - semi) * t1 * e3;\n"
+    "    vec3 res = mix(cf, min(vec3(31.0), floor((cf * u_eff.x + cs * u_eff.y) / 16.0)), dblend);\n"
+    "    float through = mix(s1.x, (s1.x * u_eff.x + s2.x * u_eff.y) / 16.0, dblend);\n"
+    "    res = mix(res, cf + floor((31.0 - cf) * u_eff.z / 16.0), dbright);\n"
+    "    res = mix(res, cf - floor(cf * u_eff.z / 16.0), ddark);\n"
+    "    through *= 1.0 - (dbright + ddark) * u_eff.z / 16.0;\n"
+    "    vec3 c6 = res * 2.0 + step(vec3(0.5), res);\n"
+    "    float m1 = sel(u_misc.w, 1.0), m2 = sel(u_misc.w, 2.0);\n"
+    "    c6 = mix(c6, c6 + floor((63.0 - c6) * u_misc.z / 16.0), m1);\n"
+    "    c6 = mix(c6, c6 - floor(c6 * u_misc.z / 16.0), m2);\n"
+    "    through *= 1.0 - (m1 + m2) * u_misc.z / 16.0;\n"
+    "    gl_FragColor = vec4((c6 * 4.0 + floor(c6 / 16.0)) / 255.0, through);\n"
+    "}\n";
+/* What lies behind the 3D, by itself (no effects: those are the front's). */
+static const char *split_back_tail =
+    "    float ko = mix(99.0, mod(o.r, 8.0) * 8.0, oop * bit(m, 16.0));\n"
+    "    vec3 co = floor(o.rgb / 8.0);\n"
+    "    k1 = mix(99.0, k1, step(k0, k1)); k2 = mix(99.0, k2, step(k0, k2));\n"
+    "    k3 = mix(99.0, k3, step(k0, k3)); ko = mix(99.0, ko, step(k0, ko));\n"
+    "    float f1 = min(min(k1, k2), min(k3, min(ko, 98.0)));\n"
+    "    vec3 c = c1.rgb * sel(k1, f1) + c2.rgb * sel(k2, f1) + c3.rgb * sel(k3, f1) + co * sel(ko, f1) + u_back.rgb * sel(98.0, f1);\n"
+    "    vec3 c6 = c * 2.0 + step(vec3(0.5), c);\n"
+    "    gl_FragColor = vec4((c6 * 4.0 + floor(c6 / 16.0)) / 255.0, 1.0);\n"
+    "}\n";
+/* Fields and battles (fast_fs without the 3D), and those whose BGs are all in front, with no OBJ (hud_fs). */
+static const char *split_fast_fs =
+    "precision highp float;\n"
+    "uniform sampler2D u_bg1, u_bg2, u_bg3, u_obj;\n"
+    "uniform vec4 u_key;\n"
+    "uniform vec4 u_back;\n"
+    "varying vec2 v_dot;\n"
+    "varying vec2 v_3d;\n"
+    "vec4 over(vec4 v, vec4 t, float key, float in2d) {\n"
+    "    return mix(v, vec4(t.rgb * 31.875, key), t.a * in2d * step(key, v.w));\n"
+    "}\n"
+    "void main() {\n"
+    "    float in2d = step(0.0, v_dot.x) * (1.0 - step(1.0, v_dot.x));\n"
+    "    vec4 v = vec4(0.0, 0.0, 0.0, u_key.x);\n"
+    "    v = over(v, texture2D(u_bg1, v_dot), u_key.y, in2d);\n"
+    "    v = over(v, texture2D(u_bg2, v_dot), u_key.z, in2d);\n"
+    "    v = over(v, texture2D(u_bg3, v_dot), u_key.w, in2d);\n"
+    "    vec4 o = floor(texture2D(u_obj, v_dot) * 255.0 + 0.5);\n"
+    "    float ko = mix(99.0, mod(o.r, 8.0) * 8.0, step(4.0, mod(o.b, 8.0)) * in2d * u_back.w);\n"
+    "    float obj = step(ko, v.w);\n"
+    "    vec3 c = mix(floor(v.rgb + 0.5), floor(o.rgb / 8.0), obj);\n"
+    "    gl_FragColor = vec4((c * 8.0 + step(vec3(0.5), c) * (4.0 + floor(c / 8.0))) / 255.0,\n"
+    "                        (1.0 - obj) * (1.0 - step(0.5, abs(v.w - u_key.x))));\n"
+    "}\n";
+static const char *split_hud_fs =
+    "precision highp float;\n"
+    "uniform sampler2D u_l1, u_l2, u_l3;\n"
+    "varying vec2 v_dot;\n"
+    "varying vec2 v_3d;\n"
+    "void main() {\n"
+    "    float in2d = step(0.0, v_dot.x) * (1.0 - step(1.0, v_dot.x));\n"
+    "    vec4 t1 = texture2D(u_l1, v_dot);\n"
+    "    vec4 t2 = texture2D(u_l2, v_dot);\n"
+    "    vec4 t3 = texture2D(u_l3, v_dot);\n"
+    "    vec4 c = vec4(0.0, 0.0, 0.0, 1.0);\n"
+    "    c = mix(c, vec4(t1.rgb * 31.875, 0.0), t1.a * in2d);\n"
+    "    c = mix(c, vec4(t2.rgb * 31.875, 0.0), t2.a * in2d);\n"
+    "    c = mix(c, vec4(t3.rgb * 31.875, 0.0), t3.a * in2d);\n"
+    "    c.rgb = floor(c.rgb + 0.5);\n"
+    "    gl_FragColor = vec4((c.rgb * 8.0 + step(vec3(0.5), c.rgb) * (4.0 + floor(c.rgb / 8.0))) / 255.0, c.a);\n"
+    "}\n";
+/* The picture put together: the 3D (premultiplied, rows bottom up) and the 2D's front; with `back` behind. */
+static const char *lay_vs = "attribute vec4 a_pos;\n" /* clip x, y; the screen's u, v (v down) */
+                            "uniform vec4 u_shift;\n" /* the 3D's horizontal scroll */
+                            "varying vec2 v_uv;\n"
+                            "varying vec2 v_3d;\n"
+                            "void main() {\n"
+                            "    v_uv = a_pos.zw;\n"
+                            "    v_3d = vec2(a_pos.z + u_shift.x, 0.99999 - a_pos.w);\n" /* (a place between two rows goes as in the 2D) */
+                            "    gl_Position = vec4(a_pos.xy, 0.0, 1.0);\n"
+                            "}\n";
+static const char *lay_fs[2] = {
+    "precision mediump float;\n"
+    "uniform sampler2D u_front, u_3d;\n"
+    "varying highp vec2 v_uv;\n"
+    "varying highp vec2 v_3d;\n"
+    "void main() {\n"
+    "    vec4 f = texture2D(u_front, v_uv);\n"
+    "    gl_FragColor = vec4(f.rgb + texture2D(u_3d, v_3d).rgb * f.a, 1.0);\n"
+    "}\n",
+    "precision mediump float;\n"
+    "uniform sampler2D u_front, u_3d, u_behind;\n"
+    "varying highp vec2 v_uv;\n"
+    "varying highp vec2 v_3d;\n"
+    "void main() {\n"
+    "    vec4 f = texture2D(u_front, v_uv);\n"
+    "    vec4 d = texture2D(u_3d, v_3d);\n"
+    "    vec4 b = texture2D(u_behind, v_uv);\n"
+    "    gl_FragColor = vec4(f.rgb + (d.rgb + b.rgb * (1.0 - d.a)) * f.a, 1.0);\n"
+    "}\n"};
+
 /* A BG layer's program: its dots (5-bit colour times 8, and whether opaque) into a 256x192 target. */
 static const char *layer_head = "uniform vec4 u_a, u_b, u_c, u_d;\n"
                                 "uniform vec4 u_lmos;\n" /* mosaic w, h, on */
@@ -666,6 +793,114 @@ static GLuint hud_prog; /* hud_fs */
 static GLint hud_span;
 static GLuint flat_prog; /* flat_fs */
 static GLint flat_span, flat_key, flat_back, flat_t2, flat_eva;
+
+static int want_split, split_state; /* split_state: 0 not made, 1 ready, -1 not to be had */
+static GLuint split_progs[2];       /* the front in its general form, the back */
+static GLint scus[2][U_COUNT];
+static GLuint split_fast, split_hud, lay_prog[2];
+static GLint split_fast_span, split_fast_key, split_fast_back, split_hud_span, lay_shift[2];
+static GLuint back_fbo, back_tex;
+static int back_cols;
+/* what the screen of engine A is made of, when it is split */
+static struct {
+    int on, back;       /* back: the picture behind the 3D is needed */
+    GLuint tex3d;
+    int w3d, h3d;
+    float shift;
+} split;
+
+static int split_setup(void)
+{
+    const char *const vs[] = {compose_vs, NULL}, *const fvs[] = {fast_vs, NULL}, *const lvs[] = {lay_vs, NULL};
+    static const char *const names[2] = {"2D over a sharper 3D", "2D behind a sharper 3D"};
+    int i, v;
+    split_state = -1;
+    for (v = 0; v < 2; v++) {
+        const char *const fs[] = {common_source, compose_head, split_3d, compose_main, v ? split_back_tail : split_tail, NULL};
+        const GLuint prog = split_progs[v] = khr_gl_program(names[v], vs, fs, compose_attribs);
+        static const char *const samplers[7] = {"u_mem", "u_bg0", "u_bg1", "u_bg2", "u_bg3", "u_obj", "u_lines"};
+        if (!prog)
+            return 0;
+        for (i = 0; i < U_COUNT; i++)
+            scus[v][i] = glGetUniformLocation(prog, uniform_names[i]);
+        glUseProgram(prog);
+        for (i = 0; i < 7; i++)
+            glUniform1i(glGetUniformLocation(prog, samplers[i]), i);
+    }
+    {
+        const char *const fs[] = {split_fast_fs, NULL}, *const hs[] = {split_hud_fs, NULL};
+        split_fast = khr_gl_program("2D HUD with sprites over a sharper 3D", fvs, fs, compose_attribs);
+        split_hud = khr_gl_program("2D HUD over a sharper 3D", fvs, hs, compose_attribs);
+        if (!split_fast || !split_hud)
+            return 0;
+        glUseProgram(split_fast);
+        glUniform1i(glGetUniformLocation(split_fast, "u_bg1"), 2);
+        glUniform1i(glGetUniformLocation(split_fast, "u_bg2"), 3);
+        glUniform1i(glGetUniformLocation(split_fast, "u_bg3"), 4);
+        glUniform1i(glGetUniformLocation(split_fast, "u_obj"), 5);
+        split_fast_span = glGetUniformLocation(split_fast, "u_span");
+        split_fast_key = glGetUniformLocation(split_fast, "u_key");
+        split_fast_back = glGetUniformLocation(split_fast, "u_back");
+        glUseProgram(split_hud);
+        glUniform1i(glGetUniformLocation(split_hud, "u_l1"), 2);
+        glUniform1i(glGetUniformLocation(split_hud, "u_l2"), 3);
+        glUniform1i(glGetUniformLocation(split_hud, "u_l3"), 4);
+        split_hud_span = glGetUniformLocation(split_hud, "u_span");
+    }
+    for (v = 0; v < 2; v++) {
+        const char *const fs[] = {lay_fs[v], NULL};
+        lay_prog[v] = khr_gl_program(v ? "sharper 3D between the 2D" : "sharper 3D under the 2D", lvs, fs, compose_attribs);
+        if (!lay_prog[v])
+            return 0;
+        glUseProgram(lay_prog[v]);
+        glUniform1i(glGetUniformLocation(lay_prog[v], "u_front"), 0);
+        glUniform1i(glGetUniformLocation(lay_prog[v], "u_3d"), 1);
+        if (v)
+            glUniform1i(glGetUniformLocation(lay_prog[v], "u_behind"), 2);
+        lay_shift[v] = glGetUniformLocation(lay_prog[v], "u_shift");
+    }
+    split_state = 1;
+    return 1;
+}
+
+void khr_gl2d_set_split(int on)
+{
+    want_split = on;
+}
+
+int khr_gl2d_split(int engine)
+{
+    return engine == 0 && split.on && !showing_soft[0];
+}
+
+static void filter(GLenum how)
+{
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (GLint)how);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (GLint)how);
+}
+
+void khr_gl2d_lay(const float *v, int smooth, int w, int h)
+{
+    /* the 3D between its pixels too, unless it has just the size shown, or the DS's own (the filter setting's) */
+    const GLenum how3d = (split.w3d == w && split.h3d == h) || (split.h3d == H && !smooth) ? GL_NEAREST : GL_LINEAR, how2d = smooth ? GL_LINEAR : GL_NEAREST;
+    glUseProgram(lay_prog[split.back]);
+    glUniform4f(lay_shift[split.back], split.shift, 0, 0, 0);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, split.tex3d);
+    filter(how3d);
+    if (split.back) {
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, back_tex);
+        filter(how2d);
+    }
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, scr_tex[0]);
+    filter(how2d);
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, v);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    if (how2d != GL_NEAREST)
+        filter(GL_NEAREST);
+}
 
 static int make_programs(void)
 {
@@ -882,6 +1117,7 @@ static int setup(void)
     }
     if (!obj_prog || !make_programs())
         return 0;
+    split_setup(); /* (without it a sharper 3D is composed as the DS's own is) */
     glUseProgram(obj_prog);
     glUniform1i(glGetUniformLocation(obj_prog, "u_mem"), 0);
     if (!make_ring())
@@ -1410,6 +1646,53 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
     return ok;
 }
 
+/* What is behind the 3D into back_tex (the layers' textures, the quad and the uniforms are the front's, just drawn).
+ * `keys`: by the flat program with them (no windows), else in the general form. 0: no target for it. */
+static int behind_3d(const uint8_t *io, int cols, const float *keys, const float *backs, int engine)
+{
+    int i;
+    (void)io;
+    if (!back_fbo || back_cols != cols) {
+        if (back_fbo) {
+            glDeleteFramebuffers(1, &back_fbo);
+            glDeleteTextures(1, &back_tex);
+        }
+        glActiveTexture(GL_TEXTURE0);
+        back_fbo = target(&back_tex, W + 2 * cols, H);
+        back_cols = cols;
+        if (!back_fbo)
+            return 0;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, back_fbo);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, mem_tex);
+    if (keys && cols == 0) {
+        float k[4];
+        for (i = 0; i < 4; i++)
+            k[i] = i > 0 && keys[i] > keys[0] ? keys[i] : 99.0f;
+        glUseProgram(flat_prog);
+        glUniform4f(flat_span, 0, (float)W, 0, 0);
+        glUniform4f(flat_key, k[0], k[1], k[2], k[3]);
+        glUniform4f(flat_back, backs[0], backs[1], backs[2], backs[3]);
+        glUniform4f(flat_t2, 0, 0, 0, 0);
+        glUniform4f(flat_eva, 0, 0, 0, 0);
+    } else {
+        glUseProgram(split_progs[1]);
+        for (i = 0; i < rec.n; i++) { /* the same values, at this program's places */
+            int u;
+            for (u = 0; u < U_COUNT; u++)
+                if (scus[0][u] == rec.loc[i] && scus[1][u] >= 0 && rec.loc[i] >= 0)
+                    glUniform4fv(scus[1][u], 1, rec.v[i]);
+        }
+        for (i = 0; i < 4; i++) { /* (hud_fs had its own order) */
+            glActiveTexture(GL_TEXTURE1 + (GLenum)i);
+            glBindTexture(GL_TEXTURE_2D, layer_tex[engine][i]);
+        }
+    }
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    return 1;
+}
+
 static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigned int tex3d, int w3d, int h3d,
                     int scale, int cols)
 {
@@ -1418,12 +1701,14 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     int flat = 0;  /* flat_fs will */
     float fast_keys[4], fast_backs[4];
     int hud = 0, order[3] = {1, 2, 3}; /* hud_fs will, with the BGs in this order */
+    int apart, back = 0; /* the 2D apart from the 3D (split); with a picture of what is behind it */
     const uint8_t *io = in->io + (engine ? 0x1000 : 0);
     const uint32_t dispcnt = rd32(io);
     unsigned display = (dispcnt >> 16) & 3, kinds = 0;
     uint8_t flags[H][2];
     int b, n, nwin, y, redrawn;
-    (void)h3d;
+    if (engine == 0)
+        split.on = 0;
     if (engine == 1)
         display &= 1;
     if (display >= 2)
@@ -1434,9 +1719,22 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
         return 0;
     if (scale < 1)
         scale = 1;
-    (void)w3d; /* the 3D is sampled by normalised coordinates: any size works */
+    /* (the 3D is sampled by normalised coordinates: any size works) */
     for (b = 0; b < 4; b++)
         kinds |= bg_kind(io, engine, b, tex3d != 0) << (4 * b);
+    apart = want_split && engine == 0 && (kinds & 15) == K_3D && display == 1 && !(dispcnt & 0x80);
+    apart = apart && split_state == 1;
+    if (apart) {
+        const int hofs = rd16(io + 0x10) & 0x1ff;
+        scale = view_scale = 1;
+        back = ((rd32(io + 0x350) >> 16) & 31) != 31 || !(rd16(io + 0x60) & 8);
+        split.on = 1;
+        split.back = back;
+        split.tex3d = tex3d;
+        split.w3d = w3d;
+        split.h3d = h3d;
+        split.shift = (float)(hofs > 255 ? hofs - 512 : hofs) / (float)(W + 2 * (cols < 0 ? 0 : cols));
+    }
     if (cols < 0)
         cols = 0;
     if (!screen_target(engine, scale, cols))
@@ -1566,7 +1864,7 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
             full_compose = getenv("KHR_2D_PLAIN") && atoi(getenv("KHR_2D_PLAIN")) == 0;
         plain = (bldcnt & 0x3fc0) == 0 && ((master >> 14) == 0 || (master >> 14) == 3 || coefficient(master) == 0) &&
                 !full_compose;
-        cu = cus[plain];
+        cu = apart ? scus[0] : cus[plain];
         const uint16_t backdrop = rd16(in->palette + (engine ? 0x400 : 0)) & 0x7fff;
         float t[2][6], on[4];
         int i;
@@ -1620,7 +1918,8 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     {
         int same = caching && compose_cache[engine].valid && !compose_cache[engine].blank && !redrawn &&
                    !showing_soft[engine] && compose_cache[engine].scale == scale && compose_cache[engine].cols == cols &&
-                   (!(engine == 0 && (dispcnt & 8) && tex3d) || compose_cache[engine].version3d == version3d) &&
+                   compose_cache[engine].split == apart && compose_cache[engine].back == back &&
+                   (apart || !(engine == 0 && (dispcnt & 8) && tex3d) || compose_cache[engine].version3d == version3d) &&
                    rec_same(&compose_cache[engine].rec);
         for (y = 0; y < H && same; y++)
             same = compose_cache[engine].lines[y][0] == lines[engine][y][0] &&
@@ -1636,6 +1935,8 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
         compose_cache[engine].blank = 0;
         compose_cache[engine].scale = scale;
         compose_cache[engine].cols = cols;
+        compose_cache[engine].split = apart;
+        compose_cache[engine].back = back;
         compose_cache[engine].rec = rec;
         compose_cache[engine].version3d = version3d;
         for (y = 0; y < H; y++) {
@@ -1646,7 +1947,7 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     showing_soft[engine] = 0;
     khr_prof_begin(engine ? KHR_PROF_2D_B : KHR_PROF_2D_A);
     khr_prof_count(KHR_COUNT_COMPOSED, 1);
-    if (!fast && !flat) {
+    if ((!fast && !flat) || back) {
         glActiveTexture(GL_TEXTURE6);
         glBindTexture(GL_TEXTURE_2D, lines_tex);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, 2, GL_RGBA, GL_UNSIGNED_BYTE, lines);
@@ -1664,9 +1965,23 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
                 order[k] = order[k - 1];
             order[k] = b;
         }
-        hud = behind && fast_keys[0] < 98.0f && !(dispcnt & 0x1000) && ((clear >> 16) & 31) == 31 && (rd16(io + 0x60) & 8);
+        hud = behind && fast_keys[0] < 98.0f && !(dispcnt & 0x1000) &&
+              (apart || (((clear >> 16) & 31) == 31 && (rd16(io + 0x60) & 8)));
     }
-    if (hud) {
+    if (apart) {
+        if (hud) {
+            glUseProgram(split_hud);
+            glUniform4f(split_hud_span, (float)-cols, (float)(W + 2 * cols), 0, 0);
+        } else if (fast) {
+            glUseProgram(split_fast);
+            glUniform4f(split_fast_span, (float)-cols, (float)(W + 2 * cols), 0, 0);
+            glUniform4f(split_fast_key, fast_keys[0], fast_keys[1], fast_keys[2], fast_keys[3]);
+            glUniform4f(split_fast_back, 0, 0, 0, fast_backs[3]);
+        } else {
+            glUseProgram(split_progs[0]);
+            rec_apply();
+        }
+    } else if (hud) {
         glUseProgram(hud_prog);
         glUniform4f(hud_span, (float)-cols, (float)(W + 2 * cols), 0, 0);
     } else if (flat) {
@@ -1697,10 +2012,12 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
             glBindTexture(GL_TEXTURE_2D, fast_keys[order[b - 1]] > 98.0f ? clear_tex : layer_tex[engine][order[b - 1]]);
     }
     glActiveTexture(GL_TEXTURE7);
-    glBindTexture(GL_TEXTURE_2D, tex3d);
+    glBindTexture(GL_TEXTURE_2D, apart ? clear_tex : tex3d);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, mem_tex);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    if (back && !behind_3d(io, cols, fast && !hud ? fast_keys : NULL, fast_backs, engine))
+        split.back = 0;
     part_done();
     khr_prof_end(engine ? KHR_PROF_2D_B : KHR_PROF_2D_A);
     glDisableVertexAttribArray(0);
@@ -1766,6 +2083,28 @@ void khr_gl2d_read(int engine, uint32_t *out)
     if (showing_soft[engine] || !fbo) {
         memset(out, 0, W * H * 4);
         return; /* the caller has the software picture */
+    }
+    if (khr_gl2d_split(engine)) { /* put together at the DS's dots */
+        static GLuint whole_fbo, whole_tex;
+        static int whole_cols;
+        static const float v[16] = {-1, -1, 0, 0, 1, -1, 1, 0, -1, 1, 0, 1, 1, 1, 1, 1}; /* rows top down, as scr_fbo's */
+        glActiveTexture(GL_TEXTURE0);
+        if (whole_fbo && whole_cols != c) {
+            glDeleteFramebuffers(1, &whole_fbo);
+            glDeleteTextures(1, &whole_tex);
+            whole_fbo = 0;
+        }
+        if (!whole_fbo && !(whole_fbo = target(&whole_tex, rw, rh)))
+            return;
+        whole_cols = c;
+        plain_state();
+        glBindFramebuffer(GL_FRAMEBUFFER, whole_fbo);
+        glViewport(0, 0, rw, rh);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glEnableVertexAttribArray(0);
+        khr_gl2d_lay(v, 0, split.w3d, split.h3d);
+        glDisableVertexAttribArray(0);
+        fbo = whole_fbo;
     }
     if (buf_size < (size_t)rw * rh * 4) {
         free(buf);

@@ -817,6 +817,35 @@ int khr_layout_wide_columns(void)
     return 0;
 }
 
+int khr_layout_sharp_size(int lower, int cols, int level, int *w, int *h)
+{
+    const Layout *l;
+    const float span = (float)(DS_W + 2 * cols);
+    float pw = 0, ph = 0;
+    int i;
+    if (!loaded)
+        load();
+    l = cur();
+    for (i = 0; i < l->nshapes; i++) {
+        Shape s;
+        if (!shape_drawn(l, &l->shape[i], &s) || s.lower != lower)
+            continue;
+        if (s.nkeys || s.opacity < 1.0f)
+            return 0;
+        pw = s.dw * span / (s.wide ? span : s.sw) > pw ? s.dw * span / (s.wide ? span : s.sw) : pw;
+        ph = s.dh * DS_H / s.sh > ph ? s.dh * DS_H / s.sh : ph;
+    }
+    if (level == 1) { /* twice the DS's, unless that is more than is shown */
+        pw = pw > 2 * span ? 2 * span : pw;
+        ph = ph > 2 * DS_H ? 2 * DS_H : ph;
+    }
+    if (pw < DS_W || ph < DS_H || pw > 2 * CW || ph > 2 * CH)
+        return 0; /* shown no larger than the DS's own */
+    *w = (int)(pw + 0.5f);
+    *h = (int)(ph + 0.5f);
+    return 1;
+}
+
 /* --- Software ---------------------------------------------------------------------- */
 
 static int keyed(const Shape *s, uint32_t c)
@@ -1080,6 +1109,13 @@ static void draw(int upper_engine, GLuint fb, int dw, int dh)
         v[4] = x1; v[5] = y0; v[6] = u1; v[7] = t0;
         v[8] = x0; v[9] = y1; v[10] = u0; v[11] = t1;
         v[12] = x1; v[13] = y1; v[14] = u1; v[15] = t1;
+        if (khr_gl2d_split(engine)) { /* the 3D at a size of its own, the 2D over it */
+            glDisable(GL_BLEND);
+            khr_gl2d_lay(v, s->smooth, (int)(s->dw * span * (float)vw / ((s->wide ? span : s->sw) * CW) + 0.5f),
+                         (int)(s->dh * DS_H * (float)vh / (s->sh * CH) + 0.5f));
+            glEnable(GL_BLEND);
+            continue;
+        }
         glBindTexture(GL_TEXTURE_2D, tex);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, s->smooth && !s->nkeys ? GL_LINEAR : GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, s->smooth && !s->nkeys ? GL_LINEAR : GL_NEAREST);

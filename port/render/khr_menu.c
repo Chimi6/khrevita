@@ -29,7 +29,7 @@ enum { PAGE_MAIN, PAGE_DISPLAY, PAGE_OVERLAYS, PAGE_PERF, PAGE_QUIT, PAGE_MOVE, 
 
 enum {
     IT_RESUME, IT_DISPLAY, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_MODS, IT_QUIT, /* main */
-    IT_MODE, IT_VIEW, IT_BOTTOM, IT_FILTER, IT_SWAP,                      /* display */
+    IT_MODE, IT_VIEW, IT_SHARP, IT_BOTTOM, IT_FILTER, IT_SWAP,            /* display */
     IT_MINIMAP, IT_MOVE, IT_RESET,                                        /* overlays */
     IT_POWER, IT_INTERP, IT_FPS,                                                 /* performance */
     IT_NO, IT_YES,                                                        /* quit */
@@ -41,7 +41,7 @@ enum {
 #define ROWS 7 /* the most rows a page shows (the Mods page scrolls) */
 static const int page_items[PAGE_COUNT][ROWS + 1] = {
     {IT_RESUME, IT_DISPLAY, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_MODS, IT_QUIT, -1},
-    {IT_MODE, IT_VIEW, IT_BOTTOM, IT_FILTER, IT_SWAP, -1},
+    {IT_MODE, IT_VIEW, IT_SHARP, IT_BOTTOM, IT_FILTER, IT_SWAP, -1},
     {IT_MINIMAP, IT_MOVE, IT_RESET, -1},
     {IT_POWER, IT_INTERP, IT_FPS, -1},
     {IT_NO, IT_YES, -1},
@@ -148,6 +148,9 @@ static int change(int item, int dir)
     switch (item) {
     case IT_MODE: khr_layout_set_auto(!khr_layout_auto()); return 1;
     case IT_VIEW: khr_layout_set_view((khr_layout_view() + KHR_VIEW_COUNT + dir) % KHR_VIEW_COUNT); return 1;
+    case IT_SHARP:
+        khr_sharp_set((khr_sharp_setting() + KHR_SHARP_COUNT + dir) % KHR_SHARP_COUNT);
+        return 1;
     case IT_BOTTOM:
         if (khr_layout_view() == KHR_VIEW_43SIDE)
             return 0;
@@ -304,6 +307,20 @@ static void item_text(int item, const char **label, const char **value, const ch
                 : v == KHR_VIEW_43SIDE ? "The DS's shape at the left, the bottom screen small at the right."
                                        : "The DS's picture stretched over the whole screen.";
         break;
+    case IT_SHARP: {
+        const int level = khr_sharp_setting();
+        *label = "3D sharpness";
+        *value = khr_sharp_title(level);
+        if (level == KHR_SHARP_AUTO) {
+            snprintf(buf, sizeof buf, "Goes with the Power setting. Now: %s.", khr_sharp_title(khr_sharp()));
+            *desc = buf;
+            break;
+        }
+        *desc = level == KHR_SHARP_ORIGINAL   ? "The 3D as coarse as on the DS. Uses the least battery."
+                : level == KHR_SHARP_TWICE    ? "The 3D twice as fine as on the DS. Uses more battery."
+                                              : "The 3D as fine as the screen. Busy fights may slow down.";
+        break;
+    }
     case IT_BOTTOM:
         *label = "Bottom screen";
         if (v == KHR_VIEW_43SIDE) {
@@ -318,7 +335,7 @@ static void item_text(int item, const char **label, const char **value, const ch
         break;
     case IT_FILTER:
         *label = "Filter";
-        *value = khr_layout_smooth() ? "Smooth" : "Sharp";
+        *value = khr_layout_smooth() ? "Smooth" : "Crisp";
         *desc = khr_layout_smooth() ? "Softens the DS's pixels when they are scaled up." : "Keeps the DS's pixels crisp.";
         break;
     case IT_SWAP:

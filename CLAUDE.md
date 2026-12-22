@@ -332,6 +332,10 @@ then ask the user what to start.
   a save after each: Layers 01 to 05, Cloud, Cerberus, Hades, the world's end, Agrabah to "Find Jasmine!" (cheats and warps inside rooms). No new stops.
 - Agrabah to its end and Hollow Bastion to "Collect all the emblem pieces!" (branch `story2`, `docs/port/boot_log.md`): `traverse24.txt` to `traverse30.txt`,
   without `KHR_GOTO`, made with the new `tools/storybot.py` (a plan played over a live session, written as a script). No new stops; the green rooms are the ROM's.
+- Sharper 3D (branch `upscale`; `docs/port/render.md` and `docs/port/vita.md` "Sharper 3D"): Display > 3D sharpness: Auto (by the power mode), Original, Sharp (twice the DS's
+  size), Sharpest (the screen's own pixels); the 2D stays at its dots and is laid over it. On the Vita Sharp costs about what Original did and Sharpest holds a true 60 at 444 / 222 in
+  the six scenes measured, so Performance has it. The battery test (`tools/battery_test.py`) takes any list of steps and ends each when its figure is good; the owner has still to run it.
+  781 play-test shots unchanged at the original size.
 - Hollow Bastion to Castle Oblivion's second room (branch `story3`, `docs/port/boot_log.md`): `traverse31.txt` to `traverse42.txt`, without `KHR_GOTO`:
   the emblem pieces, Pete, Riku, Riku's data, the Dragon, Sora's Heartless, the first card (cheats and warps inside rooms). Patched, for upstream: a door that opened
   or not by what the stack held, and a write past an array as Sora is pushed out of a box.

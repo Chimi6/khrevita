@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "khr_layout.h"
 #include "khr_runtime.h"
 
 static const int cpu_steps[] = {333, 444};
@@ -57,9 +58,98 @@ const char *khr_power_title(int m)
     return m >= 0 && m < KHR_POWER_COUNT ? titles[m] : "?";
 }
 
+static int use_cpu, use_gpu, use_rate; /* khr_power_use_clocks, khr_power_use_rate */
+static void start_steps(void);
+
 int khr_power_native_rate(void)
 {
-    return khr_power_mode() == KHR_POWER_SAVER;
+    return use_rate ? use_rate == 30 : khr_power_mode() == KHR_POWER_SAVER;
+}
+
+void khr_power_use_rate(int pictures)
+{
+    use_rate = pictures;
+}
+
+void khr_power_use_clocks(int c, int g)
+{
+    use_cpu = g > 0 ? c : 0;
+    use_gpu = g;
+    cpu = gpu = -1; /* set anew, these or the mode's */
+    if (use_cpu)
+        khr_host_set_clocks(c, 222, g, g > 111 ? 166 : 111);
+    else
+        start_steps();
+}
+
+static const char *const sharp_names[KHR_SHARP_COUNT] = {"original", "sharp", "sharpest", "auto"};
+static const char *const sharp_titles[KHR_SHARP_COUNT] = {"Original", "Sharp", "Sharpest", "Auto"};
+/* Auto's, by power mode: what holds 60 in every scene measured, at clocks the mode has (docs/port/vita.md "Sharper 3D") */
+static const int sharp_auto[KHR_POWER_COUNT] = {KHR_SHARP_TWICE, KHR_SHARP_SCREEN, KHR_SHARP_TWICE, KHR_SHARP_ORIGINAL};
+static int sharp = -1, sharp_forced = -1, sharp_w, sharp_h;
+
+int khr_sharp_setting(void)
+{
+    if (sharp < 0) {
+        /* (headless runs: the DS's own, so that their pictures stay the same) */
+        const char *v = khr_setting("sharpness", sharp_names[khr_headless() ? KHR_SHARP_ORIGINAL : KHR_SHARP_AUTO]), *env = getenv("KHR_SHARP");
+        int i;
+        sharp = KHR_SHARP_AUTO;
+        for (i = 0; i < KHR_SHARP_COUNT; i++)
+            if (!strcmp(v, sharp_names[i]))
+                sharp = i;
+        if (env && sscanf(env, "%dx%d", &sharp_w, &sharp_h) == 2)
+            sharp_forced = KHR_SHARP_TWICE;
+        else if (env && *env)
+            sharp_forced = atoi(env) < 0 || atoi(env) >= KHR_SHARP_AUTO ? 0 : atoi(env);
+    }
+    return sharp;
+}
+
+void khr_sharp_set(int level)
+{
+    khr_sharp_setting();
+    if (level < 0 || level >= KHR_SHARP_COUNT)
+        return;
+    sharp = level;
+    khr_setting_set("sharpness", sharp_names[level]);
+}
+
+void khr_sharp_use(int level)
+{
+    khr_sharp_setting();
+    sharp_forced = level;
+}
+
+const char *khr_sharp_title(int level)
+{
+    return level >= 0 && level < KHR_SHARP_COUNT ? sharp_titles[level] : "?";
+}
+
+int khr_sharp(void)
+{
+    const int level = khr_sharp_setting();
+    return sharp_forced >= 0 ? sharp_forced : level == KHR_SHARP_AUTO ? sharp_auto[khr_power_mode()] : level;
+}
+
+int khr_sharp_size(int level, int lower, int cols, int *w, int *h)
+{
+    if (!khr_layout_sharp_size(lower, cols, level, w, h))
+        return 0;
+    if (level <= 0) {
+        /* Battery saver draws the DS's own size by the sharper 3D's way: the same picture but for the last step of a colour,
+         * for a half to two thirds of the GPU's time */
+        if (khr_power_mode() != KHR_POWER_SAVER || (getenv("KHR_3D_LEAN") && !atoi(getenv("KHR_3D_LEAN"))))
+            return 0;
+        *w = 256 + 2 * cols;
+        *h = 192;
+        return 1;
+    }
+    if (sharp_w > 0 && sharp_h > 0) {
+        *w = sharp_w;
+        *h = sharp_h;
+    }
+    return 1;
 }
 
 static void to_steps(int c, int g)
@@ -114,6 +204,11 @@ void khr_power_frame(unsigned int us)
     frames_us += us;
 }
 
+unsigned int khr_power_pictures(void)
+{
+    return frames_drawn;
+}
+
 static unsigned long long gpu_from; /* (the drawing's thread) */
 static volatile unsigned int held_up; /* swaps in a row that waited for the GPU */
 
@@ -147,7 +242,7 @@ void khr_power_worked(unsigned int us)
         worked_over++;
 }
 
-/* KHR_VITA_CLOCKS=<cpu>,<bus>,<gpu>,<xbar>[/<the next>...] (measuring): those, whatever the mode; several are each
+/* KHR_VITA_CLOCKS=<cpu>,<bus>,<gpu>,<xbar>[,<3D sharpness 0-2>][/<the next>...] (measuring): those, whatever the mode; several are each
  * kept for STEP VBlanks of the host clock, the last one to the end. After each a line sums it up: what the system
  * granted, the pictures and game frames a second, the cores, the longest frame, the GPU (tools/power_map.py). */
 #define STEP 480
@@ -156,9 +251,11 @@ static const char *fixed_next;
 
 static void fixed_step(void)
 {
-    int c[4] = {444, 222, 222, 166};
-    if (!fixed_next || sscanf(fixed_next, "%d,%d,%d,%d", &c[0], &c[1], &c[2], &c[3]) < 1)
+    int c[4] = {444, 222, 222, 166}, level = -1;
+    if (!fixed_next || sscanf(fixed_next, "%d,%d,%d,%d,%d", &c[0], &c[1], &c[2], &c[3], &level) < 1)
         return;
+    if (level >= 0 && level < KHR_SHARP_AUTO)
+        khr_sharp_use(level);
     khr_host_set_clocks(c[0], c[1], c[2], c[3]);
     fprintf(stderr, "khrevita: power: clocks set to %d %d %d %d\n", c[0], c[1], c[2], c[3]);
     fixed_next = strchr(fixed_next, '/');
@@ -216,9 +313,9 @@ static void fixed_vblank(unsigned int lists, unsigned int missed)
         const double us = (double)(now - at0) * 1e6 / (double)khr_host_counter_hz();
         int granted[4] = {0, 0, 0, 0};
         khr_host_get_clocks(granted);
-        fprintf(stderr, "khrevita: map CPU %d bus %d GPU %d xbar %d: %.1f pictures/s (%.1f moved), %.1f game frames/s, missed %u, late VBlanks %u, slow game frames %u, longest %.1f ms; cores %d%% %d%% %d%%; "
+        fprintf(stderr, "khrevita: map CPU %d bus %d GPU %d xbar %d 3D %s: %.1f pictures/s (%.1f moved), %.1f game frames/s, missed %u, late VBlanks %u, slow game frames %u, longest %.1f ms; cores %d%% %d%% %d%%; "
                         "longest frame %.1f ms; GPU %.1f ms a picture, at most %.1f\n",
-                granted[0], granted[1], granted[2], granted[3], (frames_drawn - drawn0) * 1e6 / us,
+                granted[0], granted[1], granted[2], granted[3], khr_sharp_title(khr_sharp()), (frames_drawn - drawn0) * 1e6 / us,
                 (frames_moved - moved0) * 1e6 / us, (lists - lists0) * 1e6 / us, missed - missed0, vblanks_late - late0, worked_over,
                 worked_longest / 1000.0, (int)(100.5 - 100.0 * (double)(idle_now[0] - idle0[0]) / us),
                 (int)(100.5 - 100.0 * (double)(idle_now[1] - idle0[1]) / us),
@@ -235,6 +332,8 @@ void khr_power_idle(int on)
     idle = on;
     if (on)
         to_steps(0, 0);
+    else if (use_cpu)
+        khr_power_use_clocks(use_cpu, use_gpu);
     else
         start_steps();
 }
@@ -302,6 +401,8 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
     if (idle || khr_fast_clock()) /* (the fast clock of a scripted run's start: as fast as it can) */
         return;
     khr_battery_vblank(frames_drawn);
+    if (use_cpu)
+        return;
     if (khr_power_mode() != last_mode) {
         last_mode = khr_power_mode();
         memset(&on_cpu, 0, sizeof on_cpu);

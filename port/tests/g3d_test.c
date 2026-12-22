@@ -5,6 +5,7 @@
  *
  * Run: build/linux/g3d_test (or ctest in build/linux). Exit status 0 when every check passes. */
 #include <stdint.h>
+#include <GLES2/gl2.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -174,6 +175,52 @@ static uint32_t px(const uint32_t *out, int x, int y)
 
 static int have_gl = -1;
 
+/* The same list `n` times as large (the sharper 3D, its short programs): wherever the DS's picture is one colour around a
+ * pixel, all the pixels that pixel became have that colour (no holes, seams or shifts), but for `allowed` of them. */
+static void draw_sharper(const KhrG3dList *list, const char *what, int n, int allowed)
+{
+    static uint8_t big[1024 * 768 * 4];
+    const int w = 256 * n, h = 192 * n;
+    int x, y, i, j, c, tw, th, wrong = 0, looked = 0;
+    GLuint fbo;
+    khr_gl3d_set_size(w, h);
+    i = khr_gl3d_draw(list, io, &vram, 1, NULL);
+    khr_gl3d_set_size(0, 0);
+    CHECK(i, "%s: %d times as large: could not draw", what, n);
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, khr_gl3d_texture(&tw, &th), 0);
+    CHECK(tw == w && th == h, "%s: the picture is %d x %d, not %d x %d", what, tw, th, w, h);
+    glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, big);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDeleteFramebuffers(1, &fbo);
+    for (y = 1; y < 191; y++)
+        for (x = 1; x < 255; x++) {
+            const uint32_t here = px(out_soft, x, y);
+            const int a = (int)(here >> 24);
+            int plain = 1;
+            for (j = -1; j <= 1; j++)
+                for (i = -1; i <= 1; i++)
+                    for (c = 0; c < 32; c += 8) {
+                        const int d = (int)((px(out_soft, x + i, y + j) >> c) & 63) - (int)((here >> c) & 63);
+                        plain &= d <= 2 && d >= -2;
+                    }
+            if (!plain)
+                continue;
+            for (j = 0; j < n; j++)
+                for (i = 0; i < n; i++) {
+                    const uint8_t *q = big + ((size_t)(h - 1 - (y * n + j)) * (size_t)w + (size_t)(x * n + i)) * 4;
+                    int off = abs(q[3] * 31 / 255 - a) > 2;
+                    for (c = 0; c < 3; c++)
+                        off |= a && abs(q[c] * 63 / 255 - (int)((here >> (8 * c)) & 63) * a / 31) > 4;
+                    wrong += off;
+                    looked++;
+                }
+        }
+    CHECK(looked > 0 && wrong <= allowed, "%s: %d times as large: %d of %d pixels are not the DS's (allowed %d)", what, n, wrong, looked,
+          allowed);
+}
+
 /* The list drawn by the reference and (when there is GL) by the GL ES 2 renderer: the pixels
  * that differ by more than `tolerance` steps (6-bit colour, 5-bit alpha), at most `allowed`. */
 static void draw_both(const KhrG3dList *list, const char *what, int tolerance, int allowed)
@@ -197,6 +244,9 @@ static void draw_both(const KhrG3dList *list, const char *what, int tolerance, i
     }
     CHECK(differ <= allowed, "%s: %d pixels differ between GL and the reference (allowed %d)", what, differ,
           allowed);
+    /* (the depth's bands in a twisted quad are as many at any size, so what they leave grows with the picture) */
+    draw_sharper(list, what, 2, allowed >= 800 ? allowed * 4 : 0);
+    draw_sharper(list, what, 3, allowed >= 800 ? allowed * 9 : 0);
 }
 
 /* --- Tests ------------------------------------------------------------------------------ */

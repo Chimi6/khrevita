@@ -34,6 +34,14 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *state, int engine, unsi
 void khr_gl2d_set_3d_version(unsigned int version); /* the 3D picture of the next frames (khr_gl3d_version) */
 void khr_gl2d_set_view(int engine, int x, int y, int w, int h);
 
+/* A 3D sharper than the DS's (docs/port/render.md "Sharper 3D"): with `on`, engine A's screen is not put together where
+ * it shows the 3D; its texture holds the 2D alone, at the DS's dots, and khr_gl2d_split says so. Whoever shows the screen
+ * then draws it with khr_gl2d_lay: `v` four corners as a strip (clip x, y; the screen's u, v), on `w` x `h` pixels, the
+ * attribute 0 enabled and no buffer bound; `smooth`: the 2D filtered. */
+void khr_gl2d_set_split(int on);
+int khr_gl2d_split(int engine);
+void khr_gl2d_lay(const float *v, int smooth, int w, int h);
+
 /* Whether engine `engine`'s last khr_gl2d_frame drew anything (0: its layers and composition were all as before). */
 int khr_gl2d_drew(int engine);
 

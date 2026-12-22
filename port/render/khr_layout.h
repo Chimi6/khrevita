@@ -21,6 +21,10 @@ const char *khr_layout_name(void);
  * columns of DS dots each side of the DS's 256 (0 when not). */
 int khr_layout_wide_columns(void);
 
+/* The size for a sharper 3D on that screen (`lower` 1: the lower one), `cols` columns wider on each side: `level` 1 twice
+ * the DS's, 2 one 3D pixel for each of the picture's. 0: the layout shows it no larger, or through a key or see-through. */
+int khr_layout_sharp_size(int lower, int cols, int level, int *w, int *h);
+
 /* The active layout in software: `upper`, `lower` 256x192 (0x00RRGGBB) to `out`, 960x544. */
 void khr_layout_render(const uint32_t *upper, const uint32_t *lower, uint32_t *out);
 
