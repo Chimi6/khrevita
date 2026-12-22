@@ -332,7 +332,9 @@ then ask the user what to start.
   a save after each: Layers 01 to 05, Cloud, Cerberus, Hades, the world's end, Agrabah to "Find Jasmine!" (cheats and warps inside rooms). No new stops.
 - Agrabah to its end and Hollow Bastion to "Collect all the emblem pieces!" (branch `story2`, `docs/port/boot_log.md`): `traverse24.txt` to `traverse30.txt`,
   without `KHR_GOTO`, made with the new `tools/storybot.py` (a plan played over a live session, written as a script). No new stops; the green rooms are the ROM's.
-- Next: play the story on from Hollow Bastion's Castle Gates (`traverse30.txt`'s save, step 12; what follows has only been started by jumps).
+- Hollow Bastion to Castle Oblivion's second room (branch `story3`, `docs/port/boot_log.md`): `traverse31.txt` to `traverse42.txt`, without `KHR_GOTO`:
+  the emblem pieces, Pete, Riku, Riku's data, the Dragon, Sora's Heartless, the first card (cheats and warps inside rooms). No new stops.
+- Next: play the story on from Castle Oblivion's Entrance Hall (`traverse42.txt`'s save, step 4: the Traverse Town card; what follows has only been started by jumps).
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the OpenFieldSubScreenLayer overlay name among them).

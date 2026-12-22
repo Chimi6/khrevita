@@ -99,6 +99,9 @@ Only frame ranges and keys: no game data.
 | `traverse26.txt`, `traverse27.txt` | (cheats, warps) the cave's two backdoors with their system sectors, the Hall of Beginnings, and a save in each: the Hall (~7,330), the Gauntlet (~22,460) |
 | `traverse28.txt` | (cheats, warps) the lift, Jafar, the Keyhole, Jafar as a genie, the world's end, Disney Castle, and a save at Hollow Bastion's Castle Gates (~39,180) |
 | `traverse29.txt`, `traverse30.txt` | (cheats, warps; `KHR_HIT` in the hall) the castle doors, the Waterway's switches, Goofy (~15,660), Donald (~7,230), a save at the Castle Gates after each |
+| `traverse31.txt` to `traverse34.txt` | (cheats, warps; `KHR_HIT` in the Great Crest) the emblem pieces (~8,190), the Great Crest and the High Tower (~11,360), its switches and backdoor (~24,030), Pete, Riku, the world's end and Riku's data (~25,840), a save after each |
+| `traverse35.txt` to `traverse41.txt` | (cheats, warps) the doors of Riku's data, one a script, `traverse39` the Chapel's Riku; `traverse40` the side-scrolling escape and the Dragon; `traverse41` the Data Tunnel and Sora's Heartless to Castle Oblivion (~55,320), a save after each |
+| `traverse42.txt` | (cheats, warps) Castle Oblivion's Destiny Islands and a save in the Entrance Hall (~20,020) |
 | `reports1.txt`, `menus1.txt`, `theater1.txt` | from the same save (edited): the Debug Reports with all trophies' notices; Select a World and "Title Screen" with the soft reset; the title's Theater |
 | `finish1.txt` to `finish4.txt` | (cheats, warps, `KHR_GOTO`) eight deck commands each and a finish command: Zone of Ruin, Speed Combo, Spinner Saw, D-Fira |
 | `agrabah1`-`3`, `bastion1`, `riku1`, `oblivion1`-`3`, `olympus1` | (cheats, warps, `KHR_GOTO`) one place each of the worlds the chain has not reached; `# env` names the room |

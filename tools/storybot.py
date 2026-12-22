@@ -36,7 +36,7 @@ class S:
         s.log=open(R/'build/story/log.txt','w',buffering=1<<16)
         s.steps=[];s.warps=[];s.shots=[];s.env={"KHR_CHEAT":"god,strong","KHR_TRACE_PLAYER":"10"};s.env.update(env or {})
         s.doors=floorbot.Doors();s.trig={};s.on={};s.step=None;s.room=None;s.names={};s.frame=0;s.pos=None;s.up=None;s.play=0;s.fld=None;s.ev=[]
-        s.moved=0;s.verbose=0;s.q=0;s.hubs=(40,97,98,99,95,96);s.saves=0;s.tgt=[];s.obj=[]
+        s.moved=0;s.patience=5;s.fightmax=2500;s.fkeys='A';s.verbose=0;s.q=0;s.hubs=(40,97,98,99,95,96);s.saves=0;s.tgt=[];s.obj=[]
         e=dict(os.environ,KHR_HEADLESS="1",KHR_LIVE="1",KHR_SAVE=str(s.sav),KHR_DUMP_DIR=str(R/'build/story/dump'),KHR_TRACE_TRIGGERS="1",KHR_TRACE_SCRIPT="1",**s.env)
         (R/'build/story/dump').mkdir(exist_ok=True)
         s.p=subprocess.Popen([str(R/'build/linux/khrevita'),str(khrun.rom_path())],cwd=R,env=e,stdin=subprocess.PIPE,stderr=subprocess.PIPE,stdout=subprocess.DEVNULL,text=True,errors='replace',bufsize=1<<20)
@@ -204,7 +204,10 @@ class S:
         if x:
             s.warp(x[0],x[1],x[2]+1.2); s.state(); s.hold(10,s.key(0,-1)); s.hold(40)
         n=s.saved()
-        s.hold(4,'A'); s.hold(56); s.hold(4,'A'); s.hold(56); s.hold(4,'A'); s.hold(56); s.hold(4,'LEFT'); s.hold(36); s.hold(4,'A'); s.hold(116); s.shot('Save complete'); s.hold(60)
+        for i in range(4):
+            s.hold(4,'A'); s.hold(56); s.state()
+            if s.fld!=4: break
+        s.hold(4,'A'); s.hold(56); s.hold(4,'A'); s.hold(56); s.hold(4,'LEFT'); s.hold(36); s.hold(4,'A'); s.hold(116); s.shot('Save complete'); s.hold(60)
         s.say('SAVED' if s.saved()!=n else 'NOT SAVED')
     def saved(s): return s.sav.read_bytes()
     def talk(s,x,z,y=0.3,d=1.2,side=(0,1)):
@@ -260,33 +263,46 @@ class S:
             else: s.say('no floor'); return
             s.hold(60); L=s.lk(); s.say('floor',L.level,'bugs %d/%d'%(L.done,L.total),'room',L.room,'terminal',L.terminal,L.bugs,'groups',len(L.groups),[(o[0],o[1]) for o in L.objects])
             if shots: s.shot("System sector, floor %d"%(f+1))
-            end=s.frame+limit; seen={}; lastdone=(-1,s.frame)
+            end=s.frame+limit; seen={}; fought=0; lastdone=(-1,s.frame)
             while s.frame<end:
                 L=s.lk()
+                if s.verbose>1: s.say('at',s.pos,[(e) for e in L.enemies],[(g['id'],g['state'],g['live'],g['at']) for g in L.groups if g['state']!=7])
                 if s.fld!=4 or not L.total: s.hold(4,'A'); s.hold(16); continue
-                if L.done!=lastdone[0]: lastdone=(L.done,s.frame); s.say('bugs %d/%d'%(L.done,L.total),'room',L.room,L.bugs)
+                if L.done!=lastdone[0]: lastdone=(L.done,s.frame); fought=0; s.say('bugs %d/%d'%(L.done,L.total),'room',L.room,L.bugs)
                 if L.done>=L.total and L.terminal in(-1,L.room): 
                     T=[o[1] for o in L.objects if o[0]==1]
                     if T: break
-                if L.enemies and s.frame-lastdone[1]<2500:
+                if L.enemies and fought<s.fightmax and L.room in L.bugs:
+                    fought+=10*s.patience
                     s.spec('%d:enemy'%(s.frame+1))
-                    for i in range(5): s.hold(4,'A'); s.hold(6)
+                    for i in range(s.patience): s.hold(4,s.fkeys[i%len(s.fkeys)]); s.hold(6)
                     continue
                 g=[g for g in L.groups if g['state']!=7 and seen.get((L.room,g['id']),0)<3]
-                if g and L.done<L.total:
+                if g and L.room in L.bugs:
                     g=min(g,key=lambda g:seen.get((L.room,g['id']),0)); seen[(L.room,g['id'])]=seen.get((L.room,g['id']),0)+1
-                    a=g['at']; s.warp(a[0],a[1]+.3,a[2],30); s.hold(20); continue
+                    a=g['at']; s.warp(a[0],a[1]+.3,a[2],30); s.hold(20); fought=0; continue
                 # another room
+                if L.room in L.bugs: s.say('left:',[(g['id'],g['state'],g['at'],seen.get((L.room,g['id']))) for g in L.groups],[l for l in s.state() if l.startswith('TGT')])
+                for g in L.groups: seen.pop((L.room,g['id']),0)
                 want=L.bugs if L.done<L.total else [L.terminal]
-                op=s.doors.open(); s.say('rooms',want,'doors',op)
-                if not op: s.hold(100); lastdone=(L.done,s.frame) ; s.verbose=1; s.look(); raise Stop('stuck')
-                r=[k for k in op if k in want] or sorted(op,key=lambda k:seen.get(('d',k),0)); r=r[0]; seen[('d',r)]=seen.get(('d',r),0)+1
-                s.gface(*op[r]); lastdone=(L.done,s.frame)
+                op=s.doors.open(); s.say('room',L.room,'to',want,'doors',op)
+                if not op:
+                    seen['wait']=seen.get('wait',0)+1; s.hold(200); lastdone=(L.done,s.frame); s.say('waits',s.pos)
+                    if seen['wait']<15: continue
+                    s.look(); raise Stop('stuck')
+                d=lambda k:('d',L.room,k); r=[k for k in op if seen.get(('to',L.room,k)) in want] or sorted(op,key=lambda k:seen.get(d(k),0)); r=r[0]; seen[d(r)]=seen.get(d(r),0)+1
+                s.gface(*op[r]); lastdone=(L.done,s.frame); seen[('to',L.room,r)]=s.lk().room
             else: raise Stop('floor not cleared')
-            waslast=s.last; s.hold(300); s.say('terminal',T,'last' if waslast else ''); t=T[0]; s.warp(t[0],t[1]+.3,t[2]+1.3); s.state(); s.hold(6,s.key(0,-1)); s.hold(14); s.hold(4,'A'); s.hold(110); s.hold(4,'UP'); s.hold(30); s.hold(4,'A'); s.hold(120)
+            waslast=s.last; s.hold(300); s.say('terminal',T,'last' if waslast else ''); t=T[0]; dx,dz=s.side(t); s.warp(t[0]+1.3*dx,t[1]+.3,t[2]+1.3*dz); s.state(); s.hold(6,s.key(-dx,-dz)); s.hold(14); s.hold(4,'A'); s.hold(110); s.hold(4,'UP'); s.hold(30); s.hold(4,'A'); s.hold(120)
             q=s.frame
             for i in range(6): s.hold(60); s.state()
             s.say('after terminal',s.fld,s.pos)
+    def side(s,t):
+        """the first side of a terminal with floor at its height"""
+        for dx,dz in((0,1),(1,0),(-1,0),(0,-1)):
+            f=[float(l.split()[3]) for l in s.ask('probe %g %g %g %g %g 1'%((t[0]+1.3*dx,)*2+(t[2]+1.3*dz,)*2+(t[1]+.8,))) if l.startswith('FLR')]
+            if f and abs(f[0]-t[1])<.4: return dx,dz
+        return 0,1
     def gface(s,c,m,d=1.6,n=300):
         y=[float(l.split()[3]) for l in s.ask('probe %g %g %g %g %g 1'%((c[0]+m[0]*d,)*2+(c[2]+m[1]*d,)*2+(c[1]+1,))) if l.startswith('FLR')]
         s.warp(c[0]+m[0]*d,(y[0] if y else c[1])+.3,c[2]+m[1]*d)

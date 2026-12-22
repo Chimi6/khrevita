@@ -3,6 +3,29 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-22: Hollow Bastion from the emblem pieces to Castle Oblivion, without jumps (branch story3, decomp us-abi2 6ef5a07b5)
+
+Run: `traverse31.txt` to `traverse42.txt`, each from the save of the one before, made with `tools/storybot.py`. No `KHR_GOTO`, no `KHR_SETBITS`;
+`KHR_CHEAT=god,strong`, warps inside rooms, and `KHR_HIT` in the Great Crest (Sora has no Keyblade): not a fair play-through.
+**No new stops, no game patch needed.**
+
+- `traverse31`: the last three emblem pieces (first library, upper Entrance Hall, Castle Gates), each behind its switches; step 13, a save;
+- `traverse32`: the entrance hall's door, the Great Crest's waves, the High Tower ("Go after Pete!", step 15), a save;
+- `traverse33`: the tower's two switches, "Find the backdoor!", its sector (two floors), the way open again, a save;
+- `traverse34`: the Keyblade back, Pete twice, Riku three times, the world's end, the movie, Riku's data (world 700), a save;
+- `traverse35` to `traverse38`: its doors one by one (Destiny Islands, Traverse Town, Wonderland, Agrabah), a portal and a sector each, a save each;
+- `traverse39`: the Chapel's Riku, "Escape" (step 11), a save; `traverse40`: the side-scrolling escape, the Dragon, the Grand Hall, a save;
+- `traverse41`: the Data Tunnel (shooter), Sora's Heartless in five rounds, the movie, Castle Oblivion's Entrance Hall (world 800), a save;
+- `traverse42`: the Destiny Islands card, Selphie, the two cards on the floor and their Heartless, the room's end (step 4), a save.
+
+**Skipped by warps:** the walks and climbs in the rooms, the sectors' levels and nearly all of the side-scrolling escape (steps of 3.5 units along
+its checkpoints).
+
+**What looked odd:** Sora is LV 1 with red numbers in Riku's data: its rooms start with a Stat Matrix at 0 % power, and the
+script's own commands (02:53, 02:54) run as the hub starts (read from the screen and the script, not compared with the ROM). Without a Keyblade the piercing hit of `KHR_HIT` does 1 HP to most sector enemies; his
+commands (X: Goofy Turbo) beat them. In the side-scrolling stage a warp out of the camera's view puts Sora in the bubble in which the stage
+carries him back, and there warps do nothing.
+
 ## 2026-12-22: Agrabah to its end and Hollow Bastion's first half, without jumps (branch story2, decomp us-abi2 6ef5a07b5)
 
 Run: `traverse24.txt` to `traverse30.txt`, each from the save of the one before; made with the new `tools/storybot.py`. No `KHR_GOTO`, no
