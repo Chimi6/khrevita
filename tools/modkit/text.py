@@ -189,8 +189,28 @@ def file_language(name):
 LINE = re.compile(r"\\[n\\{]|\{([0-9A-Fa-f]{1,4})\}|[^\\{]")
 
 
+SHORT = 31  # as port/mods/khr_mods_text.c's limits
+
+
+def measure(value):
+    """(characters, the longest line's, lines) of a text as the .txt has it."""
+    lines = [0]
+    for m in LINE.finditer(value):
+        if m.group(0) == "\\n":
+            lines.append(0)
+        else:
+            lines[-1] += 1
+    return sum(lines) + len(lines) - 1, max(lines), len(lines)
+
+
+def allowed(was, most, wide):
+    """The largest (characters, line, lines) for a text of `was`' size in a file whose largest are `most`."""
+    short = was[0] <= SHORT
+    return (SHORT if short else max(SHORT, most[0]), max(was[1], SHORT, min(63, most[1])), was[2] if short and wide else most[2])
+
+
 def parse(path):
-    """(line, key, length16, length8, problem) of a .txt file's lines."""
+    """(line, key, text, problem) of a .txt file's lines."""
     raw = open(path, "rb").read()
     out = []
     for n, line in enumerate(raw.split(b"\n"), 1):
@@ -200,7 +220,7 @@ def parse(path):
         if not line.strip(b" \t") or line.lstrip(b" \t").startswith(b"#"):
             continue
         if b"=" not in line:
-            out.append((n, None, 0, 0, "has no '='"))
+            out.append((n, None, "", "has no '='"))
             continue
         key, value = line.split(b"=", 1)
         key = key.strip(b" \t").decode("utf-8", "replace")
@@ -209,22 +229,17 @@ def parse(path):
         try:
             value = value.decode("utf-8")
         except UnicodeDecodeError:
-            out.append((n, key, 0, 0, "is not UTF-8 (save the file as UTF-8)"))
+            out.append((n, key, "", "is not UTF-8 (save the file as UTF-8)"))
             continue
-        at, units, size, problem = 0, 0, 0, None
+        at, problem = 0, None
         while at < len(value):
             m = LINE.match(value, at)
             if not m or (m.group(1) and int(m.group(1), 16) == 0):
                 problem = "'\\' must be followed by n, \\ or {, and {...} hold one to four hexadecimal digits, not 0"
                 break
             c = m.group(0)
-            if m.group(1):
-                size += 1 if int(m.group(1), 16) < 0x100 else 3
-            else:
-                if len(c) == 1 and (ord(c) > 0xffff or ord(c) < 0x20 or c == "\ufffd"):
-                    problem = "has a character the game has no picture for"
-                size += len(c.encode("utf-8", "replace")) if len(c) == 1 else 1
-            units += 1
+            if len(c) == 1 and (ord(c) > 0xffff or ord(c) < 0x20 or c == "\ufffd"):
+                problem = "has a character the game has no picture for"
             at = m.end()
-        out.append((n, key, units, size, problem))
+        out.append((n, key, value, problem))
     return out

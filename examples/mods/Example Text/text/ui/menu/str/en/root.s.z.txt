@@ -1,4 +1,4 @@
 # The main menu
 0 = Stat Board
-1 = Put stat chips on the board, or switch the cheats on.
+1 = Put stat chips on the board, or switch cheats on.
 8 = Field Notes

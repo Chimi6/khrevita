@@ -73,11 +73,12 @@ Copy a file from the dump to the same place in your mod, and edit the copy.
 change:
 
     0 = Stat Board
-    1 = Put stat chips on the board, or switch the cheats on.
+    1 = Put stat chips on the board, or switch cheats on.
 
 - `\n` begins a new line on the screen. `{1}`, `{3}{FF}` and the like are the game's own codes (colours, pages): keep them
   where they were. Characters such as ㌃ and ㍉ are pictures of buttons. For a real `{` write `\{`.
-- A text may be as long as the longest one in the same file, not longer. Look at it in the game: nothing wraps by itself.
+- A short text (up to 31 characters) may grow to 31. A longer one may be as long, and have as many lines, as the longest in its
+  file, with at most 63 characters in a line. `check` says when a text does not fit. Look at it in the game: nothing wraps by itself.
 - What is said in scenes is in `ev/`; menus in `ui/menu/str/en/`; items, commands and places in `db/en.p2`; the movies'
   subtitles in `mv/MV.p2`. The dump has English; `--all-languages` adds the others.
 

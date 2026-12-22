@@ -87,7 +87,7 @@ static uint32_t list_text(uint8_t *out, const char *const *texts, int n)
 
 static void make_card(void)
 {
-    static const char *const texts[] = {"One", "Second text", "3"};
+    static const char *const texts[] = {"One", "Second\ntext", "3"};
     static const uint8_t fnt[] = {
         /* root: 3 folders; a (files 0-1), b (2), sd (3) */
         32, 0, 0, 0, 0, 0, 4, 0,   45, 0, 0, 0, 0, 0, 0, 0xf0,   57, 0, 0, 0, 2, 0, 0, 0xf0,   64, 0, 0, 0, 3, 0, 0, 0xf0,

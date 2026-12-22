@@ -6,7 +6,8 @@
  *   - event scripts (ev/EV_W*.p2, ev/2D/EV_W*.p2): UTF-8 in the script's pool, found through tables of one
  *     offset a language (ja en fr de it es -) that a command's operand (kind 0x40) names;
  *   - subtitles (mv/MV.p2, mi/mi/ *): the text command (0x0103) of a script, one block of commands a language.
- * A text may not be longer than the longest of its file: what shows it was made for that. tools/modkit/text.py
+ * What shows a text copies it into buffers of 32, 64 or 256 characters, unchecked, some a line at a time: Limits below
+ * keep a new text within what the file's own texts show to fit. tools/modkit/text.py
  * is the same in Python and makes the .txt files. Our own code. */
 #include "mods_int.h"
 
@@ -193,21 +194,70 @@ static void put(Out *o, const void *data, uint32_t n)
     o->size += n;
 }
 
-static int fits(const TextEdit *e, uint32_t units, uint32_t longest)
+/* A text's size in characters, and the most a file's texts have. */
+typedef struct Limits {
+    uint32_t length, line, lines; /* the whole, its longest line, how many lines */
+} Limits;
+
+static void more(Limits *all, Limits one)
 {
-    const uint32_t limit = longest > 32 ? longest : 32;
-    if (units <= limit)
-        return 1;
-    mods_log(e->file, "line %d is too long (%u; the longest text here has %u): the original text is used", e->line,
-             (unsigned)units, (unsigned)limit);
-    return 0;
+    all->length = one.length > all->length ? one.length : all->length;
+    all->line = one.line > all->line ? one.line : all->line;
+    all->lines = one.lines > all->lines ? one.lines : all->lines;
+}
+
+static Limits size_of(const uint8_t *text, uint32_t units, int wide) /* wide: UTF-16, else UTF-8 */
+{
+    Limits m = {0, 0, 1};
+    uint32_t i, line = 0;
+    for (i = 0; i < units; i++) {
+        const uint32_t c = wide ? mods_u16(text + i * 2) : text[i];
+        if (!wide && (c & 0xc0) == 0x80)
+            continue; /* within a character */
+        m.length++;
+        if (c == '\n') {
+            m.lines++;
+            line = 0;
+        } else if (++line > m.line) {
+            m.line = line;
+        }
+    }
+    return m;
+}
+
+enum { SHORT = 31 }; /* a text up to this long may be a name or a title, shown from a buffer of 32 */
+
+/* Whether the edit can stand for a text of `was`' size among a file's of `most`. */
+static int fits(const TextEdit *e, Limits was, Limits most, int wide)
+{
+    Limits now = {e->size, 0, 1};
+    uint32_t i, line = 0;
+    const int is_short = was.length <= SHORT;
+    const uint32_t length = is_short || most.length < SHORT ? SHORT : most.length;
+    const uint32_t width = most.line < SHORT ? SHORT : most.line > 63 ? 63 : most.line;
+    const uint32_t lines = is_short && wide ? was.lines : most.lines;
+    for (i = 0; i < e->size; i++) {
+        if (e->text[i] == '\n') {
+            now.lines++;
+            line = 0;
+        } else if (++line > now.line) {
+            now.line = line;
+        }
+    }
+    if (now.length > length || now.lines > lines || now.line > (was.line > width ? was.line : width)) {
+        mods_log(e->file, "line %d is too long (%u characters, %u in a line, %u lines; at most %u, %u, %u): the original text is used",
+                 e->line, (unsigned)now.length, (unsigned)now.line, (unsigned)now.lines, (unsigned)length, (unsigned)width,
+                 (unsigned)lines);
+        return 0;
+    }
+    return 1;
 }
 
 /* The edit's text in UTF-16 with its end; 0 when it does not fit. */
-static int put16(Out *o, const TextEdit *e, uint32_t longest)
+static int put16(Out *o, const TextEdit *e, Limits was, Limits most)
 {
     uint32_t i;
-    if (!fits(e, e->size, longest))
+    if (!fits(e, was, most, 1))
         return 0;
     for (i = 0; i < e->size; i++) {
         uint8_t u[2];
@@ -219,8 +269,8 @@ static int put16(Out *o, const TextEdit *e, uint32_t longest)
 }
 
 /* The same in UTF-8. */
-static uint32_t most; /* a script's largest size (KHR_MODS_SCRIPT_MORE) */
-static int put8(Out *o, const TextEdit *e, uint32_t longest)
+static uint32_t script_end; /* a script's largest size (KHR_MODS_SCRIPT_MORE) */
+static int put8(Out *o, const TextEdit *e, Limits was, Limits most)
 {
     uint32_t i, bytes = 0;
     uint8_t *b = malloc(e->size * 3 + 1);
@@ -241,8 +291,8 @@ static int put8(Out *o, const TextEdit *e, uint32_t longest)
         }
     }
     b[bytes] = 0;
-    ok = fits(e, bytes, longest);
-    if (ok && o->size + bytes + 40 > most) {
+    ok = fits(e, was, most, 0);
+    if (ok && o->size + bytes + 40 > script_end) {
         mods_log(e->file, "line %d: too much new text for one script (16 KiB more than the original): the original text is used", e->line);
         ok = 0;
     }
@@ -280,10 +330,10 @@ static int is_list(const uint8_t *in, uint32_t size)
 static void list(Out *o, const uint8_t *in, TextEdits *edits)
 {
     const uint32_t n = mods_u32(in + 4);
-    uint32_t i, at, longest = 0;
+    uint32_t i, at;
+    Limits most = {0, 0, 1};
     for (i = 0, at = 8; i < n; i++, at += mods_u32(in + at))
-        if ((mods_u32(in + at) - 6) / 2 > longest)
-            longest = (mods_u32(in + at) - 6) / 2;
+        more(&most, size_of(in + at + 4, (mods_u32(in + at) - 6) / 2, 1));
     put(o, in, 8);
     for (i = 0, at = 8; i < n; i++, at += mods_u32(in + at)) {
         char key[16];
@@ -292,7 +342,7 @@ static void list(Out *o, const uint8_t *in, TextEdits *edits)
         snprintf(key, sizeof key, "%u", (unsigned)i);
         if ((e = edit_for(edits, key)) != NULL) {
             put(o, NULL, 4);
-            if (put16(o, e, longest) && !o->failed) {
+            if (put16(o, e, size_of(in + at + 4, (mods_u32(in + at) - 6) / 2, 1), most) && !o->failed) {
                 mods_put32(o->p + start, o->size - start);
                 continue;
             }
@@ -307,12 +357,12 @@ static void list(Out *o, const uint8_t *in, TextEdits *edits)
 /* Texts one after the other from `at` to `end`. */
 static int row(Out *o, const uint8_t *in, uint32_t at, uint32_t end, const char *prefix, TextEdits *edits)
 {
-    uint32_t p, next, longest = 0, i;
+    uint32_t p, next, i;
+    Limits most = {0, 0, 1};
     for (p = at; p < end; p = next) {
         if (!(next = end16(in, end, p)))
             break; /* bytes after the last text */
-        if ((next - p) / 2 - 1 > longest)
-            longest = (next - p) / 2 - 1;
+        more(&most, size_of(in + p, (next - p) / 2 - 1, 1));
     }
     for (p = at, i = 0; p < end; p = next, i++) {
         char key[32];
@@ -321,7 +371,7 @@ static int row(Out *o, const uint8_t *in, uint32_t at, uint32_t end, const char 
         if (!(next = end16(in, end, p)))
             next = end;
         snprintf(key, sizeof key, "%s%u", prefix, (unsigned)i);
-        if ((e = edit_for(edits, key)) != NULL && put16(o, e, longest))
+        if ((e = edit_for(edits, key)) != NULL && put16(o, e, size_of(in + p, (next - p) / 2 - 1, 1), most))
             continue;
         o->size = start;
         put(o, in + p, next - p);
@@ -333,15 +383,15 @@ static int row(Out *o, const uint8_t *in, uint32_t at, uint32_t end, const char 
 static int offsets(Out *o, const uint8_t *in, uint32_t size, TextEdits *edits)
 {
     const uint32_t n = size >= 4 ? mods_u32(in) / 4 : 0;
-    uint32_t i, longest = 0;
+    uint32_t i;
+    Limits most = {0, 0, 1};
     if (!n || n * 4 > size)
         return 0;
     for (i = 0; i < n; i++) {
         const uint32_t at = mods_u32(in + i * 4), end = at < size && !(at & 1) ? end16(in, size, at) : 0;
         if (!end)
             return 0;
-        if ((end - at) / 2 - 1 > longest)
-            longest = (end - at) / 2 - 1;
+        more(&most, size_of(in + at, (end - at) / 2 - 1, 1));
     }
     put(o, in, size);
     if (o->size & 1)
@@ -351,7 +401,7 @@ static int offsets(Out *o, const uint8_t *in, uint32_t size, TextEdits *edits)
         const TextEdit *e;
         const uint32_t start = o->size;
         snprintf(key, sizeof key, "%u", (unsigned)i);
-        if ((e = edit_for(edits, key)) != NULL && put16(o, e, longest) && !o->failed)
+        if ((e = edit_for(edits, key)) != NULL && put16(o, e, size_of(in + mods_u32(in + i * 4), (end16(in, size, mods_u32(in + i * 4)) - mods_u32(in + i * 4)) / 2 - 1, 1), most) && !o->failed)
             mods_put32(o->p + i * 4, start);
         else
             o->size = start;
@@ -397,9 +447,9 @@ static uint32_t length8(const uint8_t *pool, uint32_t size, uint32_t at)
     return end ? (uint32_t)(end - (pool + at)) : 0xffffffff;
 }
 
-/* Goes through a script's commands, once to look (o NULL: the count of its texts, the longest in *longest), once
+/* Goes through a script's commands, once to look (o NULL: the count of its texts, their sizes in *most), once
  * to change. `at` is where the script starts in o. */
-static int script(Out *o, uint32_t at, const uint8_t *in, uint32_t size, TextEdits *edits, uint32_t *longest)
+static int script(Out *o, uint32_t at, const uint8_t *in, uint32_t size, TextEdits *edits, Limits *most)
 {
     const uint32_t code = size >= 8 ? mods_u32(in) : 0;
     const uint8_t *pool = in + code;
@@ -435,12 +485,11 @@ static int script(Out *o, uint32_t at, const uint8_t *in, uint32_t size, TextEdi
                 continue;
             snprintf(key, sizeof key, "s%d.%s", said[l]++, languages[l]);
             texts++;
-            if (len > *longest)
-                *longest = len;
+            more(most, size_of(pool + text, len, 0));
             if (o) {
                 const TextEdit *e = edit_for(edits, key);
                 const uint32_t start = o->size;
-                if (e && put8(o, e, *longest) && !o->failed) {
+                if (e && put8(o, e, size_of(pool + text, len, 0), *most) && !o->failed) {
                     mods_put32(o->p + at + p + 8, start - at - code);
                     put(o, NULL, (4 - (o->size - at) % 4) % 4);
                 } else {
@@ -484,14 +533,13 @@ static int script(Out *o, uint32_t at, const uint8_t *in, uint32_t size, TextEdi
                 if (text == 0xffffffff)
                     continue;
                 texts++;
-                if (length8(pool, pool_size, text) > *longest)
-                    *longest = length8(pool, pool_size, text);
+                more(most, size_of(pool + text, length8(pool, pool_size, text), 0));
                 if (o) {
                     const TextEdit *e;
                     const uint32_t start = o->size;
                     snprintf(key, sizeof key, "%d.%s", tables, languages[c]);
                     e = edit_for(edits, key);
-                    if (e && put8(o, e, *longest) && !o->failed) {
+                    if (e && put8(o, e, size_of(pool + text, length8(pool, pool_size, text), 0), *most) && !o->failed) {
                         mods_put32(o->p + at + code + t + c * 4, start - at - code);
                         put(o, NULL, (4 - (o->size - at) % 4) % 4);
                     } else {
@@ -510,7 +558,8 @@ static int script(Out *o, uint32_t at, const uint8_t *in, uint32_t size, TextEdi
  * places of the member's own offset and size words, 0 for the file itself. */
 static int find_script(const uint8_t *in, uint32_t size, uint32_t *at, uint32_t *length, uint32_t *words)
 {
-    uint32_t longest = 0, table, n, i;
+    uint32_t table, n, i;
+    Limits most = {0, 0, 1};
     *words = 0;
     if (size >= 0x40 && !memcmp(in, "CAKP", 4)) {
         table = mods_u32(in + 12);
@@ -518,7 +567,7 @@ static int find_script(const uint8_t *in, uint32_t size, uint32_t *at, uint32_t 
             return 0;
         for (i = 0; i < n; i++) {
             const uint32_t a = mods_u32(in + table + 4 + i * 4), s = mods_u32(in + table + 4 + (n + i) * 4);
-            if (a < size && s <= size - a && !(a & 3) && script(NULL, 0, in + a, s, NULL, &longest) > 0) {
+            if (a < size && s <= size - a && !(a & 3) && script(NULL, 0, in + a, s, NULL, &most) > 0) {
                 *at = a;
                 *length = s;
                 words[0] = table + 4 + i * 4;
@@ -530,7 +579,7 @@ static int find_script(const uint8_t *in, uint32_t size, uint32_t *at, uint32_t 
     }
     *at = 0;
     *length = size;
-    return script(NULL, 0, in, size, NULL, &longest) > 0;
+    return script(NULL, 0, in, size, NULL, &most) > 0;
 }
 
 int mods_has_scripts(const char *name)
@@ -542,15 +591,16 @@ int mods_has_scripts(const char *name)
 uint8_t *mods_text_apply(const char *name, int entry, const uint8_t *in, uint32_t size, TextEdits *edits, uint32_t *out_size)
 {
     Out o = {0};
-    uint32_t at, length, words[2], longest = 0;
+    uint32_t at, length, words[2];
+    Limits most = {0, 0, 1};
     int i, ok = 1;
-    most = size + KHR_MODS_SCRIPT_MORE;
+    script_end = size + KHR_MODS_SCRIPT_MORE;
     if (is_names(name) && entry >= 0) {
         ok = name_tables(&o, entry, in, size, edits);
     } else if (is_list(in, size)) {
         list(&o, in, edits);
     } else if (mods_has_scripts(name) && find_script(in, size, &at, &length, words)) {
-        script(NULL, 0, in + at, length, NULL, &longest);
+        script(NULL, 0, in + at, length, NULL, &most);
         put(&o, in, size);
         if (words[0]) { /* a member: the last grows where it is, of another a copy goes to the end */
             uint32_t to = at;
@@ -563,7 +613,7 @@ uint8_t *mods_text_apply(const char *name, int entry, const uint8_t *in, uint32_
             }
             put(&o, NULL, (4 - o.size % 4) % 4);
             if (!o.failed)
-                script(&o, to, in + at, length, edits, &longest);
+                script(&o, to, in + at, length, edits, &most);
             if (!o.failed) {
                 mods_put32(o.p + words[0], to);
                 mods_put32(o.p + words[1], o.size - to);
@@ -571,7 +621,7 @@ uint8_t *mods_text_apply(const char *name, int entry, const uint8_t *in, uint32_
             }
         } else {
             put(&o, NULL, (4 - o.size % 4) % 4);
-            script(&o, 0, in, size, edits, &longest);
+            script(&o, 0, in, size, edits, &most);
         }
     } else {
         ok = 0;

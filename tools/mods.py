@@ -235,17 +235,19 @@ def check_text(r, where_id, path, where, rep):
         if not found:
             return rep.error(where, "that file holds no text that can be edited%s" % (
                 "" if entry is not None or not romfile.open_pack(r.raw(i)) else " (name the entry: <file>#<number>.txt)"))
-        known = {k.lower(): n for k, _, n in found}
-        longest = max(32, max(known.values()))
+        known = {k.lower(): text.measure(v) for k, v, _ in found}
+        most = [max(m[j] for m in known.values()) for j in range(3)]
         wide = not re.match(r"s?\d+\.[a-z]{2}$", found[0][0])
-    for n, key, units, size, problem in lines:
+    for n, key, value, problem in lines:
         if problem:
             rep.error(where, "line %d %s" % (n, problem))
         elif known is not None:
             if key.lower() not in known:
                 rep.error(where, "line %d: there is no text \"%s\"" % (n, key))
-            elif (units if wide else size) > longest:
-                rep.error(where, "line %d is too long (%d; at most %d)" % (n, units if wide else size, longest))
+                continue
+            now, limit = text.measure(value), text.allowed(known[key.lower()], most, wide)
+            if any(x > y for x, y in zip(now, limit)):
+                rep.error(where, "line %d is too long (%d characters, %d in a line, %d lines; at most %d, %d, %d)" % ((n,) + now + limit))
     return None
 
 
