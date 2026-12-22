@@ -49,6 +49,7 @@ CHAIN = {
     "traverse7": "traverse6",
     "traverse8": "traverse7",
     "traverse9": "traverse8",
+    "traverse10": "traverse9",
 }
 
 MAX_DUMPS = 64  # KHR_DUMP_FRAME holds at most 64 frames (DUMP_MAX, port/render/khr_display.c)

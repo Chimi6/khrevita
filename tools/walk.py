@@ -3,7 +3,7 @@
 "Searching for inputs").
 
     python3 tools/walk.py --save <save> --include <script> --from <frame> --to X,Z [--to X,Z ...]
-        [--box x0,x1,z0,z1] [--probe-y 12] [--jump 2.6] [--leg 40] [--out legs.txt]
+        [--box x0,x1,z0,z1] [--probe-y 12] [--jump 2.6] [--leg 40] [--avoid X,Z,R ...] [--out legs.txt]
 
 <script> leads up to the place; Sora stands in the field at --from. One run reads the floor heights over --box on a
 half-unit grid (KHR_PROBE_FLOOR with KHR_PROBE_Y=--probe-y: the highest floor under that height in each cell) and the
@@ -13,7 +13,8 @@ a jump, up to --jump (Sora's held jump rises 2.0; a ledge grab takes him a littl
 height. The first leg (a straight run of at most --leg
 frames; a jump ends it, with B held from the step before the edge) is played, Sora's position read back
 (KHR_TRACE_PLAYER) and the search run again from there, until he is within 0.5 of the target (and at its level).
-Targets on a level under another (beneath a table) are out of its reach: the grid holds the top floors only."""
+Targets on a level under another (beneath a table) are out of its reach: the grid holds the top floors only.
+--avoid keeps the way out of circles (enemy spawn groups' trigger radii: a group spawns when Sora comes that near)."""
 import argparse
 import heapq
 import math
@@ -56,8 +57,9 @@ def read_walls(log):
 
 
 class Levels:
-    def __init__(self, heights, walls, jump):
+    def __init__(self, heights, walls, jump, avoid=()):
         self.h = heights
+        self.avoid = avoid
         self.walls = walls
         self.jump = jump
         self._step = {}
@@ -68,6 +70,9 @@ class Levels:
         if key not in self._step:
             ha, hb = self.h.get(a, -1), self.h.get(b, -1)
             res = None
+            bx, bz = b[0] * G, b[1] * G
+            if any((bx - ax) ** 2 + (bz - az) ** 2 < ar * ar for ax, az, ar in self.avoid):
+                ha = -1
             if ha >= 0 and hb >= 0:
                 if hb - ha <= 0.4:
                     res = "walk"
@@ -129,6 +134,8 @@ def main(argv=None):
     ap.add_argument("--probe-y", type=float, default=12.0)
     ap.add_argument("--jump", type=float, default=2.6, help="highest step up a jump (with a ledge grab) takes")
     ap.add_argument("--leg", type=int, default=40)
+    ap.add_argument("--avoid", action="append", default=[], help="X,Z,R: keep out of this circle (an enemy spawn "
+                    "group's trigger radius, SPW lines of KHR_TRACE_ACTORS)")
     ap.add_argument("--max-legs", type=int, default=60)
     ap.add_argument("--binary", default="build/linux/khrevita")
     ap.add_argument("--out")
@@ -138,7 +145,8 @@ def main(argv=None):
                   env=dict(env, KHR_TRACE_ACTORS="1", KHR_DUMP_MESH=str(args.start - STEP),
                            KHR_PROBE_FLOOR=str(args.start - STEP), KHR_PROBE_BOX=args.box, KHR_PROBE_STEP=str(G),
                            KHR_PROBE_Y=str(args.probe_y)))
-    lv = Levels(read_heights(r.log), read_walls(r.log), args.jump)
+    lv = Levels(read_heights(r.log), read_walls(r.log), args.jump,
+                [tuple(map(float, a.split(","))) for a in args.avoid])
     print("%d cells, %d walls" % (len(lv.h), len(lv.walls)), file=sys.stderr)
     steps = []
     t = args.start

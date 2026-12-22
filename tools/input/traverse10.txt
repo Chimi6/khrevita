@@ -1,0 +1,250 @@
+# Wonderland from the save that traverse9.txt writes (slot 1, the Clearing's save point by the north gate, "Find more
+# Inklings!"): gate08 to the Hedge Maze, past the Card Soldiers (tools/sneak.py) to the Ace of Spades in the north-east,
+# an Inkling in the north-west corner (02/15) and the north gate to the Bizarre Room; the Large Body (tools/flank.py and
+# tools/fightsearch.py), the red liquid (Sora grows), the Doorknob ("Find the backdoor!") and a save at the Bizarre Room's
+# save point in slot 1 (~15,580). Run with KHR_SAVE naming a copy of the save. Positions are KHR_TRACE_PLAYER's (x, y, z).
+# The walks and the fight were made by the search tools (docs/port/input_scripts.md "Searching for inputs"); the fight
+# holds only while the game plays exactly as it did when it was found. Format: docs/port/input_scripts.md.
+# CONTINUE from the Clearing's save point (4.3, 0, -9.7); UP walks -z
+1700-1705       A
+2000-2003       A
+2100-2103       LEFT
+2140-2143       A
+# west past the Moogle and gate08 (west wall, z -6.4) to the Hedge Maze (~2,530, (20.0, 0, 15.0))
+2300-2400       LEFT
+2410-2447       DOWN
+2457-2520       LEFT
+# the Card Soldiers' greeting ("You there. What are you doing?"); the maze's rules (~4,000)
+2560-4000/30*4 A
+# the Card Soldiers: one that sees Sora stops him ("Halt! Who goes there!?") and sends him back to the entrance.
+# The walks are tools/sneak.py's (guards kept 3 away and out of their view): north-west, then east to the north-east
+4100-4154 UP
+4155-4289 LEFT
+4290-4409 UP
+4410-4439 LEFT
+4440-4499 UP
+4500-4589 RIGHT
+4590-4649 UP
+# the Ace of Spades by the north-east corner ("Ugh, I'm doomed!", "Off with his head!"; not hostile)
+4650-4740/30*4 A
+4770-4800 UP
+4810-4835 RIGHT
+4845-4880 UP
+4890-4900 RIGHT
+4910-5420/30*4 A
+# tools/sneak.py: west along the maze to the north-west corner (-19.4, 0, -17.4)
+5445-5484 DOWN
+5485-5524 RIGHT
+5525-5559 DOWN
+5565-5604 LEFT
+5610-5649 RIGHT
+5650-5689 LEFT
+5695-5734 LEFT
+5740-5844 RIGHT
+5845-5954 LEFT
+5955-5999 DOWN
+6000-6009 UP
+6010-6019 DOWN
+6020-6204 LEFT
+6205-6279 UP
+6280-6399 LEFT
+6400-6419 UP
+# Examine: an Inkling (INKLINGS 02/15); the guards walk faster from here on
+6440-6560/20*4 A
+# tools/sneak.py: east to the north gate (1.7, z -18; gate15) and through it
+6625-6664 DOWN
+6680-6759 DOWN
+6760-6839 RIGHT
+6850-6959 RIGHT
+6960-7009 LEFT
+7010-7089 UP
+7090-7164 RIGHT
+7165-7300 UP
+# the Bizarre Room (~7,240): Sora is tiny; the Cheshire Cat, a Large Body ("Defeat the Heartless!", pop_en1)
+7400-8580/30*4 A
+# the Large Body (161 HP, a guarded front): tools/flank.py to 9,759 (attacking from behind, enemy HP 68 left,
+# Sora's HP 64), then tools/fightsearch.py; it falls at ~11,946 (dead_en1) with Sora at 10-19 HP
+8600-8659 UP+LEFT
+8660-8679 UP
+8680-8719 RIGHT
+8720-8739 DOWN+RIGHT
+8740-8742 DOWN
+8743-8759/6*4 A
+8760-8762 DOWN
+8763-8779/6*4 A
+8780-8842 DOWN
+8843-8859/6*4 A
+8860-8882 DOWN
+8883-8899/6*4 A
+8900-8902 DOWN
+8903-8919/6*4 A
+8920-8922 DOWN
+8923-8939/6*4 A
+8940-8959 LEFT
+8960-8962 DOWN+RIGHT
+8963-8979/6*4 A
+8980-8982 DOWN
+8983-8999/6*4 A
+9000-9002 DOWN
+9003-9019/6*4 A
+9020-9022 DOWN+RIGHT
+9023-9039/6*4 A
+9040-9042 DOWN+RIGHT
+9043-9059/6*4 A
+9060-9079 LEFT
+9060-9063 Y+LEFT
+9080-9082 RIGHT
+9083-9099/6*4 A
+9100-9102 DOWN+RIGHT
+9103-9119/6*4 A
+9120-9122 DOWN+RIGHT
+9123-9139/6*4 A
+9140-9142 RIGHT
+9143-9159/6*4 A
+9160-9179 UP+RIGHT
+9180-9182 RIGHT
+9183-9199/6*4 A
+9200-9259 UP+RIGHT
+9260-9262 DOWN+RIGHT
+9263-9279/6*4 A
+9280-9282 DOWN
+9283-9299/6*4 A
+9300-9302 DOWN+RIGHT
+9303-9319/6*4 A
+9320-9322 RIGHT
+9323-9339/6*4 A
+9340-9342 DOWN+RIGHT
+9343-9359/6*4 A
+9360-9419 UP+RIGHT
+9420-9422 DOWN
+9423-9439/6*4 A
+9440-9442 DOWN
+9443-9459/6*4 A
+9460-9499 DOWN+RIGHT
+9500-9539 DOWN
+9540-9559 DOWN+RIGHT
+9560-9579 DOWN+LEFT
+9580-9602 DOWN
+9603-9619/6*4 A
+9620-9639 UP+RIGHT
+9620-9623 Y+UP
+9640-9659 UP+RIGHT
+9640-9643 Y+UP
+9660-9699 DOWN+LEFT
+9700-9722 DOWN
+9723-9739/6*4 A
+9740-9742 DOWN
+9743-9759/6*4 A
+9760-9959/80*20 DOWN
+9780-9959/80*20 LEFT
+9800-9959/80*20 UP
+9820-9959/80*20 RIGHT
+9763-9959/8*4 A
+9775-9959/150*4 Y+RIGHT
+9960-10159/60*30 RIGHT
+9990-10159/60*30 UP
+9962-10159/10*4 A
+9965-10159/20*4 Y+LEFT
+10161-10359/10*4 A
+10174-10359/30*4 X
+10163-10359/150*4 Y+RIGHT
+10360-10559/40*10 LEFT
+10370-10559/40*10 DOWN
+10380-10559/40*10 RIGHT
+10390-10559/40*10 UP
+10361-10559/16*4 A
+10387-10559/30*8 B
+10369-10559/90*4 X
+10360-10559/30*4 Y+UP
+10560-10759/60*20 DOWN
+10560-10759/8*4 A
+10581-10759/60*4 B
+10571-10759/60*4 Y+RIGHT
+10760-10959/40*20 LEFT
+10780-10959/40*20 UP
+10763-10959/10*4 A
+10786-10959/30*4 B
+10774-10959/60*4 X
+10960-11159/240*60 DOWN
+11020-11159/240*60 RIGHT
+11080-11159/240*60 UP
+11140-11159/240*60 LEFT
+10963-11159/8*4 A
+10981-11159/120*4 B
+10966-11159/30*4 X
+11160-11359/240*60 UP
+11220-11359/240*60 LEFT
+11280-11359/240*60 DOWN
+11340-11359/240*60 RIGHT
+11162-11359/10*4 A
+11162-11359/30*20 B
+11177-11359/30*4 X
+11360-11559/90*20 LEFT
+11360-11559/12*4 A
+11362-11559/60*4 X
+11560-11759/60*10 LEFT
+11560-11759/16*4 A
+11585-11759/30*4 B
+11575-11759/45*4 X
+11562-11759/20*4 Y+DOWN
+11760-11959/60*15 LEFT
+11775-11959/60*15 DOWN
+11790-11959/60*15 RIGHT
+11805-11959/60*15 UP
+11760-11959/6*4 A
+11760-11959/120*20 B
+# the Cheshire Cat; the two jars on the table: Examine the red one ("Drink the red liquid?", UP, Yes): Sora grows
+# and stands on the table (-2.3, 3.0, -1.7) of the full-size room (~13,370)
+12128-12878/30*4 A
+12928-12940 RIGHT
+12948-12978 UP
+12983-12998 RIGHT
+13078-13081 A
+13148-13151 UP
+13173-13176 A
+13228-13728/30*4 A
+# tools/walk.py, kept out of the spawn groups' radii (they spawn Blue Rhapsodies and Shadows): east off the table,
+# north to the Doorknob (0.5, 0, -12.5)
+13740-13929 RIGHT
+13930-14039 UP
+14040-14124 LEFT
+# Talk: the Doorknob ("Ah! I-it talks!?"), "Find the backdoor!" (~15,080)
+14130-14160 UP
+14170-15040/30*4 A
+# west to the save point (-6.0, 0.1, -12.4; HP restored): Save Menu
+15100-15159 LEFT
+15160-15169 UP
+15170-15214 LEFT
+15215-15219 DOWN
+# Save, slot 1: "Overwrite data in Slot 1?", Yes, "Save complete." (Wonderland: Bizarre Room), back to the field
+15240-15440/40*4 A
+15540-15543 LEFT
+15580-15583 A
+15860-15863 B
+15940-15943 B
+16020-16023 B
+#
+# Screenshot checkpoints for tools/playtest.py (docs/port/playtest.md); the game ignores them.
+# shot 2350 The Clearing's save point (continued)
+# shot 2700 The Hedge Maze: the Card Soldiers
+# shot 4300 The Hedge Maze: sneaking
+# shot 4700 The Ace of Spades
+# shot 5300 Off with his head!
+# shot 6000 The Hedge Maze: the west side
+# shot 6600 An Inkling (02/15)
+# shot 7000 The Hedge Maze: to the north gate
+# shot 7300 The Bizarre Room: tiny
+# shot 8000 The Cheshire Cat
+# shot 8400 A Large Body
+# shot 9000 The Large Body: from behind
+# shot 10500 The Large Body
+# shot 11900 The Large Body falls
+# shot 12700 He doesn't stick around for long
+# shot 13300 Drink the red liquid?
+# shot 13600 The Bizarre Room, full size
+# shot 14000 The Bizarre Room: north
+# shot 14600 The Doorknob
+# shot 15100 Find the backdoor!
+# shot 15230 The Bizarre Room's save point
+# shot 15600 Save complete (Wonderland: Bizarre Room)
+# shot 16100 After the save
