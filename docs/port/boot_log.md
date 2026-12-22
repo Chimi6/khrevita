@@ -3,6 +3,33 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-22: what lies between the scenes: matrices, shop, a quest, Score Attack, a game over (branch side, decomp us-abi2 6ef5a07b5)
+
+Run: `matrix1.txt` (from the save of `traverse50.txt`), `shop1.txt`, `quest1.txt`, then `score1.txt` and `gameover1.txt` (both from the save of
+`quest1.txt`), made with `tools/storybot.py`. No `KHR_GOTO`, no `KHR_SETBITS`; warps in all five, `god,strong` in all but `gameover1`.
+
+- `matrix1`: two commands converted into one (with the "Command LV +2" bonus), two spells test-converted, a Keyblade and its clock abilities, Level Up
+  chips, the difficulty cheat (Critical), the loot cheat (x3.0 at 88 % HP: 72 becomes 63), the config, the tutorials;
+- `shop1`: the Moogle's shop (a chip bought for 400, one sold for 300), Cid's quest, a talk skipped with START, the Quest List;
+- `quest1`: Wonderland's Questploration: Alice's teacup, bought for 700 SP in a system sector with floor challenges (100 SP wagered on the first floor, the second floor's wager lost), her Debug
+  Device, the quest's crown in the list;
+- `score1`: the Darkside's Score Attack (the score, a new record, three bonus items), then Replay Episode to the Station of Awakening;
+- `gameover1`: Sora falls to a system sector's enemy: the main menu from there, Continue, Load a Game.
+
+**Fixed: skipping a talk in a field with START crashed** (a write to 0x04000050). `ScriptVm_FinishSkip_0202599c` gives a register's address to a call
+as `REG_DISPCNT_ADDR + 0x50`, a form the redirect did not know; it is the only place that has it. The story's talk scenes skip on another branch.
+
+**Not faults.** Olympus Coliseum has no Score Attack: the ROM's menu gives world 3 two choices where the others have three
+(`RefreshChoiceMenu_020c4d6c`). Cid's wrench is a reward of system sector 8, whose backdoor shows only with two Scan chips (session bits 0x1a0f, 3 wide,
+from `BuildAbilityTable_02050ea4`); Selphie's life preserver is the same (sector 2). Alice's teacup (sector 12) needs none.
+
+**Open:** under AddressSanitizer a floor challenge's start uploads a lower-screen BG3 picture (`func_02013ee4`, queued for the VBlank) that reads over a
+heap block's header: the buffer is freed first or the size is too long. It stays inside the arena, the picture is right; not looked into further.
+
+**Not reached:** Olympus's optional lower layers, a floor challenge won, Cheat Tuners other than these two, other worlds' Score Attacks, fusing at
+every level, selling at other shops. **Played fairly:** New Game to the Doorknob's save in Wonderland (`awakening.txt`, `islands.txt`, `traverse.txt` to
+`traverse10.txt` have no `# env` line: no cheats and no warps); everything after it has them.
+
 ## 2026-12-22: Castle Oblivion's rooms, Roxas, the ending and the clear save, without jumps (branch story4, decomp us-abi2 6ef5a07b5)
 
 Run: `traverse43.txt` to `traverse50.txt`, each from the save of the one before, made with `tools/storybot.py`. No `KHR_GOTO`, no `KHR_SETBITS`,

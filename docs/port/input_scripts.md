@@ -105,6 +105,8 @@ Only frame ranges and keys: no game data.
 | `traverse43.txt` to `traverse47.txt` | (cheats, warps) Castle Oblivion's Traverse Town, Wonderland, Olympus Coliseum, Agrabah and Hollow Bastion, one a script, each to a save in the Entrance Hall (~10,990 to ~17,010) |
 | `traverse48.txt`, `traverse49.txt` | (cheats, warps) Roxas and a save (~12,570); the ending, the credits, the battle report, the clear save and the title screen (~41,420) |
 | `traverse50.txt` | (cheats, warps) after the ending: the clear save loaded, Select a World, Traverse Town again and a save there (~4,590) |
+| `matrix1.txt`, `shop1.txt`, `quest1.txt` | (cheats, warps) from the save of `traverse50.txt`, one after the other: the Command, Gear and Stat Matrix, config and tutorials (~23,950); the Moogle's shop and Cid's quest (~11,800); a quest in Wonderland to its reward (~18,510), a save after each |
+| `score1.txt`, `gameover1.txt` | (warps; `score1` with cheats) from the save of `quest1.txt`: Destiny Islands' Score Attack and Replay Episode (~19,730); a game over, Continue, Load a Game and a save (~12,210) |
 | `reports1.txt`, `menus1.txt`, `theater1.txt` | from the same save (edited): the Debug Reports with all trophies' notices; Select a World and "Title Screen" with the soft reset; the title's Theater |
 | `finish1.txt` to `finish4.txt` | (cheats, warps, `KHR_GOTO`) eight deck commands each and a finish command: Zone of Ruin, Speed Combo, Spinner Saw, D-Fira |
 | `agrabah1`-`3`, `bastion1`, `riku1`, `oblivion1`-`3`, `olympus1` | (cheats, warps, `KHR_GOTO`) one place each of the worlds the chain has not reached; `# env` names the room |

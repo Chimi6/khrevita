@@ -1,0 +1,59 @@
+# From the save of quest1.txt, without cheats: Sora falls to a system sector's Large Body (Critical, LV 7): the main menu from the game over
+# screen, Continue (the floor again), another fall, Load a Game, a save. A warp to the enemy every 200 frames.
+# env KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=2381:-4.4,0.3,-5.7
+# env KHR_TELEPORT=2561:14.5,0.2,-16.4
+# env KHR_TELEPORT=2693:15.7,0.2,-17.6
+# env KHR_TELEPORT=3915:enemy
+# env KHR_TELEPORT=4115:enemy
+# env KHR_TELEPORT=4315:enemy
+# env KHR_TELEPORT=4515:enemy
+# env KHR_TELEPORT=4715:enemy
+# env KHR_TELEPORT=4915:enemy
+# env KHR_TELEPORT=5115:enemy
+# env KHR_TELEPORT=5315:enemy
+# env KHR_TELEPORT=5515:enemy
+# env KHR_TELEPORT=5715:enemy
+# env KHR_TELEPORT=8101:enemy
+# env KHR_TELEPORT=8301:enemy
+# env KHR_TELEPORT=8501:enemy
+# env KHR_TELEPORT=8701:enemy
+# env KHR_TELEPORT=8901:enemy
+# env KHR_TELEPORT=9101:enemy
+# env KHR_TELEPORT=9301:enemy
+# env KHR_TELEPORT=9501:enemy
+# env KHR_TELEPORT=9701:enemy
+# env KHR_TELEPORT=11737:4,0.1,-10
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2400-2429 LEFT
+2580-2587 UP
+2598-2601 A
+2712-2719 LEFT
+2730-2733 A
+2924-2927 UP
+2954-2957 A
+3458-3653/64*4 A
+6416-6419 DOWN
+6570-6573 DOWN
+6724-6727 A
+6882-6885 B
+7036-7039 A
+7644-7839/64*4 A
+10200-10203 DOWN
+10404-10407 A
+10610-10613 A
+10764-10767 LEFT
+11068-11071 A
+11756-11765 UP
+11806-11929/60*4 A
+11986-11989 LEFT
+12026-12029 A
+# shot 6414 Sora falls: Continue, Load a Game or the main menu
+# shot 6878 The main menu from there
+# shot 7640 Continued: the floor again
+# shot 10608 Load a Game
+# shot 11672 Loaded: back in the Clearing
+# shot 12146 Save complete

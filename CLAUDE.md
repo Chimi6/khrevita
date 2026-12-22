@@ -345,7 +345,10 @@ then ask the user what to start.
 - The story to its end (branch `story4`, `docs/port/boot_log.md`): `traverse43.txt` to `traverse50.txt`, without `KHR_GOTO`: Castle Oblivion's other five
   rooms, Roxas, Namine, the ending, the credits, the clear save and a further visit of Traverse Town from it (cheats and warps inside rooms). No new stops:
   the whole story now runs from New Game to the clear save. Patched: a battle script command that read through a pointer made of the next command's bytes.
-- Next: what the story leaves out: Questplorations, Score Attack, Replay Episode, Olympus's lower layers, and a play-through without cheats and warps.
+- Between the scenes (branch `side`, `docs/port/boot_log.md`): `matrix1.txt`, `shop1.txt`, `quest1.txt`, `score1.txt`, `gameover1.txt`: the three matrices with two cheats, the shop,
+  a Questploration's quest to its reward, floor challenges, a Score Attack, Replay Episode, a game over. Fixed: skipping a talk in a field with START crashed. Olympus has no Score
+  Attack in the ROM. Fair so far: New Game to Wonderland's Doorknob (`awakening.txt` to `traverse10.txt`).
+- Next: Olympus's lower layers without jumps, a floor challenge won, the other worlds' Score Attacks, and a play-through without cheats and warps from `traverse11.txt` on.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the OpenFieldSubScreenLayer overlay name among them).
