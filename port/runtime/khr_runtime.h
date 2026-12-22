@@ -165,6 +165,7 @@ int khr_headless(void);
 /* VBlanks (frames) so far. */
 unsigned long khr_frame_number(void);
 void khr_trace_player(void); /* KHR_TRACE_PLAYER=N: the field player's position every N frames */
+void khr_goto_vblank(void); /* KHR_GOTO, KHR_SETBITS: another area, session bits (khr_goto.c) */
 void khr_trace_triggers(void); /* KHR_TRACE_TRIGGERS=1: the field event triggers when they change */
 /* The host: opens the window (0 on success). */
 int khr_host_video_init(void);

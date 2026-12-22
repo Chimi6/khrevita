@@ -1,0 +1,114 @@
+/* Developer switches that reach a place without its story (docs/port/input_scripts.md "Going to a room").
+ *   KHR_GOTO=<frame>:<area>,<entry>[+...]        from that frame on, as soon as a field runs, its session is asked for
+ *                                                another area as ScriptCmd_RequestAreaChange_02065920 asks
+ *                                                (,<mode> as well: the progress block, 1 a replay, 2 a later visit)
+ *   KHR_GOTO=<frame>:0,<room>[,<door>][+...]     the same for a room of the area it is in, as a door asks
+ *   KHR_SETBITS=<frame>:<bit>[/<width>]=<value>[+...]  session bits (ReadSessionPackedBits_02064574's numbers) then
+ * The area is the number of a mi/mi/<area> script file (100 Destiny Islands ... 800; <n>01 the later visits), the entry
+ * one of the scripts in it. The game never makes some of these states: a bug seen in one needs a second look. */
+#include "khr_runtime.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    unsigned long frame;
+    int a, b, c;
+} Step;
+
+static int parse(const char *var, const char *format, Step *out, int max)
+{
+    const char *p = getenv(var);
+    int n = 0;
+    while (p && *p) {
+        int used = 0;
+        Step s = {0, 0, 1, 0};
+        if (*format == 'g') {
+            if (sscanf(p, "%lu:%d,%d,%d%n", &s.frame, &s.a, &s.b, &s.c, &used) != 4) {
+                used = 0;
+                sscanf(p, "%lu:%d,%d%n", &s.frame, &s.a, &s.b, &used);
+            }
+        } else {
+            if (sscanf(p, "%lu:%i/%d=%i%n", &s.frame, &s.a, &s.b, &s.c, &used) != 4) {
+                used = 0;
+                s.b = 1;
+                sscanf(p, "%lu:%i=%i%n", &s.frame, &s.a, &s.c, &used);
+            }
+        }
+        if (!used || n == max || (p[used] && p[used] != '+')) {
+            fprintf(stderr, "khrevita: %s: cannot read '%s'\n", var, p);
+            exit(2);
+        }
+        out[n++] = s;
+        p += used + (p[used] == '+');
+    }
+    return n;
+}
+
+void khr_goto_vblank(void)
+{
+    extern unsigned char *data_ov001_020a0460;
+    extern void ConfigureFieldTracks_0206317c(int area, int entry, unsigned char param, int mode);
+    extern void WriteSessionPackedBits_0206459c(int bit, unsigned int width, unsigned int value);
+    static Step to[32], bits[64];
+    static int to_count = -1, bit_count, area;
+    const unsigned long now = khr_frame_number();
+    unsigned char *s;
+    int i;
+    if (to_count < 0) {
+        to_count = parse("KHR_GOTO", "g", to, 32);
+        bit_count = parse("KHR_SETBITS", "b", bits, 64);
+    }
+    if (!to_count && !bit_count)
+        return;
+    s = data_ov001_020a0460;
+    /* +0x1c: the session's phase (data_ov001_0209e680): 2 its script loads the room, 4 the field runs, 8 an event's script */
+    if (!s || !(*(const unsigned int *)(s + 0x214) >> 18 & 1) || *(const int *)(s + 0x1c) < 2)
+        return;
+    for (i = 0; i < bit_count; i++)
+        if (bits[i].frame && now >= bits[i].frame) {
+            bits[i].frame = 0;
+            WriteSessionPackedBits_0206459c(bits[i].a, (unsigned int)bits[i].b, (unsigned int)bits[i].c);
+        }
+    if (*(const int *)(s + 0x1c) != 4)
+        return;
+    for (i = 0; i < to_count; i++) {
+        if (!to[i].frame || now < to[i].frame || (!to[i].a && area && *(const short *)(s + 0x208) != area))
+            continue;
+        if (!to[i].a && *(const short *)(s + 0x20a) == to[i].b) {
+            fprintf(stderr, "GOTO %lu in room %d\n", now, to[i].b);
+            to[i].frame = 0;
+            continue;
+        }
+        fprintf(stderr, "GOTO %lu %d,%d\n", now, to[i].a, to[i].b);
+        if (to[i].a) {
+            to[i].frame = 0;
+            area = to[i].a; /* a room asked for next waits until that area runs */
+            /* the later visits run in their own progress block (PlayFieldTrackSet_02064810: mode 2) */
+            ConfigureFieldTracks_0206317c(to[i].a, to[i].b, 1, to[i].c ? to[i].c : to[i].a % 100 == 1 ? 2 : -1);
+        } else { /* what a door leaves (func_ov001_02063848): the door Sora comes out of and the next room */
+            to[i].frame = now + 60; /* an opening event may come first: asked again until the room is there */
+            s[0x2744] = (unsigned char)(to[i].c ? to[i].c : 1);
+            s[0x2745] = (unsigned char)to[i].b;
+        }
+        break;
+    }
+}
+
+/* Where Sora stands in the new room: the marker "pentNN" of the door he came by (GetMenuItemWorldMarker_02067fa4, a
+ * debug-hook patch). KHR_GOTO names no door of the room it goes to, so when that one has none it is the first there is,
+ * and in a room without any the middle. Never called for a marker that exists, so nothing changes without KHR_GOTO. */
+void *khr_goto_marker(void)
+{
+    extern char *FindWorldCollisionEntry_02036548(void *name);
+    static int middle[8] = {0, 0, 0, 4096, 0, 0};
+    char name[16], *m;
+    int i;
+    for (i = 0; i < 50; i++) {
+        snprintf(name, sizeof name, "pent%02d", i);
+        if ((m = FindWorldCollisionEntry_02036548(name)) != NULL)
+            return m;
+    }
+    return middle;
+}

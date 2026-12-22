@@ -151,6 +151,7 @@ void khr_trace_player(void)
     const unsigned char *mgr, *slot, *cam, *reg;
     const int *pos;
     int i;
+    khr_goto_vblank();
     if (every < 0) {
         const char *env = getenv("KHR_TRACE_PLAYER");
         every = env ? atoi(env) : 0;
