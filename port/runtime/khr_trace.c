@@ -40,6 +40,37 @@ void khr_trace_script(void *vm, const unsigned char *cmd, void *handler, int has
  *     ACT <index> <x> <y> <z> <host address of the position, for KHR_WATCH>
  * (func_02036240's node, position at +0xa8; slots are not cleared when an object goes). Meant
  * for writing input scripts: where a walk took Sora, where the people stand. */
+/* KHR_TRACE_SCROLL=1 (with KHR_TRACE_PLAYER=N): in the side-scrolling stages, at every traced frame,
+ *     SCROLL <frame> cam mode <m> locked <l> minX <x> maxX <x> (0x140) <bits> (0x144) <v> lock <ov030 +9> active <index>
+ *     CTRG <index> state <s> flags <f> x <triggerX> y <triggerY> delay <d> mode <camera mode> b <paramB> c <paramC>
+ * the camera's scroll range (ov042, func_ov042_020bd7a8 sets it; 0x7fffffff unset) and ov030's camera triggers
+ * (UpdateCameraTriggers_020baccc: a trigger fires when the player crosses its x/y and may set or clear the range). */
+static void khr_trace_scroll(void)
+{
+    extern unsigned char *data_ov042_020be5c0, *data_ov030_020bd000;
+    static int on = -1;
+    const unsigned char *cam = data_ov042_020be5c0, *ctx = data_ov030_020bd000;
+    int i, n;
+    if (on < 0)
+        on = getenv("KHR_TRACE_SCROLL") != NULL;
+    if (!on || !cam || !ctx)
+        return;
+#define W(p, o) (*(const int *)((p) + (o)))
+    fprintf(stderr, "SCROLL %lu cam mode %d locked %d minX %.2f maxX %.2f (0x140) %x (0x144) %d lock %d active %d rail %.3f %.3f %.3f focus %.2f %.2f eye %.2f dir %.2f %.2f %.2f slide %d\n",
+            khr_frame_number(), W(cam, 0x40), W(cam, 0x48), W(cam, 0xc4) / 4096.0, W(cam, 0xc8) / 4096.0, W(cam, 0x140),
+            W(cam, 0x144), ctx[9], W(ctx, 0x50), W(cam, 0x11c) / 4096.0, W(cam, 0x120) / 4096.0, W(cam, 0x124) / 4096.0,
+            W(cam, 0x94) / 4096.0, W(cam, 0x98) / 4096.0, W(cam, 0x70) / 4096.0, W(ctx, 0x24) / 4096.0, W(ctx, 0x28) / 4096.0,
+            W(ctx, 0x2c) / 4096.0, W(cam, 0xd4));
+    n = *(const unsigned char *const *)(ctx + 0x30) ? W(*(const unsigned char *const *)(ctx + 0x30), 0x2c) : 0;
+    for (i = 0; i < n && i < 8; i++) {
+        const unsigned char *t = *(const unsigned char *const *)(ctx + 0x34) + i * 0x50;
+        fprintf(stderr, "CTRG %d state %u flags %x x %.2f y %.2f delay %d mode %d b %.2f c %.2f orbit %d %d %d\n", i,
+                *(const unsigned short *)t, *(const unsigned short *)(t + 2), W(t, 4) / 4096.0, W(t, 8) / 4096.0,
+                W(t, 0x10), W(t, 0x34), W(t, 0x48) / 4096.0, W(t, 0x4c) / 4096.0, W(t, 0x18), W(t, 0x1c), W(t, 0x20));
+    }
+#undef W
+}
+
 void khr_trace_player(void)
 {
     static int every = -1;
@@ -53,9 +84,25 @@ void khr_trace_player(void)
     }
     if (every <= 0 || khr_frame_number() % (unsigned long)every)
         return;
+    khr_trace_scroll();
     mgr = g_manager_020a049c;
     if (!mgr || *(const int *)(mgr + 0x7c) < 1 || !(slot = *(unsigned char *const *)(mgr + 8)))
         return;
+    {
+        /* KHR_TRACE_HP=1: the player's HP whenever it changes, as HPC <frame> <hp>/<max> (the party entry 0's stats,
+         * GetBoundedEntryField_0206db5c: all damage, also falls into pits and crushes that bypass ApplyIncomingHit) */
+        extern unsigned char *GetBoundedEntryField_0206db5c(int index);
+        static int on = -1, last = -1;
+        const unsigned char *e;
+        if (on < 0)
+            on = getenv("KHR_TRACE_HP") != NULL;
+        if (on && (e = GetBoundedEntryField_0206db5c(0)) && *(unsigned char *const *)(e + 0x1d4)) {
+            const unsigned short *st = *(const unsigned short *const *)(e + 0x1d4);
+            if (st[1] != last)
+                fprintf(stderr, "HPC %lu %u/%u\n", khr_frame_number(), st[1], st[2]);
+            last = st[1];
+        }
+    }
     pos = (const int *)(slot + 0xbc);
     {
         /* KHR_TELEPORT=<frame>:<x>,<y>,<z>: at that traced frame, put the player there (world units). A
@@ -385,4 +432,44 @@ void khr_freecam(void *pos, void *up, void *target)
         t[i] = (int)(v[3 + i] * 4096);
         u[i] = i == 1 ? 4096 : 0;
     }
+}
+
+/* KHR_TRACE_HITS=1: every hit an ov052 actor takes (ApplyIncomingHit_020ce2e8, patch), as
+ *     HIT <frame> <actor> pl <player byte> type <stage type> at <x> <y> <z> hp <hp after>/<max> ret <0|1> flags <hit flags>
+ *         result <result bits> dmg <damage>
+ * ret 0 with no damage is a blocked hit (a guarded front, a recovery window, an invincible state). For fights whose
+ * enemy HP is not on screen (the side-scrolling stages' large Heartless). */
+void khr_trace_hit(void *actor, int hp, int max, int ret, unsigned int flags, unsigned int result, int damage)
+{
+    extern int *func_ov052_020ceb54(void *actor);
+    static int on = -1;
+    const unsigned char *a = actor;
+    const int *p;
+    if (on < 0)
+        on = getenv("KHR_TRACE_HITS") != NULL;
+    if (!on)
+        return;
+    p = func_ov052_020ceb54(actor);
+    fprintf(stderr, "HIT %lu %p pl %u type %d at %.1f %.1f %.1f hp %d/%d ret %d flags %x result %x dmg %d\n",
+            khr_frame_number(), actor, a[0x9b4], *(const int *)(a + 0x9c0), p[0] / 4096.0, p[1] / 4096.0,
+            p[2] / 4096.0, hp, max, ret, flags, result, damage);
+}
+
+/* KHR_TRACE_HITS=1, the player's side (ApplyHitToTarget_020ac33c, patch): every strike on a stage event target, as
+ *     STRIKE <frame> pl <player> target <event id> dmg <damage, fx32> blocked <0|1> result <bits> hp <width>/<height> at <x> <y> <z>
+ * the target's info from GetStageEventTargetInfo_02087960 after the hit (width is its HP: 0 or less is defeated). */
+void khr_trace_strike(int player, int id, int damage, int blocked, unsigned int result)
+{
+    extern int GetStageEventTargetInfo_02087960(int id, void *info);
+    static int on = -1;
+    int info[10] = {0};
+    int ok;
+    if (on < 0)
+        on = getenv("KHR_TRACE_HITS") != NULL;
+    if (!on)
+        return;
+    ok = GetStageEventTargetInfo_02087960(id, info);
+    fprintf(stderr, "STRIKE %lu pl %d target %d dmg %.2f blocked %d result %x hp %d/%d at %.1f %.1f %.1f%s\n",
+            khr_frame_number(), player, id, damage / 4096.0, blocked, result, info[5], info[6], info[2] / 4096.0,
+            info[3] / 4096.0, info[4] / 4096.0, ok ? "" : " (no info)");
 }

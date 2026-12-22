@@ -1,4 +1,4 @@
 [submodule "external/kh-recoded-decomp"]
 	path = external/kh-recoded-decomp
 	url = https://github.com/Chimi6/kh-recoded-decomp.git
-	branch = us-abi
+	branch = us-abi2

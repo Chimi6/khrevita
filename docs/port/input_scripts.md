@@ -65,7 +65,7 @@ Only frame ranges and keys: no game data.
 | `traverse6.txt` | with a copy of the save `traverse5.txt` writes: CONTINUE at the First District's save point, gate01 to the Second District (glitch blocks), over the walkway's west railing to the plaza, gate03 to the Third District (~5,100), trigger `go_ev600` ("Louie! Are you there?", "Defeat the Heartless!"), the first wave (Soldiers, attacking in place, ~6,300-9,900), the second wave (the Large Body and Red Nocturnes, circling while attacking, ~9,900-12,900), the stranger ("Follow the stranger!"), gate07 to the Second District ("There he is!"), the First District ("Find the backdoor!", ~14,880) and a save at its save point in slot 1 (~15,340) |
 | `traverse7.txt` | with a copy of the save `traverse6.txt` writes: CONTINUE at the First District's save point, south to the strange portal at the plaza's north end (~2,850), Examine and Yes (~3,140), its system sector (stage 6, a board of four rooms; "Defeat all the bug baddies in the room!", "ENEMIES 0/3"): room 1's Shadows (~4,000-5,700) and its y 3 level's bug Large Body (~6,090-9,460, jumping and attacking while circling with rolls; "1/3"), gate01 to room 2 (group 2 by the entrance, ~10,040-10,760), its west door to room 3 (~11,500), the Shadows at its north door (~12,440), the ladder to its y 5 level and the last two bug baddies (~13,660, "3/3", "Terminal open!"), back through room 2 (a jump and a ledge grab onto the entrance platform) to room 1's terminal (~15,540), the rewards (redeemed for EXP), the First District ("Go see Cid!", ~17,250) and a save at its save point in slot 1 (~17,870) |
 | `traverse8.txt` | with a copy of the save `traverse7.txt` writes: CONTINUE, Cid at his counter (~2,660-4,160, "Find Louie!"), the terrace's gate01 to the Second District (~4,815, trigger `pop_dbg1`: glitch blocks), the walkway over its bug blox, south over the glitch blocks to trigger `pop_dbg2` ("Is somebody...", "Find the backdoor!", ~7,600), up the glitch blocks by the plaza's west wall into its alcove and the stair lane, the strange portal (-20.0, 4.0, -13.5) (~8,700), its sector's floor 1 (slider blox, ~8,900-12,380), floor 2 (pair blox: two pairs pushed together into prize blox, the second freeing a grey column so Sora walks under it through the wall; the north-west levels up to the y 14 top, three bug Soldiers, the link, ~12,500-17,700), floor 3 (the slider to the y 4 level, a bounce blox, the moving metal platform, eight bug baddies in four spawn groups, the ladder, the terminal, ~17,800-25,940), the rewards (redeemed for EXP), the repaired Second District, the floating metal blox to the roof, Louie ("Obtained Blizzard.", "Take Louie back to Cid's place!", ~30,660) and a save at the Second District's save point in slot 1 (~32,450) |
-| `traverse9.txt` | with a copy of the save `traverse8.txt` writes: CONTINUE, gate02 to the First District (trigger `boss`): the stranger, Louie, the Mystery Pieces and the Keyhole (~2,600-5,300), the side-scrolling stage 1 (running right while attacking, jumping and using the picked-up ability on X; three Shadow waves at the goal, trigger `end` ~20,980) and stage 2's intro to its large Heartless (~23,600). Not finished: stage 2, stage 3 (the Guard Armor), no save |
+| `traverse9.txt` | with a copy of the save `traverse8.txt` writes: CONTINUE, gate02 to the First District (trigger `boss`): the stranger, Louie, the Mystery Pieces and the Keyhole (~2,600-5,300); the side-scrolling stage 1 (to trigger `end` ~20,980), stage 2 (the large Heartless rolled and jumped round, ~24,850; the climb to trigger `scr1`, ~26,300; the rooftops; the goal's waves, ~36,550), stage 3, the Terminus (Wind Spin kept) and the Guard Armor (~39,620-55,200), "World complete!", Wonderland's Clearing to "Retrieve the Inkling!" (~69,500); no save yet (~240 steps of the 512 allowed) |
 | `field_walk.txt` | the same to the field, then Sora walks DOWN, LEFT, RIGHT and UP round the Station of Awakening's platform (frames 9,000-9,600), avoiding the centre, whose event starts the story (`first_battle.txt`) |
 
 Regression check (the field's HUD on the bottom screen at frame 14,900):
@@ -159,6 +159,24 @@ mapped (boot log, traverse8).
   about: the game's view tests follow the camera, so a run with it from boot plays differently.
 
 Runs with a teleport or a free camera are not play-throughs; the scripts never use them.
+
+## Fights and side-scrolling stages: `KHR_TRACE_HITS`, `KHR_TRACE_HP`, `KHR_TRACE_SCROLL` (debugging)
+
+- `KHR_TRACE_HITS=1`: every strike the player lands (`ApplyHitToTarget_020ac33c`, a debug-hook patch) as
+  `STRIKE <frame> pl <player> target <event id> dmg <damage> blocked <0|1> result <bits> hp <hp>/<max> at <x> <y> <z>`
+  (the target's HP after the hit, from `GetStageEventTargetInfo_02087960`; `blocked 1` is a guarded hit), and every hit an
+  ov052 actor (Sora) takes (`ApplyIncomingHit_020ce2e8`, patch) as `HIT <frame> <actor> pl <player> type <t> at ... hp
+  <hp>/<max> ret <0|1> flags <f> result <r> dmg <d>`. Target ids are reused: tell a boss by its maximum HP (the Keyhole's large
+  Heartless 95, the Guard Armor 253). That is how stage 2's large Heartless was found beatable (boot log, keyhole).
+- `KHR_TRACE_HP=1` (with `KHR_TRACE_PLAYER`): `HPC <frame> <hp>/<max>` whenever the player's HP changes, also for damage that
+  does not pass `ApplyIncomingHit` (falls into a side-scrolling stage's pits, 12 HP each; crushes).
+- `KHR_TRACE_SCROLL=1` (with `KHR_TRACE_PLAYER`): in the side-scrolling stages, the camera (ov042: x range, follow flags at
+  +0x140, the scroll step at +0x11c) and ov030's camera triggers (`UpdateCameraTriggers_020baccc`: x/y crossing, delay,
+  scroll step ("orbit" fields), camera mode). A stage scrolls by the step a trigger sets; the field script re-arms dormant
+  triggers (`ClearSceneEntry_020bb424`, script command 02:2d) when an event such as a fight's end needs the scroll to go on.
+
+The fights of `traverse9.txt` were found by random searches over input patterns scored from these lines (damage done, HP
+left, progress, triggers fired); the harness is not checked in (it lives with the run's scratch files).
 
 ## Field objects: `KHR_TRACE_FOBJ` (debugging)
 

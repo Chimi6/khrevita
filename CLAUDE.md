@@ -241,10 +241,19 @@ then ask the user what to start.
   51.4): the present's colour-key program ran on every screen pixel (now a keyless one), and the profile's report
   stalled the render thread ~0.4 s every 5 s (now written by a thread of its own). Linux frames, checks and
   g3d_test unchanged.
-- Next: the Keyhole's stage 2 (a large Heartless at x 25 stops the patterns tried) and stage 3 (the Guard Armor), then Wonderland.
+- The Keyhole, the Guard Armor and Wonderland (branch `keyhole`, decomp at the fork's `us-abi2`, 6ef5a07b5; `docs/port/boot_log.md`
+  stop 98): stage 2's large Heartless was not a port bug (new `KHR_TRACE_HITS`, `KHR_TRACE_HP`, `KHR_TRACE_SCROLL`: hits land, its
+  guarded front blocks most; rolling and jumping round it wins), and after it the stage climbs to trigger `scr1` before scrolling on.
+  `traverse9.txt` now plays stage 2 (climb, rooftops, goal waves), stage 3, the Terminus (Wind Spin kept) and the Guard Armor,
+  "World complete!" and Wonderland's Clearing to "Retrieve the Inkling!" (~69,500; no save yet; ~240 of the 512 script steps).
+  Fix: a crash after the Guard Armor (`OpenFieldSubScreenLayer_02071d6c` named ov045's descriptor without its overlay, and the link
+  took ov034's): patched, listed for upstream. us-abi2 fixes stop 97's chain walks in the C (their port patches dropped; saves
+  unchanged). 302 play-test shots, the same in two layouts.
+- Next: extend `traverse9.txt` in Wonderland to its first save point (the Inklings, "Rescue the girl!"), then a `traverse10.txt`
+  from it. Raising the 512-step script limit (`port/render/khr_display.c`) would ease the long searched fights.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
-  the chain-walk pass-throughs among them). The Avatar Sector: find the code that fills the session's level/floorCount/layoutIndex/variant for stage 0x1a.
+  the OpenFieldSubScreenLayer overlay name among them). The Avatar Sector: find the code that fills the session's level/floorCount/layoutIndex/variant for stage 0x1a.
   Also: real sound, overlay `.sinit`.
   Vita: margin for busier scenes (the 3D's vertex CPU and GL calls on the render thread, the geometry engine
   on the game's; `docs/port/vita.md` "60 in fields and battles"); the owner's review of the menu.
