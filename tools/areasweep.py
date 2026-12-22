@@ -5,7 +5,7 @@
 
 Every room script of the ROM's mi/mi folder (or the ones named; --steps: at each step of the story) gets a run of its own: CONTINUE from a copy of
 the save, KHR_GOTO to the place, then a fixed mix of buttons (A to talk, choose and attack; the stick round and round;
-START now and then to leave a movie; X, Y and B), with the cheats on, for --frames frames. The run marks the functions
+START twice now and then to leave a movie; X, Y and B), with the cheats on, for --frames frames. The run marks the functions
 it enters (KHR_COVERAGE) and dumps a picture every so often. A line per run says how it ended: ok, crash, stub, hang, or
 "stayed" when the area never came up. Pictures and saves are game data: under build/ (gitignored)."""
 import argparse
@@ -129,7 +129,8 @@ def places(rom, wanted, steps):
 
 def buttons(first, last, style):
     """The button mix: ordinary keys that talk, choose, fight and wander."""
-    out = ["%d-%d/300*4 START" % (first + 100, first + 2500), "%d-%d/2500*4 START" % (first + 4000, last)]
+    # START in pairs: a movie takes two to leave, and in a battle the second ends the pause
+    out = ["%d-%d/400*4 START" % (first + at, first + 5000) for at in (100, 160)]
     if style == "talk":
         return out + ["%d-%d/24*4 A" % (first, last)]
     turn = ["UP", "UP+RIGHT", "RIGHT", "DOWN+RIGHT", "DOWN", "DOWN+LEFT", "LEFT", "UP+LEFT"]

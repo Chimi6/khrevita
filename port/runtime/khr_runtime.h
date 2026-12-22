@@ -184,6 +184,9 @@ int khr_host_video_init(void);
 extern int khr_menu_request;
 /* The host: ends the process cleanly (the settings menu's "Quit game"). */
 void khr_host_quit(void);
+/* The game's soft reset: start the program again with that boot parameter (runtime/khr_reset.c). */
+void khr_host_restart(int param);
+void khr_reset_init(void);
 /* The host: handles pending events; returns the DS buttons held (KHR_KEY_*). */
 unsigned int khr_host_poll(void);
 /* The host: shows a w x h picture of 0x00RRGGBB pixels. */

@@ -1,7 +1,8 @@
 /* Developer switches that reach a place without its story (docs/port/input_scripts.md "Going to a room").
  *   KHR_GOTO=<frame>:<area>,<entry>[+...]        from that frame on, as soon as a field runs, its session is asked for
  *                                                another area as ScriptCmd_RequestAreaChange_02065920 asks
- *                                                (,<mode> as well: the progress block, 1 a replay, 2 a later visit)
+ *                                                (,<mode>[,<step>[,<event>]] as well: the progress block, 1 a replay, 2 a
+ *                                                later visit, 3 Score Attack)
  *   KHR_GOTO=<frame>:0,<room>[,<door>[,<step>[,<event>]]][+...]  the same for a room of the area it is in, as a door asks, at
  *                                                a step of the area's story (session bits 0x3300, 8 wide) and with an
  *                                                event (0x361d, 8 wide): an area's room 40 or 98 shows that one and
@@ -59,7 +60,7 @@ static int parse(const char *var, const char *format, Step *out, int max)
 
 void khr_goto_vblank(void)
 {
-    extern unsigned char *data_ov001_020a0460;
+    extern unsigned char *data_ov001_020a0460, data_02060850[];
     extern void ConfigureFieldTracks_0206317c(int area, int entry, unsigned char param, int mode);
     extern void WriteSessionPackedBits_0206459c(int bit, unsigned int width, unsigned int value);
     static Step to[32], bits[64];
@@ -96,6 +97,10 @@ void khr_goto_vblank(void)
         if (to[i].a) {
             to[i].frame = 0;
             area = to[i].a; /* a room asked for next waits until that area runs */
+            if (to[i].d >= 0) /* EnterSceneSlotAtSpawn_02064828: the step and event a new session starts with */
+                data_02060850[5] = (unsigned char)to[i].d;
+            if (to[i].e >= 0)
+                data_02060850[6] = (unsigned char)to[i].e;
             /* the later visits run in their own progress block (PlayFieldTrackSet_02064810: mode 2) */
             ConfigureFieldTracks_0206317c(to[i].a, to[i].b, 1, to[i].c ? to[i].c : to[i].a % 100 == 1 ? 2 : -1);
         } else { /* what a door leaves (func_ov001_02063848): the door Sora comes out of and the next room */
