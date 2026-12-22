@@ -1,0 +1,52 @@
+# Wonderland's Aimless Path and Tea Party Garden from the save that traverse12.txt writes (slot 1, the Lotus Forest's save
+# point): gate05 to the Aimless Path, gate13 to the Tea Party Garden, a save there, the fight at the table (trigger pop_en1:
+# Yellow Operas and Blue Rhapsodies), the White Rabbit, two Inklings (the house door and the note board, 05/15) and a save at
+# the garden's save point in slot 1 (~8,120). Made with cheats and warps (docs/port/input_scripts.md "Cheats"): not a fair
+# play-through. Skipped by warps: the path's walk past the Card Soldiers. Run with KHR_SAVE naming a copy of the save.
+# env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=2300:19.0,0.2,3.1
+# env KHR_TELEPORT=2900:1.7,0.2,-17.0
+# env KHR_TELEPORT=3400:1.8,0.3,4.2
+# env KHR_TELEPORT=4400:0.0,0.2,1.0
+# env KHR_TELEPORT=4800-6800/60:enemy
+# env KHR_TELEPORT=6500:-4.8,0.3,-2.2
+# env KHR_TELEPORT=7100:1.6,0.3,-6.8
+# env KHR_TELEPORT=7700:1.8,0.3,4.2
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2310-2380 RIGHT
+2910-2980 UP
+3500-3700/40*4 A
+3800-3803 LEFT
+3840-3843 A
+4050-4053 B
+4130-4133 B
+4210-4213 B
+4420-4470 UP
+4480-6060/10*4 A
+6100-6380/40*4 A
+6520-6524 LEFT
+6560-6563 A
+6640-7000/40*4 A
+7120-7124 UP
+7160-7163 A
+7240-7600/40*4 A
+7780-7980/40*4 A
+8080-8083 LEFT
+8120-8123 A
+8330-8333 B
+8410-8413 B
+# shot 2320 The Lotus Forest: gate05
+# shot 2500 The Aimless Path: the maze from above
+# shot 2890 The Aimless Path
+# shot 3050 The Tea Party Garden from above
+# shot 3950 Save complete (Wonderland: Tea Party Garden)
+# shot 4600 The fight at the table
+# shot 5000 Blue Rhapsody
+# shot 5400 Yellow Opera
+# shot 6620 The house door
+# shot 7230 The note board
+# shot 7500 Inklings 05/15
+# shot 8200 Save complete (Wonderland: Tea Party Garden)

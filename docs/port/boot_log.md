@@ -10,13 +10,84 @@ No new part of the game; the chain to `traverse11.txt` run under sanitizers and 
 
 | # | Stop | Where | Fix |
 |---|---|---|---|
-| 99 | (sanitizer build) a file opened by name "fails" | `FSi_InvokeCommand` <- `func_0200cc40`, void | patch: return the result |
-| 100 | (sanitizer build) a store into code | `SpawnCueHandler_020acd14` <- `DispatchCommandHandler_020ad508`, void | patch: return the cue |
-| 101 | (recorded calls) the event script never ends | `ScriptVm_RunFrame_02025b18` <- `ScriptCmd_ResetAndDispatch_020bdcc8` and two more, void | patches: return the handler's result |
-| 102 | fault 0x04000009 opening the record menu | `GetBGExtPlttSlot_0202aee4` (`addr += HW_REG_BASE`) | redirect rule |
-| 103 | (armhf) Tidus's battle plays differently | random seed, `CloseResultsSession_020bae34`: a u64 for two words | patch: pass words |
+| 107 | (sanitizer build) a file opened by name "fails" | `FSi_InvokeCommand` <- `func_0200cc40`, void | patch: return the result |
+| 108 | (sanitizer build) a store into code | `SpawnCueHandler_020acd14` <- `DispatchCommandHandler_020ad508`, void | patch: return the cue |
+| 109 | (recorded calls) the event script never ends | `ScriptVm_RunFrame_02025b18` <- `ScriptCmd_ResetAndDispatch_020bdcc8` and two more, void | patches: return the handler's result |
+| 110 | fault 0x04000009 opening the record menu | `GetBGExtPlttSlot_0202aee4` (`addr += HW_REG_BASE`) | redirect rule |
+| 111 | (armhf) Tidus's battle plays differently | random seed, `CloseResultsSession_020bae34`: a u64 for two words | patch: pass words |
 
 Frames and saves of the ordinary build: the same before and after (345 shots).
+
+## 2026-12-21: the Avatar Sector (branch avatar, decomp us-abi2 6ef5a07b5)
+
+Run: `avatar1.txt` to `avatar6.txt` (`docs/port/input_scripts.md`); how it all works, what was checked and what was not:
+`docs/port/avatar_sector.md`. Floors 1-6, 9, 10, 95 and 100 play as scripts, with `KHR_CHEAT=god,strong`; a warping bot cleared 98 of the
+100. The floors themselves needed no fix: the stops were in the menus around them.
+
+| Stop | Where | Cause and fix |
+|---|---|---|
+| 104 | crash opening the Avatar Menu (`UpdateMenuContext_02064328`, a NULL state function) | `gMenuStateTable` and `gMenuStateCallbackTail` have no address in their names, so the link stubbed the table with its first word only; `place_unsuffixed` in `tools/gen/link.py` puts such globals at their DS addresses |
+| 105 | stub `func_ov015_02075034` opening a balloon letter | gap fill (EU `FormatResultPanelText`); with it `func_ov015_02073e1c` (EU `WH_StateInStartScan`), which Tag Mode's scan calls |
+| 106 | black screen leaving Tag Mode | the wireless manager never answered: `port/runtime/khr_wm.c` |
+
+## 2026-12-22: Wonderland's end, the shooter stages and Olympus Coliseum's turn battles (branch wonderland2, decomp us-abi2 6ef5a07b5)
+
+Run: the chain to `traverse10.txt`, then `traverse11.txt` to `traverse17.txt`, each from the save of the one before. These seven
+are made with cheats and warps (`KHR_CHEAT=god,strong`, `KHR_TELEPORT`; `docs/port/input_scripts.md`): they look for port bugs and
+are not fair play-throughs. `traverse11.txt` replaces the fair version that ended at "Terminal open!" with no save.
+
+**The saves that changed with the sound merge are right.** The bytes are two values, and both follow from one wait:
+- save data 0x6b8 and 0x6bf (file 0x6f0, 0x6f7) are one field, session bits 0x35d2-0x35e2 (17 bits, most significant first): the
+  seconds the world's timer has run (`SaveElapsedSeconds_020630bc`): 175 with the driver, 176 without;
+- save data 0x28c7 (file 0x28ff) holds bits 30-31 of the slot's stamp, a random number of 0-3 that `ConfirmSaveSelectStep_020c5a0c`
+  draws at each save (the slot's picture);
+- the rest is the SHA-1 at 0x24-0x37, and the mirror of all of it 0x3c18 further on.
+An event's end (`ShutdownPanelScene_020bab54`, ov036) waits until no sequence plays on sound players 2-31, 60 frames at most. The
+old stub said "none" at once; the ARM7 driver says so when the effects really end. After Alice's event in the Clearing the next
+script command (the room change) runs at 74,495, not 74,479. From there the random numbers are drawn at other frames, which gives
+another picture number, and the world's timer ends a second lower. The DS waits the same way, so the new values are the ones to
+keep: no port bug, nothing to fix. (`KHR_SOUND=0` brings the old waits back: the chain run that way differs from the driver's in
+exactly these bytes, first at `traverse9.txt`'s save.) That the timer stands still during the wait was not traced; it is the
+reading that fits both values.
+
+**Stop 99: crash in the Keyhole's shooter stages.** `GaugePanel_Update_020cfd1c` read +0x934 of NULL: its second argument is the
+actor, which the thunk `func_ov059_020cbe80` leaves in r1 (`ldr r1,[r0]; add r0,r1,r0; bx r3` in the ROM) and its C does not pass.
+Patched (`port/patches/ov059/`).
+
+**Stop 100: stub `func_0200dc38`** (MATH_QSort, original assembly): the shooter sorts its effects with it. HAL C
+(`port/hal/math_qsort.c`, `qsort_test`), with the assembly's pivot, scans and swaps, so equal elements end in the same order.
+
+**Stop 101: jump to 0x020bf0cd at the first turn battle.** ov041's two state tables (`Data_ov041_020cf8c0`, `_020cf958`) hold their 53
+functions as bare numbers, and the relocation list has no entries for them. Patched to symbols; a scan of every data unit found no
+other function address written as a number.
+
+**Stop 102: ov041 bound to the wrong overlays.** With no relocation inside the unit the link took the lowest-numbered overlay that
+covers the address: five ov041 units read ov030's word for the battle's context, and `func_ov035_020ba7dc` called the middle of an
+ov040 function for ov041's `ReleaseFinishedStageItems` and `DrawStageItems`. Now (`tools/gen/link.py`) the module's other references
+to the address decide, then the one overlay with a symbol exactly there. Only these bindings changed in the whole link.
+
+**Stop 103: a wide shift in the shooter stages**, found by the shift-trapping build: `GetRouteWaypointPlacement_0209661c` tests
+`doneMask & (1 << index)` with an index of 32 or more; ARM gives 0 (the point is not done), x86 tested another point's bit. Patched
+to the ARM result.
+
+**New modes and overlays.** The Queen's Castle (the Crank Tower), the shooter stages (ov018, ov031, ov043, ov059, with the
+Trickmaster three times), Olympus's Labyrinth (ov040) and turn battles (ov041, ov044): seven fought, with commands, a timed guard,
+bug levels and EXP. The first battle's 2D is the same on the GPU as in the software reference (36 engine frames, 0 differ).
+
+**Skipped by warps:** the walks past the Card Soldiers, the Rose Garden's portal maze, the sectors' climbs and System Sector A's
+south room, and in the Labyrinth the walks between rooms and past the block walls that open at a lower bug level. These paths have
+not been walked in the port.
+
+**Gallery.** `traverse11` 9,300 (the old script's black shape) is the game's: the bug Large Body against the camera, whose glitch skin
+flickers between black, blocky yellow and solid yellow; the software reference draws it too. Red command names on a cyan plate in
+the Labyrinth are locked commands. Not compared with a DS: stage 3's view turning upside down (the HUD stays level).
+
+Two layouts (`build/linux`, `build/linux-a`) give the same pictures at all 451 play-test shots and the same saves; the shift-trapping
+build runs the whole chain clean with the same saves; the saves up to `traverse10.txt` are byte-identical to those from before the
+branch, with `KHR_CHEAT` unset. `KHR_RENDER2D=check`: 0 of the shots' engine frames differ.
+
+Open: Layer 01's exit (behind the north room's far-west block, which breaks at bug level 1, by the KH Wiki walkthrough) and the layers
+below, then Agrabah.
 
 ## 2026-12-22: Wonderland: the Clearing's save, the Hedge Maze, the Bizarre Room and System Sector A (branch wonderland, decomp us-abi2 6ef5a07b5)
 

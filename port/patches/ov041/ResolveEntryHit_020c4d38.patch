@@ -1,0 +1,19 @@
+# debug-hook: KHR_CHEAT (port/runtime/khr_cheat.c) scales the damage of a turn battle's hit; without the variable nothing changes.
+--- a/src/ov041/unclassified_helpers/ResolveEntryHit_020c4d38.c
++++ b/src/ov041/unclassified_helpers/ResolveEntryHit_020c4d38.c
+@@ -583,6 +583,7 @@
+ extern BOOL PlaySoundChecked_0204d8d0(int seqArcNo, int index);
+ extern void StartStageFadeOut_020bd7c0(void);
+ 
++extern int khr_cheat_turn_damage(int damage, int target_is_enemy);
+ u32 ResolveEntryHit_020c4d38(StageEntry *entry, StageEntry *target, StageEntryHit *hit)
+ {
+     u8 heal;
+@@ -850,6 +851,7 @@
+     } else if (amount >= damage) {
+         damage = amount;
+     }
++    damage = khr_cheat_turn_damage(damage, (target->flags & STAGE_ENTRY_ENEMY) != 0); /* KHR_CHEAT */
+     target->checkedHp = target->hp;
+     target->hp -= (s16)damage;
+     CheckEntryHpThresholds_020c308c(target);

@@ -1,0 +1,39 @@
+# Olympus Coliseum's Labyrinth, Layer 01, from the save that traverse16.txt writes (slot 1, the Vestibule's save point): the
+# trainer, the Keyhole, the first turn battle (ov041, trigger t_btl1), the bug level and strike-first tutorials, six more
+# battles, Hades (ev_had), Hercules (ev_her) and the north room (~24,000; no save yet: the layer's exit is not reached).
+# Made with cheats and warps (docs/port/input_scripts.md "Cheats"): not a fair play-through. Skipped by warps: the walks
+# between rooms and the block walls that open at a lower bug level. Run with KHR_SAVE naming a copy of the save.
+# env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=2300:0.0,0.3,-1.9
+# env KHR_TELEPORT=8600:-13.8,0.3,18.0
+# env KHR_TELEPORT=9800:-21.0,0.3,4.2
+# env KHR_TELEPORT=11000:-4.2,0.3,0.0
+# env KHR_TELEPORT=12500:9.0,0.3,0.0
+# env KHR_TELEPORT=15500:13.8,0.3,0.0
+# env KHR_TELEPORT=17000:18.5,0.3,-9.0
+# env KHR_TELEPORT=21000:18.5,0.3,-13.8
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2310-2314 UP
+2340-2343 A
+2420-8300/40*4 A
+8620-30000/40*4 A
+# shot 2335 The Vestibule: the trainer
+# shot 4500 The Keyhole
+# shot 6300 The Labyrinth
+# shot 8900 The first tutorial
+# shot 9190 The first turn battle
+# shot 9260 The commands
+# shot 9350 A hit
+# shot 9410 EXP
+# shot 10600 Bug LV 2
+# shot 11500 The middle room
+# shot 12700 Hades
+# shot 14800 A turn battle
+# shot 15600 A timed guard
+# shot 17200 Hercules
+# shot 18000 A prize blox
+# shot 21200 The north room
+# shot 23990 Blox

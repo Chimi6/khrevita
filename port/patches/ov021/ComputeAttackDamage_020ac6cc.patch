@@ -1,0 +1,18 @@
+# debug-hook: KHR_CHEAT=strong (port/runtime/khr_cheat.c) multiplies the player's attack power; without the variable nothing changes.
+--- a/src/ov021/object_state/ComputeAttackDamage_020ac6cc.c
++++ b/src/ov021/object_state/ComputeAttackDamage_020ac6cc.c
+@@ -20,6 +20,7 @@
+ extern int GetPlayerEntryCount_02050050(int player, u32 id);
+ extern fx32 FixedPointMultiply12(fx32 a, fx32 b);
+ 
++extern int khr_cheat_attack(int damage);
+ fx32 ComputeAttackDamage_020ac6cc(int player, AttackDesc *attack)
+ {
+     BOOL physical;
+@@ -75,5 +76,5 @@
+     if (magical && IsPlayerEntryFlagSet_02050014(player, 0x49)) {
+         damage += FixedPointMultiply12(damage, 0x480);
+     }
+-    return damage;
++    return khr_cheat_attack(damage); /* KHR_CHEAT */
+ }

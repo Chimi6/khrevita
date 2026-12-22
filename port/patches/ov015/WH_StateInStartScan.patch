@@ -1,0 +1,15 @@
+# port gap fill (not a decomp fix): the ARM CLZ instruction in CodeWarrior's inline assembly, as the compiler's builtin.
+--- a/eu/src/overlays/ov015/calls/WH_StateInStartScan.c
++++ b/eu/src/overlays/ov015/calls/WH_StateInStartScan.c
+@@ -21,10 +21,7 @@
+ /* NitroSDK's MATH_CountLeadingZeros: ARM9 code inlines the CLZ instruction. */
+ static inline u32 MATH_CountLeadingZeros(u32 x)
+ {
+-    asm {
+-        clz x, x
+-    }
+-    return x;
++    return x ? (u32)__builtin_clz(x) : 32;
+ }
+ 
+ static inline u32 MATH_CountTrailingZeros(u32 x)

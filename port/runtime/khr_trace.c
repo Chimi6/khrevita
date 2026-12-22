@@ -11,6 +11,7 @@
 #include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 void khr_trace_script(void *vm, const unsigned char *cmd, void *handler, int has_table)
 {
@@ -71,13 +72,102 @@ static void khr_trace_scroll(void)
 #undef W
 }
 
+/* KHR_TELEPORT=<warp>[+<warp>...], a warp being <frame>:<x>,<y>,<z> or <frame>[-<last>/<period>]:enemy. At that traced
+ * frame the player is put there (world units), or 1.4 units behind the nearest live enemy (a stage actor with a link
+ * word; a guarded front blocks hits), every <period> frames up to <last>. For reaching a place without its walk; runs that use it are not
+ * play-throughs. Warps are independent of each other's order. */
+static void teleport(int *pos)
+{
+    extern unsigned char *g_stageManager_020a0508;
+    static struct { unsigned long next, last, period; int enemy; double at[3]; } warp[64];
+    static int n = -1;
+    unsigned long now = khr_frame_number();
+    int i, j;
+    if (n < 0) {
+        const char *p = getenv("KHR_TELEPORT");
+        n = 0;
+        while (p && *p) {
+            char what[8] = "";
+            int used = 0, ok;
+            if (n == 64) {
+                fprintf(stderr, "khrevita: KHR_TELEPORT: more than 64 warps\n");
+                exit(2);
+            }
+            memset(&warp[n], 0, sizeof warp[n]);
+            ok = sscanf(p, "%lu:%lf,%lf,%lf%n", &warp[n].next, &warp[n].at[0], &warp[n].at[1], &warp[n].at[2], &used) == 4;
+            if (!ok) {
+                used = 0;
+                ok = (sscanf(p, "%lu-%lu/%lu:%5[a-z]%n", &warp[n].next, &warp[n].last, &warp[n].period, what, &used) == 4 ||
+                      (used = 0, sscanf(p, "%lu:%5[a-z]%n", &warp[n].next, what, &used) == 2)) && !strcmp(what, "enemy");
+                warp[n].enemy = 1;
+            }
+            if (!ok || !used || (p[used] && p[used] != '+')) {
+                fprintf(stderr, "khrevita: KHR_TELEPORT: cannot read '%s'\n", p);
+                exit(2);
+            }
+            p += used + (p[used] == '+');
+            n++;
+        }
+    }
+    for (i = 0; i < n; i++) {
+        if (!warp[i].next || now < warp[i].next)
+            continue;
+        warp[i].next = warp[i].period && now + warp[i].period <= warp[i].last ? now + warp[i].period : 0;
+        if (warp[i].enemy) {
+            const int *best = NULL;
+            double least = 0;
+            for (j = 0; g_stageManager_020a0508 && j < 64; j++) {
+                const unsigned char *a = g_stageManager_020a0508 + 0x4b14 + j * 0x3c8;
+                const int *q = (const int *)(a + 0x2c0);
+                double x = (q[0] - pos[0]) / 4096.0, y = (q[1] - pos[1]) / 4096.0, z = (q[2] - pos[2]) / 4096.0;
+                if (!*(const unsigned int *)a || !(q[0] | q[1] | q[2]))
+                    continue;
+                if (!best || x * x + y * y + z * z < least)
+                    best = q, least = x * x + y * y + z * z;
+            }
+            if (!best)
+                continue;
+            warp[i].at[0] = best[0] / 4096.0;
+            warp[i].at[1] = best[1] / 4096.0 + 0.2;
+            warp[i].at[2] = best[2] / 4096.0;
+            {
+                /* behind it: its facing (x, z) is at +0xac and +0xb4 of the stage actor, 0x2c0 before its position */
+                const int *face = (const int *)((const unsigned char *)best - 0x2c0 + 0xac);
+                double fx = face[0] / 4096.0, fz = face[2] / 4096.0, len = __builtin_sqrt(fx * fx + fz * fz);
+                warp[i].at[0] -= len > 0.1 ? fx / len * 1.4 : 0;
+                warp[i].at[2] -= len > 0.1 ? fz / len * 1.4 : 1.4;
+            }
+        }
+        for (j = 0; j < 3; j++)
+            pos[j] = (int)(warp[i].at[j] * 4096);
+        fprintf(stderr, "WARP %lu %.1f %.1f %.1f\n", now, warp[i].at[0], warp[i].at[1], warp[i].at[2]);
+    }
+}
+
+/* The floor heights under a grid (QueryStageFloor_020983a0: a ray 14 units down from y0), all in fx32. */
+static void probe_grid(int x0, int x1, int z0, int z1, int step, int y0, int plain)
+{
+    extern int QueryStageFloor_020983a0(int *position, int *floorPoint);
+    int x, z;
+    for (z = z0; z <= z1; z += step)
+        for (x = x0; x <= x1; x += step) {
+            int p[3] = {x, y0, z}, f[3] = {0, 0, 0};
+            int ok = QueryStageFloor_020983a0(p, f);
+            if (plain)
+                fprintf(stderr, "FLR %d %d %.1f %lu\n", x >> 12, z >> 12, ok ? f[1] / 4096.0 : -1.0,
+                        khr_frame_number());
+            else
+                fprintf(stderr, "FLR %g %g %.2f %lu %g\n", x / 4096.0, z / 4096.0, ok ? f[1] / 4096.0 : -1.0,
+                        khr_frame_number(), y0 / 4096.0);
+        }
+}
+
+static int mesh_wanted; /* the live session's "mesh" (khr_live.c) */
+static void trace_state(int actors);
+
 void khr_trace_player(void)
 {
     static int every = -1;
-    extern unsigned char *g_manager_020a049c, *g_cameraManager_020c34e0, *g_actorRegistry_0206083c;
-    const unsigned char *mgr, *slot, *cam, *reg;
-    const int *pos;
-    int i;
     if (every < 0) {
         const char *env = getenv("KHR_TRACE_PLAYER");
         every = env ? atoi(env) : 0;
@@ -85,6 +175,44 @@ void khr_trace_player(void)
     if (every <= 0 || khr_frame_number() % (unsigned long)every)
         return;
     khr_trace_scroll();
+    trace_state(getenv("KHR_TRACE_ACTORS") != NULL);
+}
+
+void khr_trace_now(int mesh)
+{
+    mesh_wanted = mesh;
+    trace_state(1);
+    mesh_wanted = 0;
+}
+
+void khr_trace_probe(double x0, double x1, double z0, double z1, double y, double step)
+{
+    extern unsigned char *g_manager_020a049c, *g_collisionWorld_0206083c;
+    const unsigned char *w = g_collisionWorld_0206083c;
+    /* between rooms and scenes there is no mesh to look under */
+    if (g_manager_020a049c && w && *(const unsigned short *)(w + 2) && **(unsigned char *const *const *)(w + 4) &&
+        step >= 0.0625)
+        probe_grid((int)(x0 * 4096), (int)(x1 * 4096), (int)(z0 * 4096), (int)(z1 * 4096), (int)(step * 4096),
+                   (int)(y * 4096), 0);
+}
+
+void khr_trace_warp(const double to[3])
+{
+    extern unsigned char *g_manager_020a049c;
+    unsigned char *mgr = g_manager_020a049c, *slot;
+    int i;
+    if (!mgr || *(const int *)(mgr + 0x7c) < 1 || !(slot = *(unsigned char *const *)(mgr + 8)))
+        return;
+    for (i = 0; i < 3; i++)
+        ((int *)(slot + 0xbc))[i] = (int)(to[i] * 4096);
+}
+
+static void trace_state(int actors)
+{
+    extern unsigned char *g_manager_020a049c, *g_cameraManager_020c34e0, *g_actorRegistry_0206083c;
+    const unsigned char *mgr, *slot, *cam, *reg;
+    const int *pos;
+    int i;
     mgr = g_manager_020a049c;
     if (!mgr || *(const int *)(mgr + 0x7c) < 1 || !(slot = *(unsigned char *const *)(mgr + 8)))
         return;
@@ -104,26 +232,7 @@ void khr_trace_player(void)
         }
     }
     pos = (const int *)(slot + 0xbc);
-    {
-        /* KHR_TELEPORT=<frame>:<x>,<y>,<z>: at that traced frame, put the player there (world units). A
-         * debugging aid for looking round a room from a place not reached yet (the camera follows); runs
-         * that use it are not play-throughs. */
-        static long tframe = -2;
-        static double tp[3];
-        if (tframe == -2) {
-            const char *env = getenv("KHR_TELEPORT");
-            tframe = -1;
-            if (env && sscanf(env, "%ld:%lf,%lf,%lf", &tframe, &tp[0], &tp[1], &tp[2]) != 4)
-                tframe = -1;
-        }
-        if (tframe >= 0 && khr_frame_number() >= (unsigned long)tframe) {
-            int *w = (int *)(slot + 0xbc);
-            tframe = -1;
-            w[0] = (int)(tp[0] * 4096);
-            w[1] = (int)(tp[1] * 4096);
-            w[2] = (int)(tp[2] * 4096);
-        }
-    }
+    teleport((int *)(slot + 0xbc));
     fprintf(stderr, "POS %lu %.1f %.1f %.1f", khr_frame_number(), pos[0] / 4096.0, pos[1] / 4096.0,
             pos[2] / 4096.0);
     if ((cam = g_cameraManager_020c34e0)) {
@@ -150,8 +259,7 @@ void khr_trace_player(void)
             probe = env ? atol(env) : -1;
         }
         if (probe >= 0 && khr_frame_number() >= (unsigned long)probe) {
-            extern int QueryStageFloor_020983a0(int *position, int *floorPoint);
-            int px = pos[0] >> 12, pz = pos[2] >> 12, x, z, n;
+            int px = pos[0] >> 12, pz = pos[2] >> 12, n;
             int x0 = px - 16, x1 = px + 20, z0 = pz - 70, z1 = pz + 10;
             const char *box = getenv("KHR_PROBE_BOX");
             const char *top = getenv("KHR_PROBE_Y");
@@ -177,22 +285,12 @@ void khr_trace_player(void)
                 } else if (n) {
                     break;
                 }
-                for (z = z0 << 12; z <= z1 << 12; z += step)
-                    for (x = x0 << 12; x <= x1 << 12; x += step) {
-                        int p[3] = {x, y0, z}, f[3] = {0, 0, 0};
-                        int ok = QueryStageFloor_020983a0(p, f);
-                        if (step == 4096 && !top)
-                            fprintf(stderr, "FLR %d %d %.1f %lu\n", x >> 12, z >> 12, ok ? f[1] / 4096.0 : -1.0,
-                                    khr_frame_number());
-                        else
-                            fprintf(stderr, "FLR %g %g %.2f %lu %g\n", x / 4096.0, z / 4096.0,
-                                    ok ? f[1] / 4096.0 : -1.0, khr_frame_number(), y0 / 4096.0);
-                    }
+                probe_grid(x0 << 12, x1 << 12, z0 << 12, z1 << 12, step, y0, step == 4096 && !top);
             }
         }
     }
     extern unsigned char *g_stageManager_020a0508;
-    if (!getenv("KHR_TRACE_ACTORS"))
+    if (!actors)
         return;
     fprintf(stderr, "PLR %p %p\n", (const void *)slot, (const void *)(slot + 0xbc));
     {
@@ -219,6 +317,34 @@ void khr_trace_player(void)
                         pos[1] / 4096.0, pos[2] / 4096.0, *(const unsigned int *)a, (const void *)a,
                         *(const int *)(a + 0xac) / 4096.0, *(const int *)(a + 0xb4) / 4096.0);
         }
+    }
+    if (g_stageManager_020a0508) {
+        /* the live battle targets (GetStageEventTargetInfo_02087960), whether drawn or not, as
+         *     TGT <id> <x> <y> <z> hp <hp>/<max> boss <0|1> locked <0|1: a shot> hidden <0|1> */
+        extern int GetStageEventTargetInfo_02087960(int id, void *info);
+        int id, n = *(const unsigned short *)(g_stageManager_020a0508 + 0x18de4);
+        for (id = 1; id <= n; id++) {
+            int info[9];
+            if (GetStageEventTargetInfo_02087960(id, info) && info[5] > 0)
+                fprintf(stderr, "TGT %d %.1f %.1f %.1f hp %d/%d boss %d locked %d hidden %d\n", id, info[2] / 4096.0,
+                        info[3] / 4096.0, info[4] / 4096.0, info[5], info[6], info[0] >> 16 & 1, info[0] >> 17 & 1,
+                        info[0] >> 19 & 1);
+        }
+    }
+    {
+        /* a system sector's floor: the session's buffer 10 (InitResultsScene's ResultsParams, ov024's BoardCursor), as
+         *     SEC enemies <done>/<total> floor <n>/<count> room <current index> terminal <index> rooms <state...>
+         *         challenge <rule> goal <n> progress <percent> <0|1 won> sp <n> */
+        extern unsigned char *data_ov001_020a0460;
+        extern int func_ov001_020646a4(int slot);
+        extern unsigned char *func_ov001_0206468c(int slot);
+        const unsigned char *f;
+        if (data_ov001_020a0460 && func_ov001_020646a4(10) && (f = func_ov001_0206468c(10)))
+            fprintf(stderr, "SEC enemies %d/%d floor %d/%d room %d terminal %d rooms %d %d %d %d %d %d challenge %d goal %d "
+                            "progress %d %d sp %d\n", *(const short *)(f + 0x10), *(const short *)(f + 0x12), f[0x24],
+                    f[0x25], (signed char)f[0x55], (signed char)f[0x28], f[0x56], f[0x57], f[0x58], f[0x59], f[0x5a],
+                    f[0x5b], (signed char)f[0x26], *(const unsigned short *)(f + 0xc), (signed char)f[0x23],
+                    *(const int *)(f + 0x78), *(const int *)f);
     }
     if (g_stageManager_020a0508) {
         /* the stage's spawn events (UpdateStageEventSpawns_02099c28): enemies spawn when the
@@ -268,8 +394,9 @@ void khr_trace_player(void)
             static long dump = -2;
             if (dump == -2)
                 dump = getenv("KHR_DUMP_MESH") ? atol(getenv("KHR_DUMP_MESH")) : -1;
-            if (mesh && dump >= 0 && khr_frame_number() >= (unsigned long)dump) {
-                dump = -1;
+            if (mesh && (mesh_wanted || (dump >= 0 && khr_frame_number() >= (unsigned long)dump))) {
+                if (!mesh_wanted)
+                    dump = -1;
                 for (k = 0; k < 3; k++) {
                     const unsigned char *f = *(unsigned char *const *)(mesh + 0xa0 + k * 4);
                     unsigned int nf = *(const unsigned short *)(mesh + 0x7c + k * 2), j, v;

@@ -174,6 +174,7 @@ set(KHR_PORT_SOURCES
   port/gpu/vram_map.c
   port/hal/bios.c
   port/hal/gx_mtx.c
+  port/hal/math_qsort.c
   port/hal/math_sha1.c
   port/hal/mi_copy.c
   port/hal/msl_rt.c
@@ -207,6 +208,7 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_arena.c
   port/runtime/khr_backup.c
   port/runtime/khr_card.c
+  port/runtime/khr_cheat.c
   port/runtime/khr_codetables.c
   port/runtime/khr_dma.c
   port/runtime/khr_dsprot.c
@@ -217,6 +219,9 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_overlay.c
   port/runtime/khr_prof.c
   port/runtime/khr_pxi.c
+  port/runtime/khr_rtc.c
+  port/runtime/khr_wm.c
+  port/runtime/khr_live.c
   port/runtime/khr_romfill.c
   port/runtime/khr_settings.c
   port/runtime/khr_shared.c
@@ -429,3 +434,10 @@ target_compile_options(script_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
 target_include_directories(script_test PRIVATE port/include port/runtime)
 target_link_options(script_test PRIVATE ${KHR_ARCH_FLAGS})
 add_test(NAME script_test COMMAND script_test ${CMAKE_CURRENT_BINARY_DIR})
+
+# The SDK quicksort's tests (port/tests/qsort_test.c).
+add_executable(qsort_test port/tests/qsort_test.c port/hal/math_qsort.c)
+target_compile_options(qsort_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
+target_include_directories(qsort_test PRIVATE port/include port/hal)
+target_link_options(qsort_test PRIVATE ${KHR_ARCH_FLAGS})
+add_test(NAME qsort_test COMMAND qsort_test)
