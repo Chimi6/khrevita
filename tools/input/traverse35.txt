@@ -1,0 +1,163 @@
+# Riku's data from the save that traverse34.txt writes (slot 1, the hub): the first door, Destiny Islands, its strange portal and system sector
+# (two floors, the second with one large bug), the rewards, the scene in the hub (step 3) and a save there. Made with cheats and warps: not a
+# fair play-through. Skipped by warps: the walk over the island and the sector's levels.
+# env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=2381:-5.1,0.3,0
+# env KHR_TELEPORT=3625:16,2.6,35.2
+# env KHR_TELEPORT=4519:-3,1.3,3
+# env KHR_TELEPORT=4569:4.5,0.3,-3
+# env KHR_TELEPORT=4619:-3,1.3,3
+# env KHR_TELEPORT=4669:4.5,0.3,-3
+# env KHR_TELEPORT=4719:-3,1.3,3
+# env KHR_TELEPORT=4769:enemy
+# env KHR_TELEPORT=4849:enemy
+# env KHR_TELEPORT=4929:enemy
+# env KHR_TELEPORT=5009:enemy
+# env KHR_TELEPORT=5089:enemy
+# env KHR_TELEPORT=5169:enemy
+# env KHR_TELEPORT=5249:enemy
+# env KHR_TELEPORT=5329:enemy
+# env KHR_TELEPORT=5409:enemy
+# env KHR_TELEPORT=5489:enemy
+# env KHR_TELEPORT=5569:enemy
+# env KHR_TELEPORT=5649:enemy
+# env KHR_TELEPORT=5729:enemy
+# env KHR_TELEPORT=5809:enemy
+# env KHR_TELEPORT=5889:enemy
+# env KHR_TELEPORT=5969:enemy
+# env KHR_TELEPORT=6049:enemy
+# env KHR_TELEPORT=6129:enemy
+# env KHR_TELEPORT=6209:enemy
+# env KHR_TELEPORT=6289:enemy
+# env KHR_TELEPORT=6369:enemy
+# env KHR_TELEPORT=6449:enemy
+# env KHR_TELEPORT=6529:enemy
+# env KHR_TELEPORT=6609:enemy
+# env KHR_TELEPORT=6689:enemy
+# env KHR_TELEPORT=6769:enemy
+# env KHR_TELEPORT=6849:enemy
+# env KHR_TELEPORT=6929:enemy
+# env KHR_TELEPORT=7009:4.3,0.3,7.2
+# env KHR_TELEPORT=7209:-22.2,0.3,-1.7
+# env KHR_TELEPORT=7379:-6,3.3,-15
+# env KHR_TELEPORT=7429:-12,0.3,-3
+# env KHR_TELEPORT=7479:-3,0.3,-3
+# env KHR_TELEPORT=7529:-6,6.3,6
+# env KHR_TELEPORT=7579:enemy
+# env KHR_TELEPORT=7659:enemy
+# env KHR_TELEPORT=7739:enemy
+# env KHR_TELEPORT=7819:enemy
+# env KHR_TELEPORT=7899:7.2,5.3,1.7
+# env KHR_TELEPORT=8069:-1.7,6.3,16.2
+# env KHR_TELEPORT=8539:1.5,3.3,2.8
+# env KHR_TELEPORT=9433:-2.4,0.3,0.7
+# env KHR_TELEPORT=9483:-2.4,0.3,0.7
+# env KHR_TELEPORT=9533:-2.4,0.3,0.7
+# env KHR_TELEPORT=9783:-2.4,0.3,0.7
+# env KHR_TELEPORT=9833:-2.4,0.3,0.7
+# env KHR_TELEPORT=9883:-2.4,0.3,0.7
+# env KHR_TELEPORT=10133:enemy
+# env KHR_TELEPORT=10213:enemy
+# env KHR_TELEPORT=10293:enemy
+# env KHR_TELEPORT=10373:enemy
+# env KHR_TELEPORT=10453:enemy
+# env KHR_TELEPORT=10533:enemy
+# env KHR_TELEPORT=10613:enemy
+# env KHR_TELEPORT=10693:enemy
+# env KHR_TELEPORT=10773:enemy
+# env KHR_TELEPORT=10853:enemy
+# env KHR_TELEPORT=10933:enemy
+# env KHR_TELEPORT=11013:enemy
+# env KHR_TELEPORT=11093:enemy
+# env KHR_TELEPORT=11173:enemy
+# env KHR_TELEPORT=11253:enemy
+# env KHR_TELEPORT=11333:enemy
+# env KHR_TELEPORT=11413:enemy
+# env KHR_TELEPORT=11493:enemy
+# env KHR_TELEPORT=11573:enemy
+# env KHR_TELEPORT=11653:enemy
+# env KHR_TELEPORT=11733:enemy
+# env KHR_TELEPORT=11813:enemy
+# env KHR_TELEPORT=11893:enemy
+# env KHR_TELEPORT=11973:enemy
+# env KHR_TELEPORT=12053:enemy
+# env KHR_TELEPORT=12133:enemy
+# env KHR_TELEPORT=12213:enemy
+# env KHR_TELEPORT=12293:enemy
+# env KHR_TELEPORT=12373:enemy
+# env KHR_TELEPORT=12453:enemy
+# env KHR_TELEPORT=12533:enemy
+# env KHR_TELEPORT=12613:enemy
+# env KHR_TELEPORT=12693:-2.4,0.3,0.7
+# env KHR_TELEPORT=12743:-2.4,0.3,0.7
+# env KHR_TELEPORT=12793:-2.4,0.3,0.7
+# env KHR_TELEPORT=13043:enemy
+# env KHR_TELEPORT=13123:enemy
+# env KHR_TELEPORT=13203:enemy
+# env KHR_TELEPORT=13283:enemy
+# env KHR_TELEPORT=13363:enemy
+# env KHR_TELEPORT=13443:enemy
+# env KHR_TELEPORT=13523:enemy
+# env KHR_TELEPORT=13603:enemy
+# env KHR_TELEPORT=13683:enemy
+# env KHR_TELEPORT=13763:enemy
+# env KHR_TELEPORT=13843:enemy
+# env KHR_TELEPORT=13923:enemy
+# env KHR_TELEPORT=14003:enemy
+# env KHR_TELEPORT=14083:enemy
+# env KHR_TELEPORT=14163:enemy
+# env KHR_TELEPORT=14243:enemy
+# env KHR_TELEPORT=14323:enemy
+# env KHR_TELEPORT=14403:enemy
+# env KHR_TELEPORT=14783:4.5,4.3,5.8
+# env KHR_TELEPORT=18187:2,0.1,3.4
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2400-2407 LEFT
+2418-2421 A
+2552-2555 UP
+2582-2585 A
+2612-3535/40*4 A
+3562-3565 A
+3644-3651 DOWN
+3662-3665 A
+3696-3699 A
+3736-3739 A
+3876-3879 UP
+3906-3909 A
+3936-4419/40*4 A
+4768-7001/10*4 A
+7028-7067 UP
+7228-7257 UP
+7578-7891/10*4 A
+7918-7947 DOWN
+8088-8117 RIGHT
+8558-8563 DOWN
+8578-8581 A
+8692-8695 UP
+8726-8729 A
+9210-9333/40*4 A
+10132-12685/10*4 A
+13042-14475/10*4 A
+14802-14807 LEFT
+14822-14825 A
+14936-14939 UP
+14970-14973 A
+15456-15459 A
+15656-15659 UP
+15716-15719 A
+15796-15799 LEFT
+15836-15839 A
+16056-16059 UP
+16086-18099/30*4 A
+18206-18215 UP
+18256-18379/60*4 A
+18436-18439 LEFT
+18476-18479 A
+# shot 3622 The first door: Destiny Islands
+# shot 4516 System sector, floor 1
+# shot 9430 System sector, floor 2
+# shot 15454 Rewards
+# shot 18596 Save complete
