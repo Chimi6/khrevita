@@ -1,0 +1,58 @@
+# Hollow Bastion from the save that traverse31.txt writes (slot 1, the Castle Gates): the emblem set in the entrance hall's door, "See where
+# this goes?", the Great Crest's fight (all waves), the High Tower ("Go after Pete!", step 15) and a save there. Made with cheats, warps and
+# KHR_HIT (the fight, where Sora has no Keyblade): not a fair play-through. Skipped by warps: the walk through the hall.
+# env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10 KHR_HIT=4200-9000/300
+# env KHR_TELEPORT=2381:-1.7,2.3,-20.8
+# env KHR_TELEPORT=2581:0,4.3,-25.6
+# env KHR_TELEPORT=3539:0,4.3,-25.6
+# env KHR_TELEPORT=4909:fight
+# env KHR_TELEPORT=5149:fight
+# env KHR_TELEPORT=5389:fight
+# env KHR_TELEPORT=5629:fight
+# env KHR_TELEPORT=5869:fight
+# env KHR_TELEPORT=6109:fight
+# env KHR_TELEPORT=6349:fight
+# env KHR_TELEPORT=6589:fight
+# env KHR_TELEPORT=6829:fight
+# env KHR_TELEPORT=7069:fight
+# env KHR_TELEPORT=7309:fight
+# env KHR_TELEPORT=7549:fight
+# env KHR_TELEPORT=7789:fight
+# env KHR_TELEPORT=8029:fight
+# env KHR_TELEPORT=8269:fight
+# env KHR_TELEPORT=8509:fight
+# env KHR_TELEPORT=8749:fight
+# env KHR_TELEPORT=8989:fight
+# env KHR_TELEPORT=9229:fight
+# env KHR_TELEPORT=9469:fight
+# env KHR_TELEPORT=10885:33,8.1,-9.3
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2400-2429 UP
+2610-2621 UP
+2632-2635 A
+2696-3479/30*4 A
+3568-3579 UP
+3590-3593 A
+3754-3757 UP
+3784-3787 A
+3814-3937/40*4 A
+4908-10391/40*4 A
+10428-10443 DOWN
+10444-10459 LEFT
+10460-10475 UP
+10476-10491 RIGHT
+10492-10735/40*4 A
+10762-10765 A
+10792-10795 A
+10904-10913 UP
+10954-11077/60*4 A
+11134-11137 LEFT
+11174-11177 A
+# shot 3536 The emblem fits
+# shot 4004 The Great Crest
+# shot 4906 The fight
+# shot 10852 The High Tower
+# shot 11294 Save complete
