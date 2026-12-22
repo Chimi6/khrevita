@@ -47,6 +47,7 @@ long long khr_sound_cycles_left(void);
 unsigned long long khr_host_counter(void);
 unsigned long long khr_host_counter_hz(void);
 void khr_host_sleep_ms(unsigned int ms);
+void khr_host_sleep_us(unsigned int us);
 
 /* --- VRAM banks (khr_vram.c) ----------------------------------------------- */
 /* Takes up VRAMCNT changes: a bank leaving a BG/OBJ range is copied back into its own storage,
@@ -201,6 +202,8 @@ void khr_setting_set_int(const char *key, int value);
  * only it issues GL calls from then on. Semaphores to hand frames over: `khr_host_sem_wait` returns 0
  * when taken, -1 when `timeout_us` (0: forever) went by. */
 int khr_host_render_thread(void (*fn)(void));
+/* A second one for work ahead of the drawing (no GL), below the sound's priority. 0: none. */
+int khr_host_helper_thread(void (*fn)(void));
 void *khr_host_sem(int initial);
 void khr_host_sem_post(void *sem);
 int khr_host_sem_wait(void *sem, unsigned int timeout_us);

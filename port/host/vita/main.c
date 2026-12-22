@@ -30,6 +30,7 @@ void khr_gl3d_bench_report(FILE *out);
 extern volatile int khr_gl_compiling; /* render/khr_glcache.h (its GL ES header clashes with vitaGL.h) */
 #include "stub_support.h"
 #include "../../render/khr_menu.h"
+#include "../../render/khr_power.h"
 
 #define DIR "ux0:data/khrevita"
 
@@ -47,6 +48,7 @@ unsigned int _newlib_heap_size_user = 96 * 1024 * 1024;
 #define POOL_GAP (64u * 1024)                /* between the pool's top and the runtime thread's sp */
 
 int khr_game_main(void);
+void khr_vita_stay_awake(void); /* video.c */
 void khr_vita_shader_check(void (*crumb)(const char *fmt, ...)); /* video.c */
 void khr_placed_init(void);
 void khr_code_tables_init(void);
@@ -64,6 +66,11 @@ unsigned long long khr_host_counter(void)
 unsigned long long khr_host_counter_hz(void)
 {
     return 1000000ull;
+}
+
+void khr_host_sleep_us(unsigned int us)
+{
+    sceKernelDelayThread(us);
 }
 
 void khr_host_sleep_ms(unsigned int ms)
@@ -108,6 +115,80 @@ int khr_host_render_thread(void (*fn)(void))
     }
     fprintf(stderr, "khrevita: render thread on the second core\n");
     return 1;
+}
+
+/* The 3D's helper (render/khr_display.c) on the third core, below the sound thread there. */
+static void (*helper_fn)(void);
+
+static int helper_entry(SceSize len, void *argp)
+{
+    (void)len;
+    (void)argp;
+    helper_fn();
+    return 0;
+}
+
+/* The clocks (render/khr_power.c). The system takes the nearest it has at or under what is asked. */
+int khr_host_set_clocks(int cpu, int bus, int gpu, int xbar)
+{
+    scePowerSetArmClockFrequency(cpu);
+    scePowerSetBusClockFrequency(bus);
+    scePowerSetGpuClockFrequency(gpu);
+    scePowerSetGpuXbarClockFrequency(xbar);
+    return 1;
+}
+
+void khr_host_get_clocks(int mhz[4])
+{
+    mhz[0] = scePowerGetArmClockFrequency();
+    mhz[1] = scePowerGetBusClockFrequency();
+    mhz[2] = scePowerGetGpuClockFrequency();
+    mhz[3] = scePowerGetGpuXbarClockFrequency();
+}
+
+int khr_host_core_idle(unsigned long long idle_us[3])
+{
+    SceKernelSystemInfo info;
+    int c;
+    info.size = sizeof info;
+    if (sceKernelGetSystemInfo(&info) < 0)
+        return 0;
+    for (c = 0; c < 3; c++)
+        idle_us[c] = info.cpuInfo[c].idleClock;
+    return 1;
+}
+
+/* How busy each core was since the last report (the kernel's idle clocks), the clocks in force and the battery. The
+ * system tells the battery's charge in percent and mAh, its voltage and temperature, but no current: that is the
+ * charge's fall over the time (docs/port/vita.md "Battery"). */
+static void power_report(void)
+{
+    static unsigned long long idle_before[3], at_before;
+    unsigned long long idle_now[3], now = khr_host_counter();
+    const double us = (double)(now - at_before);
+    if (khr_host_core_idle(idle_now)) {
+        if (at_before)
+            fprintf(stderr, "khrevita: power: cores busy %d%% %d%% %d%%; CPU %d MHz, bus %d, GPU %d, xbar %d; ",
+                    (int)(100.5 - 100.0 * (double)(idle_now[0] - idle_before[0]) / us),
+                    (int)(100.5 - 100.0 * (double)(idle_now[1] - idle_before[1]) / us),
+                    (int)(100.5 - 100.0 * (double)(idle_now[2] - idle_before[2]) / us), scePowerGetArmClockFrequency(),
+                    scePowerGetBusClockFrequency(), scePowerGetGpuClockFrequency(), scePowerGetGpuXbarClockFrequency());
+        memcpy(idle_before, idle_now, sizeof idle_before);
+        at_before = now;
+    }
+    fprintf(stderr, "battery %d%%, %d of %d mAh, %d mV, %d.%02d C, %s, %d s\n", scePowerGetBatteryLifePercent(),
+            scePowerGetBatteryRemainCapacity(), scePowerGetBatteryFullCapacity(), scePowerGetBatteryVolt(),
+            scePowerGetBatteryTemp() / 100, scePowerGetBatteryTemp() % 100,
+            scePowerIsPowerOnline() ? (scePowerIsBatteryCharging() ? "charging" : "on the charger") : "on battery",
+            (int)(now / 1000000));
+}
+
+int khr_host_helper_thread(void (*fn)(void))
+{
+    SceUID t;
+    helper_fn = fn;
+    t = sceKernelCreateThread("khr 3d helper", helper_entry, 0x10000100, 256 * 1024, 0, SCE_KERNEL_CPU_MASK_USER_2, NULL);
+    return t >= 0 && sceKernelStartThread(t, 0, NULL) >= 0;
 }
 
 void *khr_host_sem(int initial)
@@ -278,7 +359,7 @@ static void memory_report(void)
  * and the memory report (the heap and stack walks) took ~0.4 s on the render thread every 5 s, and every
  * VBlank in that time went undrawn. The vitaGL figure is left out here (vitaGL is not to be called beside the
  * render thread); the start-up reports have it. A report not yet written when the next comes is dropped. */
-static char report_text[1536];
+static char report_text[2560];
 static volatile int report_pending;
 static SceUID report_sema = -1;
 
@@ -300,6 +381,7 @@ static int report_thread(SceSize len, void *argp)
         fputs(report_text, stderr);
         {
             const int was = gl_up;
+            power_report();
             gl_up = 0; /* no vitaGL call from this thread */
             memory_report();
             gl_up = was;
@@ -356,7 +438,7 @@ static int watchdog_thread(SceSize len, void *argp)
      * still says until when it ran and how far it got. */
     for (;;) {
         sceKernelDelayThread(1000000u);
-        sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
+        khr_vita_stay_awake();
         if (++tick % 30 == 0)
             crumb("alive: frame %lu", khr_frame_number());
         if (khr_frame_number() != last || khr_gl_compiling || khr_menu_active()) {
@@ -487,11 +569,8 @@ static int runtime_thread(SceSize len, void *argp)
     if (getenv("KHR_INPUT"))
         setenv("KHR_WATCHDOG", "30", 0);
     khr_settings_load(DIR "/settings.txt"); /* the settings menu's choices (docs/port/layouts.md) */
-    /* KHR_VITA_CPU=<MHz> (env.txt; default 444, the most the system offers; 333 or 222 to measure) */
-    scePowerSetArmClockFrequency(getenv("KHR_VITA_CPU") ? atoi(getenv("KHR_VITA_CPU")) : 444);
-    scePowerSetBusClockFrequency(222);
-    scePowerSetGpuClockFrequency(222);
-    scePowerSetGpuXbarClockFrequency(166);
+    /* the most the system offers, for the start; then the power mode's (render/khr_power.c; KHR_VITA_CLOCKS) */
+    khr_host_set_clocks(444, 222, 222, 166);
     fprintf(stderr, "khrevita: Vita build, CPU %d MHz, bus %d MHz, GPU %d MHz\n", scePowerGetArmClockFrequency(),
             scePowerGetBusClockFrequency(), scePowerGetGpuClockFrequency());
     rom = getenv("KHR_ROM") ? getenv("KHR_ROM") : DIR "/rom.nds";
