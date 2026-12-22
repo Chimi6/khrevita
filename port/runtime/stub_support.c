@@ -61,6 +61,7 @@ static void describe(const char *what, void *address)
 }
 
 int khr_div_fixup(void *ctx); /* host/linux/div_fixup.c */
+void khr_calltrace_write(void) __attribute__((weak)); /* khr_calltrace.c: checking builds only */
 
 static void on_crash(int sig, siginfo_t *si, void *ctx)
 {
@@ -123,6 +124,8 @@ static void on_crash(int sig, siginfo_t *si, void *ctx)
     n = backtrace(frames, 48);
     write(2, "khrevita: backtrace:\n", 21);
     backtrace_symbols_fd(frames, n, 2);
+    if (khr_calltrace_write)
+        khr_calltrace_write();
     signal(sig, SIG_DFL);
     _exit(128 + sig);
 }

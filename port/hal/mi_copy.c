@@ -39,8 +39,18 @@ void MIi_CpuCopy16Backward_01ff86b8(const void *src, void *dst, u32 size)
         d[i] = s[i];
 }
 
+#ifdef KHR_ASAN
+/* The game's heap clears blocks through this before they are handed out (runtime/khr_sanheap.c). */
+extern int khr_sanheap_busy;
+void khr_san_check(const volatile void *p, unsigned long size);
+__attribute__((no_sanitize_address))
+#endif
 void MIi_CpuClear32_01ff86fc(u32 value, void *dst, u32 size)
 {
+#ifdef KHR_ASAN
+    if (!khr_sanheap_busy)
+        khr_san_check(dst, size);
+#endif
     khr_vram_sync();
     khr_vram_written(dst, size);
     volatile u32 *d = dst;
