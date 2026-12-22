@@ -15,6 +15,7 @@
 
 #include "khr_font.h"
 #include "khr_layout.h"
+#include "khr_power.h"
 #include "khr_runtime.h"
 
 #define CW 960
@@ -28,7 +29,7 @@ enum {
     IT_RESUME, IT_DISPLAY, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_QUIT,       /* main */
     IT_MODE, IT_VIEW, IT_BOTTOM, IT_FILTER, IT_SWAP,                      /* display */
     IT_MINIMAP, IT_MOVE, IT_RESET,                                        /* overlays */
-    IT_INTERP, IT_FPS,                                                    /* performance */
+    IT_POWER, IT_INTERP, IT_FPS,                                                 /* performance */
     IT_NO, IT_YES,                                                        /* quit */
     IT_VOLUME, IT_VOLUME_MUSIC, IT_VOLUME_SFX,                            /* sound */
 };
@@ -37,7 +38,7 @@ static const int page_items[PAGE_COUNT][7] = {
     {IT_RESUME, IT_DISPLAY, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_QUIT, -1},
     {IT_MODE, IT_VIEW, IT_BOTTOM, IT_FILTER, IT_SWAP, -1},
     {IT_MINIMAP, IT_MOVE, IT_RESET, -1},
-    {IT_INTERP, IT_FPS, -1},
+    {IT_POWER, IT_INTERP, IT_FPS, -1},
     {IT_NO, IT_YES, -1},
     {-1},
     {IT_VOLUME, IT_VOLUME_MUSIC, IT_VOLUME_SFX, -1},
@@ -60,6 +61,16 @@ static int item_count(int p)
 static int interp_setting(void)
 {
     return khr_setting_int("interp", 1) != 0;
+}
+
+/* The fps counter: off or in a corner (an older file's 1, "on", is the top right). */
+enum { FPS_OFF, FPS_TOP_RIGHT, FPS_TOP_LEFT, FPS_BOTTOM_RIGHT, FPS_BOTTOM_LEFT, FPS_COUNT };
+static const char *const fps_titles[FPS_COUNT] = {"Off", "Top right", "Top left", "Bottom right", "Bottom left"};
+
+static int fps_setting(void)
+{
+    const int v = khr_setting_int("fps", 0);
+    return v >= 0 && v < FPS_COUNT ? v : FPS_OFF;
 }
 
 int khr_menu_interp(void)
@@ -122,8 +133,13 @@ static int change(int item, int dir)
     case IT_FILTER: khr_layout_set_smooth(!khr_layout_smooth()); return 1;
     case IT_SWAP: khr_layout_set_swap(!khr_layout_swap()); return 1;
     case IT_MINIMAP: khr_layout_set_minimap(!khr_layout_minimap()); return 1;
-    case IT_INTERP: khr_setting_set_int("interp", !interp_setting()); return 1;
-    case IT_FPS: khr_setting_set_int("fps", !khr_setting_int("fps", 0)); return 1;
+    case IT_POWER: khr_power_set_mode((khr_power_mode() + KHR_POWER_COUNT + dir) % KHR_POWER_COUNT); return 1;
+    case IT_INTERP:
+        if (khr_power_native_rate())
+            return 0;
+        khr_setting_set_int("interp", !interp_setting());
+        return 1;
+    case IT_FPS: khr_setting_set_int("fps", (fps_setting() + FPS_COUNT + dir) % FPS_COUNT); return 1;
     case IT_VOLUME:
     case IT_VOLUME_MUSIC:
     case IT_VOLUME_SFX: {
@@ -229,7 +245,7 @@ static void item_text(int item, const char **label, const char **value, const ch
     case IT_DISPLAY: *label = "Display"; *desc = "How the two DS screens fill the Vita's screen."; break;
     case IT_OVERLAYS: *label = "Overlays"; *desc = "The minimap box over the field: show, hide or move it."; break;
     case IT_SOUND: *label = "Sound"; *desc = "The volume of everything, of the music and of the effects."; break;
-    case IT_PERF: *label = "Performance"; *desc = "Smoother motion and the frame counter."; break;
+    case IT_PERF: *label = "Performance"; *desc = "Battery use, smoother motion and the frame counter."; break;
     case IT_QUIT: *label = "Quit game"; *desc = "Close khReVita. Progress since your last save is lost."; break;
     case IT_MODE:
         *label = "Layout mode";
@@ -282,15 +298,26 @@ static void item_text(int item, const char **label, const char **value, const ch
         *label = "Reset position";
         *desc = "Put the box back at the top right.";
         break;
+    case IT_POWER: {
+        const int m = khr_power_mode();
+        *label = "Power";
+        *value = khr_power_title(m);
+        *desc = m == KHR_POWER_AUTO          ? "The lowest speed that keeps the game smooth. Best for most."
+                : m == KHR_POWER_PERFORMANCE ? "Always full speed. Uses the most battery."
+                : m == KHR_POWER_BALANCED    ? "Always three quarters of full speed."
+                                             : "The DS's own 30 frames a second, at the lowest speed.";
+        break;
+    }
     case IT_INTERP:
         *label = "60 fps interpolation";
-        *value = interp_setting() ? "On" : "Off";
-        *desc = "Draws a frame between the game's own for smoother motion.";
+        *greyed = khr_power_native_rate();
+        *value = interp_setting() && !*greyed ? "On" : "Off";
+        *desc = *greyed ? "Off while Power is Battery saver." : "Draws a frame between the game's own for smoother motion.";
         break;
     case IT_FPS:
         *label = "FPS counter";
-        *value = khr_setting_int("fps", 0) ? "On" : "Off";
-        *desc = "Drawn and game frames a second, at the top left.";
+        *value = fps_titles[fps_setting()];
+        *desc = "Drawn and game frames a second, in a corner of the screen.";
         break;
     case IT_VOLUME:
     case IT_VOLUME_MUSIC:
@@ -627,22 +654,55 @@ void khr_menu_set_fps(int drawn, int game)
     }
 }
 
-static int fps_shown(void)
+static int fps_shown(void) /* the corner */
 {
-    static int on = -1, last_version = -1;
-    if (last_version != (int)version || on < 0) { /* the setting read again after the menu changed it */
-        on = khr_setting_int("fps", 0) != 0;
+    static int corner = -1, last_version = -1;
+    if (last_version != (int)version || corner < 0) { /* the setting read again after the menu changed it */
+        corner = fps_setting();
         last_version = (int)version;
     }
-    return on;
+    return corner;
 }
 
-static void render_fps(void)
+unsigned int khr_menu_look(void)
+{
+    return (active || fps_shown() ? version * 65536u : 0) + (fps_shown() ? fps_version + 1u : 0);
+}
+
+enum { FPS_W = 200, FPS_H = 28, FPS_EDGE = 8 };
+
+/* Where the counter goes (`w` wide): its corner, or, where the minimap's box is, just below it (above it in the
+ * bottom corners), or beside it when there is no room. */
+static void fps_place(int w, int *x, int *y)
+{
+    const int corner = fps_shown(), right = corner == FPS_TOP_RIGHT || corner == FPS_BOTTOM_RIGHT;
+    const int top = corner == FPS_TOP_RIGHT || corner == FPS_TOP_LEFT;
+    int bx, by, bw, bh;
+    *x = right ? CW - FPS_EDGE - w : FPS_EDGE;
+    *y = top ? FPS_EDGE : CH - FPS_EDGE - FPS_H;
+    if (!khr_layout_overlay_shown(&bx, &by, &bw, &bh) || *x >= bx + bw + 4 || bx - 4 >= *x + w || *y >= by + bh + 4 ||
+        by - 4 >= *y + FPS_H)
+        return;
+    if (top && by + bh + 4 + FPS_H <= CH)
+        *y = by + bh + 4;
+    else if (!top && by - 4 - FPS_H >= 0)
+        *y = by - 4 - FPS_H;
+    else
+        *x = right ? bx - 4 - w : bx + bw + 4;
+}
+
+static int fps_text(char *s, size_t n)
+{
+    snprintf(s, n, "%d fps  (game %d)", fps_drawn, fps_game);
+    return text_width(&khr_font_small, s) + 20;
+}
+
+static void render_fps(int x, int y)
 {
     char s[48];
-    snprintf(s, sizeof s, "%d fps  (game %d)", fps_drawn, fps_game);
-    panel(8, 8, text_width(&khr_font_small, s) + 20, 28, 8, 0x081544, 0x081544, 170, 0, 0);
-    text(&khr_font_small, 18, 12, s, fps_drawn >= 55 ? 0x9cff9c : fps_drawn >= 40 ? GOLD : 0xff9c9c, 255);
+    const int w = fps_text(s, sizeof s);
+    panel(x, y, w, FPS_H, 8, 0x081544, 0x081544, 170, 0, 0);
+    text(&khr_font_small, x + 10, y + 4, s, fps_drawn >= 55 ? 0x9cff9c : fps_drawn >= 28 ? GOLD : 0xff9c9c, 255);
 }
 
 static void render(void)
@@ -652,8 +712,67 @@ static void render(void)
         render_move();
     else if (active)
         render_menu();
-    if (fps_shown())
-        render_fps();
+    if (fps_shown()) {
+        char s[48];
+        int x, y;
+        fps_place(fps_text(s, sizeof s), &x, &y);
+        render_fps(x, y);
+    }
+}
+
+/* The counter alone, over the game: a small texture of its own, drawn once a second, and a quad of its size (the
+ * menu's picture is the whole screen, which would be blended over every frame). */
+static void draw_fps_gl(int u_opacity, int u_tex, const int u_key[4])
+{
+    static GLuint tex;
+    static unsigned int drawn;
+    static int w;
+    float v[16];
+    int x, y, k;
+    glActiveTexture(GL_TEXTURE0);
+    if (!tex) {
+        glGenTextures(1, &tex);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        drawn = fps_version - 1;
+    } else {
+        glBindTexture(GL_TEXTURE_2D, tex);
+    }
+    if (drawn != fps_version) {
+        static uint8_t small[FPS_W * FPS_H * 4];
+        char s[48];
+        drawn = fps_version;
+        w = fps_text(s, sizeof s);
+        w = w > FPS_W ? FPS_W : w;
+        clear_pic();
+        render_fps(0, 0);
+        for (k = 0; k < FPS_H; k++)
+            memcpy(&small[k * FPS_W * 4], &pic[k * CW * 4], FPS_W * 4);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, FPS_W, FPS_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, small);
+    }
+    fps_place(w, &x, &y);
+    for (k = 0; k < 4; k++) {
+        const int px = x + (k & 1 ? w : 0), py = y + (k & 2 ? FPS_H : 0);
+        v[4 * k] = 2.0f * (float)px / CW - 1.0f;
+        v[4 * k + 1] = 1.0f - 2.0f * (float)py / CH;
+        v[4 * k + 2] = k & 1 ? (float)w / FPS_W : 0.0f;
+        v[4 * k + 3] = k & 2 ? 1.0f : 0.0f;
+        glUniform4f(u_key[k], 0, 0, 0, 0);
+    }
+    glUniform1i(u_tex, 0);
+    glUniform1f(u_opacity, 1.0f);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, v);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDisableVertexAttribArray(0);
+    glDisable(GL_BLEND);
 }
 
 /* --- To the screen ---------------------------------------------------------------------------------- */
@@ -667,6 +786,12 @@ void khr_menu_draw_gl(unsigned int prog, int u_opacity, int u_tex, const int u_k
     int k;
     if (!active && !fps_shown())
         return;
+    if (!active) {
+        glUseProgram(prog);
+        draw_fps_gl(u_opacity, u_tex, u_key);
+        drawn = version - 1; /* the menu's picture shares the memory: made anew when it opens */
+        return;
+    }
     if (!tex) {
         glGenTextures(1, &tex);
         glBindTexture(GL_TEXTURE_2D, tex);
