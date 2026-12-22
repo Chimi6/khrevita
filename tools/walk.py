@@ -3,14 +3,14 @@
 "Searching for inputs").
 
     python3 tools/walk.py --save <save> --include <script> --from <frame> --to X,Z [--to X,Z ...]
-        [--box x0,x1,z0,z1] [--probe-y 12] [--jump 2.6] [--leg 40] [--avoid X,Z,R ...] [--out legs.txt]
+        [--box x0,x1,z0,z1] [--probe-y 12] [--jump 3.1] [--leg 40] [--avoid X,Z,R ...] [--out legs.txt]
 
 <script> leads up to the place; Sora stands in the field at --from. One run reads the floor heights over --box on a
 half-unit grid (KHR_PROBE_FLOOR with KHR_PROBE_Y=--probe-y: the highest floor under that height in each cell) and the
 collision mesh (KHR_DUMP_MESH: walls taller than the floor beside them, fences and railings, block a step). A search
 on the grid then finds the way with the fewest steps and turns: a step may go up at most 0.4 (slopes, stairs) or, as
-a jump, up to --jump (Sora's held jump rises 2.0; a ledge grab takes him a little higher), or down any
-height. The first leg (a straight run of at most --leg
+a jump, up to --jump (Sora's held jump rises 2.0; higher than that he grabs the ledge, hangs, the camera turns to
+the wall and UP climbs), or down any height. The first leg (a straight run of at most --leg
 frames; a jump ends it, with B held from the step before the edge) is played, Sora's position read back
 (KHR_TRACE_PLAYER) and the search run again from there, until he is within 0.5 of the target (and at its level).
 Targets on a level under another (beneath a table) are out of its reach: the grid holds the top floors only.
@@ -132,7 +132,7 @@ def main(argv=None):
     ap.add_argument("--to", action="append", required=True)
     ap.add_argument("--box", default="-30,30,-30,30")
     ap.add_argument("--probe-y", type=float, default=12.0)
-    ap.add_argument("--jump", type=float, default=2.6, help="highest step up a jump (with a ledge grab) takes")
+    ap.add_argument("--jump", type=float, default=3.1, help="highest step up a jump (with a ledge grab) takes")
     ap.add_argument("--leg", type=int, default=40)
     ap.add_argument("--avoid", action="append", default=[], help="X,Z,R: keep out of this circle (an enemy spawn "
                     "group's trigger radius, SPW lines of KHR_TRACE_ACTORS)")
@@ -179,16 +179,26 @@ def main(argv=None):
                 n += 1
             key = keys_for((ux, uz))[d0]
             if jump_at is not None:
-                dur = max(n * STEP, (jump_at + 1) * STEP + 20)
-                steps.append("%d-%d %s" % (t, t + dur - 1, key))
                 b = t + max(0, jump_at * STEP - 4)
-                steps.append("%d-%d B" % (b, b + 18))
+                c0 = (round(x / G) + d0[0] * jump_at, round(z / G) + d0[1] * jump_at)
+                rise = lv.h.get((c0[0] + d0[0], c0[1] + d0[1]), 0) - lv.h.get(c0, 0)
+                if rise > 2.0:
+                    # a ledge grab: Sora hangs from the edge and the camera turns to face the wall; UP climbs
+                    steps.append("%d-%d %s" % (t, b + 45, key))
+                    steps.append("%d-%d B" % (b, b + 20))
+                    steps.append("%d-%d UP" % (b + 58, b + 88))
+                    dur = b + 95 - t
+                    dur += -dur % STEP
+                else:
+                    dur = max(n * STEP, (jump_at + 1) * STEP + 20)
+                    steps.append("%d-%d %s" % (t, t + dur - 1, key))
+                    steps.append("%d-%d B" % (b, b + 18))
             else:
                 dur = n * STEP
                 steps.append("%d-%d %s" % (t, t + dur - 1, key))
             t += dur
             r = khrun.run(args.save, steps, t + 1, include=args.include, binary=args.binary, env=env)
-            print("  %s from (%.1f, %.1f, %.1f)%s, %d moves left" % (steps[-1] if jump_at is None else steps[-2], x, y, z,
+            print("  %s from (%.1f, %.1f, %.1f)%s, %d moves left" % (steps[-1] if jump_at is None else steps[-3], x, y, z,
                   " (jump)" if jump_at is not None else "", len(moves) - n), file=sys.stderr)
     text = "\n".join(steps) + "\n# arrive %d\n" % t
     if args.out:
