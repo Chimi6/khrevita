@@ -500,6 +500,13 @@ def resolve(modules: dict[str, Module], units: dict[str, Unit],
             told = [m for m in module_hints(u.module, candidates) if m in holders]
             if told:
                 return told[0]
+        if len(holders) > 1:
+            # no relocation says (module:none): the one with a symbol of the right kind
+            # exactly there, not one where the address falls inside something else
+            exact = [m for m in holders if known(m)]
+            fitting = [m for m in exact if kind_fits(m) and mode_fits(m, address)]
+            if len(fitting or exact) == 1:
+                return (fitting or exact)[0]
         if len(holders) == 1:
             return holders[0]
         if holders:
