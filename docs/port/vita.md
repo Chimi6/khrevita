@@ -648,7 +648,11 @@ With the CPU freed the GPU is what decides: the forest and the turn battle take 
 
 **Auto** now also looks at the game's own frames: two that take more than their two VBlanks in a quarter of a second, or one in three looks of four, put the CPU up (the average load of a core
 does not show them). The CPU's step down reckons with loads as they really grow (75 % at 333 for 63 at 444) and with the three cores together. It settles at 333 / 111 in the field
-(trying 83 now and then); the other scenes: @AUTO@
+(trying 83 now and then); the forest fight 333 / 111 to 166, the turn battle with three fighters 333 / 166 to 222, the Guard Armor 333 / 111, the system sector's battle 333 / 83
+
+**Mods** (the four of `examples/mods`): ready in 227 to 233 ms; the field and the system sector's battle keep their frame time, 59.8 pictures and no sound underrun, as without.
+
+**Longer runs**: @LONG@ `traverse5.txt` whole (fast clock) leaves the Linux build's save, byte for byte.
 
 **222 MHz (PREDICTED, not measured; the system does not grant it to an app).** Load at 222 = load at 333 + 2 x (load at 333 - load at 444), cores 0 / 1 / 2, in %:
 
