@@ -1,0 +1,81 @@
+# Hollow Bastion from the save that traverse30.txt writes (slot 1, the Castle Gates): the last three emblem pieces, in the first library
+# (behind its switch), in the upper Entrance Hall (both switches, against the clock) and at the Castle Gates (both switches there); "Open the
+# door in the entrance hall!" (step 13) and a save at the Castle Gates. Made with cheats and warps: not a fair play-through. Skipped by
+# warps: the walks through the Entrance Hall, the libraries, the climbs from switch to switch; doors, switches and
+# pieces are used the game's way.
+# env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=2381:-1.7,2.3,-20.8
+# env KHR_TELEPORT=2581:-15.9,4.3,-5.5
+# env KHR_TELEPORT=2761:-7.2,0.1,-1.8
+# env KHR_TELEPORT=3405:0.6,0.1,0.2
+# env KHR_TELEPORT=3599:-6.7,0.3,-7.2
+# env KHR_TELEPORT=3799:-5.3,0.3,-11.4
+# env KHR_TELEPORT=4001:-0.3,0.3,-10.4
+# env KHR_TELEPORT=4201:-12,0.1,-1.7
+# env KHR_TELEPORT=4665:16.5,0.1,-4.2
+# env KHR_TELEPORT=5127:0,1.06,0.8
+# env KHR_TELEPORT=5351:-14.628,0.3,-6.592
+# env KHR_TELEPORT=5561:-0.7,-0.35,10.3
+# env KHR_TELEPORT=5771:-2.2,-0.33,11.5
+# env KHR_TELEPORT=5941:9,0.3,1.8
+# env KHR_TELEPORT=6141:-0.6,0.3,12.4
+# env KHR_TELEPORT=6361:-4.2,6.6,-8.2
+# env KHR_TELEPORT=6763:-12.3,8.1,9
+# env KHR_TELEPORT=7165:-37.8,10.05,6
+# env KHR_TELEPORT=7719:3.7,2.1,-19.8
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2400-2429 UP
+2600-2629 LEFT
+2780-2787 UP
+2798-2801 A
+2894-3347/30*4 A
+3424-3431 LEFT
+3442-3445 A
+3538-3541 A
+3618-3647 UP
+3818-3847 UP
+4020-4049 UP
+4220-4227 UP+RIGHT
+4238-4241 A
+4332-4605/30*4 A
+4684-4691 UP+RIGHT
+4702-4705 A
+4796-5069/30*4 A
+5146-5153 LEFT
+5164-5167 A
+5238-5241 LEFT
+5254-5257 A
+5370-5409 DOWN+LEFT
+5580-5619 UP
+5790-5809 UP
+5960-5989 LEFT
+6160-6189 RIGHT
+6380-6387 RIGHT
+6398-6401 A
+6472-6475 RIGHT
+6488-6491 A
+6552-6705/30*4 A
+6782-6789 UP
+6800-6803 A
+6874-6877 UP
+6890-6893 A
+6954-7107/30*4 A
+7184-7191 UP+LEFT
+7202-7205 A
+7276-7279 UP+LEFT
+7292-7295 A
+7356-7629/30*4 A
+7738-7747 UP
+7788-7911/60*4 A
+7968-7971 LEFT
+8008-8011 A
+# shot 2892 A switch in the library
+# shot 3536 An emblem piece
+# shot 3998 The second library
+# shot 4662 The clock runs
+# shot 5318 Another emblem piece
+# shot 7686 Open the door in the entrance hall!
+# shot 8128 Save complete
