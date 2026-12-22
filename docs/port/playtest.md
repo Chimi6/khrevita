@@ -42,6 +42,7 @@ Options:
   differ (a summary in the page header; the game counts 3D frames, so it cannot be tied to one shot).
 - `--mods FOLDER`: play with the mods in that folder (docs/mods.md); each script's log is kept beside its pictures. Without it
   the runs have no mods, whatever lies in the player's own folder.
+- `--mods-shake SEED[,FRAMES]`: with `--mods`, switch the mods on and off at random while the scripts play.
 - `--jobs N` (scripts at once, default 4), `--timeout`, `--binary`, `--out`.
 
 ## Checkpoints

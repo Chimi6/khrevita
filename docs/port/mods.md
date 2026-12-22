@@ -8,11 +8,43 @@ For players and makers: `docs/mods.md`. Code: `port/mods/` (our own; the folder 
 `khr_card_open` calls `khr_mods_start` once. The folder is `$KHR_MODS` (`0` or empty: none), else the host's
 (`khr_mods_folder`: `ux0:data/khrevita/mods`), else `mods` beside the program. It lists the folders, reads each `mod.ini`,
 sorts by `order` then name, walks the folders of the mods that are on (`mod:<folder>=0` in `settings.txt` turns one off) and
-sorts out what each file replaces. Nothing looks at the folder again. Links inside a mod are not followed, so nothing
+sorts out what each file replaces. The folder is looked at again only when the menu's Mods page is opened. Links inside a mod are not followed, so nothing
 outside its folder is read; no name inside a mod is ever used as a path.
 
-With no mod on, what is left is one test of a variable in `khr_card_read` (`khr_mods_rom`), in the 3D texture look-up
+With no mods installed, what is left is one test of a variable in `khr_card_read` (`khr_mods_rom`), in the 3D texture look-up
 (`khr_mods_tex`, only when a texture is uploaded) and in each block of the mixer (`khr_mods_sound`).
+
+## Switching
+
+The Mods page switches a mod (`khr_mods_toggle`), closing the menu applies it (`khr_mods_apply`). `Mod`, `ModFile`, pictures
+and sounds stay where they are in memory once found, since threads may be at work on them; only indexes are replaced.
+
+- **Textures**: the game's thread makes a new index, the drawing side takes it at the start of a frame (`khr_mods_tex_changed`)
+  and looks each texture up anew when it is next drawn. A picture whose mod is off is dropped by the decoder or the drawing
+  side, whichever has it.
+- **Sounds**: the mixing side takes the new index at its next look-up, under the driver's lock. The original runs on
+  unheard beside a mod's sound, so it is heard at once when the mod goes off; a mod's file starts from its beginning.
+- **Files**: a place past the card's end always means the same bytes. What a file is with another choice of mods gets a
+  place of its own (a `Variant`, made once and used again), and the old places go on being answered. So a header, a size
+  or an open file the game holds fits what it reads by it, whenever that is. Only the file table changes. The game reads it
+  once, at its start, into its own memory: `commit` writes both, after checking that the game's copy is as we left it.
+
+The table changes at two points (named patches): `AdvancePendingScene`, between two scenes, when the scene heap has just been
+made anew and nothing loaded is left; and `EnterPendingRoom`, as the field session enters a room or an event. Files that belong
+together must not be of two minds, so a mod with more than one replaced file (or a whole container) is a **set**: in a room it is
+switched only when the game has read none of its files since the scene began (`touched`). Texts and 2D pictures keep
+the original's form one by one, so they switch at any room. What the game read before its first scene it keeps for good
+(`resident`; only `sd/sound_data.sdat`): that needs a restart. In the scripts a session has a new scene at each system sector and world.
+
+The larger arena and script buffers are reserved when any mod is installed at the start, on or off: the memory is the
+port's own in any case. Without one, a mod with files copied in later needs a restart.
+
+Places last for 1.5 GiB of changed files. When half is used they are all taken back between two scenes; when they run out before
+that, the change waits for the scene. "Restart now" is `khr_host_restart(-2)`: exec on Linux, `sceAppMgrLoadExec` on the Vita
+(the parameter goes through `restart.txt`), which the game's own "Title Screen" uses too. The menu does not open while a save is
+being written (`khr_backup_busy`), so neither quitting nor restarting can cut one short.
+
+`KHR_MODS_SHAKE=<seed>[,<frames>]` switches mods at random at any VBlank; `KHR_TRACE_CARD` shows scenes and rooms between the reads.
 
 ## Files (`khr_mods_rom.c`)
 
@@ -28,7 +60,7 @@ The game finds everything by its place on the card: the file table gives a file'
 Checks, each with the original as the way out: a known kind must begin as the original does; NITRO files must be as long
 as their header says; containers must have a sound table and at least as many entries; a file of no known kind must not be
 shorter than the original; at most 1 MiB larger once unpacked, but for containers, movies and the sound archive, which are
-not loaded whole. With replaced files the main arena is 4 MiB larger (`khr_arena.c`), which the game's default heap takes.
+not loaded whole. With mods installed the main arena is 4 MiB larger (`khr_arena.c`), which the game's default heap takes.
 
 What is not checked: the contents of models, maps and scripts past their headers.
 
@@ -49,7 +81,7 @@ to 31 characters may grow to 31, a longer one to its file's longest, with lines 
 file has. A first rule by length alone crashed in a tutorial's dialog. All 11,290 English texts filled up to these limits: the 48
 play-test scripts, each from its usual save, end as they should (texts run out of their boxes, nothing stops).
 
-A script is read into a buffer of a fixed size (8 to 64 KiB, a session's from a table), unchecked when it is compressed. With mods' files
+A script is read into a buffer of a fixed size (8 to 64 KiB, a session's from a table), unchecked when it is compressed. With mods installed
 `func_020257c4` (`khr_arena.c`) makes each 16 KiB larger, and neither text nor a replaced script may add more than that.
 
 ## 3D textures (`khr_mods_tex.c`, `render/khr_gl3d.c`)

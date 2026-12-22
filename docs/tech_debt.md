@@ -43,8 +43,8 @@ Shortcuts taken and things left open, newest first.
   - The 2D of a picture is that of the frame before the VBlank, the 3D beside it the list that VBlank shows: by the DS's order of
     things the 2D of after the VBlank belongs to that list, so ours should be a frame late against the 3D. Not checked on the oracle, never
     seen as a fault; moving it moves every dumped picture's 2D by a frame.
-  - The Vita has no `khr_host_restart` (`port/runtime/khr_reset.c`): "Title Screen" leaves the game there. `sceAppMgrLoadExec`
-    with the parameter would do.
+  - The Vita's `khr_host_restart` (`port/host/vita/main.c`: `sceAppMgrLoadExec`, for "Title Screen" and the mods' "Restart now") has
+    not been tried on the device.
   - `KHR_GOTO` and the sweeps make states the story does not; the 21 places that stop are listed in `docs/port/coverage.md`.
   - `finish1.txt` to `finish4.txt` and the room scripts are random fights, not recordings of a route: after a change that moves a
     fight only their pictures change.

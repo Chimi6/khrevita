@@ -308,6 +308,7 @@ then ask the user what to start.
   entry, text as `key = text` lines, 3D textures as PNG up to 8x, 2D pictures, music, effects and streams (WAV, Ogg); a Mods page in the
   settings menu; `tools/mods.py` dumps, checks and packs; four examples in `examples/mods/`. Bad files are named in the log and the
   original is used. No mods: 697 shots unchanged. Not yet run on the Vita.
+- Mods switched while the game runs (branch `mods-live`; `docs/port/mods.md` "Switching"): textures and sounds at once, text, pictures and files at a room, sets of files at a scene or by "Restart now".
 - The oracle (branch `oracle`, `docs/port/oracle.md`): `tools/oracle.py` compares the port with an emulated DS (a GPL frontend over
   melonDS's core, outside this repository): `replay` has the DS draw the port's own frames, `follow` plays the scripts on the ROM, kept
   in step by the game's state, `sound` compares passages. Found: play is bit-exact outside fights that part, 12 of 29 scripts reach their
