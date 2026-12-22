@@ -203,6 +203,7 @@ mapped (boot log, traverse8).
 - `KHR_DUMP_MESH=<frame>` (with `KHR_TRACE_ACTORS`): once, every face of the stage collision mesh as
   `MFC <kind> <entry ids> n <normal> v <vertices>`. `python3 tools/meshmap.py <log> <out.png> [x0 x1 z0 z1] [--mark x,z]
   [--act FRAME]` draws them from above (floors filled by height, walls as lines; `--act` adds the actor slots as squares).
+- `KHR_TRACE_QUIET=1`: the warps below are made, the trace is not printed (on the Vita each line holds the game up for 22 to 35 ms).
 - `KHR_TELEPORT=<frame>:<x>,<y>,<z>` puts Sora there at that traced frame (`KHR_TRACE_PLAYER` must be on). Inside a solid he
   is stuck; on a floor he can walk, and the camera follows: a way to look round a place not reached yet, or past a walking
   puzzle. Several warps are joined by `+` (or given as one `# env KHR_TELEPORT=...` line each in a script);

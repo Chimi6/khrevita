@@ -153,7 +153,7 @@ def run_one(name, linux, out, extra, poll=5.0, slowest=8.0):
            "KHR_SET_PLAYER_NAME": "",  # as headless runs have it: a new game puts the DS owner's name in the save
            "KHR_SAVE": REMOTE + "/run.sav",
            "KHR_SETTINGS": REMOTE + "/settings.txt", "KHR_INPUT": "@%s/%s.txt" % (REMOTE, name),
-           "KHR_EXIT_FRAME": str(end), "KHR_WATCHDOG": "40"}
+           "KHR_EXIT_FRAME": str(end), "KHR_WATCHDOG": "40", "KHR_TRACE_QUIET": "1"}
     env.update(khrun.script_env(script))
     env.update(extra)
     close_app()

@@ -165,7 +165,8 @@ static void teleport(int *pos)
         }
         for (j = 0; j < 3; j++)
             pos[j] = (int)(warp[i].at[j] * 4096);
-        fprintf(stderr, "WARP %lu %.1f %.1f %.1f\n", now, warp[i].at[0], warp[i].at[1], warp[i].at[2]);
+        if (!getenv("KHR_TRACE_QUIET"))
+            fprintf(stderr, "WARP %lu %.1f %.1f %.1f\n", now, warp[i].at[0], warp[i].at[1], warp[i].at[2]);
     }
 }
 
@@ -264,6 +265,14 @@ static void trace_state(int actors)
     }
     pos = (const int *)(slot + 0xbc);
     teleport((int *)(slot + 0xbc));
+    {
+        /* KHR_TRACE_QUIET=1: the warps are made, nothing is printed (each line holds the Vita up 22 to 35 ms) */
+        static int quiet = -1;
+        if (quiet < 0)
+            quiet = getenv("KHR_TRACE_QUIET") && atoi(getenv("KHR_TRACE_QUIET")) != 0;
+        if (quiet && !looking)
+            return;
+    }
     fprintf(stderr, "POS %lu %.1f %.1f %.1f", khr_frame_number(), pos[0] / 4096.0, pos[1] / 4096.0,
             pos[2] / 4096.0);
     if ((cam = g_cameraManager_020c34e0)) {
