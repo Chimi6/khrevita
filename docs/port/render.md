@@ -123,6 +123,10 @@ command streams (ports and packed FIFO words) through the geometry engine and th
 reference rasteriser, and every picture also drawn by the GL ES 2 renderer and compared with the
 reference (skipped, and said, when no offscreen context can be made).
 
+Command streams: `KHR_G3D_RECORD=<file>:<frame>:<vblanks>` records what the game sends the geometry engine (with a snapshot of its
+state); `build/linux/g3d_replay <file>` (and `tools/arm.sh test`, on `build/g3d/*.g3d`) replays it through the C and the NEON paths and compares every
+list; `KHR_G3D_BENCH=<file>[,<reps>]` times it on the Vita. The recordings hold game data: never committed.
+
 ## Title screen check
 
     KHR_HEADLESS=1 KHR_RENDER3D=check KHR_DUMP_FRAME=1450 KHR_DUMP_DIR=build/dumps build/linux/khrevita <rom>
@@ -199,7 +203,8 @@ every displayed frame from the game's state (it changes at the game's rate).
 
 With a render thread (the Vita, `render/khr_display.c`: docs/port/vita.md "Render thread") the frame is drawn
 from copies taken at the VBlank: the registers, palettes and OAM, the VRAM page table, and the 3D list handed over
-(`khr_g3d_take_shown`); the render thread keeps the last two lists and makes the in-between one itself. What reads
+(`khr_g3d_take_shown`); a helper thread makes the in-between picture and both pictures' vertices as soon as the game closes a
+list (`Ahead` in `khr_display.c`; the render thread keeps the last two lists and makes what the helper was not asked for). What reads
 the game's memory (the 2D sync, the 3D textures: `khr_gl3d_prepare`) runs while the game waits. Headless runs and
 dumps draw on the game's thread, so their frames do not change.
 

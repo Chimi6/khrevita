@@ -7,8 +7,8 @@
 
 #include "khr_runtime.h"
 
-static const char *const names[KHR_PROF_N] = {"wait", "3d", "2d", "present", "interp", "sync", "idle", "inputs", "handoff", "(2d upload", "2d sprites", "compare", "3d textures", "3d vertices", "3d submit", "swap", "interp finish)"};
-static const char *const count_names[KHR_COUNT_N] = {"upload_kib", "verts", "banded", "texhash_kib", "compared_kib", "unmarked", "passes", "composed", "polls", "skipped", "between", "lists", "polys", "batches"};
+static const char *const names[KHR_PROF_N] = {"wait", "3d", "2d", "present", "interp", "sync", "idle", "inputs", "handoff", "ahead", "(2d upload", "2d sprites", "2d layers", "2d a", "2d b", "compare", "3d textures", "3d vertices", "3d submit", "swap", "interp finish)"};
+static const char *const count_names[KHR_COUNT_N] = {"upload_kib", "verts", "banded", "texhash_kib", "compared_kib", "unmarked", "passes", "composed", "polls", "skipped", "between", "lists", "moved", "kept", "polys", "batches"};
 static unsigned long long counts[KHR_COUNT_N];
 static int enabled = -1;
 static unsigned long long started[KHR_PROF_N], spent[KHR_PROF_N];
@@ -47,6 +47,16 @@ void khr_prof_report_hook(void (*fn)(void))
 void khr_prof_report_writer(void (*fn)(const char *text))
 {
     writer = fn;
+}
+
+void khr_prof_note(const char *text)
+{
+    if (!khr_prof_on())
+        return;
+    if (writer)
+        writer(text);
+    else
+        fputs(text, stderr);
 }
 
 void khr_prof_begin(int what)
@@ -97,7 +107,7 @@ void khr_prof_frame(void)
      * buffer and handed to the host's writer when there is one (the Vita: written by a thread of its own, so
      * that the card's writes and the memory report never hold up the drawing), else to stderr at once. */
     {
-        char text[1536];
+        char text[2560];
         size_t at = 0;
 #define PUT(...) (at += (size_t)snprintf(text + at, at < sizeof text ? sizeof text - at : 0, __VA_ARGS__))
         ms = 1000.0 / hz / (double)displayed;
@@ -105,7 +115,7 @@ void khr_prof_frame(void)
             (double)wall / hz, (double)displayed * hz / (double)wall, (double)wall * ms);
         for (i = 0; i < KHR_PROF_N; i++) {
             PUT(" %s %.2f", names[i], (double)spent[i] * ms);
-            if (i < KHR_PROF_NESTED && !(threaded && (i == KHR_PROF_WAIT || i == KHR_PROF_SYNC || i == KHR_PROF_HANDOFF)))
+            if (i < KHR_PROF_NESTED && !(threaded && (i == KHR_PROF_WAIT || i == KHR_PROF_SYNC || i == KHR_PROF_HANDOFF || i == KHR_PROF_AHEAD)))
                 other += spent[i];
         }
         PUT(" logic %.2f", ((double)wall - (double)other) * ms);
@@ -114,7 +124,7 @@ void khr_prof_frame(void)
                 ((double)wall - (double)spent[KHR_PROF_WAIT] - (double)spent[KHR_PROF_HANDOFF]) * 1000.0 / hz / (double)ticks);
         PUT(" |");
         for (i = 0; i < KHR_COUNT_N; i++) {
-            PUT(" %s %lu", count_names[i], (unsigned long)(i == KHR_COUNT_UNMARKED || (i >= KHR_COUNT_SKIPPED && i <= KHR_COUNT_LISTS) ? counts[i] : i >= KHR_COUNT_PASSES && i < KHR_COUNT_POLLS ? counts[i] * 100 / displayed : counts[i] / displayed / (strstr(count_names[i], "kib") ? 1024 : 1)));
+            PUT(" %s %lu", count_names[i], (unsigned long)(i == KHR_COUNT_UNMARKED || (i >= KHR_COUNT_SKIPPED && i <= KHR_COUNT_KEPT) ? counts[i] : i >= KHR_COUNT_PASSES && i < KHR_COUNT_POLLS ? counts[i] * 100 / displayed : counts[i] / displayed / (strstr(count_names[i], "kib") ? 1024 : 1)));
             counts[i] = 0;
         }
         PUT("\n");

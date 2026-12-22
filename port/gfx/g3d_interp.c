@@ -1,7 +1,8 @@
 /* Adapted from khdays-port port/gfx/g3d_interp.c, commit 2037f79a171524eafcf40a1d641b16da14667a64,
  * MIT, Copyright (c) 2026 Yokimitsuro and contributors. Changes: khdays_/KHDAYS_ names renamed
  * khr_/KHR_; polygons matched by their material key alone (no model-draw groups, mod models or
- * markers in this port's lists). */
+ * markers in this port's lists); each polygon placed between and finished in one go, the older list's
+ * looked for first where the last one was found. */
 /* A picture between two of the game's 3D lists (see g3d_interp.h). */
 #include "g3d_interp.h"
 
@@ -9,7 +10,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../runtime/khr_prof.h"
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 static uint32_t key_hash(const KhrG3dPreInfo *info)
 {
@@ -66,6 +69,28 @@ static int32_t find_older(const KhrG3dInterp *work, int32_t size, const KhrG3dLi
     return -1;
 }
 
+/* find_older() for a polygon expected at `*next` (the lists mostly hold the same polygons in the same order, and
+ * a key is once in a list): the older list is indexed only when one is not there. `*size` 0: not indexed yet;
+ * -1: no memory for the index. */
+static int32_t find_older_near(KhrG3dInterp *work, int32_t *size, int32_t *next, const KhrG3dList *older,
+                               const KhrG3dPreInfo *info, const KhrG3dPolygon *p)
+{
+    int32_t i = *next;
+    if (i < older->npre && same_key(&older->pre_info[i], info)) {
+        const KhrG3dPolygon *q = &older->pre[i];
+        *next = i + 1;
+        return q->tex != p->tex || q->pltt != p->pltt || ((q->attr ^ p->attr) & ~(0x1fu << 16)) != 0 ? -1 : i;
+    }
+    if (*size == 0 && (*size = index_older(work, older)) == 0)
+        *size = -1;
+    if (*size < 0)
+        return -1;
+    i = find_older(work, *size, older, info, p);
+    if (i >= 0)
+        *next = i + 1;
+    return i;
+}
+
 /* A vertex's place on the view, x/w and y/w (-1..1 the view); 0 when it is behind the eye. */
 static int view_place(const KhrG3dPreVertex *v, double *x, double *y)
 {
@@ -82,6 +107,14 @@ static int view_place(const KhrG3dPreVertex *v, double *x, double *y)
 static int moved_far(const KhrG3dPreVertex *a, const KhrG3dPreVertex *b)
 {
     double ax, ay, bx, by;
+    if (a->word[3] > 0 && b->word[3] > 0) {
+        /* clearly near (most): single precision is enough to tell */
+        const float ia = 1.0f / (float)a->word[3], ib = 1.0f / (float)b->word[3];
+        const float x = (float)a->word[0] * ia, y = (float)a->word[1] * ia;
+        const float dx = x - (float)b->word[0] * ib, dy = y - (float)b->word[1] * ib;
+        if (x < 64.0f && x > -64.0f && y < 64.0f && y > -64.0f && dx * dx + dy * dy < 0.06f)
+            return 0;
+    }
     if (!view_place(a, &ax, &ay) || !view_place(b, &bx, &by))
         return 0;
     return (ax - bx) * (ax - bx) + (ay - by) * (ay - by) > FAR;
@@ -97,64 +130,78 @@ static int32_t between_fixed(int32_t a, int32_t b, double t)
     return (int32_t)llround((double)a + ((double)b - (double)a) * t); /* t = 1: b exactly */
 }
 
+/* `out` = the vertex between a (0) and b (1) at t: place (words 0-3), colour (4-6) and alpha (9); the texture
+ * coordinates (7, 8) are b's. */
+static void between_vertex(const KhrG3dPreVertex *a, const KhrG3dPreVertex *b, double t, KhrG3dPreVertex *out)
+{
+    int w;
+    if (t == 0.5) {
+#if defined(__ARM_NEON)
+        /* between_fixed's halves: the floor of the half sum, and one more where the sum is odd and not negative */
+        const int32x4_t a0 = vld1q_s32(a->word), b0 = vld1q_s32(b->word);
+        const int32x4_t a1 = vld1q_s32(a->word + 4), b1 = vld1q_s32(b->word + 4), one = vdupq_n_s32(1);
+        int32x4_t h0 = vhaddq_s32(a0, b0), h1 = vhaddq_s32(a1, b1);
+        h0 = vaddq_s32(h0, vbicq_s32(vandq_s32(veorq_s32(a0, b0), one), vshrq_n_s32(h0, 31)));
+        h1 = vaddq_s32(h1, vbicq_s32(vandq_s32(veorq_s32(a1, b1), one), vshrq_n_s32(h1, 31)));
+        vst1q_s32(out->word, h0);
+        vst1q_s32(out->word + 4, h1);
+        out->word[7] = b->word[7];
+#else
+        for (w = 0; w < 7; ++w)
+            out->word[w] = between_fixed(a->word[w], b->word[w], t);
+        out->word[7] = b->word[7];
+#endif
+        out->word[8] = b->word[8];
+        out->word[9] = between_fixed(a->word[9], b->word[9], t);
+        return;
+    }
+    for (w = 0; w < 10; ++w)
+        out->word[w] = w == 7 || w == 8 ? b->word[w] : between_fixed(a->word[w], b->word[w], t);
+}
+
 int khr_g3d_interpolate(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, float alpha,
                         KhrG3dList *out)
 {
-    int32_t size;
+    int32_t size = 0, next = 0;
     const double t = alpha < 0.0f ? 0.0 : alpha > 1.0f ? 1.0 : (double)alpha;
+    KhrG3dFinish f;
     work->matched = 0;
     work->jumped = 0;
     work->polygons = newer->npre;
     if (older == NULL || t >= 1.0 || older->npre == 0)
         return khr_g3d_finish(newer, NULL, out);
-    if (newer->npre_verts > work->vert_capacity) {
-        KhrG3dPreVertex *grown =
-            (KhrG3dPreVertex *)realloc(work->verts, sizeof(KhrG3dPreVertex) * (size_t)newer->npre_verts);
-        if (grown == NULL) {
-            khr_g3d_finish(newer, NULL, out);
-            return 0;
-        }
-        work->verts = grown;
-        work->vert_capacity = newer->npre_verts;
-    }
-    size = index_older(work, older);
-    if (size == 0) {
-        khr_g3d_finish(newer, NULL, out);
-        return 0;
-    }
-    memcpy(work->verts, newer->pre_verts, sizeof(KhrG3dPreVertex) * (size_t)newer->npre_verts);
+    khr_g3d_finish_begin(&f, newer, out);
     for (int32_t i = 0; i < newer->npre; ++i) {
         const KhrG3dPolygon *p = &newer->pre[i];
-        const int32_t j = find_older(work, size, older, &newer->pre_info[i], p);
-        const KhrG3dPolygon *q;
-        if (j < 0 || (q = &older->pre[j])->count != p->count)
+        const KhrG3dPreInfo *info = &newer->pre_info[i];
+        const KhrG3dPreVertex *v = &newer->pre_verts[p->first], *from;
+        const int32_t j = find_older_near(work, &size, &next, older, info, p);
+        KhrG3dPreVertex mid[4];
+        int32_t k;
+        if (j < 0 || older->pre[j].count != p->count || p->count > 4) {
+            khr_g3d_finish_polygon(&f, v, p, info);
             continue;
-        if (moved_far(&older->pre_verts[q->first], &newer->pre_verts[p->first])) {
+        }
+        from = &older->pre_verts[older->pre[j].first];
+        for (k = 0; k < 4; ++k) { /* the next polygons' */
+            __builtin_prefetch((const char *)(v + 8) + 32 * k);
+            __builtin_prefetch((const char *)(from + 8) + 32 * k);
+        }
+        if (moved_far(from, v)) {
             ++work->jumped;
+            khr_g3d_finish_polygon(&f, v, p, info);
             continue;
         }
         ++work->matched;
-        for (int32_t k = 0; k < p->count; ++k) {
-            const KhrG3dPreVertex *a = &older->pre_verts[q->first + k];
-            KhrG3dPreVertex *b = &work->verts[p->first + k];
-            /* place (0-3), colour (4-6) and alpha (9); the texture coordinates (7, 8) are the newer's */
-            for (int w = 0; w < 10; ++w)
-                if (w != 7 && w != 8)
-                    b->word[w] = between_fixed(a->word[w], b->word[w], t);
-        }
+        for (k = 0; k < p->count; ++k)
+            between_vertex(&from[k], &v[k], t, &mid[k]);
+        khr_g3d_finish_polygon(&f, mid, p, info);
     }
-    {
-        int ok;
-        khr_prof_begin(KHR_PROF_FINISH);
-        ok = khr_g3d_finish(newer, work->verts, out);
-        khr_prof_end(KHR_PROF_FINISH);
-        return ok;
-    }
+    return khr_g3d_finish_end(&f) && size >= 0;
 }
 
 void khr_g3d_interp_free(KhrG3dInterp *work)
 {
-    free(work->verts);
     free(work->slots);
     memset(work, 0, sizeof(*work));
 }

@@ -112,11 +112,12 @@ only when the menu changes.
 
 | Page | Items (value, what the description line says) |
 |---|---|
-| Settings (main) | Resume; Display >; Overlays >; Sound >; Performance >; Quit game |
+| Settings (main) | Resume; Display >; Overlays >; Sound >; Performance >; Mods >; Quit game |
 | Display | Layout mode (Auto / Locked); Field view (Widescreen / 4:3 centred / 4:3 + side screen / Stretch); Bottom screen (Overlay / Hidden; "Side screen", greyed, in 4:3 + side screen); Filter (Sharp / Smooth); Swap screens (Off / On) |
 | Overlays | Minimap (On / Off); Move minimap (the D-pad moves the box 8 dots a press over the live picture, a gold frame round it and a small bar at the bottom; circle or cross when done); Reset position |
 | Sound | Master volume, Music, Effects and voices (0-100 %, steps of 10; `volume`, `volume_music`, `volume_sfx` in `settings.txt`; greyed with the sound off; heard when the menu closes: the game, and so its sound, is held while it is open; docs/port/sound.md "Volumes") |
-| Performance | 60 fps interpolation (On / Off); FPS counter (Off / On: drawn and game frames a second, top left) |
+| Performance | Power (Auto / Performance / Balanced / Battery saver; `power`, docs/port/vita.md "Power modes"); 60 fps interpolation (On / Off; greyed in Battery saver); FPS counter (Off / Top right / Top left / Bottom right / Bottom left: drawn and game frames a second; it moves off the minimap's box) |
+| Mods | Each mod found, by name: On / Off (`mod:<folder>` in `settings.txt`; docs/mods.md). Below: its description, or once something was changed "Start khReVita again to use the changes." Seven rows, scrolling, with the place in the list in the title band; "No mods found" when there is none |
 | Quit game | "Quit Kingdom Hearts Re:coded?": No, keep playing (first) / Yes, quit |
 
 Controls: up/down choose, left/right change the value, circle selects (enters a page, toggles, runs), cross goes

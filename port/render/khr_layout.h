@@ -71,6 +71,10 @@ extern int khr_layout_can_widen;
 /* The part of a DS screen (`lower` 1: the lower one) the active layout shows, in its dots (with a dot
  * more each side); 0 when it shows none of it. */
 int khr_layout_screen_view(int lower, int *x, int *y, int *w, int *h);
+/* A number that changes when the same two screens would be presented otherwise (the layout, a setting, a fade). */
+unsigned int khr_layout_look(void);
+/* The overlay box as the active layout shows it now (screen pixels); 0: none. */
+int khr_layout_overlay_shown(int *x, int *y, int *w, int *h);
 /* 1 when the active layout shows that screen only in overlay boxes (it may be drawn at a lower rate). */
 int khr_layout_screen_overlay_only(int lower);
 

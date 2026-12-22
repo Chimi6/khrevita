@@ -168,6 +168,7 @@ target_include_directories(game PRIVATE ${KHR_REDIRECT}/include ${KHR_DECOMP}/in
 set(KHR_PORT_SOURCES
   port/gfx/g3d_geometry.c
   port/gfx/g3d_interp.c
+  port/gfx/g3d_bench.c
   port/gpu/gpu2d.c
   port/gpu/gpu3d.c
   port/gpu/texdecode.c
@@ -183,6 +184,12 @@ set(KHR_PORT_SOURCES
   port/hal/os_context.c
   port/hal/os_cpu.c
   port/hal/os_irq.c
+  port/mods/khr_mods.c
+  port/mods/khr_mods_rom.c
+  port/mods/khr_mods_sheet.c
+  port/mods/khr_mods_sound.c
+  port/mods/khr_mods_tex.c
+  port/mods/khr_mods_text.c
   port/movie/khr_movie.c
   port/movie/mobiclip_frame_core.cpp
   port/movie/mobiclip_reference.cpp
@@ -194,6 +201,8 @@ set(KHR_PORT_SOURCES
   port/render/khr_gl_present.c
   port/render/khr_layout.c
   port/render/khr_menu.c
+  port/render/khr_power.c
+  port/render/khr_battery.c
   port/render/khr_gx.c
   port/render/khr_render3d.c
   port/sound/channels.c
@@ -217,6 +226,7 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_fileid.c
   port/runtime/khr_goto.c
   port/runtime/khr_trace.c
+  port/runtime/khr_gxdump.c
   port/runtime/khr_hw.c
   port/runtime/khr_irq.c
   port/runtime/khr_overlay.c
@@ -230,6 +240,7 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_settings.c
   port/runtime/khr_shared.c
   port/runtime/khr_sound.c
+  port/runtime/khr_synctrace.c
   port/runtime/khr_threads.c
   port/runtime/khr_tick.c
   port/runtime/khr_vram.c)
@@ -276,6 +287,7 @@ endif()
 set_source_files_properties(port/gpu/gpu2d.c port/gpu/vram_map.c port/gfx/g3d_geometry.c port/gfx/g3d_interp.c port/gpu/gpu3d.c
   port/gpu/texdecode.c port/render/khr_gl3d.c port/render/khr_gx.c port/render/khr_gl2d.c port/render/khr_layout.c
   port/movie/mobiclip_frame_core.cpp port/movie/mobiclip_reference.cpp
+  port/mods/khr_mods_sheet.c port/mods/khr_mods_sound.c port/mods/khr_mods_tex.c
   port/sound/channels.c port/sound/snd7_channel.c port/sound/snd7_seq.c port/runtime/khr_sound.c
   PROPERTIES COMPILE_OPTIONS -O2)
 target_include_directories(port PRIVATE port/include port/runtime port/hal)
@@ -414,6 +426,7 @@ endif()
 enable_testing()
 add_executable(g3d_test
   port/tests/g3d_test.c
+  port/tests/mods_none.c
   port/gfx/g3d_geometry.c
   port/gpu/gpu3d.c
   port/gpu/texdecode.c
@@ -434,12 +447,34 @@ endif()
 target_link_libraries(g3d_test PRIVATE ${KHR_GLES2_LIB} ${KHR_EGL_LIB} m)
 add_test(NAME g3d_test COMMAND g3d_test)
 
+# Recorded command streams (KHR_G3D_RECORD) replayed: NEON against plain C, bit for bit, and timed
+# (port/tests/g3d_replay.c; tools/arm.sh test runs it on build/g3d/*.g3d under qemu).
+add_executable(g3d_replay port/tests/g3d_replay.c port/gfx/g3d_geometry.c port/gfx/g3d_interp.c port/gfx/g3d_bench.c)
+target_compile_options(g3d_replay PRIVATE ${KHR_ARCH_FLAGS} -O2 -g -Wall)
+target_link_options(g3d_replay PRIVATE ${KHR_ARCH_FLAGS})
+target_link_libraries(g3d_replay PRIVATE m)
+
+# The sound channels' integer rendering against the float one (port/tests/sound_test.c; ARM).
+add_executable(sound_test port/tests/sound_test.c port/sound/channels.c)
+target_compile_options(sound_test PRIVATE ${KHR_ARCH_FLAGS} -O2 -g -Wall)
+target_link_options(sound_test PRIVATE ${KHR_ARCH_FLAGS})
+target_link_libraries(sound_test PRIVATE m)
+
 # The input script parser's tests (port/tests/script_test.c): steps, more than 512 of them, includes.
 add_executable(script_test port/tests/script_test.c port/render/khr_script.c)
 target_compile_options(script_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
 target_include_directories(script_test PRIVATE port/include port/runtime)
 target_link_options(script_test PRIVATE ${KHR_ARCH_FLAGS})
 add_test(NAME script_test COMMAND script_test ${CMAKE_CURRENT_BINARY_DIR})
+
+# The mods' tests (port/tests/mods_test.c): a made-up card and mods, good and bad.
+add_executable(mods_test port/tests/mods_test.c port/gpu/texdecode.c port/mods/khr_mods.c port/mods/khr_mods_rom.c
+  port/mods/khr_mods_sheet.c port/mods/khr_mods_sound.c port/mods/khr_mods_tex.c port/mods/khr_mods_text.c)
+target_compile_options(mods_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall ${KHR_MODS_TEST_FLAGS})
+target_include_directories(mods_test PRIVATE port/include port/runtime)
+target_link_options(mods_test PRIVATE ${KHR_ARCH_FLAGS} ${KHR_MODS_TEST_FLAGS})
+target_link_libraries(mods_test PRIVATE m pthread)
+add_test(NAME mods_test COMMAND mods_test ${CMAKE_CURRENT_BINARY_DIR})
 
 # The SDK quicksort's tests (port/tests/qsort_test.c).
 add_executable(qsort_test port/tests/qsort_test.c port/hal/math_qsort.c)

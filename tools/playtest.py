@@ -249,6 +249,7 @@ def run_script(name, shots, binary, rom, workdir, savein, render3d, timeout, ren
         "KHR_INPUT": "@" + str(INPUT_DIR / (name + ".txt")),
         "KHR_DUMP_DIR": str(workdir),
         "KHR_DUMP_FRAME": ",".join(str(f) for f in frames),
+        "KHR_MODS": "0",  # never the player's own mods folder
     }
     env.update(khrun.script_env(INPUT_DIR / (name + ".txt")))
     env.update(extra or {})
@@ -521,6 +522,8 @@ def main(argv=None):
                     "under build/)")
     ap.add_argument("--coverage", metavar="FILE", help="mark the functions the runs of --binary enter in FILE "
                     "(KHR_COVERAGE; docs/port/coverage.md)")
+    ap.add_argument("--mods", metavar="FOLDER",
+                    help="play with the mods in FOLDER (docs/mods.md); each script's log is kept beside its pictures")
     ap.add_argument("--wide", action="store_true", help="also run every script with the widened camera (the Vita's "
                     "Widescreen mode) for _wide.png views: not frame-deterministic against the 4:3 chain (each "
                     "starts from the chain's save, but the widened view tests change how the game plays)")
@@ -554,16 +557,18 @@ def main(argv=None):
     t0 = time.time()
     results, awork, wwork = {}, {}, {}
 
+    mods = {"KHR_MODS": str(Path(args.mods).resolve())} if args.mods else {}
+
     def job(n, which, b):
         src = CHAIN[n]
         wd = work / (n if which == "main" else n + "_" + which)
         # the wide runs start from the 4:3 chain's saves
         savein = (awork if which == "a" else results)[src]["save"] if src else None
         if which == "wide":
-            return run_script(n, shotlist[n], b, rom, wd, savein, None, args.timeout, wide=True)
+            return run_script(n, shotlist[n], b, rom, wd, savein, None, args.timeout, wide=True, extra=mods)
         return run_script(n, shotlist[n], b, rom, wd, savein, args.render3d, args.timeout, args.render2d,
-                          extra={"KHR_COVERAGE": str(Path(args.coverage).resolve())} if args.coverage and which == "main"
-                          else None)
+                          extra={"KHR_COVERAGE": str(Path(args.coverage).resolve()), **mods}
+                          if args.coverage and which == "main" else mods)
 
     for runs, which, b in ((results, "main", binary), (awork, "a", abin), (wwork, "wide", binary)):
         if which == "a" and not abin:
@@ -623,6 +628,9 @@ def main(argv=None):
     (rundir / "manifest.json").write_text(json.dumps(manifest, indent=1))
     (rundir / "index.html").write_text(render_gallery(manifest))
     (rundir / "gallery.html").write_text(render_gallery(embed_images(manifest, rundir)))
+    if args.mods:
+        for n in names:
+            shutil.copyfile(results[n]["dir"] / "log.txt", rundir / (n + ".log"))
     shutil.rmtree(work)  # raw dumps and save files are bulky game data
     link_latest(root, rundir)
 

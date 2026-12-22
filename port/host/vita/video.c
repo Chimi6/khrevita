@@ -20,6 +20,7 @@
 #include "../../render/khr_gl3d.h"
 #include "../../render/khr_render3d.h"
 #include "../../render/khr_layout.h"
+#include "../../render/khr_power.h"
 
 /* vitaGL's pools (docs/port/vita.md, Memory) */
 #define KHR_VGL_RAM (32 * 1024 * 1024)
@@ -35,6 +36,25 @@ static void shader_log(const char *msg, shark_log_level level, int line)
             msg ? msg : "");
 }
 
+/* Memory the GPU reads, for the 3D's vertices (render/khr_gl3d.h): written by the CPU once, never read by it. */
+
+static void *stream_alloc(unsigned int size)
+{
+    void *p = vglAlloc(size, VGL_MEM_RAM);
+    return p ? p : vglAlloc(size, VGL_MEM_VRAM);
+}
+
+static void stream_free(void *memory)
+{
+    if (memory)
+        vglFree(memory);
+}
+
+static void stream_use(unsigned int target, void *memory)
+{
+    vglBufferData(target, memory); /* vitaGL draws from it and leaves it to us */
+}
+
 int khr_host_video_init(void)
 {
     /* An explicit budget, not "all but a threshold" (vglInitExtended took every byte of CDRAM and
@@ -44,6 +64,11 @@ int khr_host_video_init(void)
     vglInitWithCustomSizes(0x100000, 960, 544, KHR_VGL_RAM, KHR_VGL_CDRAM, KHR_VGL_PHYCONT, 0,
                            SCE_GXM_MULTISAMPLE_NONE);
     vglWaitVblankStart(GL_FALSE);
+    if (!getenv("KHR_3D_STREAM") || atoi(getenv("KHR_3D_STREAM"))) {
+        khr_gl3d_stream_alloc = stream_alloc;
+        khr_gl3d_stream_use = stream_use;
+        khr_gl3d_stream_free = stream_free;
+    }
     shark_install_log_cb(shader_log);
     shark_set_warnings_level(SHARK_WARN_MEDIUM);
     /* compile at glCompileShader (vertex then fragment, as the renderers do), so that the compile
@@ -134,6 +159,22 @@ static unsigned int stick_keys(int x, int y)
     return keys;
 }
 
+/* The system's idle timers (the screen dimmed, then off, then the console asleep) held off while someone plays: until
+ * AWAKE_MINUTES after the last button, stick or touch (a movie or a long scene is watched with hands off). After that
+ * the system's own settings run: it dims and sleeps as anywhere else, and the first press starts this again. A
+ * scripted run (KHR_INPUT) presses nothing the system sees and always stays awake. */
+#define AWAKE_MINUTES 5
+static volatile SceUInt64 last_input;
+
+void khr_vita_stay_awake(void)
+{
+    static int scripted = -1;
+    if (scripted < 0)
+        scripted = getenv("KHR_INPUT") != NULL || getenv("KHR_HOST_INPUT") != NULL;
+    if (scripted || sceKernelGetProcessTimeWide() - last_input < AWAKE_MINUTES * 60ull * 1000000ull)
+        sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
+}
+
 unsigned int khr_host_poll(void)
 {
     static const struct {
@@ -146,11 +187,10 @@ unsigned int khr_host_poll(void)
     };
     SceCtrlData pad;
     unsigned int keys = 0, i, buttons;
-    /* every idle timer (screen dimming and off, suspend), as a button press would: the game is played
-     * with the buttons the system sees, but scripted and demo runs press none */
-    sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
     if (sceCtrlPeekBufferPositive(0, &pad, 1) < 0)
         return 0;
+    if (pad.buttons || stick_keys(pad.lx, pad.ly) || stick_keys(pad.rx, pad.ry))
+        last_input = sceKernelGetProcessTimeWide();
     buttons = pad.buttons; /* Start and Select as they are: the display tells the menu's chord apart */
     for (i = 0; i < sizeof map / sizeof map[0]; i++)
         if (buttons & map[i].button)
@@ -173,7 +213,7 @@ unsigned int khr_host_poll(void)
         }
         khr_touch.down = 0;
         if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) >= 0 && t.reportNum > 0)
-            khr_touch.down = khr_layout_touch(t.report[0].x / 2, t.report[0].y / 2, &khr_touch.x, &khr_touch.y);
+            last_input = sceKernelGetProcessTimeWide(), khr_touch.down = khr_layout_touch(t.report[0].x / 2, t.report[0].y / 2, &khr_touch.x, &khr_touch.y);
     }
     keys |= stick_keys(pad.lx, pad.ly);
     if ((keys & (KHR_KEY_LEFT | KHR_KEY_RIGHT)) == (KHR_KEY_LEFT | KHR_KEY_RIGHT))
@@ -203,8 +243,16 @@ int khr_host_present_gl(int upper_engine, const unsigned int *pixels)
 {
     if (!khr_layout_present_gl(upper_engine, pixels, 960, 544))
         return 0;
+    if (khr_power_probe()) {
+        glFinish();
+        khr_power_gpu_done();
+    }
     khr_prof_begin(KHR_PROF_SWAP);
-    vglSwapBuffers(GL_FALSE);
+    {
+        const unsigned long long t0 = khr_host_counter();
+        vglSwapBuffers(GL_FALSE);
+        khr_power_swap((unsigned int)((khr_host_counter() - t0) * 1000000ull / khr_host_counter_hz()));
+    }
     khr_prof_end(KHR_PROF_SWAP);
     return 1;
 }

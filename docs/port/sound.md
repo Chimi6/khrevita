@@ -39,7 +39,7 @@ binary (US BK9E rev 0, 0x2642c bytes at ROM 0x15da00, loaded at 0x02380000) was 
 Changes to khdays-port's files: names (`khr_`), Re:coded's addresses, `snd7_stop` logs once and goes on where it ended
 the process (a full alarm list, an out-of-range player or variable, READ_DRIVER_INFO), and in `channels.c` a block
 renderer for the mixer (below). Not taken: khdays-port's stream reader (the game's own stream player fills its rings
-here, and the channels read them), mods' sounds, the DS's 10-bit mixer, the voices past sixteen (`allow_voices` stays
+here, and the channels read them), its reading of mods' sounds (ours is `port/mods/khr_mods_sound.c`, docs/port/mods.md), the DS's 10-bit mixer, the voices past sixteen (`allow_voices` stays
 0: notes steal channels as on the DS).
 
 ## Time and determinism
@@ -134,9 +134,13 @@ core; channel-major blocks, inline PCM/ADPCM steps, linear reads, one-pass categ
 24 %. No crackles: 0 underruns and 0 skips in every window of every run since the skip threshold was raised (it was 4
 buffers; the Vita's sceAudioOut returns in bursts).
 
+Since 2026-12-22 (branch `vita-eff`) the linear channels are read in integers with their state in registers
+(`khr_sound_hw_render_linear`; ADPCM by a table of differences), summed four samples at a time with NEON, and a block the limiter has
+nothing to do in goes straight to the ring: 25 % -> 15 % of core 2 at 444 MHz in the field with 15 channels. `sound_test`
+(`tools/arm.sh test`) compares it with the float version: the same channel state after every block, samples within 5 of 65,536.
+
 ## Left
 
-- The mixer's cost on the Vita (24 % of core 2 in a battle): NEON over the block, fixed point, or fewer runs.
 - Movie audio is the game's own (its ring and its alarm); the sync is the game's, not checked against the frames on the
   device by ear.
 - Capture units are not modelled (the game sets none up in the play tests); SOUNDCNT's output selectors neither.

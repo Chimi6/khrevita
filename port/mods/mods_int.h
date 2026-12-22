@@ -1,0 +1,86 @@
+/* Between the mod files (khr_mods.h is what the port sees). */
+#ifndef KHR_MODS_INT_H
+#define KHR_MODS_INT_H
+
+#include "khr_mods.h"
+
+#include <stddef.h>
+#include <stdio.h>
+
+typedef struct Mod {
+    char folder[64], name[64], author[64], version[24], description[160];
+    int order, on, started; /* started: on when the game started */
+} Mod;
+
+/* A file of a mod that is on. The array is in load order: of two for the same thing the later wins. */
+typedef struct ModFile {
+    int mod;
+    uint32_t size;
+    char *path; /* inside the mod's folder, with '/' */
+} ModFile;
+
+extern Mod *mods_list;
+extern ModFile *mods_files;
+extern int mods_file_count;
+
+#if defined(__GNUC__)
+#define MODS_PRINTF(a, b) __attribute__((format(printf, a, b)))
+#else
+#define MODS_PRINTF(a, b)
+#endif
+/* A line naming the mod and the file. */
+void mods_log(const ModFile *f, const char *format, ...) MODS_PRINTF(2, 3);
+FILE *mods_open(const ModFile *f);
+/* The whole file (malloc, a NUL after it), NULL and a line when it cannot be read. */
+uint8_t *mods_load(const ModFile *f, uint32_t *size);
+/* The part of a path after `folder`/ ("files", "text"...), NULL when it is not in it. */
+const char *mods_in(const ModFile *f, const char *folder);
+/* Whether files are decoded on threads: not headless, where pictures must not depend on them (KHR_MODS_THREADS=1: tests). */
+int mods_threads(void);
+uint32_t mods_crc(uint32_t crc, const void *data, size_t size); /* zlib's crc32: 0 to start */
+
+static inline uint32_t mods_u16(const uint8_t *p) { return (uint32_t)(p[0] | p[1] << 8); }
+static inline uint32_t mods_u32(const uint8_t *p) { return mods_u16(p) | mods_u16(p + 2) << 16; }
+static inline void mods_put16(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
+static inline void mods_put32(uint8_t *p, uint32_t v) { mods_put16(p, v); mods_put16(p + 2, v >> 16); }
+
+/* khr_mods_rom.c */
+void mods_rom_start(KhrRomRead read, unsigned int size);
+/* The DS's LZ (0x10, 0x11): the decoded size, or -1 when the stream is not whole and valid. `out` may be NULL;
+ * at most `limit` bytes are made (then the rest is not checked). */
+long mods_lz(const uint8_t *in, uint32_t size, uint8_t *out, uint32_t limit);
+
+/* A file of the card: its place and size; 0 when there is none. */
+int mods_card_file(KhrRomRead read, unsigned int size, const char *name, uint32_t *at, uint32_t *length);
+
+/* khr_mods_text.c */
+#define TEXT_RAW 0x80000000u
+typedef struct TextEdit {
+    char *key;
+    uint32_t *text; /* characters; with TEXT_RAW a code of the game's from {hex} */
+    uint32_t size;
+    const ModFile *file;
+    int line, used;
+} TextEdit;
+typedef struct TextEdits {
+    TextEdit *e;
+    int count, room;
+} TextEdits;
+void mods_text_read(TextEdits *edits, const ModFile *f);
+void mods_text_free(TextEdits *edits);
+/* The file `name` (entry `entry` of it, -1: the file itself), decoded in `in`, with the edits in place: a new
+ * buffer, NULL when nothing in it can be edited. */
+uint8_t *mods_text_apply(const char *name, int entry, const uint8_t *in, uint32_t size, TextEdits *edits, uint32_t *out_size);
+
+/* Whether a file holds scripts (by its name; an entry that is no container of another kind). */
+int mods_has_scripts(const char *name);
+
+/* khr_mods_sheet.c: the 2D tile sheet number `n` of a decoded file drawn anew from a PNG, in place */
+int mods_sheet_apply(uint8_t *data, uint32_t size, int n, const ModFile *png);
+
+void mods_tex_start(void);
+void mods_sound_start(KhrRomRead read, unsigned int size);
+/* A PNG (8 bits: RGBA). NULL and a line when it cannot be read or is not `want` sized (0: any). */
+uint8_t *mods_png(const ModFile *f, int *w, int *h);
+
+#endif

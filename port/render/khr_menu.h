@@ -16,6 +16,8 @@ void khr_menu_draw_gl(unsigned int prog, int u_opacity, int u_tex, const int u_k
 void khr_menu_render(uint32_t *out);
 /* The fps counter's figures (drawn frames and the game's own a second), shown when the `fps` setting is on. */
 void khr_menu_set_fps(int drawn, int game);
+/* A number that changes when the menu or the counter would be drawn otherwise. */
+unsigned int khr_menu_look(void);
 /* The `interp` setting: 60 fps interpolation on (default) or off. */
 int khr_menu_interp(void);
 

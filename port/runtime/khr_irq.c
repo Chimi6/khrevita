@@ -32,11 +32,14 @@ int khr_irq_take(void); /* hal/os_irq.c */
 
 #define BUS_HZ 33513982.0
 #define BUS_CYCLES_HZ 33513982ull
-#define CYCLES_PER_VBLANK (263ull * 2130ull * 2ull) /* ARM9 bus cycles: 1,120,380 */
+/* The fast clock's VBlank in bus cycles. The DS's is 263 * 2130 = 560,190; the input scripts were walked with twice that
+ * (what is timed by the tick, movies and sound among them, runs twice as fast against the frames), so that stays the
+ * default, and KHR_FAST=2 gives the DS's (docs/port/oracle.md, docs/tech_debt.md). */
+#define CYCLES_PER_VBLANK (263ull * 2130ull * (fast == 2 ? 1ull : 2ull))
 
 static unsigned long long start_count, frequency;
 static unsigned long long ticks_done;
-static int fast;
+static int fast; /* 0 the host clock, 1 the fast clock, 2 the fast clock at the DS's cycles per VBlank */
 static unsigned long long vcycles; /* fast clock: bus cycles since start */
 static unsigned long long base_ticks, base_cycles; /* the fast clock's when the host clock took over */
 static unsigned long fast_until;   /* KHR_FAST_UNTIL: the frame the host clock takes over at (0: never) */
@@ -44,7 +47,7 @@ static unsigned long fast_until;   /* KHR_FAST_UNTIL: the frame the host clock t
 void khr_time_start(void)
 {
     const char *env = getenv("KHR_FAST");
-    fast = env && *env ? atoi(env) != 0 : khr_headless();
+    fast = env && *env ? atoi(env) : khr_headless();
     env = getenv("KHR_FAST_UNTIL");
     fast_until = env && *env ? strtoul(env, NULL, 10) : 0;
     if (fast_until)
@@ -230,12 +233,15 @@ void khr_irq_wait(void)
                                              (double)frequency) + 1;
         unsigned long long now = khr_host_counter();
         if (next > now) {
+            /* the game's last store before it waits is its SwapBuffers, which the register hook would only see at the
+             * VBlank (render/khr_gx.c): the list closed now, the 3D's helper has the wait to work in */
+            khr_gx_flush();
             khr_prof_begin(KHR_PROF_WAIT);
-            unsigned int ms = (unsigned int)((next - now) * 1000 / frequency);
-            if (ms)
-                khr_host_sleep_ms(ms);
-            while (khr_host_counter() < next)
-                ;
+            /* asleep to the end: a spin of the last part of a millisecond cost 3 % of a core all the time */
+            do {
+                khr_host_sleep_us((unsigned int)((next - now) * 1000000 / frequency) + 1);
+                now = khr_host_counter();
+            } while (now < next);
             khr_prof_end(KHR_PROF_WAIT);
         }
     }
@@ -252,6 +258,7 @@ void khr_irq_wait(void)
  * about six), and taking each repeat as a spin made every such frame last six
  * VBlanks. */
 #define SPIN_READS 256
+#define HOST_SPIN_READS 32
 extern unsigned int data_020569cc[];
 unsigned int func_01ff80d4(void)
 {
@@ -261,6 +268,14 @@ unsigned int func_01ff80d4(void)
         if (++same >= SPIN_READS) {
             same = 0;
             advance_to_next_event();
+        }
+    } else if (!fast && data_020569cc[0] == last) {
+        /* the same spin on the host clock (a movie's loop between its frames: a core at 94 % on the Vita): asleep a
+         * little at a time, as alarms and the movie's own work may end it before the next VBlank */
+        if (++same >= HOST_SPIN_READS && ticks_due() <= ticks_done) {
+            khr_prof_begin(KHR_PROF_WAIT);
+            khr_host_sleep_us(200);
+            khr_prof_end(KHR_PROF_WAIT);
         }
     } else {
         same = 0;

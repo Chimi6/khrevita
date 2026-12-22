@@ -40,10 +40,26 @@ unsigned char *khr_fileid_container(unsigned int file_id)
  * records and ov027's file load requests): on the DS a word with bit 31 set is a packed id, since no
  * address has it. On a host whose own addresses have bit 31 set (the Vita, and the armhf build
  * linked as on the Vita: docs/port/arm.md), a word that points into memory the host owns and at a
- * NUL-terminated printable string is a name; ids that happen to point at one would be misread
- * (none seen). */
+ * NUL-terminated printable string is a name. An id may point at such a string by chance (a letter and a
+ * NUL are enough, and which ids point into the host's memory moves with every build and start: a field's
+ * loading crashed now and then on the Vita, its model's id taken for a name), so a word that unpacks to a
+ * container in the main arena -- its archive at +8 the cartridge's, "rom", and the index one of its
+ * entries -- is an id first of all. */
 #ifdef KHR_HOST_HIGH_POINTERS
 int khr_host_owns(const void *p); /* host/vita */
+
+static int unpacks_to_container(unsigned int data)
+{
+    const unsigned int lo = (unsigned int)khr_arena_bound(0, 0), hi = (unsigned int)khr_arena_bound(0, 1);
+    const unsigned int low24 = ((data >> 7) & 0xfffffcu) + 0x01ff8000u;
+    const unsigned int c = lo + ((low24 - lo) & 0xffffffu);
+    const unsigned char *archive;
+    if ((c & 3) || c + 0x10 > hi || (data & 0x1ffu) >= (*(const unsigned short *)(c + 2) & 0x1ffu))
+        return 0;
+    archive = *(const unsigned char *const *)(c + 8);
+    return ((unsigned int)archive & 3) == 0 && khr_host_owns(archive) && khr_host_owns(archive + 3) &&
+           (*(const unsigned int *)archive & 0xffffffu) == 0x6d6f72u; /* "rom" */
+}
 #endif
 
 int khr_is_file_id(unsigned int data)
@@ -51,6 +67,8 @@ int khr_is_file_id(unsigned int data)
     if (!(data & 0x80000000u))
         return 0;
 #ifdef KHR_HOST_HIGH_POINTERS
+    if (unpacks_to_container(data))
+        return 1;
     if (khr_host_owns((const void *)data)) {
         /* a name: 1-127 printable characters and a NUL (a packed id that lands in host memory
          * would have to point at such a string to be misread) */

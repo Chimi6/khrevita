@@ -20,6 +20,10 @@ the host's speed, so frame N is the same picture in every run of the same build.
 from boot to the first field (frame ~15,000) takes about 4 s (some 3,800 frames a
 second with the container's start-up; headless frames are not rendered unless dumped).
 
+`KHR_FAST=1` counts 1,120,380 bus cycles a VBlank, twice the DS's, so what goes by the tick (play time, movies, sound) runs
+twice as fast against the frames; the scripts were walked with it. `KHR_FAST=2` is the same clock at the DS's 560,190
+(`docs/port/oracle.md`); scripts with movies or events timed by the tick play differently on it.
+
 ## `KHR_INPUT`
 
 Either inline, steps joined by `;`:
@@ -385,6 +389,9 @@ repeat every frame, so filter them (`grep -v thumbStep`).
 - `KHR_TRACE_GX=N`: every geometry command of list N (the N-th SwapBuffers) on stderr, as
   `gx <command> <parameters>`; `KHR_TRACE_GX_BT=cc` adds a backtrace after each command `cc` (hex).
   The list number of a frame is the first line of its `KHR_DUMP_POLYS` file.
+- `KHR_DUMP_GX=K`: beside each dumped frame, `gx_<N>.bin`: the commands of the 3D list shown and the K-1 before it, for
+  drawing the frame on an emulated DS; `KHR_TRACE_SYNC=<file>`: a state line per frame for playing beside one
+  (`docs/port/oracle.md`).
 - `KHR_DUMP_POLYS=1`: beside each dumped frame, `polys_<N>.txt`, the 3D list shown (attributes,
   texture and palette words, screen vertices with z, w, colour and texel coordinates).
 - `KHR_DUMP_STATE=1`: beside each dumped frame, `state_<N>.bin`: the I/O registers (0x4000 bytes),

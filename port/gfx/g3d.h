@@ -85,6 +85,17 @@ void khr_g3d_list_free(KhrG3dList *list);
  * not NULL (for interpolation). Touches nothing shared. 0 when out of memory. */
 int khr_g3d_finish(const KhrG3dList *from, const KhrG3dPreVertex *vertices, KhrG3dList *out);
 
+/* The same a polygon at a time (what khr_g3d_finish does with `from`'s): begin, each polygon in the order sent
+ * with its vertices before clipping, end (0 when out of memory). */
+typedef struct KhrG3dFinish {
+    KhrG3dList *out;
+    int32_t ds[2]; /* the DS's polygon and vertex RAM so far */
+} KhrG3dFinish;
+void khr_g3d_finish_begin(KhrG3dFinish *f, const KhrG3dList *from, KhrG3dList *out);
+void khr_g3d_finish_polygon(KhrG3dFinish *f, const KhrG3dPreVertex *v, const KhrG3dPolygon *in,
+                            const KhrG3dPreInfo *info);
+int khr_g3d_finish_end(KhrG3dFinish *f);
+
 void khr_g3d_reset(void);
 
 /* --- What the game sends ---------------------------------------------------------- */
@@ -122,6 +133,12 @@ void khr_g3d_status_written(uint32_t value);
 /* SwapBuffers so far. */
 uint32_t khr_g3d_swap_count(void);
 
+/* When set: `before` is called as a SwapBuffers comes, `after` once it closed `list`. A closed list's polygons and
+ * vertices stay as they are (wherever the KhrG3dList that holds them is handed) at least until the second
+ * SwapBuffers after it, so another thread may read them till then (`before` is the place to wait for it). */
+extern void (*khr_g3d_before_swap)(void);
+extern void (*khr_g3d_after_swap)(const KhrG3dList *list);
+
 /* VBlank: the oldest closed list becomes the one shown (and the one shown before is kept as the
  * previous); returns whether one did. */
 int khr_g3d_vblank(void);
@@ -141,5 +158,24 @@ void khr_g3d_take_shown(KhrG3dList *mine);
 /* A wider picture (widescreen): from the next list on, polygons are clipped at x = +-k*w instead of
  * +-w. 1 is the DS's. */
 void khr_g3d_set_widen(float k);
+
+/* --- Recording and replay (measuring; docs/port/render.md "Command streams") ----------------- */
+
+/* From the next SwapBuffers on, every command, VBlank, GXSTAT store and widening goes to `path` as
+ * well, after a snapshot of the engine's state, for `vblanks` VBlanks; then the file is closed. A
+ * recording replays through khr_g3d_replay into the same lists. 0 if the file cannot be made. */
+int khr_g3d_record(const char *path, uint32_t vblanks);
+
+/* Replays a recording made by khr_g3d_record (the engine reset and its state restored first); `each`,
+ * when not NULL, is called at every VBlank that showed a new list. Returns the VBlanks replayed, -1 if
+ * the file is not a recording this build can replay. `data`/`size`: the whole file in memory. */
+int khr_g3d_replay(const void *data, uint32_t size, void (*each)(const KhrG3dList *shown, void *arg), void *arg);
+
+/* A hash of everything a list holds (polygons, vertices, the polygons before clipping and their keys). */
+uint32_t khr_g3d_list_hash(const KhrG3dList *list);
+
+/* The engine's fixed-point arithmetic with NEON (1, the default where the build has NEON) or in plain C (0);
+ * both give the same results bit for bit (port/tests/g3d_replay.c checks it). */
+extern int khr_g3d_neon;
 
 #endif

@@ -28,7 +28,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#define HAVE_NEON 1
+#else
+#define HAVE_NEON 0
+#endif
+
 #include "../gpu/texdecode.h"
+#include "../mods/khr_mods.h"
 #include "../runtime/khr_prof.h"
 #include "../runtime/khr_runtime.h"
 #include "khr_hw.h"
@@ -152,8 +160,13 @@ static const char *fragment_body =
     "    vec3 c = c_mod;\n"
     "    float a6 = floor(((at6 + 1.0) * (av6 + 1.0) - 1.0) / 64.0);\n"
     "#endif\n"
+    "#if SOLID\n" /* texture and polygon opaque: the alpha is 31 and passes the test, and a program without discard lets
+                   * the GPU drop hidden pixels before shading them */
+    "    float a = 31.0;\n"
+    "#else\n"
     "    float a = floor(a6 / 2.0);\n"
     "    if (a <= u_alpharef) discard;\n"
+    "#endif\n"
     "#if FOG\n"
     "    float d = vdepth;\n"
     "    float fy = max(u_fog.y, 1.0);\n"
@@ -203,7 +216,10 @@ void khr_gl3d_sources(const char **vertex, const char **fragment)
 }
 
 static int state; /* 0 not set up, 1 ready, -1 failed */
-static GLuint vbo, qvbo, qibo, fbo, color_tex, depth_rb, toon_tex, fog_tex, white_tex;
+/* [1]: the buffer objects that draw from the host's lent memory (glBufferData never touches those: it would free
+ * memory that is not GL's) */
+static GLuint vbo[2], qvbo[2], qibo[2];
+static GLuint fbo, color_tex, depth_rb, toon_tex, fog_tex, white_tex;
 static int has_stencil;
 static int fb_scale, fb_cols, want_cols; /* columns drawn beyond the DS's 256 on each side (widescreen) */
 
@@ -213,14 +229,21 @@ typedef struct Program {
     GLint u_st_scale, u_wbuffer, u_textured, u_mode, u_highlight, u_alpharef, u_fog, u_fogcolor;
     GLint attr[6];
     int nattr;
+    /* the batch uniforms' values as last sent (known: they were) */
+    int known;
+    float st_scale[2], textured, mode, fog[4];
 } Program;
 /* progs[quad * 4 + general * 2 + fog]: GENERAL for decal and toon/highlight (else modulate and shadow),
  * FOG for fogged polygons; a variant per case, as the Vita's compiler cannot take branches on uniforms
  * and the full shader cost its GPU more than the rest of the frame (docs/port/vita.md). */
 static Program progs[8];
-static const char *const variant_defines[4] = {"#define GENERAL 0\n#define FOG 0\n", "#define GENERAL 0\n#define FOG 1\n",
-                                               "#define GENERAL 1\n#define FOG 0\n", "#define GENERAL 1\n#define FOG 1\n"};
-static const Program *cur;
+static Program solid_progs[4]; /* [quad * 2 + fog]: modulate and shadow's, for batches with nothing transparent (SOLID) */
+static const char *const variant_defines[6] = {
+    "#define GENERAL 0\n#define FOG 0\n#define SOLID 0\n", "#define GENERAL 0\n#define FOG 1\n#define SOLID 0\n",
+    "#define GENERAL 1\n#define FOG 0\n#define SOLID 0\n", "#define GENERAL 1\n#define FOG 1\n#define SOLID 0\n",
+    "#define GENERAL 0\n#define FOG 0\n#define SOLID 1\n", "#define GENERAL 0\n#define FOG 1\n#define SOLID 1\n"};
+static Program *cur;
+static int simple; /* KHR_3D_SIMPLE: the slots share programs, so no uniform is remembered per slot */
 
 static void sampler(GLuint prog, const char *name, int unit)
 {
@@ -333,6 +356,7 @@ static int setup(int scale)
                 pr->u_textured = pr->u_mode = pr->u_highlight = pr->u_alpharef = pr->u_fog = pr->u_fogcolor = -1;
                 glUniform1i(glGetUniformLocation(pr->name, "u_tex"), 0);
             }
+            simple = 1;
             progs[4] = progs[1];
             for (i = 1; i < 8; i++)
                 if (i != 4)
@@ -344,11 +368,17 @@ static int setup(int scale)
                 if (!make_program(&progs[i], names[i], i < 4 ? vertex_source : quad_vertex_source,
                                   i < 4 ? fragment_plain : fragment_quad, i < 4 ? attribs : qattribs, i & 3))
                     return 0;
+            for (i = 0; i < 4; i++) {
+                static const char *const solid[4] = {"3D solid", "3D solid fog", "3D solid quads", "3D solid quads fog"};
+                if (!make_program(&solid_progs[i], solid[i], i < 2 ? vertex_source : quad_vertex_source,
+                                  i < 2 ? fragment_plain : fragment_quad, i < 2 ? attribs : qattribs, 4 + (i & 1)))
+                    return 0;
+            }
         }
     }
-    glGenBuffers(1, &vbo);
-    glGenBuffers(1, &qvbo);
-    glGenBuffers(1, &qibo);
+    glGenBuffers(2, vbo);
+    glGenBuffers(2, qvbo);
+    glGenBuffers(2, qibo);
     toon_tex = small_texture();
     fog_tex = small_texture();
     white_tex = small_texture();
@@ -367,6 +397,11 @@ typedef struct Texture {
     unsigned long checked, used, hashed; /* frames */
     unsigned int writes, map; /* khr_vram_writes and map_serial when last hashed */
     int width, height;
+    unsigned int wrap; /* the wrap bits GL has for it, + 1 (0: unknown) */
+    int solid;         /* no texel is transparent */
+    int mod;           /* the mods' picture for it + 1 (khr_mods.h), 0 none */
+    unsigned int mod_bytes; /* that picture is in GL, this large; 0: the original is, */
+    unsigned long mod_wait; /* and the picture was last asked for in this frame (0: not wanted) */
 } Texture;
 
 /* A texture's bytes are hashed again only when a write path marked a granule it reads (khr_vram_written),
@@ -499,9 +534,94 @@ static uint32_t texture_hash(const KhrVramPages *vram, uint32_t param, uint32_t 
 static uint32_t decoded[1024 * 1024];
 static uint8_t rgba[1024 * 1024 * 4];
 
+/* --- mods' textures (port/mods/khr_mods_tex.c; nothing here runs without some) --- */
+
+/* The most bytes of mods' pictures in GL at once: past it the ones not drawn for longest go back to the
+ * original; and the most sent in one frame (one picture always goes). */
+#ifdef __vita__
+#define MOD_BYTES (24u << 20)
+#else
+#define MOD_BYTES (128u << 20)
+#endif
+#define MOD_FRAME_BYTES (1u << 20)
+static KhrTexId mod_id;
+static unsigned int mod_total, mod_sent;
+static unsigned long mod_sent_frame;
+
+static void mod_drop(Texture *t)
+{
+    mod_total -= t->mod_bytes;
+    t->mod_bytes = 0;
+    t->mod = 0;
+    t->mod_wait = 0;
+}
+
+/* A texture about to be uploaded: is there a mod's picture for it? Non-zero when it has that picture already. */
+static int mod_look(Texture *t, const KhrVramPages *vram)
+{
+    int n;
+    mod_id = khr_mods_tex_id(vram, t->param, t->pltt);
+    n = khr_mods_tex_find(mod_id) + 1;
+    if (n && t->mod == n && t->mod_bytes)
+        return 1;
+    mod_drop(t);
+    t->mod = n;
+    t->mod_wait = n ? ~0ul : 0; /* wanted, not asked for yet */
+    return 0;
+}
+
+/* The picture goes to GL once it is decoded and there is room. */
+static void mod_try(Texture *t)
+{
+    int w = 0, h = 0, state, i;
+    const unsigned format = (t->param >> 26) & 7;
+    const uint8_t *picture;
+    unsigned int bytes;
+    t->mod_wait = frame;
+    if (mod_sent_frame != frame) {
+        mod_sent_frame = frame;
+        mod_sent = 0;
+    }
+    if (mod_sent >= MOD_FRAME_BYTES)
+        return;
+    picture = khr_mods_tex_get(t->mod - 1, t->width, t->height, format == 1 || format == 6, &w, &h, &state);
+    if (!picture) {
+        if (state < 0)
+            t->mod_wait = 0;
+        return;
+    }
+    bytes = (unsigned int)(w * h) * 4;
+    while (mod_total + bytes > MOD_BYTES) {
+        Texture *old = NULL;
+        for (i = 0; i < TEXTURES; i++)
+            if (textures[i].mod_bytes && textures[i].used + 2 < frame && (!old || textures[i].used < old->used))
+                old = &textures[i];
+        if (!old)
+            return; /* all in use: the original stays until there is room */
+        glDeleteTextures(1, &old->name);
+        mod_drop(old);
+        old->name = 0;
+    }
+    glBindTexture(GL_TEXTURE_2D, t->name);
+    /* an enlarged picture is smoothed; one of the DS's size keeps its dots, as the original */
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, w > t->width ? GL_LINEAR : GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, w > t->width ? GL_LINEAR : GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, picture);
+    t->solid = 1;
+    for (i = 0; i < w * h && t->solid; i++)
+        t->solid = picture[i * 4 + 3] == 255;
+    khr_mods_tex_done(t->mod - 1);
+    t->wrap = 0;
+    t->mod_bytes = bytes;
+    t->mod_wait = 0;
+    mod_total += bytes;
+    mod_sent += bytes;
+    uploads++;
+}
+
 /* The GL texture for TEXIMAGE_PARAM `param` and PLTT_BASE `pltt`, decoded and uploaded when new or
  * when the VRAM it reads changed. */
-static Texture *texture_for(const KhrVramPages *vram, uint32_t param, uint32_t pltt)
+static Texture *texture_find(const KhrVramPages *vram, uint32_t param, uint32_t pltt)
 {
     const uint32_t key = param & 0x3ff0ffffu; /* not the wrap bits (16-19) or texgen (30-31) */
     const unsigned format = (param >> 26) & 7;
@@ -552,10 +672,14 @@ static Texture *texture_for(const KhrVramPages *vram, uint32_t param, uint32_t p
     t->map = map_serial;
 upload:
     khr_tex_size(key, &t->width, &t->height);
+    if (khr_mods_tex && mod_look(t, vram))
+        return t; /* the mods' picture it has stands for this one too */
     khr_tex_decode(vram, key, pltt, decoded);
     n = t->width * t->height;
+    t->solid = 1;
     for (i = 0; i < n; i++) {
         const uint32_t c = decoded[i];
+        t->solid &= ((c >> 16) & 31) == 31;
         const int r = (int)(c & 31), g = (int)((c >> 5) & 31), b = (int)((c >> 10) & 31), a = (int)((c >> 16) & 31);
         /* 6-bit colour (X*2+1) and 5-bit alpha, as the shader reads them back */
         rgba[i * 4 + 0] = (uint8_t)((r ? r * 2 + 1 : 0) * 255 / 63);
@@ -567,7 +691,18 @@ upload:
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, t->width, t->height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    t->wrap = 0;
     uploads++;
+    if (khr_mods_tex)
+        khr_mods_tex_seen(mod_id, rgba, t->width, t->height);
+    return t;
+}
+
+static Texture *texture_for(const KhrVramPages *vram, uint32_t param, uint32_t pltt)
+{
+    Texture *t = texture_find(vram, param, pltt);
+    if (t->mod_wait && t->mod_wait != frame)
+        mod_try(t);
     return t;
 }
 
@@ -657,25 +792,6 @@ typedef struct GlVertex {
     float s, t;
 } GlVertex;
 
-static GlVertex *verts;
-static int vert_capacity;
-
-static int reserve(int n)
-{
-    if (n > vert_capacity) {
-        int cap = vert_capacity ? vert_capacity : 8192;
-        GlVertex *grown;
-        while (cap < n)
-            cap *= 2;
-        grown = (GlVertex *)realloc(verts, sizeof(GlVertex) * (size_t)cap);
-        if (!grown)
-            return 0;
-        verts = grown;
-        vert_capacity = cap;
-    }
-    return 1;
-}
-
 /* What a run of polygons shares to be drawn in one call. */
 typedef struct Batch {
     uint32_t tex, pltt;
@@ -687,16 +803,26 @@ typedef struct Batch {
 
 #define BATCH_ATTR(p) ((p)->attr & (0x30u | 0x4000u | 0x800u | 0x8000u | ((p)->translucent || (((p)->attr >> 4) & 3) == 3 ? 0x3f000000u : 0)))
 
-static int wide_hud; /* the polygon being added is the HUD's, in widescreen */
-
-static float hud_x(float x)
+/* Screen x of a polygon of the HUD in widescreen (`hud` the columns drawn on each side; 0: not of the HUD). */
+static inline float hud_x(float x, int hud)
 {
-    return wide_hud ? (x + (float)fb_cols) * (float)W / (float)(W + 2 * fb_cols) : x;
+    return hud ? (x + (float)hud) * (float)W / (float)(W + 2 * hud) : x;
 }
 
-static void add_vertex(GlVertex *o, const KhrG3dVertex *v, float alpha)
+static inline void add_vertex(GlVertex *o, const KhrG3dVertex *v, float alpha, int hud)
 {
-    o->x = hud_x(v->x);
+#if HAVE_NEON
+    if (khr_g3d_neon) {
+        vst1q_f32(&o->x, vld1q_f32(&v->x));
+        vst1q_f32(&o->r, vld1q_f32(&v->r));
+        vst1_f32(&o->s, vld1_f32(&v->s));
+        o->a = alpha * v->a;
+        if (hud)
+            o->x = hud_x(v->x, hud);
+        return;
+    }
+#endif
+    o->x = hud_x(v->x, hud);
     o->y = v->y;
     o->z = v->z;
     o->w = v->w;
@@ -837,10 +963,23 @@ static float band_ys[MAX_BAND_VERTS / 6 + 2];
  * exactly; 1 in bands of BAND_ROWS rows (the earlier approximation); 0 as fans (as GL would) */
 static int banding = -1;
 
+/* 1: an edge that ends at the row gives its point there as a + (b - a) and w as 1 / (1 / w), which may be a unit
+ * in the last place off the vertex: how the Linux build's frames have always been made, so they stay the same
+ * to the pixel. The Vita takes the vertex itself (a fifth of this work less; of 147 play-test shots one pixel
+ * differs). KHR_BAND_EXACT=0|1. */
+#if defined(__vita__)
+static int edge_ends = 0;
+#else
+static int edge_ends = 1;
+#endif
+
 static void band_mode(void)
 {
-    if (banding < 0)
+    if (banding < 0) {
+        if (getenv("KHR_BAND_EXACT"))
+            edge_ends = atoi(getenv("KHR_BAND_EXACT"));
         banding = getenv("KHR_BAND") ? atoi(getenv("KHR_BAND")) : 2;
+    }
 }
 
 static int band_count(const KhrG3dVertex *v, int n, int *rows)
@@ -862,15 +1001,39 @@ typedef struct QuadVertex {
 } QuadVertex;
 /* Drawn indexed: each row's two corners once, six indices a section. */
 #define MAX_QUAD_VERTS 65536
-static QuadVertex *qverts;
-static uint16_t *qindex;
-static int qvert_capacity, qindex_capacity;
 
-static int grow(void **p, int *capacity, int n, size_t size)
+/* A list's vertices and batches as built for one draw (khr_gl3d_build). Its buffers are the C heap's, copied to GL
+ * when drawn, or, where the host lends memory the GPU reads (khr_gl3d_stream_alloc), written straight there and
+ * drawn from there without a copy: write-only memory (reads of it are very slow), which cannot grow. */
+struct KhrGl3dBuilt {
+    GlVertex *verts;
+    QuadVertex *qverts;
+    uint16_t *qindex;
+    Batch *batches;
+    int vert_capacity, qvert_capacity, qindex_capacity, batch_capacity;
+    int lent;                /* the three buffers are the host's */
+    void *resting[3];        /* the host's buffers of the draw before (the GPU may still read them): used next */
+    int resting_capacity[3];
+    int small;               /* they did not hold the last list (which needs nv, nq, nqi or more) */
+    int nb, nv, nq, nqi;
+    uint32_t serial;         /* the list's (0: nothing built) */
+    int textures_on, cols;   /* what it was built for */
+};
+static struct KhrGl3dBuilt own; /* what the draw builds for itself */
+
+void *(*khr_gl3d_stream_alloc)(unsigned int size);
+void (*khr_gl3d_stream_use)(unsigned int target, void *memory);
+void (*khr_gl3d_stream_free)(void *memory);
+
+#define MAX_BATCHES 8192
+
+static int grow(void **p, int *capacity, int n, size_t size, int lent)
 {
     if (n > *capacity) {
-        int cap = *capacity ? *capacity : 4096;
+        int cap = *capacity ? *capacity : 1024;
         void *grown;
+        if (lent)
+            return 0;
         while (cap < n)
             cap *= 2;
         grown = realloc(*p, size * (size_t)cap);
@@ -882,46 +1045,123 @@ static int grow(void **p, int *capacity, int n, size_t size)
     return 1;
 }
 
-static int reserve_quads(int verts, int indices)
+static inline int reserve(struct KhrGl3dBuilt *t, int n)
 {
-    return verts <= MAX_QUAD_VERTS && grow((void **)&qverts, &qvert_capacity, verts, sizeof(QuadVertex)) &&
-           grow((void **)&qindex, &qindex_capacity, indices, sizeof(uint16_t));
+    return n <= t->vert_capacity || grow((void **)&t->verts, &t->vert_capacity, n, sizeof(GlVertex), t->lent);
 }
 
-static float hud_x(float x);
+static inline int reserve_quads(struct KhrGl3dBuilt *t, int verts, int indices)
+{
+    return verts <= MAX_QUAD_VERTS &&
+           (verts <= t->qvert_capacity || grow((void **)&t->qverts, &t->qvert_capacity, verts, sizeof(QuadVertex), t->lent)) &&
+           (indices <= t->qindex_capacity ||
+            grow((void **)&t->qindex, &t->qindex_capacity, indices, sizeof(uint16_t), t->lent));
+}
 
-/* A vertex as the quad program interpolates it: screen x, 1/w and the attributes over w, z and alpha. */
+/* A vertex as the quad program interpolates it: an edge's values as they lie in a QuadVertex (x, 1/w and the
+ * attributes over w, z), its place, alpha, and x and y as integers that order as they do (order_key: the Vita's
+ * CPU waits ~20 cycles for each floating-point comparison). The arithmetic is the same in C and NEON,
+ * operation for operation (none of these values is denormal, the one thing NEON would round otherwise):
+ * khr_gl3d_bench_list compares the two. */
 typedef struct Ow {
-    float x, y, iw, s, t, r, g, b, z, a;
+    float x, iw, s, t, r, g, b, z;
+    float px, py, pz, pw;
+    float a;
+    int32_t kx, ky;
+    int32_t unused;
 } Ow;
 
-static void to_ow(const KhrG3dVertex *v, Ow *o)
+static inline int32_t order_key(int32_t bits)
+{
+    return bits >= 0 ? bits : (bits << 1) == 0 ? 0 : bits ^ 0x7fffffff;
+}
+
+static inline int32_t float_bits(const float *f)
+{
+    int32_t i;
+    memcpy(&i, f, 4);
+    return i;
+}
+
+static inline void to_ow(const KhrG3dVertex *v, Ow *o)
 {
     const float iw = 1.0f / v->w;
-    o->x = v->x;
-    o->y = v->y;
+    o->kx = order_key(float_bits(&v->x));
+    o->ky = order_key(float_bits(&v->y));
+#if HAVE_NEON
+    if (khr_g3d_neon) {
+        const float32x4_t place = vld1q_f32(&v->x), c = vmulq_n_f32(vld1q_f32(&v->r), iw); /* r g b s, over w */
+        vst1q_f32(&o->px, place);
+        vst1q_f32(&o->r, c);
+        vst1q_lane_f32(&o->z, place, 2);
+        vst1q_lane_f32(&o->x, place, 0);
+        o->iw = iw;
+        vst1q_lane_f32(&o->s, c, 3);
+        o->t = v->t * iw;
+        o->a = v->a;
+        return;
+    }
+#endif
+    o->x = o->px = v->x;
+    o->py = v->y;
     o->iw = iw;
     o->s = v->s * iw;
     o->t = v->t * iw;
     o->r = v->r * iw;
     o->g = v->g * iw;
     o->b = v->b * iw;
-    o->z = v->z;
+    o->z = o->pz = v->z;
+    o->pw = v->w;
     o->a = v->a;
 }
+
+/* a 16th of a texel (s, t) or of a colour step, at the vertex's w */
+#define TOL_IW 1e-4f
+#define TOL_ST 1.0f
+#define TOL_RGB (1.0f / 16.0f)
+#define TOL_A (1.0f / 512.0f)
 
 /* Whether every value over w, and 1/w, lies on the plane through the first three vertices (as affine()). */
 static int affine_ow(const Ow *v, int n)
 {
-    const float x1 = v[1].x - v[0].x, y1 = v[1].y - v[0].y, x2 = v[2].x - v[0].x, y2 = v[2].y - v[0].y;
+    const float x1 = v[1].x - v[0].x, y1 = v[1].py - v[0].py, x2 = v[2].x - v[0].x, y2 = v[2].py - v[0].py;
     const float det = x1 * y2 - x2 * y1;
-    /* a 16th of a texel (s, t) or of a colour step, at the vertex's w */
-    static const float tolerance[7] = {1e-4f, 1.0f, 1.0f, 1.0f / 16.0f, 1.0f / 16.0f, 1.0f / 16.0f, 1.0f / 512.0f};
+    static const float tolerance[7] = {TOL_IW, TOL_ST, TOL_ST, TOL_RGB, TOL_RGB, TOL_RGB, TOL_A};
     float q[16][7], inv;
     int k, j;
-    if (det == 0.0f)
+    if ((float_bits(&det) << 1) == 0)
         return 0;
     inv = 1.0f / det;
+#if HAVE_NEON
+    if (khr_g3d_neon) {
+        /* {r g b a} and {1/w s t -} over w, all at once */
+        static const float tol0[4] = {TOL_RGB, TOL_RGB, TOL_RGB, TOL_A}, tol1[4] = {TOL_IW, TOL_ST, TOL_ST, TOL_ST};
+#define RGBA(o) vsetq_lane_f32((o)->a * (o)->iw, vld1q_f32(&(o)->r), 3)
+#define IST(o) vcombine_f32(vld1_f32(&(o)->iw), vdup_n_f32((o)->t))
+        const float32x4_t p0 = RGBA(&v[0]), p1 = IST(&v[0]);
+        const float32x4_t d1p = vsubq_f32(RGBA(&v[1]), p0), d2p = vsubq_f32(RGBA(&v[2]), p0);
+        const float32x4_t d1q = vsubq_f32(IST(&v[1]), p1), d2q = vsubq_f32(IST(&v[2]), p1);
+        const float32x4_t ap = vmulq_n_f32(vsubq_f32(vmulq_n_f32(d1p, y2), vmulq_n_f32(d2p, y1)), inv);
+        const float32x4_t aq = vmulq_n_f32(vsubq_f32(vmulq_n_f32(d1q, y2), vmulq_n_f32(d2q, y1)), inv);
+        const float32x4_t bp = vmulq_n_f32(vsubq_f32(vmulq_n_f32(d2p, x1), vmulq_n_f32(d1p, x2)), inv);
+        const float32x4_t bq = vmulq_n_f32(vsubq_f32(vmulq_n_f32(d2q, x1), vmulq_n_f32(d1q, x2)), inv);
+        for (k = 3; k < n; k++) {
+            const float dx = v[k].x - v[0].x, dy = v[k].py - v[0].py;
+            const float32x4_t offp = vsubq_f32(
+                RGBA(&v[k]), vaddq_f32(vaddq_f32(p0, vmulq_n_f32(ap, dx)), vmulq_n_f32(bp, dy)));
+            const float32x4_t offq = vsubq_f32(
+                IST(&v[k]), vaddq_f32(vaddq_f32(p1, vmulq_n_f32(aq, dx)), vmulq_n_f32(bq, dy)));
+            const uint32x4_t beyond = vorrq_u32(vcagtq_f32(offp, vmulq_n_f32(vld1q_f32(tol0), v[k].iw)),
+                                                vcagtq_f32(offq, vmulq_n_f32(vld1q_f32(tol1), v[k].iw)));
+            const uint32x2_t any = vorr_u32(vget_low_u32(beyond), vget_high_u32(beyond));
+            if (vget_lane_u32(any, 0) | vget_lane_u32(any, 1))
+                return 0;
+        }
+#undef RGBA
+#undef IST
+        return 1;
+    }
+#endif
     for (k = 0; k < n; k++) {
         q[k][0] = v[k].iw;
         q[k][1] = v[k].s;
@@ -936,7 +1176,7 @@ static int affine_ow(const Ow *v, int n)
         const float a = (d1 * y2 - d2 * y1) * inv;
         const float b = (d2 * x1 - d1 * x2) * inv;
         for (k = 3; k < n; k++) {
-            const float off = q[k][j] - (q[0][j] + a * (v[k].x - v[0].x) + b * (v[k].y - v[0].y));
+            const float off = q[k][j] - (q[0][j] + a * (v[k].x - v[0].x) + b * (v[k].py - v[0].py));
             const float tol = tolerance[j] * v[k].iw;
             if (off > tol || -off > tol)
                 return 0;
@@ -945,179 +1185,313 @@ static int affine_ow(const Ow *v, int n)
     return 1;
 }
 
-static void ow_lerp(const Ow *a, const Ow *b, float f, Ow *o)
+/* `o` = the point `f` along the edge a-b: everything linear along the edge. */
+static inline void ow_between(const Ow *a, const Ow *b, float f, Ow *o)
 {
+#if HAVE_NEON
+    if (khr_g3d_neon) {
+        const float32x4_t a0 = vld1q_f32(&a->x), a1 = vld1q_f32(&a->r);
+        const float32x4_t p0 = vaddq_f32(a0, vmulq_n_f32(vsubq_f32(vld1q_f32(&b->x), a0), f));
+        const float32x4_t p1 = vaddq_f32(a1, vmulq_n_f32(vsubq_f32(vld1q_f32(&b->r), a1), f));
+        vst1q_f32(&o->x, p0);
+        vst1q_f32(&o->r, p1);
+        vst1q_lane_f32(&o->px, p0, 0);
+        vst1q_lane_f32(&o->pz, p1, 3);
+        o->pw = 1.0f / vgetq_lane_f32(p0, 1);
+    } else
+#endif
+    {
 #define L(m) o->m = a->m + (b->m - a->m) * f
-    L(x);
-    L(y);
-    L(iw);
-    L(s);
-    L(t);
-    L(r);
-    L(g);
-    L(b);
-    L(z);
-    L(a);
+        L(x);
+        L(iw);
+        L(s);
+        L(t);
+        L(r);
+        L(g);
+        L(b);
+        L(z);
 #undef L
-}
-
-/* The polygon's left and right ends at row y (as section(), in Ow form: everything linear along the edges). */
-static void section_ow(const Ow *v, int n, float y, Ow *l, Ow *r)
-{
-    int k, found = 0;
-    for (k = 0; k < n; k++) {
-        const Ow *a = &v[k], *b = &v[(k + 1) % n];
-        const float lo = a->y < b->y ? a->y : b->y, hi = a->y < b->y ? b->y : a->y;
-        Ow p;
-        if (y < lo || y > hi)
-            continue;
-        if (lo == hi)
-            p = *a;
-        else
-            ow_lerp(a, b, (y - a->y) / (b->y - a->y), &p);
-        if (!found || p.x < l->x)
-            *l = p;
-        if (!found || p.x > r->x)
-            *r = p;
-        if (lo == hi) {
-            if (b->x < l->x)
-                *l = *b;
-            if (b->x > r->x)
-                *r = *b;
-        }
-        found = 1;
+        o->px = o->x;
+        o->pz = o->z;
+        o->pw = 1.0f / o->iw;
+    }
+    o->py = a->py + (b->py - a->py) * f;
+    o->a = a->a + (b->a - a->a) * f;
+    {
+        const float x = a->x + (b->x - a->x) * f; /* as above; not read back from what NEON just stored */
+        o->kx = order_key(float_bits(&x));
     }
 }
 
-static void edge_values(float *e0, float *e1, const Ow *p)
+/* The polygon's left and right ends at the row of its vertex `at` (as section(), in Ow form: every edge that
+ * reaches the row gives its point there). `work`: room for the edges' points. */
+static inline void section_ow(const Ow *v, int n, const Ow *at, Ow *work, const Ow **left, const Ow **right)
 {
-    e0[0] = hud_x(p->x);
-    e0[1] = p->iw;
-    e0[2] = p->s;
-    e0[3] = p->t;
-    e1[0] = p->r;
-    e1[1] = p->g;
-    e1[2] = p->b;
-    e1[3] = p->z;
+    const Ow *l = NULL, *r = NULL;
+    const int32_t key = at->ky;
+    int k;
+    for (k = 0; k < n; k++) {
+        const Ow *a = &v[k], *b = &v[k + 1 < n ? k + 1 : 0], *p = a;
+        if (a->ky != key) {
+            if (b->ky == key && !edge_ends)
+                continue; /* the vertex itself comes next */
+            if (b->ky == key)
+                ow_between(a, b, 1.0f, work);
+            else if ((a->ky < key) == (b->ky < key))
+                continue;
+            else
+                ow_between(a, b, (at->py - a->py) / (b->py - a->py), work);
+            p = work++;
+        }
+        if (!l) {
+            l = r = p;
+        } else {
+            if (p->kx < l->kx)
+                l = p;
+            if (p->kx > r->kx)
+                r = p;
+        }
+        if (a->ky == key && b->ky == key) {
+            if (b->kx < l->kx)
+                l = b;
+            if (b->kx > r->kx)
+                r = b;
+        }
+    }
+    *left = l;
+    *right = r;
 }
 
 /* A row's two corners: their places and the left and right edges' values there. */
-static void quad_row(QuadVertex *lc, QuadVertex *rc, const Ow *l, const Ow *r, float alpha)
+static inline void quad_row(QuadVertex *lc, const Ow *l, const Ow *r, float alpha, int hud)
 {
-    lc->x = hud_x(l->x);
-    lc->y = l->y;
-    lc->z = l->z;
-    lc->w = 1.0f / l->iw;
-    lc->alpha = alpha * l->a;
-    edge_values(lc->l0, lc->l1, l);
-    edge_values(lc->r0, lc->r1, r);
-    memcpy(rc->l0, lc->l0, sizeof lc->l0 * 4);
-    rc->x = hud_x(r->x);
-    rc->y = r->y;
-    rc->z = r->z;
-    rc->w = 1.0f / r->iw;
-    rc->alpha = alpha * r->a;
+    QuadVertex *rc = lc + 1;
+#if HAVE_NEON
+    if (khr_g3d_neon) {
+        const float32x4_t l0 = vld1q_f32(&l->x), l1 = vld1q_f32(&l->r), r0 = vld1q_f32(&r->x), r1 = vld1q_f32(&r->r);
+        vst1q_f32(&lc->x, vld1q_f32(&l->px));
+        vst1q_f32(lc->l0, l0);
+        vst1q_f32(lc->l1, l1);
+        vst1q_f32(lc->r0, r0);
+        vst1q_f32(lc->r1, r1);
+        lc->alpha = alpha * l->a;
+        vst1q_f32(&rc->x, vld1q_f32(&r->px));
+        vst1q_f32(rc->l0, l0);
+        vst1q_f32(rc->l1, l1);
+        vst1q_f32(rc->r0, r0);
+        vst1q_f32(rc->r1, r1);
+        rc->alpha = alpha * r->a;
+    } else
+#endif
+    {
+        memcpy(&lc->x, &l->px, 4 * sizeof(float));
+        memcpy(&rc->x, &r->px, 4 * sizeof(float));
+        memcpy(lc->l0, &l->x, 8 * sizeof(float));
+        memcpy(lc->r0, &r->x, 8 * sizeof(float));
+        memcpy(rc->l0, lc->l0, 16 * sizeof(float));
+        lc->alpha = alpha * l->a;
+        rc->alpha = alpha * r->a;
+    }
+    if (hud) {
+        lc->x = lc->l0[0] = rc->l0[0] = hud_x(l->x, hud);
+        rc->x = lc->r0[0] = rc->r0[0] = hud_x(r->x, hud);
+    }
 }
 
-/* The rows a polygon's sections run between: its vertices' rows, sorted, each once. */
-static int vertex_rows(const Ow *v, int n, float *ys)
+/* The rows a polygon's sections run between: a vertex of each different row, from the top. */
+static inline int vertex_rows(const Ow *v, int n, uint8_t *at)
 {
-    int m = 0, k, j, c = 0;
-    for (k = 0; k < n && k < 16; k++) {
-        const float y = v[k].y;
-        for (j = m; j > 0 && ys[j - 1] > y; j--)
-            ys[j] = ys[j - 1];
-        ys[j] = y;
+    int m = 0, k, j;
+    for (k = 0; k < n; k++) {
+        const int32_t y = v[k].ky;
+        for (j = m; j > 0 && v[at[j - 1]].ky > y; j--)
+            ;
+        if (j > 0 && v[at[j - 1]].ky == y)
+            continue;
+        if (j < m)
+            memmove(at + j + 1, at + j, (size_t)(m - j));
+        at[j] = (uint8_t)k;
         m++;
     }
-    for (k = 0; k < m; k++)
-        if (c == 0 || ys[k] != ys[c - 1])
-            ys[c++] = ys[k];
-    return c;
+    return m;
 }
 
 static const uint8_t *cur_io; /* the rendering registers of the list being drawn */
 
-static void draw_batch(const Batch *b, const KhrVramPages *vram, uint32_t disp3dcnt)
+/* The GL state the batches share, as last set: a call that would change nothing is left out (each costs
+ * the Vita's CPU, and a field draws ~260 batches). Forgotten at each list's start. */
+static struct {
+    int valid;
+    int marked; /* a translucent or shadow batch was drawn in this list */
+    GLuint texture;
+    GLenum depth_func;
+    int color, depth_write, blend, stencil;
+    GLuint stencil_mask;
+    GLenum stencil_func, stencil_pass, stencil_zfail;
+    GLint stencil_ref;
+    GLuint stencil_read;
+} gs;
+
+static void set_color(int on)
 {
-    const unsigned mode = (b->attr_bits >> 4) & 3;
-    const unsigned id = (b->attr_bits >> 24) & 63;
-    float sscale = 0, tscale = 0;
-    if (b->count == 0)
-        return;
-    glActiveTexture(GL_TEXTURE0);
-    if (b->textured) {
-        Texture *t;
-        khr_prof_begin(KHR_PROF_TEXTURES);
-        t = prepared ? prepared_find(b->tex, b->pltt) : NULL;
-        if (!t)
-            t = texture_for(vram, b->tex, b->pltt);
-        khr_prof_end(KHR_PROF_TEXTURES);
-        glBindTexture(GL_TEXTURE_2D, t->name);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap_mode((b->tex >> 16) & 1, (b->tex >> 18) & 1));
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_mode((b->tex >> 17) & 1, (b->tex >> 19) & 1));
-        sscale = 1.0f / (16.0f * (float)t->width);
-        tscale = 1.0f / (16.0f * (float)t->height);
-    } else {
-        glBindTexture(GL_TEXTURE_2D, white_tex);
-    }
-    if (cur->u_st_scale >= 0) glUniform2f(cur->u_st_scale, sscale, tscale);
-    if (cur->u_textured >= 0) glUniform1f(cur->u_textured, b->textured ? 1.0f : 0.0f);
-    if (cur->u_mode >= 0) glUniform1f(cur->u_mode, (float)mode);
-    if (cur->u_fog >= 0) glUniform4f(cur->u_fog, 0, 0, 0, 0);
-    if ((disp3dcnt & 0x80) && (b->attr_bits & 0x8000)) {
-        const float step = (float)(0x400 >> ((disp3dcnt >> 8) & 15));
-        const float offset = (float)((cur_io[0x35c] | cur_io[0x35d] << 8) & 0x7fff);
-        if (cur->u_fog >= 0) glUniform4f(cur->u_fog, offset, step, 1.0f, (disp3dcnt & 0x40) ? 1.0f : 0.0f);
-    }
-    glDepthFunc((b->attr_bits & 0x4000) ? GL_LEQUAL : GL_LESS);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    if (mode == 3 && has_stencil) {
-        glEnable(GL_STENCIL_TEST);
-        if (id == 0) { /* the mask: where the volume's face is behind what is drawn */
-            glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-            glDepthMask(GL_FALSE);
-            glDisable(GL_BLEND);
-            glStencilMask(0x80);
-            glStencilFunc(GL_ALWAYS, 0x80, 0x80);
-            glStencilOp(GL_KEEP, GL_REPLACE, GL_KEEP);
-        } else { /* the shadow: where the mask is, and its depth test passes; the mark is used up */
-            glDepthMask((b->attr_bits & 0x800) ? GL_TRUE : GL_FALSE);
-            if (disp3dcnt & 8)
-                glEnable(GL_BLEND);
-            else
-                glDisable(GL_BLEND);
-            glStencilMask(0x80);
-            glStencilFunc(GL_EQUAL, 0x80, 0x80);
-            glStencilOp(GL_KEEP, GL_KEEP, GL_ZERO);
-        }
-    } else if (b->translucent) {
-        glDepthMask((b->attr_bits & 0x800) ? GL_TRUE : GL_FALSE);
-        if (disp3dcnt & 8)
+    if (gs.color != on)
+        glColorMask((GLboolean)on, (GLboolean)on, (GLboolean)on, (GLboolean)on);
+    gs.color = on;
+}
+
+static void set_depth_write(int on)
+{
+    if (gs.depth_write != on)
+        glDepthMask((GLboolean)on);
+    gs.depth_write = on;
+}
+
+static void set_blend(int on)
+{
+    if (gs.blend != on) {
+        if (on)
             glEnable(GL_BLEND);
         else
             glDisable(GL_BLEND);
-        if (has_stencil) { /* not over a translucent pixel of its own ID */
+    }
+    gs.blend = on;
+}
+
+static void set_stencil(int on)
+{
+    if (gs.stencil != on) {
+        if (on)
             glEnable(GL_STENCIL_TEST);
-            glStencilMask(0x7f);
-            glStencilFunc(GL_NOTEQUAL, (GLint)(id + 1), 0x7f);
-            glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+        else
+            glDisable(GL_STENCIL_TEST);
+    }
+    gs.stencil = on;
+}
+
+static void set_stencil_how(GLuint mask, GLenum func, GLint ref, GLuint read, GLenum zfail, GLenum pass)
+{
+    if (!gs.valid || gs.stencil_mask != mask)
+        glStencilMask(mask);
+    if (!gs.valid || gs.stencil_func != func || gs.stencil_ref != ref || gs.stencil_read != read)
+        glStencilFunc(func, ref, read);
+    if (!gs.valid || gs.stencil_zfail != zfail || gs.stencil_pass != pass)
+        glStencilOp(GL_KEEP, zfail, pass);
+    gs.stencil_mask = mask;
+    gs.stencil_func = func;
+    gs.stencil_ref = ref;
+    gs.stencil_read = read;
+    gs.stencil_zfail = zfail;
+    gs.stencil_pass = pass;
+    gs.valid = 1;
+}
+
+static void forget_state(void)
+{
+    memset(&gs, 0, sizeof gs);
+    gs.color = gs.depth_write = gs.blend = gs.stencil = -1;
+}
+
+static Texture *batch_texture(const Batch *b, const KhrVramPages *vram)
+{
+    Texture *t;
+    if (!b->textured)
+        return NULL;
+    khr_prof_begin(KHR_PROF_TEXTURES);
+    t = prepared ? prepared_find(b->tex, b->pltt) : NULL;
+    if (!t) {
+        t = texture_for(vram, b->tex, b->pltt);
+        gs.texture = 0; /* it may have bound others */
+    }
+    khr_prof_end(KHR_PROF_TEXTURES);
+    return t;
+}
+
+static void draw_batch(const Batch *b, Texture *t, uint32_t disp3dcnt)
+{
+    const unsigned mode = (b->attr_bits >> 4) & 3;
+    const unsigned id = (b->attr_bits >> 24) & 63;
+    const GLenum depth_func = (b->attr_bits & 0x4000) ? GL_LEQUAL : GL_LESS;
+    float sscale = 0, tscale = 0, fog[4] = {0, 0, 0, 0};
+    GLuint name = white_tex;
+    if (b->count == 0)
+        return;
+    if (t) {
+        name = t->name;
+        if (gs.texture != name)
+            glBindTexture(GL_TEXTURE_2D, name);
+        gs.texture = name;
+        if (t->wrap != ((b->tex >> 16) & 15) + 1) {
+            t->wrap = ((b->tex >> 16) & 15) + 1;
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap_mode((b->tex >> 16) & 1, (b->tex >> 18) & 1));
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_mode((b->tex >> 17) & 1, (b->tex >> 19) & 1));
+        }
+        sscale = 1.0f / (16.0f * (float)t->width);
+        tscale = 1.0f / (16.0f * (float)t->height);
+    } else {
+        if (gs.texture != name)
+            glBindTexture(GL_TEXTURE_2D, name);
+        gs.texture = name;
+    }
+    if (cur->u_st_scale >= 0 && (!cur->known || cur->st_scale[0] != sscale || cur->st_scale[1] != tscale))
+        glUniform2f(cur->u_st_scale, sscale, tscale);
+    if (cur->u_textured >= 0 && (!cur->known || cur->textured != (b->textured ? 1.0f : 0.0f)))
+        glUniform1f(cur->u_textured, b->textured ? 1.0f : 0.0f);
+    if (cur->u_mode >= 0 && (!cur->known || cur->mode != (float)mode))
+        glUniform1f(cur->u_mode, (float)mode);
+    if ((disp3dcnt & 0x80) && (b->attr_bits & 0x8000)) {
+        fog[0] = (float)((cur_io[0x35c] | cur_io[0x35d] << 8) & 0x7fff);
+        fog[1] = (float)(0x400 >> ((disp3dcnt >> 8) & 15));
+        fog[2] = 1.0f;
+        fog[3] = (disp3dcnt & 0x40) ? 1.0f : 0.0f;
+    }
+    if (cur->u_fog >= 0 && (!cur->known || memcmp(cur->fog, fog, sizeof fog) != 0))
+        glUniform4f(cur->u_fog, fog[0], fog[1], fog[2], fog[3]);
+    cur->st_scale[0] = sscale;
+    cur->st_scale[1] = tscale;
+    cur->textured = b->textured ? 1.0f : 0.0f;
+    cur->mode = (float)mode;
+    memcpy(cur->fog, fog, sizeof fog);
+    cur->known = !simple;
+    if (gs.depth_func != depth_func)
+        glDepthFunc(depth_func);
+    gs.depth_func = depth_func;
+    gs.marked |= mode == 3 || b->translucent;
+    if (mode == 3 && has_stencil) {
+        set_stencil(1);
+        if (id == 0) { /* the mask: where the volume's face is behind what is drawn */
+            set_color(0);
+            set_depth_write(0);
+            set_blend(0);
+            set_stencil_how(0x80, GL_ALWAYS, 0x80, 0x80, GL_REPLACE, GL_KEEP);
+        } else { /* the shadow: where the mask is, and its depth test passes; the mark is used up */
+            set_color(1);
+            set_depth_write((b->attr_bits & 0x800) != 0);
+            set_blend((disp3dcnt & 8) != 0);
+            set_stencil_how(0x80, GL_EQUAL, 0x80, 0x80, GL_KEEP, GL_ZERO);
+        }
+    } else if (b->translucent) {
+        set_color(1);
+        set_depth_write((b->attr_bits & 0x800) != 0);
+        set_blend((disp3dcnt & 8) != 0);
+        if (has_stencil) { /* not over a translucent pixel of its own ID */
+            set_stencil(1);
+            set_stencil_how(0x7f, GL_NOTEQUAL, (GLint)(id + 1), 0x7f, GL_KEEP, GL_REPLACE);
         }
     } else {
-        glDepthMask(GL_TRUE);
-        glDisable(GL_BLEND);
-        if (has_stencil) { /* an opaque pixel is no translucent polygon's */
-            glEnable(GL_STENCIL_TEST);
-            glStencilMask(0x7f);
-            glStencilFunc(GL_ALWAYS, 0, 0x7f);
-            glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+        set_color(1);
+        set_depth_write(1);
+        set_blend(0);
+        if (has_stencil && !gs.marked) { /* nothing has marked the stencil yet: it is 0 as the opaque would make it */
+            set_stencil(0);
+        } else if (has_stencil) { /* an opaque pixel is no translucent polygon's */
+            set_stencil(1);
+            set_stencil_how(0x7f, GL_ALWAYS, 0, 0x7f, GL_KEEP, GL_REPLACE);
         }
     }
     if (b->quad)
         glDrawElements(GL_TRIANGLES, b->count, GL_UNSIGNED_SHORT, (void *)(sizeof(uint16_t) * (size_t)b->first));
     else
         glDrawArrays(b->wire ? GL_LINES : GL_TRIANGLES, b->first, b->count);
-    glDisable(GL_STENCIL_TEST);
 }
 
 static uint16_t io16(const uint8_t *io, uint32_t off)
@@ -1153,17 +1527,276 @@ static int expand5(int c)
     return c ? c * 2 + 1 : 0;
 }
 
-#define MAX_BATCHES 8192
-static Batch batches[MAX_BATCHES];
+/* The vertices of a list's polygons, a run of polygons drawn alike in one batch: into verts (fans, bands,
+ * lines) and qverts/qindex (the quad program), the batches into batches[]. CPU only, no GL, nothing shared
+ * but `t` (a thread of its own may do it). 0 when `t` has no room (lent memory). */
+static int build_vertices(struct KhrGl3dBuilt *t, const KhrG3dList *list, int textures_on, int cols)
+{
+    int nb = 0, nv = 0, nq = 0, nqi = 0, i, k;
+    Ow ow[16], work[16];
+    uint8_t row_at[17];
+    band_mode();
+    for (i = 0; i < list->npolys; i++) {
+        const KhrG3dPolygon *p = &list->polys[i];
+        const KhrG3dVertex *v = &list->verts[p->first];
+        const unsigned alpha = (p->attr >> 16) & 31;
+        const int wire = alpha == 0;
+        const int textured = textures_on && ((p->tex >> 26) & 7) != 0;
+        int rows = 0, banded, need, quad = 0, hud;
+        Batch *b;
+        if (i + 3 < list->npolys) { /* the lists are not in the cache: asked for early */
+            const char *ahead = (const char *)&list->verts[list->polys[i + 3].first];
+            __builtin_prefetch(&list->polys[i + 6]);
+            for (k = 0; k < 5; k++)
+                __builtin_prefetch(ahead + 32 * k);
+        }
+        if (p->flags & KHR_G3D_BEYOND_DS)
+            continue; /* the DS's RAM would not have held it */
+        if (p->count < 3 && !wire)
+            continue; /* lines and dots: not drawn (approximated) */
+        banded = wire ? 0 : band_count(v, p->count, &rows);
+        if (!wire && banding == 2 && p->count >= 4 && p->count <= 16) {
+            for (k = 0; k < p->count; k++)
+                to_ow(&v[k], &ow[k]);
+            if (!affine_ow(ow, p->count)) {
+                rows = vertex_rows(ow, p->count, row_at);
+                for (k = 0; k < p->count && edge_ends; k++)
+                    ow[k].pw = 1.0f / ow[k].iw;
+                quad = rows >= 2;
+            }
+        }
+        need = wire ? 2 * p->count : quad ? 6 * (rows - 1) : banded ? banded : 3 * (p->count - 2);
+        if (need <= 0)
+            continue;
+        if (!(quad ? reserve_quads(t, nq + 2 * rows, nqi + need) : reserve(t, nv + need))) {
+            if (t->lent) { /* larger ones are lent next (at least twice these) */
+                t->small = 1;
+                t->nv = 2 * t->vert_capacity;
+                t->nq = 2 * t->qvert_capacity;
+                t->nqi = 2 * t->qindex_capacity;
+                return 0;
+            }
+            continue;
+        }
+        b = nb > 0 ? &t->batches[nb - 1] : NULL;
+        if (!b || b->quad != quad || b->wire != wire || b->textured != textured || b->translucent != p->translucent ||
+            b->attr_bits != BATCH_ATTR(p) || (textured && (b->tex != p->tex || b->pltt != p->pltt))) {
+            if (nb == MAX_BATCHES || (nb >= t->batch_capacity && !grow((void **)&t->batches, &t->batch_capacity, nb + 1,
+                                                                       sizeof(Batch), 0)))
+                break;
+            b = &t->batches[nb++];
+            b->tex = p->tex;
+            b->pltt = p->pltt;
+            b->attr_bits = BATCH_ATTR(p);
+            b->translucent = p->translucent;
+            b->wire = wire;
+            b->textured = textured;
+            b->quad = quad;
+            b->first = quad ? nqi : nv;
+            b->count = 0;
+        }
+        /* widescreen: a polygon drawn with an orthographic projection (the same w at every vertex, 1.0 or
+         * the 1024.0 the game's HUD uses: its screen-space 3D, e.g. the command deck's backings) stays at
+         * its DS place in the middle, unstretched */
+        {
+            const int32_t w = float_bits(&v[0].w);
+            hud = w == 0x45800000 || w == 0x4a800000 ? cols : 0; /* 4096.0f, 4194304.0f */
+            for (k = 1; k < p->count && hud; k++)
+                if (float_bits(&v[k].w) != w)
+                    hud = 0;
+        }
+        if (quad) {
+            const Ow *l, *r;
+            for (k = 0; k < 6; k++)
+                __builtin_prefetch((const char *)&t->qverts[nq + 2 * rows] + 32 * k, 1);
+            for (k = 0; k < rows; k++) {
+                section_ow(ow, p->count, &ow[row_at[k]], work, &l, &r);
+                quad_row(&t->qverts[nq], l, r, (float)alpha, hud);
+                nq += 2;
+                if (k > 0) { /* the section above this row: top left, top right, bottom right, bottom left */
+                    const uint16_t tl = (uint16_t)(nq - 4), tr = (uint16_t)(nq - 3), bl = (uint16_t)(nq - 2),
+                                   br = (uint16_t)(nq - 1);
+                    t->qindex[nqi++] = tl;
+                    t->qindex[nqi++] = tr;
+                    t->qindex[nqi++] = br;
+                    t->qindex[nqi++] = tl;
+                    t->qindex[nqi++] = br;
+                    t->qindex[nqi++] = bl;
+                }
+            }
+        } else if (wire) {
+            for (k = 0; k < p->count; k++) {
+                add_vertex(&t->verts[nv++], &v[k], 31.0f, hud);
+                add_vertex(&t->verts[nv++], &v[(k + 1) % p->count], 31.0f, hud);
+            }
+        } else if (banded) {
+            KhrG3dVertex l0, r0, l1, r1;
+            section(v, p->count, band_ys[0], &l0, &r0);
+            for (k = 1; k < rows; k++) {
+                section(v, p->count, band_ys[k], &l1, &r1);
+                add_vertex(&t->verts[nv++], &l0, (float)alpha, hud);
+                add_vertex(&t->verts[nv++], &r0, (float)alpha, hud);
+                add_vertex(&t->verts[nv++], &r1, (float)alpha, hud);
+                add_vertex(&t->verts[nv++], &l0, (float)alpha, hud);
+                add_vertex(&t->verts[nv++], &r1, (float)alpha, hud);
+                add_vertex(&t->verts[nv++], &l1, (float)alpha, hud);
+                l0 = l1;
+                r0 = r1;
+            }
+        } else {
+            for (k = 1; k + 1 < p->count; k++) {
+                add_vertex(&t->verts[nv++], &v[0], (float)alpha, hud);
+                add_vertex(&t->verts[nv++], &v[k], (float)alpha, hud);
+                add_vertex(&t->verts[nv++], &v[k + 1], (float)alpha, hud);
+            }
+        }
+        b->count = (quad ? nqi : nv) - b->first;
+        if (banded || quad)
+            khr_prof_count(KHR_COUNT_BANDED, 1);
+    }
+    t->nb = nb;
+    t->nv = nv;
+    t->nq = nq;
+    t->nqi = nqi;
+    t->serial = list->serial;
+    t->textures_on = textures_on;
+    t->cols = cols;
+    return 1;
+}
+
+/* One of the host's buffers for the next build (the thread that draws): `*at` as it is when nothing took it, else
+ * the resting one, `*at` NULL and a new one the first time; a larger one where `used` things did not fit. */
+static void lend_one(void **at, int *capacity, void **resting, int *resting_capacity, int drawn, int used, int least,
+                     size_t size)
+{
+    if (drawn) { /* what the GPU reads now rests until the draw after the next */
+        void *p = *at;
+        const int c = *capacity;
+        *at = *resting;
+        *capacity = *resting_capacity;
+        *resting = p;
+        *resting_capacity = c;
+    }
+    if (*at && *capacity < used) {
+        khr_gl3d_stream_free(*at);
+        *at = NULL;
+    }
+    if (!*at) {
+        const int want = used * 3 / 2 > least ? used * 3 / 2 : least;
+        *at = khr_gl3d_stream_alloc((unsigned int)(size * (size_t)want));
+        *capacity = *at ? want : 0;
+    }
+}
+
+static void lend(struct KhrGl3dBuilt *t, int drawn)
+{
+    if (!khr_gl3d_stream_alloc)
+        return;
+    if (!t->lent) {
+        t->lent = 1;
+        t->vert_capacity = t->qvert_capacity = t->qindex_capacity = 0;
+    }
+    lend_one((void **)&t->verts, &t->vert_capacity, &t->resting[0], &t->resting_capacity[0], drawn, t->nv, 4096,
+             sizeof(GlVertex));
+    lend_one((void **)&t->qverts, &t->qvert_capacity, &t->resting[1], &t->resting_capacity[1], drawn, t->nq, 5120,
+             sizeof(QuadVertex));
+    lend_one((void **)&t->qindex, &t->qindex_capacity, &t->resting[2], &t->resting_capacity[2], drawn, t->nqi, 9216,
+             sizeof(uint16_t));
+    t->small = 0;
+}
+
+struct KhrGl3dBuilt *khr_gl3d_built_new(void)
+{
+    struct KhrGl3dBuilt *t = (struct KhrGl3dBuilt *)calloc(1, sizeof *t);
+    if (t)
+        lend(t, 0);
+    band_mode();
+    return t;
+}
+
+int khr_gl3d_build(struct KhrGl3dBuilt *t, const KhrG3dList *list, int textures_on, int cols)
+{
+    t->serial = 0;
+    if (t->lent && (!t->verts || !t->qverts || !t->qindex))
+        return 0;
+    return build_vertices(t, list, textures_on, cols);
+}
+
+static struct KhrGl3dBuilt *built; /* for the next draw */
+
+void khr_gl3d_use_built(struct KhrGl3dBuilt *t)
+{
+    built = t;
+}
+
+/* The renderer's CPU work on a list, timed without drawing (the Vita's KHR_G3D_BENCH: host/vita/main.c):
+ * the vertices built as a widescreen field draws them (KHR_BENCH_COLS columns each side, default 41). */
+static double bench_ms_total[2], bench_ms_lent;
+static unsigned long bench_lists, bench_verts, bench_batches, bench_polys, bench_differ;
+
+static uint32_t bench_hash(const void *data, size_t n)
+{
+    const uint32_t *w = (const uint32_t *)data;
+    uint32_t h = 2166136261u;
+    size_t i;
+    for (i = 0; i < n / 4; i++)
+        h = (h ^ w[i]) * 16777619u;
+    return h;
+}
+
+void khr_gl3d_bench_list(const KhrG3dList *list, void *arg)
+{
+    const int neon = khr_g3d_neon, cols = getenv("KHR_BENCH_COLS") ? atoi(getenv("KHR_BENCH_COLS")) : 41;
+    static struct KhrGl3dBuilt *lent;
+    int m;
+    uint32_t h[2];
+    (void)arg;
+    for (m = 0; m < 2; m++) {
+        static char flush[2 * 1024 * 1024 + 4096];
+        const unsigned long long t0 = (memset(flush, m, sizeof flush), khr_host_counter()); /* the list out of the caches */
+        khr_g3d_neon = m;
+        build_vertices(&own, list, 1, cols);
+        bench_ms_total[m] += (double)(khr_host_counter() - t0) * 1000.0 / (double)khr_host_counter_hz();
+        h[m] = bench_hash(own.verts, sizeof(GlVertex) * (size_t)own.nv) ^
+               bench_hash(own.qverts, sizeof(QuadVertex) * (size_t)own.nq) * 31 ^
+               bench_hash(own.qindex, sizeof(uint16_t) * (size_t)own.nqi) * 7;
+    }
+    khr_g3d_neon = neon;
+    if (!lent)
+        lent = khr_gl3d_built_new();
+    if (lent && lent->lent) {
+        const unsigned long long t0 = khr_host_counter();
+        khr_gl3d_build(lent, list, 1, cols);
+        bench_ms_lent += (double)(khr_host_counter() - t0) * 1000.0 / (double)khr_host_counter_hz();
+    }
+    bench_differ += h[0] != h[1];
+    bench_lists++;
+    bench_verts += (unsigned long)(own.nv + own.nq);
+    bench_batches += (unsigned long)own.nb;
+    bench_polys += (unsigned long)list->npolys;
+}
+
+void khr_gl3d_bench_report(FILE *out)
+{
+    if (bench_lists)
+        fprintf(out, "gl3d bench: %lu lists: vertices built in %.3f ms a list in C, %.3f with NEON, %.3f into the GPU's memory, %lu lists differ "
+                     "(%lu polygons, %lu vertices, %lu batches)\n",
+                bench_lists, bench_ms_total[0] / (double)bench_lists, bench_ms_total[1] / (double)bench_lists,
+                bench_ms_lent / (double)bench_lists, bench_differ,
+                bench_polys / bench_lists, bench_verts / bench_lists, bench_batches / bench_lists);
+}
 
 static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPages *vram, int scale, uint32_t *out)
 {
     const uint32_t disp3dcnt = io16(io, 0x60);
     const uint32_t clear = (uint32_t)io16(io, 0x350) | (uint32_t)io16(io, 0x352) << 16;
     const uint32_t cd = io16(io, 0x354) & 0x7fff;
-    const int textures_on = disp3dcnt & 1;
-    int nb = 0, nv = 0, nq = 0, nqi = 0, i, k;
-    Ow ow[16];
+    struct KhrGl3dBuilt *t = built;
+    const Batch *batches;
+    int nb, nv, nq, nqi, i, k, from_host;
+    built = NULL;
+    if (t && t->small)
+        lend(t, 0);
     if (scale < 1)
         scale = 1;
     if (state == 0)
@@ -1183,102 +1816,16 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
     cur_io = io;
     band_mode();
     khr_prof_begin(KHR_PROF_VERTICES);
-
-    /* the vertices, a run of polygons drawn alike in one batch */
-    for (i = 0; i < list->npolys; i++) {
-        const KhrG3dPolygon *p = &list->polys[i];
-        const KhrG3dVertex *v = &list->verts[p->first];
-        const unsigned alpha = (p->attr >> 16) & 31;
-        const int wire = alpha == 0;
-        const int textured = textures_on && ((p->tex >> 26) & 7) != 0;
-        int rows = 0, banded, need, quad = 0;
-        Batch *b;
-        if (p->flags & KHR_G3D_BEYOND_DS)
-            continue; /* the DS's RAM would not have held it */
-        if (p->count < 3 && !wire)
-            continue; /* lines and dots: not drawn (approximated) */
-        banded = wire ? 0 : band_count(v, p->count, &rows);
-        if (!wire && banding == 2 && p->count >= 4 && p->count <= 16) {
-            for (k = 0; k < p->count; k++)
-                to_ow(&v[k], &ow[k]);
-            if (!affine_ow(ow, p->count)) {
-                rows = vertex_rows(ow, p->count, band_ys);
-                quad = rows >= 2;
-            }
-        }
-        need = wire ? 2 * p->count : quad ? 6 * (rows - 1) : banded ? banded : 3 * (p->count - 2);
-        if (need <= 0 || !(quad ? reserve_quads(nq + 2 * rows, nqi + need) : reserve(nv + need)))
-            continue;
-        b = nb > 0 ? &batches[nb - 1] : NULL;
-        if (!b || b->quad != quad || b->wire != wire || b->textured != textured || b->translucent != p->translucent ||
-            b->attr_bits != BATCH_ATTR(p) || (textured && (b->tex != p->tex || b->pltt != p->pltt))) {
-            if (nb == MAX_BATCHES)
-                break;
-            b = &batches[nb++];
-            b->tex = p->tex;
-            b->pltt = p->pltt;
-            b->attr_bits = BATCH_ATTR(p);
-            b->translucent = p->translucent;
-            b->wire = wire;
-            b->textured = textured;
-            b->quad = quad;
-            b->first = quad ? nqi : nv;
-            b->count = 0;
-        }
-        /* widescreen: a polygon drawn with an orthographic projection (the same w at every vertex, 1.0 or
-         * the 1024.0 the game's HUD uses: its screen-space 3D, e.g. the command deck's backings) stays at
-         * its DS place in the middle, unstretched */
-        wide_hud = fb_cols != 0 && (v[0].w == 4096.0f || v[0].w == 4194304.0f);
-        for (k = 1; k < p->count && wide_hud; k++)
-            if (v[k].w != v[0].w)
-                wide_hud = 0;
-        if (quad) {
-            Ow l = ow[0], r = ow[0];
-            for (k = 0; k < rows; k++) {
-                section_ow(ow, p->count, band_ys[k], &l, &r);
-                quad_row(&qverts[nq], &qverts[nq + 1], &l, &r, (float)alpha);
-                nq += 2;
-                if (k > 0) { /* the section above this row: top left, top right, bottom right, bottom left */
-                    const uint16_t tl = (uint16_t)(nq - 4), tr = (uint16_t)(nq - 3), bl = (uint16_t)(nq - 2),
-                                   br = (uint16_t)(nq - 1);
-                    qindex[nqi++] = tl;
-                    qindex[nqi++] = tr;
-                    qindex[nqi++] = br;
-                    qindex[nqi++] = tl;
-                    qindex[nqi++] = br;
-                    qindex[nqi++] = bl;
-                }
-            }
-        } else if (wire) {
-            for (k = 0; k < p->count; k++) {
-                add_vertex(&verts[nv++], &v[k], 31.0f);
-                add_vertex(&verts[nv++], &v[(k + 1) % p->count], 31.0f);
-            }
-        } else if (banded) {
-            KhrG3dVertex l0, r0, l1, r1;
-            section(v, p->count, band_ys[0], &l0, &r0);
-            for (k = 1; k < rows; k++) {
-                section(v, p->count, band_ys[k], &l1, &r1);
-                add_vertex(&verts[nv++], &l0, (float)alpha);
-                add_vertex(&verts[nv++], &r0, (float)alpha);
-                add_vertex(&verts[nv++], &r1, (float)alpha);
-                add_vertex(&verts[nv++], &l0, (float)alpha);
-                add_vertex(&verts[nv++], &r1, (float)alpha);
-                add_vertex(&verts[nv++], &l1, (float)alpha);
-                l0 = l1;
-                r0 = r1;
-            }
-        } else {
-            for (k = 1; k + 1 < p->count; k++) {
-                add_vertex(&verts[nv++], &v[0], (float)alpha);
-                add_vertex(&verts[nv++], &v[k], (float)alpha);
-                add_vertex(&verts[nv++], &v[k + 1], (float)alpha);
-            }
-        }
-        b->count = (quad ? nqi : nv) - b->first;
-        if (banded || quad)
-            khr_prof_count(KHR_COUNT_BANDED, 1);
+    if (!t || t->serial == 0 || t->serial != list->serial || t->textures_on != (int)(disp3dcnt & 1) || t->cols != fb_cols) {
+        t = &own;
+        build_vertices(t, list, disp3dcnt & 1, fb_cols);
     }
+    nb = t->nb;
+    nv = t->nv;
+    nq = t->nq;
+    nqi = t->nqi;
+    batches = t->batches;
+    from_host = t->lent;
     khr_prof_count(KHR_COUNT_VERTS, (unsigned long)(nv + nq));
     khr_prof_end(KHR_PROF_VERTICES);
     khr_prof_count(KHR_COUNT_BATCHES, (unsigned long)nb);
@@ -1308,20 +1855,42 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
     }
 
     if (nv > 0) {
-        glBindBuffer(GL_ARRAY_BUFFER, vbo);
-        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(sizeof(GlVertex) * (size_t)nv), verts, GL_STREAM_DRAW);
+        glBindBuffer(GL_ARRAY_BUFFER, vbo[from_host]);
+        if (t->lent) {
+            khr_gl3d_stream_use(GL_ARRAY_BUFFER, t->verts);
+        } else {
+            glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(sizeof(GlVertex) * (size_t)nv), t->verts, GL_STREAM_DRAW);
+        }
     }
     if (nq > 0) {
-        glBindBuffer(GL_ARRAY_BUFFER, qvbo);
-        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(sizeof(QuadVertex) * (size_t)nq), qverts, GL_STREAM_DRAW);
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, qibo);
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(sizeof(uint16_t) * (size_t)nqi), qindex, GL_STREAM_DRAW);
+        glBindBuffer(GL_ARRAY_BUFFER, qvbo[from_host]);
+        if (t->lent) {
+            khr_gl3d_stream_use(GL_ARRAY_BUFFER, t->qverts);
+        } else {
+            glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(sizeof(QuadVertex) * (size_t)nq), t->qverts, GL_STREAM_DRAW);
+        }
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, qibo[from_host]);
+        if (t->lent) {
+            khr_gl3d_stream_use(GL_ELEMENT_ARRAY_BUFFER, t->qindex);
+        } else {
+            glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(sizeof(uint16_t) * (size_t)nqi), t->qindex, GL_STREAM_DRAW);
+        }
+    }
+    if (t->lent) {
+        t->serial = 0;
+        lend(t, 1);
     }
     cur = NULL;
+    forget_state();
+    glActiveTexture(GL_TEXTURE0);
     for (i = 0; i < nb; i++) {
         const unsigned mode = (batches[i].attr_bits >> 4) & 3;
         const int general = mode == 1 || mode == 2, fog = (disp3dcnt & 0x80) && (batches[i].attr_bits & 0x8000);
-        const Program *want = &progs[batches[i].quad * 4 + general * 2 + fog];
+        const float ref = (disp3dcnt & 4) ? (float)(io16(io, 0x340) & 31) : 0.0f;
+        const int plain = batches[i].count > 0 && !batches[i].translucent && !batches[i].wire && mode == 0 && ref < 31.0f && !simple;
+        Texture *tex = batches[i].count > 0 ? batch_texture(&batches[i], vram) : NULL;
+        Program *want = plain && (!tex || tex->solid) ? &solid_progs[batches[i].quad * 2 + fog]
+                                                      : &progs[batches[i].quad * 4 + general * 2 + fog];
         if (want != cur) {
             /* the program, its vertices and the frame's uniforms */
             if (cur)
@@ -1332,7 +1901,7 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
             if (batches[i].quad) {
                 static const int size[6] = {4, 4, 4, 4, 4, 1};
                 size_t off = 0;
-                glBindBuffer(GL_ARRAY_BUFFER, qvbo);
+                glBindBuffer(GL_ARRAY_BUFFER, qvbo[from_host]);
                 for (k = 0; k < 6; k++) {
                     glEnableVertexAttribArray((GLuint)cur->attr[k]);
                     glVertexAttribPointer((GLuint)cur->attr[k], size[k], GL_FLOAT, GL_FALSE, sizeof(QuadVertex),
@@ -1340,7 +1909,7 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
                     off += (size_t)size[k] * sizeof(float);
                 }
             } else {
-                glBindBuffer(GL_ARRAY_BUFFER, vbo);
+                glBindBuffer(GL_ARRAY_BUFFER, vbo[from_host]);
                 for (k = 0; k < 3; k++)
                     glEnableVertexAttribArray((GLuint)cur->attr[k]);
                 glVertexAttribPointer((GLuint)cur->attr[0], 4, GL_FLOAT, GL_FALSE, sizeof(GlVertex), (void *)0);
@@ -1351,18 +1920,19 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
             }
             if (cur->u_wbuffer >= 0) glUniform1f(cur->u_wbuffer, (list->swap_params & 2) ? 1.0f : 0.0f);
             if (cur->u_highlight >= 0) glUniform1f(cur->u_highlight, (disp3dcnt & 2) ? 1.0f : 0.0f);
-            if (cur->u_alpharef >= 0) glUniform1f(cur->u_alpharef, (disp3dcnt & 4) ? (float)(io16(io, 0x340) & 31) : 0.0f);
+            if (cur->u_alpharef >= 0) glUniform1f(cur->u_alpharef, ref);
             {
                 const uint32_t fc = (uint32_t)io16(io, 0x358) | (uint32_t)io16(io, 0x35a) << 16;
                 if (cur->u_fogcolor >= 0) glUniform4f(cur->u_fogcolor, (float)expand5(fc & 31), (float)expand5((fc >> 5) & 31),
                             (float)expand5((fc >> 10) & 31), (float)((fc >> 16) & 31));
             }
         }
-        draw_batch(&batches[i], vram, disp3dcnt);
+        draw_batch(&batches[i], tex, disp3dcnt);
     }
     if (cur)
         for (k = 0; k < cur->nattr; k++)
             glDisableVertexAttribArray((GLuint)cur->attr[k]);
+    glDisable(GL_STENCIL_TEST);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -1409,11 +1979,44 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
     return 1;
 }
 
+static unsigned int drawn_version;
+
 int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages *vram, int scale, uint32_t *out)
 {
-    const int ok = draw_list(list, io, vram, scale, out);
+    /* The list drawn last again (30 lists a second on 60 VBlanks, with no picture between them), with the
+     * same rendering registers and textures: the picture is there already. */
+    static struct {
+        uint32_t serial;
+        unsigned long uploads;
+        unsigned int map;
+        int scale, cols;
+        uint8_t cnt[2], regs[0x90]; /* DISP3DCNT; 0x04000330-0x040003bf */
+    } last;
+    int ok;
+    if (state == 1 && prepared && !out && list->serial != 0 && list->serial == last.serial &&
+        last.uploads == uploads && last.map == map_serial && last.scale == scale && last.cols == want_cols &&
+        scale == fb_scale && want_cols == fb_cols && memcmp(last.cnt, io + 0x60, 2) == 0 &&
+        memcmp(last.regs, io + 0x330, sizeof last.regs) == 0) {
+        prepared = 0;
+        built = NULL;
+        return 1;
+    }
+    ok = draw_list(list, io, vram, scale, out);
     prepared = 0; /* what khr_gl3d_prepare found was for this draw */
+    drawn_version++;
+    last.serial = ok ? list->serial : 0;
+    last.uploads = uploads;
+    last.map = map_serial;
+    last.scale = scale;
+    last.cols = want_cols;
+    memcpy(last.cnt, io + 0x60, 2);
+    memcpy(last.regs, io + 0x330, sizeof last.regs);
     return ok;
+}
+
+unsigned int khr_gl3d_version(void)
+{
+    return drawn_version;
 }
 
 void khr_gl3d_set_columns(int columns)

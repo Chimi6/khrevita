@@ -47,6 +47,7 @@ long long khr_sound_cycles_left(void);
 unsigned long long khr_host_counter(void);
 unsigned long long khr_host_counter_hz(void);
 void khr_host_sleep_ms(unsigned int ms);
+void khr_host_sleep_us(unsigned int us);
 
 /* --- VRAM banks (khr_vram.c) ----------------------------------------------- */
 /* Takes up VRAMCNT changes: a bank leaving a BG/OBJ range is copied back into its own storage,
@@ -146,6 +147,8 @@ int khr_gx_block(const volatile void *dst, const void *src, unsigned int words, 
 void khr_gx_vblank(void);
 /* Reports and clears GX port words that were stored to and never delivered; returns how many. */
 int khr_gx_check(void);
+/* KHR_DUMP_GX: gx_<frame>.bin in dir, the commands of the 3D lists behind a dumped frame (khr_gxdump.c). */
+void khr_gxdump_write(const char *dir, unsigned long frame);
 
 /* --- display and input (render/khr_display.c, host/sdl2/video.c) ------------ */
 /* DS buttons as host input reports them (KEYINPUT bits, then X and Y). */
@@ -174,6 +177,7 @@ void khr_display_dump_now(void);
 void khr_trace_now(int mesh); /* the state KHR_TRACE_ACTORS prints, now; mesh: every collision face as well */
 void khr_trace_warp(const double to[3]); /* the field's player to that place (world units) */
 void khr_trace_probe(double x0, double x1, double z0, double z1, double y, double step);
+void khr_trace_sync(void); /* KHR_TRACE_SYNC=<file>: the oracle's state line (khr_synctrace.c) */
 void khr_trace_player(void); /* KHR_TRACE_PLAYER=N: the field player's position every N frames */
 void khr_goto_vblank(void); /* KHR_GOTO, KHR_SETBITS: another area, session bits (khr_goto.c) */
 void khr_trace_triggers(void); /* KHR_TRACE_TRIGGERS=1: the field event triggers when they change */
@@ -215,6 +219,8 @@ void khr_setting_set_int(const char *key, int value);
  * only it issues GL calls from then on. Semaphores to hand frames over: `khr_host_sem_wait` returns 0
  * when taken, -1 when `timeout_us` (0: forever) went by. */
 int khr_host_render_thread(void (*fn)(void));
+/* A second one for work ahead of the drawing (no GL), below the sound's priority. 0: none. */
+int khr_host_helper_thread(void (*fn)(void));
 void *khr_host_sem(int initial);
 void khr_host_sem_post(void *sem);
 int khr_host_sem_wait(void *sem, unsigned int timeout_us);

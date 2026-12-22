@@ -2,6 +2,7 @@
  * whole ROM is never held in memory). Stands in for the card hardware and the
  * SDK's CPU read loop. */
 #include "khr_runtime.h"
+#include "../mods/khr_mods.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +23,16 @@ unsigned int khr_card_chip_id(void)
     return 0xc2u | ((pow2 - 1u) & 0xffu) << 8;
 }
 
+static unsigned int rom_read(void *dst, unsigned int offset, unsigned int length)
+{
+    unsigned int got = 0;
+    if (rom && offset < rom_size && fseek(rom, (long)offset, SEEK_SET) == 0)
+        got = (unsigned int)fread(dst, 1, length, rom);
+    if (got < length) /* past the end reads as erased (0xff), as from the card */
+        memset((unsigned char *)dst + got, 0xff, length - got);
+    return length;
+}
+
 int khr_card_open(const char *path)
 {
     long size;
@@ -34,17 +45,15 @@ int khr_card_open(const char *path)
     }
     if (fseek(rom, 0, SEEK_END) == 0 && (size = ftell(rom)) > 0)
         rom_size = (unsigned long)size;
+    khr_mods_start(rom_read, (unsigned int)rom_size);
     return 0;
 }
 
 unsigned int khr_card_read(void *dst, unsigned int offset, unsigned int length)
 {
-    unsigned int got = 0;
-    if (rom && offset < rom_size && fseek(rom, (long)offset, SEEK_SET) == 0)
-        got = (unsigned int)fread(dst, 1, length, rom);
-    if (got < length) /* past the end reads as erased (0xff), as from the card */
-        memset((unsigned char *)dst + got, 0xff, length - got);
-    return length;
+    if (khr_mods_rom && khr_mods_rom_read(dst, offset, length))
+        return length;
+    return rom_read(dst, offset, length);
 }
 
 /* CARDi_ReadRomWithCPU (func_02009c4c, no US C unit): copies `length` bytes at

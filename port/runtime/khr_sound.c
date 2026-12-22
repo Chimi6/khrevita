@@ -21,6 +21,7 @@
  *
  * KHR_SOUND=0 turns the driver off (the stub's answers, as before: lists marked finished, no sound). */
 #include "khr_runtime.h"
+#include "../mods/khr_mods.h"
 #include "khr_prof.h"
 
 #include <math.h>
@@ -28,6 +29,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 #include "../sound/channels.h"
 #include "../sound/snd7_native.h"
@@ -185,6 +189,71 @@ static int archive_player(int arm7_player)
     return arm7_player >= 0 && arm7_player < 16 ? a[arm7_player] : -1;
 }
 
+/* The mods' sounds (port/mods/khr_mods_sound.c): the originals they replace are made as ever but not heard. */
+extern uint8_t data_0205e6e0[]; /* NitroSystem's 4 stream players, 0x17c bytes each */
+static unsigned int seq_starts[16];     /* the starts each ARM7 player was given, */
+static unsigned char seq_stopped[16];   /* and whether the last was stopped */
+static unsigned char channel_quiet[16]; /* a replaced sound's note, also after its track let it go */
+static int seq_player_of[16];           /* the NitroSystem player on each ARM7 player */
+
+static float player_gain(const uint8_t *record) /* its volume (squared, as the driver's table) and its offset in 0.1 dB */
+{
+    const float v = (float)record[5] / 127.0f;
+    const int offset = (int16_t)(record[6] | record[7] << 8);
+    return v * v * (offset ? powf(10.0f, (float)offset / 200.0f) : 1.0f);
+}
+
+static void mods_gains(const int player[16], const int archive[16])
+{
+    int quiet[16], n;
+    for (n = 0; n < 16; ++n)
+        seq_player_of[n] = -1;
+    for (n = 0; n < 16; ++n) {
+        const uint8_t *sp = data_0205d8b8 + 0x44 * n;
+        if (*(const uint32_t *)(sp + 4) && sp[0x3c] < 16)
+            seq_player_of[sp[0x3c]] = n;
+    }
+    for (n = 0; n < 16; ++n) {
+        const uint8_t *record = khr_snd7_native.player_record(n);
+        const int started = (record[0] & 3) == 3, music = archive[n] == 0 || archive[n] == 1;
+        int sound = -1;
+        if (started && seq_player_of[n] >= 0) {
+            const uint16_t *id = (const uint16_t *)(data_0205d8b8 + 0x44 * seq_player_of[n] + 0x34);
+            sound = khr_mods_sound_find(id[0], id[2], id[0] == KHR_MODS_SEQARC ? id[3] : 0);
+        }
+        quiet[n] = khr_mods_sound_drive(n, sound, seq_starts[n], started, seq_stopped[n], (record[0] & 4) != 0,
+                                        player_gain(record) * (music ? gain_music : gain_sfx) * gain_master);
+    }
+    for (n = 0; n < 16; ++n)
+        if (player[n] >= 0)
+            channel_quiet[n] = (unsigned char)quiet[player[n]];
+    for (n = 0; n < 4; ++n) {
+        const uint8_t *sp = data_0205e6e0 + 0x17c * n;
+        const int on = (sp[280] & 3) == 3, count = sp[280] & 0x40 ? 1 : 2; /* taken and playing; one channel */
+        static unsigned int serial[4];
+        static unsigned char was[4];
+        const int first = sp[302] < 16 ? sp[302] : 0;
+        const uint32_t cnt = khr_sound_hw_control(&hw, first);
+        const int playing = on && hw.channels[first].playing;
+        static const float divider[4] = {1.0f, 0.5f, 0.25f, 1.0f / 16.0f};
+        const int voice = first == 11 || first == 12; /* PLAYER_STRM_V01 */
+        const float volume = (float)(cnt & 0x7f) / 127.0f * divider[(cnt >> 8) & 3];
+        int k;
+        if (playing && !was[n])
+            serial[n]++;
+        was[n] = (unsigned char)playing;
+        k = khr_mods_sound_drive(16 + n, playing ? khr_mods_sound_find(KHR_MODS_STRM, *(const int32_t *)(sp + 332), 0) : -1,
+                                 serial[n], playing, !on, 0, volume * (voice ? gain_sfx : gain_music) * gain_master);
+        if (on)
+            for (int c = 0; c < count; ++c)
+                if (sp[302 + c] < 16)
+                    channel_quiet[sp[302 + c]] = (unsigned char)k;
+    }
+    for (n = 0; n < 16; ++n)
+        if (channel_quiet[n])
+            channel_gain[n] = 0.0f;
+}
+
 static void update_gains(void)
 {
     int player[16], archive[16];
@@ -198,6 +267,8 @@ static void update_gains(void)
         music = channel_music[n] < 0 ? n != 11 && n != 12 : channel_music[n];
         channel_gain[n] = music ? gain_music : gain_sfx;
     }
+    if (khr_mods_sound)
+        mods_gains(player, archive);
 }
 
 /* The mixer (the PC's way, as khdays-port's mix_pc.c: each channel read at the instant of each output
@@ -259,6 +330,9 @@ static uint32_t block_counts[BLOCK + 1];
 static float block_l[BLOCK], block_r[BLOCK];
 
 static float block_x[BLOCK];
+#if defined(__ARM_NEON)
+static int16_t block_s[BLOCK];
+#endif
 
 static void mix_block(int samples, uint32_t tail_counts)
 {
@@ -270,6 +344,28 @@ static void mix_block(int samples, uint32_t tail_counts)
         const MixChannel *mc = m < mix_count && mixch[m].c == c ? &mixch[m++] : NULL;
         if (!c->playing && !(mc && c->sample))
             continue;
+#if defined(__ARM_NEON)
+        if (mc && mc->cubic == 2) {
+            /* four samples at a time: to float, times the two gains, onto the sums */
+            const float gl = mc->gl, gr = mc->gr;
+            int k;
+            khr_sound_hw_render_linear(&hw, n, block_counts, samples, block_s);
+            for (k = samples; k & 7; ++k)
+                block_s[k] = 0;
+            for (k = 0; k < samples; k += 8) {
+                const int16x8_t x = vld1q_s16(block_s + k);
+                const float32x4_t a = vcvtq_f32_s32(vmovl_s16(vget_low_s16(x)));
+                const float32x4_t b = vcvtq_f32_s32(vmovl_s16(vget_high_s16(x)));
+                vst1q_f32(block_l + k, vmlaq_n_f32(vld1q_f32(block_l + k), a, gl));
+                vst1q_f32(block_l + k + 4, vmlaq_n_f32(vld1q_f32(block_l + k + 4), b, gl));
+                vst1q_f32(block_r + k, vmlaq_n_f32(vld1q_f32(block_r + k), a, gr));
+                vst1q_f32(block_r + k + 4, vmlaq_n_f32(vld1q_f32(block_r + k + 4), b, gr));
+            }
+            if (tail_counts)
+                khr_sound_hw_step_channel(&hw, n, tail_counts);
+            continue;
+        }
+#endif
         khr_sound_hw_render_channel(&hw, n, block_counts, samples, mc ? mc->cubic : 0, mc ? block_x : NULL);
         if (mc) {
             const float gl = mc->gl, gr = mc->gr;
@@ -281,12 +377,47 @@ static void mix_block(int samples, uint32_t tail_counts)
         if (tail_counts)
             khr_sound_hw_step_channel(&hw, n, tail_counts);
     }
+    if (khr_mods_sound && samples)
+        khr_mods_sound_mix(block_l, block_r, samples, rate);
 }
 
 static void emit_block(int samples)
 {
     unsigned int w = ring_write, written = 0;
     const int to_wav = wav && khr_frame_number() >= wav_from && khr_frame_number() <= wav_to;
+#if defined(__ARM_NEON)
+    /* nothing for the limiter to do (as a rule): the samples straight to the ring, as the loop below makes them */
+    if (!to_wav && limiter_gain == 1.0f && output_on &&
+        w + (unsigned int)samples - ring_read < RING) {
+        float32x4_t top = vdupq_n_f32(0);
+        float32x2_t top2;
+        for (int k = samples; k & 3; ++k)
+            block_l[k] = block_r[k] = 0;
+        for (int k = 0; k < samples; k += 4)
+            top = vmaxq_f32(top, vmaxq_f32(vabsq_f32(vld1q_f32(block_l + k)), vabsq_f32(vld1q_f32(block_r + k))));
+        top2 = vpmax_f32(vget_low_f32(top), vget_high_f32(top));
+        if (vget_lane_f32(vpmax_f32(top2, top2), 0) <= 0.98f) {
+            int k = 0;
+            while (k < samples) {
+                const unsigned int at = (w + (unsigned int)k) & (RING - 1);
+                if (samples - k >= 4 && at + 4 <= RING) {
+                    int16x4x2_t s;
+                    s.val[0] = vmovn_s32(vcvtq_s32_f32(vmulq_n_f32(vld1q_f32(block_l + k), 32767.0f)));
+                    s.val[1] = vmovn_s32(vcvtq_s32_f32(vmulq_n_f32(vld1q_f32(block_r + k), 32767.0f)));
+                    vst2_s16(&ring[at][0], s);
+                    k += 4;
+                } else {
+                    ring[at][0] = (int16_t)(int)(block_l[k] * 32767.0f);
+                    ring[at][1] = (int16_t)(int)(block_r[k] * 32767.0f);
+                    k++;
+                }
+            }
+            __sync_synchronize();
+            ring_write = w + (unsigned int)samples;
+            return;
+        }
+    }
+#endif
     for (int k = 0; k < samples; ++k) {
         float l = block_l[k], r = block_r[k], peak, needed;
         int16_t s[2];
@@ -510,8 +641,16 @@ static void trace_players(void)
     for (int n = 0; n < 16; ++n) {
         const uint8_t *p = khr_snd7_native.player_record(n);
         const uint16_t t = (uint16_t)(p[0x18] | p[0x19] << 8);
-        if ((p[0] & 2) && t != tempo[n])
-            fprintf(stderr, "sound: %lu player %d tempo %u\n", khr_frame_number(), n, t);
+        if ((p[0] & 2) && t != tempo[n]) {
+            int k;
+            fprintf(stderr, "sound: %lu player %d tempo %u", khr_frame_number(), n, t);
+            for (k = 0; k < 16; ++k) { /* which sequence: its kind (1 seq, 2 seqarc), number, entry (khr_mods_sound_find) */
+                const uint8_t *sp = data_0205d8b8 + 0x44 * k;
+                if (*(const uint32_t *)(sp + 4) && sp[0x3c] == n)
+                    fprintf(stderr, ", kind %u number %u entry %u", sp[0x34], sp[0x38] | sp[0x39] << 8, sp[0x3a] | sp[0x3b] << 8);
+            }
+            fputc('\n', stderr);
+        }
         tempo[n] = t;
     }
 }
@@ -528,6 +667,11 @@ int khr_sound_word(uint32_t data)
         for (c = (const uint32_t *)(uintptr_t)data; c; c = (const uint32_t *)(uintptr_t)c[0])
             if (c[1] == 14 && (c[2] & 0xffff) < 16) /* SETUP_CHANNEL_PCM: the game's own channel */
                 channel_music[c[2] & 0xffff] = -1;
+        for (c = (const uint32_t *)(uintptr_t)data; c && khr_mods_sound; c = (const uint32_t *)(uintptr_t)c[0])
+            if (c[1] <= 3 && c[2] < 16) { /* START_SEQ, STOP_SEQ, PREPARE_SEQ, START_PREPARED_SEQ */
+                seq_starts[c[2]] += c[1] == 0 || c[1] == 2;
+                seq_stopped[c[2]] = c[1] == 1;
+            }
         if (hw.trace)
             trace_list(data);
     }

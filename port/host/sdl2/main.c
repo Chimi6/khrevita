@@ -12,10 +12,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/resource.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "khr_context.h"
 #include "khr_runtime.h"
+#include "../../render/khr_power.h"
 #include "stub_support.h"
 
 #ifdef KHR_ASAN
@@ -43,6 +45,12 @@ unsigned long long khr_host_counter_hz(void)
     return SDL_GetPerformanceFrequency();
 }
 
+void khr_host_sleep_us(unsigned int us)
+{
+    struct timespec t = {(time_t)(us / 1000000u), (long)(us % 1000000u) * 1000L};
+    nanosleep(&t, NULL);
+}
+
 void khr_host_sleep_ms(unsigned int ms)
 {
     SDL_Delay(ms);
@@ -58,6 +66,38 @@ static void game_entry(void *arg)
 
 /* No render thread here: SDL's GL context belongs to this thread (render/khr_display.c draws inline). */
 int khr_host_render_thread(void (*fn)(void))
+{
+    (void)fn;
+    return 0;
+}
+
+int khr_host_set_clocks(int cpu, int bus, int gpu, int xbar)
+{
+    (void)cpu;
+    (void)bus;
+    (void)gpu;
+    (void)xbar;
+    return 0;
+}
+
+void khr_host_get_clocks(int mhz[4])
+{
+    mhz[0] = mhz[1] = mhz[2] = mhz[3] = 0;
+}
+
+int khr_host_battery(KhrBattery *b)
+{
+    (void)b;
+    return 0;
+}
+
+int khr_host_core_idle(unsigned long long idle_us[3])
+{
+    (void)idle_us;
+    return 0;
+}
+
+int khr_host_helper_thread(void (*fn)(void))
 {
     (void)fn;
     return 0;

@@ -22,6 +22,21 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
  * while the game waits (render/khr_display.c), the drawing while it runs on. Optional. */
 void khr_gl3d_prepare(const KhrG3dList *list, const uint8_t *io, const KhrVramPages *vram);
 
+/* The vertices of `list` built ahead of its draw (the largest part of the drawing's CPU work), on any thread: a
+ * draw of the same list (its serial), with the same texture bit of DISP3DCNT and the same columns, takes them
+ * from the KhrGl3dBuilt given it with khr_gl3d_use_built just before, else builds them itself. Made (_new) and
+ * drawn on the thread that draws; between one draw and the next one thread may build into it. 0: no room. */
+typedef struct KhrGl3dBuilt KhrGl3dBuilt;
+KhrGl3dBuilt *khr_gl3d_built_new(void);
+int khr_gl3d_build(KhrGl3dBuilt *built, const KhrG3dList *list, int textures_on, int columns);
+void khr_gl3d_use_built(KhrGl3dBuilt *built);
+
+/* A host whose GPU shares its memory (the Vita) may lend it for those vertices, so that they are not copied:
+ * `alloc` gives a buffer (`free` takes it back), `use` makes the bound buffer object draw from it. NULL: not. */
+extern void *(*khr_gl3d_stream_alloc)(unsigned int size);
+extern void (*khr_gl3d_stream_use)(unsigned int target, void *memory);
+extern void (*khr_gl3d_stream_free)(void *memory);
+
 /* Widescreen: the pictures drawn from now on cover `columns` more DS columns on each side (the game's
  * projection widened to match, render/khr_layout.c), stretched over a framebuffer that much wider; no
  * read-back then. 0: the DS's 256. */
@@ -36,5 +51,9 @@ void khr_gl3d_sources(const char **vertex, const char **fragment);
 
 /* Textures decoded and uploaded so far (for the tests and traces). */
 unsigned long khr_gl3d_uploads(void);
+
+/* Counts the pictures drawn: the same number, the same picture (a list shown again with the same registers and
+ * textures is not drawn again). */
+unsigned int khr_gl3d_version(void);
 
 #endif

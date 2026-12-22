@@ -11,9 +11,13 @@ enum {
     KHR_PROF_IDLE, /* the render thread waiting for the game's next frame (render/khr_display.c) */
     KHR_PROF_INPUTS, /* the render thread taking the frame's memory while the game waits (2D upload, 3D textures, list) */
     KHR_PROF_HANDOFF, /* the game's thread waiting for the render thread (a free slot, then the inputs taken) */
+    KHR_PROF_AHEAD, /* the helper thread: the 3D made ready ahead (render/khr_display.c) */
     KHR_PROF_NESTED, /* from here: parts of the ones above, not added to them again */
     KHR_PROF_UPLOAD = KHR_PROF_NESTED, /* of the 2D: VRAM and palettes compared and sent to the GPU */
     KHR_PROF_SPRITES, /* of the 2D: the OBJ list built and drawn */
+    KHR_PROF_2D_LAYERS, /* of the 2D: the BG layers drawn (with KHR_PROF_GPU, the GPU's time too, as the next two) */
+    KHR_PROF_2D_A, /* of the 2D: engine A's screen composed */
+    KHR_PROF_2D_B, /* of the 2D: engine B's */
     KHR_PROF_COMPARE, /* of the upload: finding the changed VRAM and palette bytes */
     KHR_PROF_TEXTURES, /* of the 3D: textures checked, decoded and sent */
     KHR_PROF_VERTICES, /* of the 3D: the vertices made (fans and bands) */
@@ -37,6 +41,8 @@ enum {
     KHR_COUNT_SKIPPED,    /* VBlanks not drawn: the render thread was still busy (total in the window) */
     KHR_COUNT_BETWEEN,    /* frames drawn from an in-between 3D list (total in the window) */
     KHR_COUNT_LISTS,      /* 3D lists the game finished (its own frames, 30 a second at full speed; total) */
+    KHR_COUNT_MOVED,      /* KHR_TRACE_MOTION: 3D pictures that differ from the one shown before (total) */
+    KHR_COUNT_KEPT,       /* frames with nothing new on the screen, not presented (total) */
     KHR_COUNT_POLYS,      /* 3D polygons drawn */
     KHR_COUNT_BATCHES,    /* 3D draw calls */
     KHR_COUNT_N
@@ -58,6 +64,9 @@ void khr_prof_report_hook(void (*fn)(void));
 /* The report's text handed to the host instead of written at once (and the hook not called): the host writes
  * it, and its own figures, where that does not hold up the frame. */
 void khr_prof_report_writer(void (*fn)(const char *text));
+
+/* A line for the report while no frame is drawn (the settings menu open), with the host's figures. */
+void khr_prof_note(const char *text);
 
 /* A line of the sound's own counts added to each report (runtime/khr_sound.c). */
 void khr_prof_sound_line(void (*fn)(char *line, unsigned int size));
