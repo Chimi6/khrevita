@@ -153,6 +153,18 @@ mapped (boot log, traverse8).
 
 Runs with a teleport or a free camera are not play-throughs; the scripts never use them.
 
+## Field objects: `KHR_TRACE_FOBJ` (debugging)
+
+`KHR_TRACE_FOBJ=<frame>` (with `KHR_TRACE_PLAYER` and `KHR_TRACE_ACTORS`) prints, from that frame on at every traced frame, the
+field units' objects (blox: ov001's entry pools, ov016's `FieldObject`) as
+
+    FOB <pool> <index> actor <id> mode <m> phase <p> state <s> flags <f> <x> <y> <z> pair <slot> <alongZ> <leader> links <below> <above>
+
+`actor` is the actor slot (`ACT` line); `mode` the kind (2 grey/metal blox, 5 floor tiles, 7 bounce, 9 slider, 12/13 a blue/green
+pair blox); `state` 1-3 a pair sliding together and merging, 5 breaking, 6 gone; `pair` the partner's index once paired. That is how
+the stair lane sector's pair blox were checked (boot log, traverse9). Start it after the field you care about has loaded: the pool
+table's unused slots hold stale words in other scenes.
+
 ## Doors: the `MSH` and `FCE` lines of `KHR_TRACE_ACTORS`
 
 A room's exits are not script triggers: they are faces of the stage collision mesh. Each face links (+0x80) to up

@@ -280,6 +280,42 @@ void khr_trace_player(void)
             }
         }
     }
+    {
+        /* KHR_TRACE_FOBJ=<frame>: from that frame on, the field units' objects (ov001's entry pools, gFieldEntryPoolManager's table: pool + 0x3e
+         * count, + 0x3c stride, + 0x40 entries; ov016's FieldObject when the stride is 0xec or more) as
+         *     FOB <pool> <index> actor <id> mode <m> phase <p> state <s> flags <f> <x> <y> <z> pair <slot> <alongZ> <leader>
+         *         links <below> <above>
+         * (mode 9 slider blox, 12/13 and 14/15 the two pair blox kinds; state 1-3 a pair sliding together) */
+        static int fobj = -1;
+        extern unsigned char *gFieldEntryPoolManager_020a04dc;
+        unsigned char *const *pools;
+        if (fobj < 0)
+            fobj = getenv("KHR_TRACE_FOBJ") ? atoi(getenv("KHR_TRACE_FOBJ")) : 0;
+        if (fobj > 0 && khr_frame_number() >= (unsigned long)fobj && gFieldEntryPoolManager_020a04dc &&
+            (pools = *(unsigned char *const *const *)gFieldEntryPoolManager_020a04dc)) {
+            for (i = 0; i < 16; i++) {
+                const unsigned char *pool = pools[i], *e;
+                unsigned int n, stride, j;
+                /* the table's slots past the live pools hold stale words: keep to the pool's own heap */
+                if (!pool || (unsigned long)(pool - (const unsigned char *)pools) + 0x4000000ul > 0x8000000ul)
+                    continue;
+                n = *(const unsigned short *)(pool + 0x3e);
+                stride = *(const unsigned short *)(pool + 0x3c);
+                e = *(unsigned char *const *)(pool + 0x40);
+                if (!e || (unsigned long)(e - pool) + 0x4000000ul > 0x8000000ul || n > 256 || stride < 0xec ||
+                    stride > 0x400)
+                    continue;
+                for (j = 0; j < n; j++, e += stride) {
+                    const int *p = (const int *)(e + 0x38);
+                    unsigned int bits = *(const unsigned short *)(e + 0xe6);
+                    fprintf(stderr, "FOB %d %u actor %u mode %u phase %u state %u flags %08x %.2f %.2f %.2f pair %u %u %u links %d %d\n",
+                            i, j, e[0x32], e[0x77], e[0xbd] >> 4, e[0xbe] >> 4, *(const unsigned int *)(e + 0xc0), p[0] / 4096.0,
+                            p[1] / 4096.0, p[2] / 4096.0, bits & 0x3fff, (bits >> 14) & 1, bits >> 15, *(const short *)(e + 0x90),
+                            *(const short *)(e + 0x92));
+                }
+            }
+        }
+    }
     if (!(reg = g_actorRegistry_0206083c))
         return;
     for (i = 0; i < 96; i++) {
