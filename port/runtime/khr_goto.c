@@ -22,6 +22,8 @@ typedef struct {
 } Step;
 
 static int going; /* a KHR_GOTO step has been taken */
+static int asked; /* a room has been asked for and Sora is not in it yet */
+static int placed; /* its script has given him a place (command 02:10) */
 
 static int parse(const char *var, const char *format, Step *out, int max)
 {
@@ -96,6 +98,7 @@ void khr_goto_vblank(void)
             /* what a room's script does on the way in; without it a lost fight's "Retry" has nothing to go back to */
             SaveSessionCheckpoint_02064364(0x83);
             to[i].frame = 0;
+            asked = 0;
             continue;
         }
         fprintf(stderr, "GOTO %lu %d,%d\n", now, to[i].a, to[i].b);
@@ -116,6 +119,12 @@ void khr_goto_vblank(void)
             if (to[i].e >= 0)
                 WriteSessionPackedBits_0206459c(0x361d, 8, (unsigned int)to[i].e);
             s[0x2744] = (unsigned char)(to[i].c ? to[i].c : 1);
+            /* "an opening event is due": it lights the screen and lets Sora go (TryFinishIntroSequence_02088384). The room left
+             * behind may have set it for an event that KHR_GOTO does not wait for; a door is never taken with it set, and a
+             * room without an event would stay dark and Sora held. */
+            WriteSessionPackedBits_0206459c(0x3309, 1, 0);
+            asked = 1;
+            placed = 0;
             s[0x2745] = (unsigned char)to[i].b;
         }
         break;
@@ -161,16 +170,21 @@ void khr_hit_targets(void)
     }
 }
 
+/* ScriptCmd_SetSpawnPoint_020652c0 (debug-hook patch): a script gives the party a place in the session */
+void khr_goto_place(void)
+{
+    placed = 1;
+}
+
 /* Where the party stands in the new room (GetMenuItemWorldMarker_02067fa4, a debug-hook patch: its marker "pentNN" is that
  * of the door Sora came by, or NULL). The story moves him in two ways: a door, and a script, which leaves the place in
- * the session (command 02:10; +0x2748, three positions, +0x276c, their angles) and says so in session bit 0x3880.
+ * the session (command 02:10; +0x2748, three positions, +0x276c, their angles).
  * KHR_GOTO always asks as a door does, so where the script gave a place that one is taken: in the wrong place he may
  * hang in the air, and an event waits for him to land (TryFinishIntroSequence_02088384). Without KHR_GOTO the marker is
  * returned as it is. */
 void *khr_goto_marker(void *marker, int member)
 {
     extern unsigned char *data_ov001_020a0460;
-    extern unsigned int ReadSessionPackedBits_02064574(int bit, unsigned int width);
     extern char *FindWorldCollisionEntry_02036548(void *name);
     static int made[6]; /* two words, the position, the angle */
     const unsigned char *s = data_ov001_020a0460;
@@ -178,7 +192,7 @@ void *khr_goto_marker(void *marker, int member)
     int i;
     if (!going)
         return marker;
-    if (ReadSessionPackedBits_02064574(0x3880, 1)) {
+    if (asked && placed) {
         memcpy(made + 2, s + 0x2748 + member * 12, 12);
         made[5] = *(const unsigned short *)(s + 0x276c + member * 2);
         return made;

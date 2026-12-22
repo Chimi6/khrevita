@@ -74,11 +74,12 @@ static void khr_trace_scroll(void)
 
 /* KHR_TELEPORT=<warp>[+<warp>...], a warp being <frame>:<x>,<y>,<z> or <frame>[-<last>/<period>]:enemy. At that traced
  * frame the player is put there (world units), or 1.4 units behind the nearest live enemy (a stage actor with a link
- * word; a guarded front blocks hits), every <period> frames up to <last>. For reaching a place without its walk; runs that use it are not
+ * word; a guarded front blocks hits), every <period> frames up to <last>; "fight" for "enemy" does it only while the field
+ * runs, not in an event, which may wait for him to stand (TryFinishIntroSequence_02088384). For reaching a place without its walk; runs that use it are not
  * play-throughs. Warps are independent of each other's order. */
 static void teleport(int *pos)
 {
-    extern unsigned char *g_stageManager_020a0508;
+    extern unsigned char *g_stageManager_020a0508, *data_ov001_020a0460;
     static struct { unsigned long next, last, period; int enemy; double at[3]; } warp[64];
     static int n = -1;
     unsigned long now = khr_frame_number();
@@ -98,8 +99,8 @@ static void teleport(int *pos)
             if (!ok) {
                 used = 0;
                 ok = (sscanf(p, "%lu-%lu/%lu:%5[a-z]%n", &warp[n].next, &warp[n].last, &warp[n].period, what, &used) == 4 ||
-                      (used = 0, sscanf(p, "%lu:%5[a-z]%n", &warp[n].next, what, &used) == 2)) && !strcmp(what, "enemy");
-                warp[n].enemy = 1;
+                      (used = 0, sscanf(p, "%lu:%5[a-z]%n", &warp[n].next, what, &used) == 2)) && (!strcmp(what, "enemy") || !strcmp(what, "fight"));
+                warp[n].enemy = 1 + (what[0] == 'f');
             }
             if (!ok || !used || (p[used] && p[used] != '+')) {
                 fprintf(stderr, "khrevita: KHR_TELEPORT: cannot read '%s'\n", p);
@@ -113,6 +114,8 @@ static void teleport(int *pos)
         if (!warp[i].next || now < warp[i].next)
             continue;
         warp[i].next = warp[i].period && now + warp[i].period <= warp[i].last ? now + warp[i].period : 0;
+        if (warp[i].enemy == 2 && (!data_ov001_020a0460 || *(const int *)(data_ov001_020a0460 + 0x1c) != 4))
+            continue;
         if (warp[i].enemy) {
             const int *best = NULL;
             double least = 0;
