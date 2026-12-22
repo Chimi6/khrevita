@@ -16,6 +16,7 @@
  *   success": end bit, bit 15, the command, result 0. The touch panel's state
  *   reads as "not touched" from the shared area; nothing else is modelled.
  * - FS (tag 11): the backup memory (khr_backup.c).
+ * - RTC (tag 5): the real-time clock (khr_rtc.c).
  * Other tags are logged once and get no reply. */
 #include "khr_runtime.h"
 #include "khr_hw.h"
@@ -25,6 +26,7 @@
 #include <stdlib.h>
 
 #define TAG_NVRAM 4
+#define TAG_RTC 5
 #define TAG_TOUCHPANEL 6
 #define TAG_SOUND 7
 #define TAG_PM 8
@@ -264,6 +266,9 @@ int khr_pxi_send(uint32_t tag, uint32_t data, uint32_t err)
         return 0;
     case TAG_FS:
         khr_backup_request(data, err);
+        return 0;
+    case TAG_RTC:
+        khr_rtc_request(data);
         return 0;
     default:
         if (tag < 32 && !(logged & (1u << tag))) {
