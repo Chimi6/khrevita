@@ -52,6 +52,9 @@ void khr_gl3d_sources(const char **vertex, const char **fragment);
 /* Textures decoded and uploaded so far (for the tests and traces). */
 unsigned long khr_gl3d_uploads(void);
 
+/* Batches drawn in two parts (a texture with opaque and translucent texels), so far: a draw call more each. */
+unsigned long khr_gl3d_twice(void);
+
 /* Counts the pictures drawn: the same number, the same picture (a list shown again with the same registers and
  * textures is not drawn again). */
 unsigned int khr_gl3d_version(void);

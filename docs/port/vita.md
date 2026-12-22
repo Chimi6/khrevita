@@ -491,6 +491,11 @@ What was done, field walk (`t5_field` then left and right for ever), 444 MHz, Wi
 to point at a letter and a NUL in the program's own memory, which changes with every build and start (address layout): a field's
 load then read a NULL model. Ids are now recognised by the container they unpack to.
 
+**To measure** (branch `render-fixes`, `render.md` "Like the DS"; not measured yet): the field walk and the system sectors' first room with
+`KHR_3D_DS=31` (default), `0` (as before) and `30` (without the opaque texels' second draws, the only part with GPU work): `batches`, the
+render thread's submit time, the helper's vertices, the GPU's 3D (`KHR_PROF_GPU=1`). Expected: 3 to 9 draw calls more in fields, 10 to 44
+in system sectors.
+
 ### Power modes
 
 **Checked against x86**: `traverse5.txt` whole on the Vita (fast clock, 20,500 frames: a system sector, its results screen, a save) leaves the

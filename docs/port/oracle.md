@@ -18,6 +18,7 @@ comment at the top of its `main.cpp`; `tools/dsoracle.py` (`DS`) speaks it. Need
 
     python3 tools/oracle.py port [SCRIPT ...]      # the port's runs: dumps, state traces, saves (build/oracle/port, 2 GB for all)
     python3 tools/oracle.py replay [SCRIPT ...]    # drawing: a line per `# shot` frame (all 452: some minutes)
+    python3 tools/oracle.py redraw [SCRIPT ...]    # drawing again from the same dumps, without the game (--soft: the reference)
     python3 tools/oracle.py follow [SCRIPT ...]    # play (-v: where the script's clock moved)
     python3 tools/oracle.py sound                  # a few passages (about a minute)
     python3 tools/oracle.py gallery                # the main checkout's docs/generated/oracle/index.html: DS | port | difference
@@ -31,6 +32,11 @@ its game parked, gets the same memory and a 13-instruction program that feeds th
 Same input, so a pixel that differs is the drawing. `off` counts pixels more than 1/63 apart, `far` more than 8/63, `block` is
 the largest difference of an 8x8 block's mean (0-255): texture sampling evens out there, a missing object does not (look at
 anything over 45). What changes during a frame (a fade's step) can differ: three shots' lower screens do.
+
+**redraw** is for work on the renderers: `build/linux/draw_replay` (`port/tests/draw_replay.c`) puts each dump through this build's
+geometry engine and either renderer, and the pictures are compared with the DS's of the last `replay`: all shots in half a minute, those whose
+numbers changed listed. With the build that made the dumps nothing changes. `KHR_3D*` switches are passed on; `--tag` names the pictures'
+folder (145 MB a run). Run it in the container, as `oracle.py` does: another GL driver gives other pictures.
 
 **follow** compares play. The ROM starts from the save the port's run started from and gets the same input script. The two
 are kept together by the game's own state, never by time (`tools/dsfollow.py`): `KHR_TRACE_SYNC=<file>`
@@ -63,6 +69,8 @@ from 15,050 on it is not comparable.
 
 **Drawing** (452 frames). The 2D engines are exact: no pixel of a 2D-only screen differs by more than a rounding step. In 3D:
 
+*(The table is as found. 1, 2 and 4 are fixed since, on branch `render-fixes`; next paragraph.)*
+
 | | What | Verdict, evidence |
 |---|---|---|
 | 1 | GL only (`render/khr_gl3d.c`, `draw_batch`): opaque texels of a polygon with a translucent texture (A3I5, A5I3) are drawn as translucent. They mark the stencil with the polygon ID, so a later polygon of that ID is not drawn over them, and they leave no depth. Seen as: the Stat Matrix's grey slots through the chip list (`islands` 13400), Sora's shadow too small in system sectors (`traverse3` 27200), floor patterns missing (`traverse8` 14830), a ring cut (`traverse5` 11750) | **Our bug.** The software renderer agrees with the DS. On the DS a pixel of alpha 31 is an opaque one: it writes depth and clears the translucent ID. Drawing such batches in two passes (alpha 31 as opaque; the rest) took `islands` 13400 from 1,512 far pixels to 0 and `traverse3` 27200's block from 89 to 42 |
@@ -70,6 +78,15 @@ from 15,050 on it is not comparable.
 | 3 | Both: vertices keep fractions of a pixel. The DS cuts a vertex's screen x and y to whole pixels and samples at the pixel's corner. `x = floor(x) + 0.5`, the same for y, in `finish_polygon` makes the title's logo exact (1,006 far pixels to 0) and takes 27-40 % of the far pixels from the software renderer's field frames (five of `traverse`), next to none from GL's | **Ours**, a choice: right at the DS's resolution, but whole pixels make the picture tremble as on a DS, unwanted at 960x544 and between two lists |
 | 4 | GL only: parts of Sora's belt chain, shoe edges and thin lines go under the polygon beside them (`traverse7` 8000, `traverse6` 3260, `traverse9` 48000) | **Ours, cause not proven.** Not the depth buffer's precision (15-bit depths change nothing). Likely the depth inside polygons whose attributes are not one plane, which GL takes from two triangles and the DS from edge and row |
 | 5 | A fade one step apart on three lower screens (`traverse7` 2350, `traverse17` 2335, `islands` 92800) | Timing only: the register changes during the frame |
+
+**Fixed since** (2026-12-22; `render.md` "Like the DS", each with a switch). Over all 697 shots of the 48 scripts GL's far pixels went from
+1,562,350 to 1,504,494 and those far from the software reference from 111,617 to 38,038. 446 shots changed: 427 are nearer to the DS, 4 as
+near, 15 farther by 1 to 14 pixels (a sample beside another where something now shows that did not).
+- 1 (far 1,512 to 0 in `islands` 13400) and 2 (`awakening` 27600: 148 to 0).
+- 4 was three things. The belt chain: GL's depth inside a quad whose corners are not on one plane (proven: with a section a row the
+  chain is whole, `traverse7` 8000 block 69 to 24). `traverse6` 3260: Sora's shadow fell on himself (far 2,456 to 1,401; 236 shots were
+  touched by it). The thin lines of `traverse9` 48000: stripes less than a pixel high, or with the upper edge on a row of pixel centres.
+- 3 stays (`render.md`: why). What is left in 3D fields is mostly texture sampling a fraction of a pixel aside.
 
 **Doubts settled.**
 - The white dome with a black silhouette (`traverse7` 6150): right. The silhouette is the bug Large Body, black by its texture,

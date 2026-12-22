@@ -1,7 +1,8 @@
 /* Adapted from khdays-port port/gpu/gpu3d.c, commit 2037f79a171524eafcf40a1d641b16da14667a64,
  * MIT, Copyright (c) 2026 Yokimitsuro and contributors. Changes: khdays_/KHDAYS_ names renamed
  * khr_/KHR_; the selection-marker and mod-model cases left out (no such polygons here);
- * highlight shading modulates by the vertex colour, not the toon colour. */
+ * highlight shading modulates by the vertex colour, not the toon colour; at equal depth a front
+ * covers an opaque back. */
 /* The DS's 3D rendering engine in software (gpu3d.h): the reference the
  * port's GPU renderer is checked against.
  *
@@ -49,10 +50,12 @@ typedef struct Pixel {
     uint8_t r, g, b, a; /* 6/6/6 bits, alpha 5 */
     uint32_t depth;     /* 24 bits */
     uint8_t opaque_id, trans_id, fog, edge, stencil, translucent;
+    uint8_t back;     /* its last opaque pixel is of a polygon that shows its back */
     uint8_t mask_run; /* the last polygon drawn here was a shadow mask */
 } Pixel;
 
 static Pixel fb[W * H];
+static int back_facing; /* the polygon being drawn shows its back */
 static const uint8_t *rio;
 static const KhrVramPages *rvram;
 
@@ -172,6 +175,8 @@ static void plot(const Polygon *p, int x, int y, const Attrs *at, int edge, uint
     } else if (p->attr & 0x4000) {
         const int64_t diff = (int64_t)depth - px->depth;
         pass = diff >= -0x200 && diff <= 0x200;
+    } else if (!back_facing && px->back && !px->translucent) {
+        pass = depth <= px->depth; /* a front over an opaque back at the same depth */
     } else {
         pass = depth < px->depth;
     }
@@ -285,6 +290,7 @@ static void plot(const Polygon *p, int x, int y, const Attrs *at, int edge, uint
             px->depth = depth;
         px->opaque_id = (uint8_t)id;
         px->translucent = 0;
+        px->back = (uint8_t)back_facing;
         px->fog = (p->attr >> 15) & 1;
         px->edge = (uint8_t)edge;
     }
@@ -402,7 +408,7 @@ static void rear_plane(uint32_t disp3dcnt)
                 px->fog = (uint8_t)(d >> 15);
                 px->opaque_id = (uint8_t)((clear >> 24) & 63);
                 px->trans_id = 0xff;
-                px->edge = px->stencil = px->translucent = px->mask_run = 0;
+                px->edge = px->stencil = px->translucent = px->mask_run = px->back = 0;
             }
         }
         return;
@@ -417,7 +423,7 @@ static void rear_plane(uint32_t disp3dcnt)
         px->fog = (uint8_t)((clear >> 15) & 1);
         px->opaque_id = (uint8_t)((clear >> 24) & 63);
         px->trans_id = 0xff;
-        px->edge = px->stencil = px->translucent = px->mask_run = 0;
+        px->edge = px->stencil = px->translucent = px->mask_run = px->back = 0;
     }
 }
 
@@ -514,6 +520,7 @@ void khr_gpu3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPage
         if (list->polys[i].flags & KHR_G3D_BEYOND_DS) {
             continue; /* the DS's RAM would not have held it */
         }
+        back_facing = khr_g3d_back_facing(&list->polys[i], &list->verts[list->polys[i].first]);
         draw_polygon(&list->polys[i], &list->verts[list->polys[i].first], disp3dcnt, wbuffer);
     }
     if (disp3dcnt & 0x20) {

@@ -310,6 +310,10 @@ then ask the user what to start.
   in step by the game's state, `sound` compares passages. Found: play is bit-exact outside fights that part, 12 of 29 scripts reach their
   end on the ROM, saves go both ways, the 2D is exact; four 3D drawing faults (two GL only) are listed there, not fixed yet.
   New: `KHR_DUMP_GX`, `KHR_TRACE_SYNC`, `KHR_FAST=2` (the DS's clock rate).
+- The drawing bugs the oracle found (branch `render-fixes`; `docs/port/render.md` "Like the DS"): opaque texels of translucent textures, fronts
+  over backs at equal depth, Sora's shadow on himself, the depth of twisted quads and stripes between two rows, each to be turned off with
+  `KHR_3D_DS`; 427 of the 446 shots that changed are nearer to the DS. `tools/oracle.py redraw` draws the dumps again in half a minute. Quads lost their texture on
+  NVIDIA's GL ES (16-bit floats): fixed. To measure on the Vita: `docs/port/vita.md` "To measure".
 - Every fight to its end (branch `coverage2`, `docs/port/coverage.md` "Fights", "Blank screens"): `tools/fights.py` starts the 39 boss and
   forced fights at the story's step; each ends and the game goes on (with cheats and warps, in Hollow Bastion with the new `KHR_HIT`: not fair
   play). No game bug found: stalls and white or black screens came from `KHR_GOTO` entering a room at a step without its event, now

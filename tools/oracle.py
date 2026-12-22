@@ -8,6 +8,7 @@
 
     python3 tools/oracle.py port [SCRIPT ...]      run the port's scripts, keep dumps, traces and saves (build/oracle/port)
     python3 tools/oracle.py replay [SCRIPT ...]    compare drawing; prints a line per frame
+    python3 tools/oracle.py redraw [SCRIPT ...]    the dumped frames by this build's renderer (--soft: the reference), seconds
     python3 tools/oracle.py follow [SCRIPT ...]    compare play; --puppet, --god, --strong, --until FRAME
     python3 tools/oracle.py sound                  loudness, pitch, tempo and balance of a few passages
     python3 tools/oracle.py gallery                docs/generated/oracle/index.html (DS | port | difference)
@@ -16,6 +17,7 @@ Everything it writes is game data and stays under build/ and docs/generated/ (gi
 import argparse
 import html
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -125,6 +127,44 @@ def cmd_replay(names, jobs):
         for name, rows in ex.map(go, [n for n in names or playtest.CHAIN if (PORT / n).exists()]):
             for f, r in rows.items():
                 print("%-20s %6d  off %5d  far %5d  block %5.1f  %s" % (name, f, r["off"], r["far"], r["block"], r["label"]))
+
+
+def cmd_redraw(names, jobs, tag, soft):
+    """The dumped frames drawn again by build/linux/draw_replay, against the DS's pictures of the last replay. Prints the
+    frames whose numbers changed since that replay, and the sums."""
+    names = [n for n in names or playtest.CHAIN if (WORK / "replay" / (n + ".json")).exists()]
+    out = WORK / "redraw" / tag
+
+    def go(name):
+        d, rows = PORT / name, json.loads((WORK / "replay" / (name + ".json")).read_text())
+        (out / name).mkdir(parents=True, exist_ok=True)
+        gone = [f for f in rows if not (d / ("gx_%05d.bin" % int(f))).exists()]
+        jobs_in = "".join("%s %s %s\n" % (d / ("state_%05d.bin" % int(f)), d / ("gx_%05d.bin" % int(f)),
+                                          out / name / ("%05d.ppm" % int(f))) for f in rows if f not in gone)
+        switches = {k: v for k, v in os.environ.items() if k.startswith("KHR_3D")}
+        p = subprocess.run(playtest.game_command("build/linux/draw_replay", switches, "soft" if soft else "gl"),
+                           input=jobs_in, capture_output=True, text=True, check=True)
+        (out / (name + ".txt")).write_text(p.stdout)
+        new = {}
+        for f in rows:
+            if f in gone:
+                continue
+            ds = np.array(Image.open(WORK / "replay" / name / ("%05d.png" % int(f))))[:, :256]
+            new[f] = dict(compare(ds, dsoracle.read_ppm(out / name / ("%05d.ppm" % int(f)))), label=rows[f]["label"])
+        (out / (name + ".json")).write_text(json.dumps(new, indent=1))
+        return name, rows, new
+
+    total = {k: [0, 0] for k in ("off", "far")}
+    with ThreadPoolExecutor(jobs) as ex:
+        for name, rows, new in ex.map(go, names):
+            for f, r in new.items():
+                for k in total:
+                    total[k][0] += rows[f][k]
+                    total[k][1] += r[k]
+                if any(rows[f][k] != r[k] for k in ("off", "far", "block")):
+                    print("%-20s %6s  off %5d -> %5d  far %5d -> %5d  block %5.1f -> %5.1f  %s" % (
+                        name, f, rows[f]["off"], r["off"], rows[f]["far"], r["far"], rows[f]["block"], r["block"], r["label"]))
+    print("all: off %d -> %d, far %d -> %d" % (*total["off"], *total["far"]))
 
 
 def follow(name, until=None, on_frame=None, log=None, run=None, **hands):
@@ -336,19 +376,23 @@ def cmd_gallery():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["port", "replay", "follow", "sound", "gallery"])
+    ap.add_argument("what", choices=["port", "replay", "redraw", "follow", "sound", "gallery"])
     ap.add_argument("scripts", nargs="*", choices=[[], *playtest.CHAIN], metavar="SCRIPT")
     ap.add_argument("--jobs", type=int, default=3)
     ap.add_argument("--until", type=int, help="follow: stop at this script frame")
     ap.add_argument("--puppet", action="store_true", help="follow: put Sora where the port's stands (not a play-through)")
     ap.add_argument("--god", action="store_true", help="follow: Sora loses no HP (KHR_CHEAT, patched into the DS)")
     ap.add_argument("--strong", action="store_true", help="follow: his hits do 50 times the damage (likewise)")
+    ap.add_argument("--soft", action="store_true", help="redraw: the software reference, not GL")
+    ap.add_argument("--tag", default="now", help="redraw: the pictures go to build/oracle/redraw/TAG")
     ap.add_argument("-v", "--verbose", action="store_true", help="follow: say where the script's clock was moved")
     a = ap.parse_args()
     if a.what == "port":
         cmd_port(a.scripts, a.jobs)
     elif a.what == "replay":
         cmd_replay(a.scripts, a.jobs)
+    elif a.what == "redraw":
+        cmd_redraw(a.scripts, a.jobs, a.tag, a.soft)
     elif a.what == "follow":
         cmd_follow(a.scripts or list(playtest.CHAIN), a.jobs, a.until, a.verbose, puppet=a.puppet, god=a.god, strong=a.strong)
     elif a.what == "sound":

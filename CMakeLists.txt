@@ -452,6 +452,30 @@ endif()
 target_link_libraries(g3d_test PRIVATE ${KHR_GLES2_LIB} ${KHR_EGL_LIB} m pthread)
 add_test(NAME g3d_test COMMAND g3d_test)
 
+# Dumped frames drawn again by either renderer, without the game (port/tests/draw_replay.c, tools/oracle.py redraw).
+add_executable(draw_replay
+  port/tests/draw_replay.c
+  port/tests/mods_none.c
+  port/gfx/g3d_geometry.c
+  port/gpu/gpu2d.c
+  port/gpu/gpu3d.c
+  port/gpu/texdecode.c
+  port/render/khr_gl3d.c
+  port/render/khr_glcache.c
+  port/render/khr_gx.c
+  port/runtime/khr_hw.c
+  port/runtime/khr_prof.c
+  port/runtime/khr_vram.c
+  port/gpu/vram_map.c
+  port/host/linux/gl_offscreen.c)
+target_compile_options(draw_replay PRIVATE ${KHR_ARCH_FLAGS} -fno-pie -O2 -g -Wall)
+target_include_directories(draw_replay PRIVATE port/include port/runtime)
+target_link_options(draw_replay PRIVATE ${KHR_ARCH_FLAGS} -no-pie)
+if(KHR_ARM_LINUX)
+  target_link_options(draw_replay PRIVATE -Wl,-Ttext-segment=0x08100000)
+endif()
+target_link_libraries(draw_replay PRIVATE ${KHR_GLES2_LIB} ${KHR_EGL_LIB} m)
+
 # Recorded command streams (KHR_G3D_RECORD) replayed: NEON against plain C, bit for bit, and timed
 # (port/tests/g3d_replay.c; tools/arm.sh test runs it on build/g3d/*.g3d under qemu).
 add_executable(g3d_replay port/tests/g3d_replay.c port/gfx/g3d_geometry.c port/gfx/g3d_interp.c port/gfx/g3d_bench.c)

@@ -646,6 +646,147 @@ static void test_arithmetic(void)
     }
     CHECK(wrong_quotients == 0, "%d wrong quotients", wrong_quotients);
     CHECK(wrong_roots == 0, "%d wrong roots", wrong_roots);
+/* A quad over the screen's middle at depth z, one texture coordinate a corner, in the current attributes. */
+static void flat_quad(uint32_t attr, uint32_t color, int32_t size, int32_t z, int back)
+{
+    static const int8_t corner[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+    int k;
+    cmd1(0x29, attr);
+    cmd1(0x40, 1); /* quads */
+    cmd1(0x20, color);
+    for (k = 0; k < 4; k++) {
+        const int8_t *c = corner[back ? 3 - k : k];
+        cmd1(0x22, (uint32_t)(c[0] < 0 ? 0 : 8 * 16) | (uint32_t)(c[1] < 0 ? 0 : 8 * 16) << 16);
+        vtx(c[0] * size, c[1] * size, z);
+    }
+    cmd1(0x41, 0);
+}
+
+static void test_opaque_texels(void)
+{
+    /* an A3I5 texture, left half opaque and right half half transparent, on a white polygon; then behind it a
+     * translucent red polygon of the same ID and one of another: where the texture is opaque it wrote depth, so
+     * neither shows; where it is not, it hides only the one of its own ID */
+    const uint32_t a3i5 = 1u << 26 | 0x200 / 8;
+    const uint16_t white = RGB5(31, 31, 31);
+    const KhrG3dList *l;
+    int k, first;
+    for (k = 0; k < 64; k++)
+        tex_slot[0x200 + k] = (k & 7) < 4 ? 7 << 5 : 3 << 5;
+    memcpy(pal_slot + 0x40 * 16, &white, 2);
+    for (first = 0; first < 2; first++) { /* red over it (first 0), and it over red of its own ID (first 1) */
+        khr_g3d_reset();
+        identity_all();
+        cmd1(0x2b, 0x40);
+        if (first) {
+            cmd1(0x2a, 0);
+            flat_quad(ATTR(15, 5, CULL_NONE), RGB5(31, 0, 0), ONE / 2, 0, 0);
+        }
+        cmd1(0x2a, a3i5);
+        flat_quad(ATTR(31, 5, CULL_NONE), white, ONE / 2, -ONE / 2, 0);
+        if (!first) {
+            cmd1(0x2a, 0);
+            flat_quad(ATTR(15, 6, CULL_NONE), RGB5(31, 0, 0), ONE / 2, 0, 0);
+        }
+        l = swap_and_show(1); /* in the order sent */
+        setup_render(1 | 8, 31u << 16);
+        draw_both(l, first ? "opaque texels over their own ID" : "opaque texels before a farther polygon", 2, 64);
+        CHECK(px(out_soft, 100, 96) == (63u | 63u << 8 | 63u << 16 | 31u << 24), "opaque texels: %08x",
+              px(out_soft, 100, 96));
+        CHECK((px(out_soft, 160, 96) >> 8 & 63) < 40, "translucent texels: %08x", px(out_soft, 160, 96));
+        if (have_gl == 1)
+            CHECK(px(out_gl, 100, 96) == px(out_soft, 100, 96), "opaque texels in GL: %08x", px(out_gl, 100, 96));
+    }
+    /* textures switched off: nothing of this polygon is translucent */
+    setup_render(8, 31u << 16);
+    draw_both(l, "a translucent texture switched off", 2, 64);
+}
+
+static void test_front_over_back(void)
+{
+    /* two quads at the same depth: a front covers an opaque back; a back does not cover a front, nor a front a front */
+    static const struct {
+        int first_back, second_back, second_shows;
+    } cases[4] = {{1, 0, 1}, {0, 1, 0}, {0, 0, 0}, {1, 1, 0}};
+    int k;
+    for (k = 0; k < 4; k++) {
+        const KhrG3dList *l;
+        khr_g3d_reset();
+        identity_all();
+        cmd1(0x2a, 0);
+        flat_quad(ATTR(31, 1, CULL_NONE), RGB5(31, 0, 0), ONE / 2, 0, cases[k].first_back);
+        flat_quad(ATTR(31, 2, CULL_NONE), RGB5(0, 31, 0), ONE / 4, 0, cases[k].second_back);
+        l = swap_and_show(0);
+        setup_render(0, 0);
+        draw_both(l, "equal depth", 0, 0);
+        CHECK((px(out_soft, 128, 96) & 63) == (cases[k].second_shows ? 0u : 63u), "equal depth, case %d: %08x", k,
+              px(out_soft, 128, 96));
+    }
+}
+
+static void test_thin(void)
+{
+    /* stripes between two rows of pixel centres, and with the upper edge on one: a row each */
+    static const int16_t row[3][2] = {{40, 90}, {-216, -150}, {128 + 256, 128 + 256 + 200}}; /* 1/256 of a pixel below row 96 */
+    int k;
+    for (k = 0; k < 3; k++) {
+        const int32_t top = -row[k][0] * ONE / (96 * 256), low = -row[k][1] * ONE / (96 * 256);
+        const KhrG3dList *l;
+        khr_g3d_reset();
+        identity_all();
+        cmd1(0x2a, 0);
+        cmd1(0x29, ATTR(31, 0, CULL_NONE));
+        cmd1(0x40, 1);
+        cmd1(0x20, RGB5(31, 31, 31));
+        vtx(-ONE / 2, low, 0);
+        vtx(ONE / 2, low, 0);
+        vtx(ONE / 2, top, 0);
+        vtx(-ONE / 2, top, 0);
+        l = swap_and_show(0);
+        setup_render(0, 0);
+        draw_both(l, "a stripe thinner than a pixel", 0, 0);
+    }
+}
+
+static void test_own_shadow(void)
+{
+    /* a shadow volume of ID 63 around two quads: it falls on the one of ID 1, not on the one of ID 63 */
+    const KhrG3dList *l;
+    khr_g3d_reset();
+    identity_all();
+    cmd1(0x2a, 0);
+    cmd1(0x29, ATTR(31, 63, CULL_NONE));
+    flat_quad(ATTR(31, 1, CULL_NONE), RGB5(31, 31, 31), ONE / 2, 0, 0);
+    flat_quad(ATTR(31, 63, CULL_NONE), RGB5(31, 31, 31), ONE / 4, -ONE / 8, 0);
+    flat_quad(ATTR(8, 0, CULL_NONE) | 3u << 4, 0, ONE / 2, ONE / 2, 0);   /* the volume's back: the mask */
+    flat_quad(ATTR(8, 63, CULL_NONE) | 3u << 4, 0, ONE / 2, -ONE / 2, 0); /* its front: the shadow */
+    l = swap_and_show(1);
+    setup_render(8, 0);
+    draw_both(l, "a shadow and its own polygon ID", 2, 0);
+    CHECK((px(out_soft, 128, 96) & 63) == 63 && (px(out_soft, 80, 96) & 63) < 63, "shadow beside, not on, ID 63: %08x %08x",
+          px(out_soft, 128, 96), px(out_soft, 80, 96));
+}
+
+static void test_twisted_quad(void)
+{
+    /* a quad whose corners are not on one plane, through a flat one: its depth goes by edge and row, not by triangle */
+    static const int32_t quad_v[12] = {-ONE / 2, -ONE / 2, -ONE / 4, ONE / 2, -ONE / 2, ONE / 4,
+                                       ONE / 2,  ONE / 2,  -ONE / 4, -ONE / 2, ONE / 2, ONE / 4};
+    const KhrG3dList *l;
+    int k;
+    khr_g3d_reset();
+    identity_all();
+    cmd1(0x2a, 0);
+    flat_quad(ATTR(31, 1, CULL_NONE), RGB5(0, 0, 31), ONE / 2, 0, 0);
+    cmd1(0x29, ATTR(31, 2, CULL_NONE));
+    cmd1(0x40, 1);
+    for (k = 0; k < 4; k++) {
+        cmd1(0x20, k & 1 ? RGB5(31, 0, 0) : RGB5(0, 31, 0)); /* (colours not on a plane either: the quad program) */
+        vtx(quad_v[k * 3], quad_v[k * 3 + 1], quad_v[k * 3 + 2]);
+    }
+    l = swap_and_show(0);
+    setup_render(0, 0);
+    draw_both(l, "twisted quad", 1, 800); /* 3,072 without the bands (a twist far beyond any of the game's) */
 }
 
 int main(void)
@@ -658,6 +799,11 @@ int main(void)
     test_textures();
     test_depth();
     test_nonplanar_quad();
+    test_opaque_texels();
+    test_front_over_back();
+    test_thin();
+    test_own_shadow();
+    test_twisted_quad();
     test_hook();
     test_arithmetic();
     test_thread(); /* last: the engine stays on its thread */
