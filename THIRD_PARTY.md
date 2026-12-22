@@ -22,6 +22,8 @@ its top.
 | `port/gfx/g3d_geometry.c`, `port/gfx/g3d.h` | `port/gfx/g3d_geometry.c`, `port/gfx/g3d.h` (the geometry engine; mod models, shadows, HUD and draw keys left out) | 2037f79a171524eafcf40a1d641b16da14667a64 |
 | `port/gfx/g3d_interp.c`, `port/gfx/g3d_interp.h` | `port/gfx/g3d_interp.c`, `port/gfx/g3d_interp.h` (a 3D picture between two lists, for 60 fps; matched by material key alone, no model-draw groups, mods or markers) | 2037f79a171524eafcf40a1d641b16da14667a64 |
 | `port/gpu/gpu3d.c`, `port/gpu/gpu3d.h` | `port/gpu/gpu3d.c`, `port/gpu/gpu3d.h` (the software 3D rasteriser, the reference; marker and mod cases left out; highlight shading fixed) | 2037f79a171524eafcf40a1d641b16da14667a64 |
+| `port/sound/snd7.h`, `snd7_internal.h`, `snd7_native.h`, `snd7_os.h`, `snd7_alarm.c`, `snd7_bank.c`, `snd7_channel.c`, `snd7_command.c`, `snd7_driver.c`, `snd7_hw.c`, `snd7_os.c`, `snd7_seq.c`, `snd7_tables.c` | `port/sound/` (same names: the ARM7 sound driver in C; names changed, Re:coded's ARM7 table addresses and volume table, unmodelled cases logged instead of ending the process, `khr_snd7_channel_players` added) | 2037f79a171524eafcf40a1d641b16da14667a64 |
+| `port/sound/channels.c`, `port/sound/channels.h` | `port/sound/channels.c`, `port/sound/channels.h` (the DS's sixteen sound channels; names changed, a per-channel block renderer added for the mixer) | 2037f79a171524eafcf40a1d641b16da14667a64 |
 | `port/gpu/texdecode.c`, `port/gpu/texdecode.h` | `port/gpu/texdecode.c`, `port/gpu/texdecode.h` (the DS texture formats; names changed only) | 2037f79a171524eafcf40a1d641b16da14667a64 |
 
 The MobiClip frame decoder comes from khdays-decomp
