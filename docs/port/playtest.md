@@ -36,6 +36,8 @@ Options:
   the game plays, so these pictures are not frame-for-frame the 4:3 chain's (the page says "widescreen (own run)").
 - `v` in the large view cycles DS + 4:3 one screen, DS, 4:3 one screen, and widescreen where the run has it.
   Frames dumped on the Vita: `tools/vita_gallery.py`.
+- `--arm`: also run every script on the armhf build under qemu-arm, from the x86 run's saves, and report which saves, states and shots
+  differ (`docs/port/arm.md`); the 3D is then drawn in software on both. Use `--out build/armtest` to keep it out of the gallery's runs.
 - `--render3d check|soft`: set `KHR_RENDER3D`; `check` reports how often the GL and software 3D
   differ (a summary in the page header; the game counts 3D frames, so it cannot be tied to one shot).
 - `--mods FOLDER`: play with the mods in that folder (docs/mods.md); each script's log is kept beside its pictures. Without it

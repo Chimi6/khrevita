@@ -292,7 +292,7 @@ then ask the user what to start.
   the Theater, finish commands, Agrabah, Hollow Bastion with Donald and Goofy, Riku's data, Castle Oblivion, Olympus's lower layers,
   the ending. Not play-throughs. Fixes: "Title Screen" (the console's soft reset) hung for ever, a finish command and Sora's part in a party
   bound to the wrong overlay, five routines without native code. A timed-out search or play test now ends its game in the container.
-  Open: an event's pose change can flash black for one frame (`docs/tech_debt.md`; in `port/render`). 697 play-test shots, the same in
+  697 play-test shots, the same in
   two layouts with the same saves; the 515 older ones unchanged.
 - True 60, cheaper frames and power modes on the Vita (branch `vita-eff`; `docs/port/vita.md` "True 60, cheaper frames, power modes"): with the
   render thread no picture between two lists was ever drawn (the 3D moved at 30 while the counter said 60); fixed, and paid for by a helper thread
@@ -319,6 +319,11 @@ then ask the user what to start.
   play). No game bug found: stalls and white or black screens came from `KHR_GOTO` entering a room at a step without its event, now
   explained place by place, and the area sweep no longer counts a paused or held Sora as ok: 634 of 752 places play on (`tools/roomscript.py` lists a room script, `tools/blankcheck.py` finds blank screens, `KHR_TELEPORT`'s `fight`).
   `olympus2` and `bastion2` corrected, `agrabah4`, `agrabah5`, `oblivion4` new: 737 play-test shots, the same in two layouts.
+- The whole route on ARM (branch `arm-route`, `docs/port/arm.md` "The whole route"): `tools/playtest.py --arm` plays all 51 scripts on armhf beside x86:
+  the same saves and the same 737 shots, after three fixes: enemies on the Vita never found their nearest companion (and drew other random
+  numbers after it), a contact's order came from the stack, the turn battles' orbs flew another way on x86. `KHR_CALLLOG` with `sansweep.py part`
+  finds the first call at which two builds part, `sansweep.py order` the calls GCC orders differently. The one-frame black flash as an event
+  changes a pose is gone (`docs/port/render.md` "When a picture is drawn"): the 3D is drawn once the game has loaded that VBlank's textures.
 - Next: play the story on from Layer 01's exit (each world has been started, none beyond Wonderland played through).
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,

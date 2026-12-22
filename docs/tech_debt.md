@@ -16,6 +16,12 @@ Shortcuts taken and things left open, newest first.
   change the ROM's bytes: shifts of 32 or more, `MoveActorAndSnapToGround_02037870`, `UpdatePanelEditInput_0206d2e8`'s out-parameter (not looked at there yet).
   106 `PXI_Init` names in the decomp are not reviewed. The redirect pass reads `external/kh-recoded-decomp/include` whatever `KHR_DECOMP` says.
 
+- The route on ARM (branch arm-route, `docs/port/arm.md` "The whole route"): port patches where the C leaves open what the ROM does, for the fork to look at:
+  `FindNearestCommandEntry_02096a04` (`best` unset: the caller's r5 in the ROM), `ResolveCollisionTreeContacts_01ffb4f8` (a contact's `time` after a static test: the
+  stack's, in the ROM too), `SetStageOrbPhase_020cdfe4` (two random numbers in one argument list: the ROM draws the yaw first).
+  `func_02014008` is a hook of the port's (when the textures of a VBlank are loaded). `ChooseEntryMainTarget_020c3ae8` leaves `target` unset for an action of kind 2 by
+  an entry not of kind 0x17: the ROM's own, not met on the route, not patched.
+
 - Coverage (branch coverage, decomp us-abi2 6ef5a07b5, `docs/port/coverage.md`, boot log stops 112-117):
   - Decomp fixes to send to the fork and upstream, each a port patch: `src/ov021/data/Rodata_ov021_020b4ff4.c` (0x020d8549 is
     ov066's `CreateOv066SceneObject`, not ov061's bytes), `src/ov051/data/Rodata_ov051_020c73d0.c` (0x020d21e0 is

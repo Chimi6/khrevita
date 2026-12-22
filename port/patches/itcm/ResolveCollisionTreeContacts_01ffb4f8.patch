@@ -1,4 +1,4 @@
-# The static tests (gCollisionTestDispatch) leave plane->time as the stack has it, and ResolvePlaneContacts_020322f0 orders the contacts by it. On the DS the leftover is small or an address (positive; 0x101 most often, logged at the ROM's call 0x01ffc128 over traverse8 and traverse12: 42 of 48), on a host with addresses above 0x80000000 an address there is negative and another contact comes first. The commonest value of the ROM's.
+# The static tests (gCollisionTestDispatch) leave plane->time as the stack has it, and ResolvePlaneContacts_020322f0 orders the contacts by it. On the DS the leftover is small or an address (positive; 0x101 most often; logged at the ROM's call 0x01ffc128 over traverse8 and traverse12: 20 of 48, the rest addresses, small numbers and five times -1), on a host with addresses above 0x80000000 an address there is negative and another contact comes first. The commonest value of the ROM's.
 --- a/src/itcm/unclassified_helpers/ResolveCollisionTreeContacts_01ffb4f8.c
 +++ b/src/itcm/unclassified_helpers/ResolveCollisionTreeContacts_01ffb4f8.c
 @@ -287,6 +287,9 @@
