@@ -177,12 +177,14 @@ elseif(KHR_ARM_LINUX)
     port/host/arm/context_arm.c
     port/host/arm/context_switch.S
     port/host/arm/linux_arm.c
+    port/host/linux/coverage.c
     port/host/linux/div_fixup.c
     port/host/linux/gl_offscreen.c
     port/host/linux/watch.c)
 else()
   list(APPEND KHR_PORT_SOURCES
     port/host/linux/context_ucontext.c
+    port/host/linux/coverage.c
     port/host/linux/div_fixup.c
     port/host/linux/gl_offscreen.c
     port/host/linux/watch.c)

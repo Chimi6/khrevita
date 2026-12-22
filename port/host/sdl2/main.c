@@ -21,6 +21,7 @@ void khr_code_tables_init(void); /* runtime/khr_codetables.c */
 /* The game's main runs on a context of its own, whose stack is below
  * 0x80000000 like every game thread's (host/linux/context_ucontext.c). */
 void khr_watch_init(void); /* host/linux/watch.c: KHR_WATCH */
+void khr_coverage_init(void); /* host/linux/coverage.c: KHR_COVERAGE */
 
 unsigned long long khr_host_counter(void)
 {
@@ -124,6 +125,7 @@ int main(int argc, char **argv)
     }
     khr_install_crash_handler();
     khr_watch_init();
+    khr_coverage_init();
     if (getenv("KHR_WATCHDOG"))
         alarm((unsigned)atoi(getenv("KHR_WATCHDOG")));
     if (SDL_Init(SDL_INIT_TIMER) != 0) {
