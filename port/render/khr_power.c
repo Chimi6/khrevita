@@ -276,7 +276,7 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
     static unsigned int slow; /* looks in a row with a slow game frame */
     static int last_mode = -1, trace = -1;
     unsigned long long idle_now[3], now;
-    double share = 0, us, load, work, budget;
+    double share = 0, all = 0, us, load, lower, work, budget;
     static unsigned int drawn_before, us_before;
     unsigned int frame, done, drawn;
     const int cpu_was = cpu, gpu_was = gpu;
@@ -339,6 +339,7 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
     for (c = 0; c < 3 && us > 0; c++) {
         const double s = 1.0 - (double)(idle_now[c] - idle_before[c]) / us;
         share = s > share ? s : share;
+        all += s / 3;
     }
     memcpy(idle_before, idle_now, sizeof idle_before);
     at_before = now;
@@ -351,7 +352,12 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
     look++;
     if (us <= 0)
         return;
+    /* `lower`: the same at the CPU step below. A core's load grows less than the clock falls (the memory keeps its speed; 63 % at
+     * 444 was 75 at 333), and the geometry engine's thread moves to the core with room: so the three together count too */
     load = share / FULL;
+    lower = share * 1.25 / FULL;
+    if (cpu > 0 && all * cpu_steps[cpu] / cpu_steps[cpu - 1] / 0.85 > lower)
+        lower = all * cpu_steps[cpu] / cpu_steps[cpu - 1] / 0.85;
     /* the game's own frames: one past its two VBlanks is a hiccup (a room loaded, the card), two in a look, or one in
      * three looks of four, a CPU too slow; one near them leaves no room for a slower clock */
     slow = (slow << 1 | (worked_over > 0)) & 15;
@@ -362,14 +368,18 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
         work = 1.0;
     if (work > load)
         load = work;
+    if (cpu > 0 && work * cpu_steps[cpu] / cpu_steps[cpu - 1] > lower)
+        lower = work * cpu_steps[cpu] / cpu_steps[cpu - 1];
     worked_longest = worked_over = 0;
     if (frame / (budget * 0.8) > load)
         load = frame / (budget * 0.8);
+    if (cpu > 0 && frame / (budget * 0.8) * cpu_steps[cpu] / cpu_steps[cpu - 1] > lower)
+        lower = frame / (budget * 0.8) * cpu_steps[cpu] / cpu_steps[cpu - 1];
     /* the CPU */
     if (load > 1.0 && cpu < CPU_TOP) {
         failed(&on_cpu, look);
         to_steps(cpu + 1, gpu);
-    } else if (cpu == 0 || load * cpu_steps[cpu] / cpu_steps[cpu - 1] > 0.95) {
+    } else if (cpu == 0 || lower > 0.97) {
         on_cpu.calm = 0;
     } else if (++on_cpu.calm >= CALM && (int)(look - on_cpu.until) >= 0) {
         on_cpu.calm = 0;
