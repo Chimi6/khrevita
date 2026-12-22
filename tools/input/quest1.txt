@@ -1,5 +1,5 @@
 # From the save of shop1.txt: Select a World, a Questploration of Wonderland: Alice's quest (her teacup), a system sector with floor
-# challenges (SP wagered and lost), the teacup bought with its SP, Alice's reward, a save.
+# challenges (SP wagered), the teacup bought with its SP, Alice's reward, a save.
 # env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10
 # env KHR_TELEPORT=4647:-1.2,0.2,0.2
 # env KHR_TELEPORT=5459:-4.4,0.3,-5.7
