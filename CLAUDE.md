@@ -264,6 +264,14 @@ then ask the user what to start.
   tools checked in: `tools/khrun.py`, `fightsearch.py` (beam search over fight patterns), `sneak.py` (past patrolling guards),
   `walk.py` (over levels, jumps and ledge grabs), `flank.py` (a guarded enemy from behind). 345 play-test shots, the same in two
   layouts.
+- Checking builds (branch `sanitize`, `docs/port/sanitize.md`): the whole route under ASan and UBSan (the game's stacks and heaps
+  covered), with two contents for uninitialised locals, and with every call recorded; `tools/sansweep.py` runs it and reports each site
+  once, `tools/bisect_init.py` finds the unit behind an uninitialised read, `tools/romdis.py` shows the ROM's code. Fixed at the root and
+  listed for upstream: 30 functions (results dropped by `void`, arguments not passed, two 64-bit arguments the ARM EABI places elsewhere:
+  the random seed after a results screen, a message tag's frame time; one byte the ground mover left to the stack) and three redirect rules
+  (variadic argument lists, a register base added to an integer: the record menu crashed; 8/16-bit results widened). The armhf build now
+  plays `awakening`, `islands`, `traverse` and `traverse2` to the same saves as x86 (Tidus's battle no longer parts). x86 frames and saves
+  unchanged (345 shots). Run the sanitizer sweep after new scripts or patches.
 - Next: `traverse11.txt`: reach System Sector A's terminal (the entry room's Soldiers and a 112-HP Heartless beat Sora at 20 HP;
   heal or fight there with flank.py/fightsearch.py), then the Hedge Maze's backdoor, the Lotus Forest, the Aimless Path, the Rose
   Garden, Alice's memory, the Queen, the Crank Tower and the Trickmaster (KH Wiki walkthrough). Sora is LV 2 (64 HP): fights are

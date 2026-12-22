@@ -2,6 +2,23 @@
 
 Shortcuts taken and things left open, newest first.
 
+- The checking builds' findings (branch sanitize, decomp us-abi2 6ef5a07b5, `docs/port/sanitize.md`): decomp fixes to send to the fork and
+  upstream, each a named port patch whose first line has the ROM evidence (`tools/romdis.py` prints the code):
+  - Results the C drops (the ROM leaves them in r0, a caller uses them through a table or a forwarder): `func_0200cc40`, `func_0200cd70`
+    (ROM archive open procedures), `func_0202178c` (stream read), `DispatchCommandHandler_020ad508` (cue factory),
+    `ScriptCmd_BindActorTarget_0208ddc8`, `ScriptCmd_ResetAndDispatch_020bdcc8`, `ScriptCmd_ResetAndDispatch_020be53c` (script commands),
+    `TestCapsuleAgainstCylinder_02040548`, `TestCylinderAgainstSegment_0203b5d4`, `func_02041064` (shape tests), `func_ov025_020b6310`
+    (party size), `_fp_init_02029570` (returns its argument) and the twelve session init handlers (`func_ov022_020a77f0`,
+    `func_ov028_020bafc8`, `func_ov029_020ba9b0`, `func_ov033_020ba8d4`, `func_ov036_020bc384`, `func_ov037_020bab78`, `func_ov038_020ba5fc`,
+    `MobiClip_SrcOpen` in overlays 30, 31, 32, 34 and 35). The fork's `abi_scan.py` does not follow indirect calls.
+  - Arguments the C drops: `func_ov059_020cbe80` (the gauge's owner, r1), `func_ov040_020bda6c` (the entry, r0) and
+    `NNS_SndPlayerPause_0202a280`, which is the engine heap's resize under a wrong name (heap, block, size).
+  - 64-bit arguments declared as words on one side: `CloseResultsSession_020bae34` (the random seed), `func_ov027_020b7828` (a tag's frame time).
+  - Uninitialised: `MoveActorAndSnapToGround_02037870`'s first query leaves the byte at +0x3e unset; the ROM does too. The port sets the 0 the
+    second query sets. What the DS's stack holds there was not measured (it needs an emulator); on x86 the 0 changes nothing on the route.
+  - Not patched, wrong declarations only: `audio_flush_reserved_commands_0200f080`'s ring has 9 slots, `MapLayout.groupCells` is [12][16].
+  - Port debt: arguments narrower than the caller declares them (`sansweep.py prototypes --narrow`, ~500 sites): ARM callees trust the
+    whole register as the ROM's do, x86 ones cut it. No value out of range is known; one would play differently on the PC only.
 - The Keyhole's stages, the Guard Armor and Wonderland (branch keyhole, decomp us-abi2 6ef5a07b5, `docs/port/boot_log.md` stop 98):
   - Decomp fix to send to the fork and upstream (wrong overlay in a name): `src/ov001/overlay_handling/OpenFieldSubScreenLayer_02071d6c.c`
     names the ov045 layer descriptor `data_020c0800`; the relocation is ambiguous (overlays 34 and 45) and a native link takes ov034's
