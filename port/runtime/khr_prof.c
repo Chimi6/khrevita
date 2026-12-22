@@ -7,7 +7,7 @@
 
 #include "khr_runtime.h"
 
-static const char *const names[KHR_PROF_N] = {"wait", "3d", "2d", "present", "interp", "sync", "idle", "inputs", "handoff", "ahead", "(2d upload", "2d sprites", "2d layers", "2d a", "2d b", "compare", "3d textures", "3d vertices", "3d submit", "swap", "interp finish)"};
+static const char *const names[KHR_PROF_N] = {"wait", "3d", "2d", "present", "interp", "sync", "idle", "inputs", "handoff", "ahead", "geometry", "geometry wait", "(2d upload", "2d sprites", "2d layers", "2d a", "2d b", "compare", "3d textures", "3d vertices", "3d submit", "swap", "interp finish)"};
 static const char *const count_names[KHR_COUNT_N] = {"upload_kib", "verts", "banded", "texhash_kib", "compared_kib", "unmarked", "passes", "composed", "polls", "skipped", "between", "lists", "moved", "kept", "polys", "batches"};
 static unsigned long long counts[KHR_COUNT_N];
 static int enabled = -1;
@@ -115,13 +115,14 @@ void khr_prof_frame(void)
             (double)wall / hz, (double)displayed * hz / (double)wall, (double)wall * ms);
         for (i = 0; i < KHR_PROF_N; i++) {
             PUT(" %s %.2f", names[i], (double)spent[i] * ms);
-            if (i < KHR_PROF_NESTED && !(threaded && (i == KHR_PROF_WAIT || i == KHR_PROF_SYNC || i == KHR_PROF_HANDOFF || i == KHR_PROF_AHEAD)))
+            if (i < KHR_PROF_NESTED && !(threaded && (i == KHR_PROF_WAIT || i == KHR_PROF_SYNC || i == KHR_PROF_HANDOFF || i == KHR_PROF_AHEAD || i == KHR_PROF_GEOMETRY || i == KHR_PROF_GEOMETRY_WAIT)))
                 other += spent[i];
         }
         PUT(" logic %.2f", ((double)wall - (double)other) * ms);
         if (threaded && ticks) /* the game thread per VBlank: neither waiting for VBlank nor for the render thread */
             PUT(" game/vblank %.2f",
-                ((double)wall - (double)spent[KHR_PROF_WAIT] - (double)spent[KHR_PROF_HANDOFF]) * 1000.0 / hz / (double)ticks);
+                ((double)wall - (double)spent[KHR_PROF_WAIT] - (double)spent[KHR_PROF_HANDOFF] -
+                 (double)spent[KHR_PROF_GEOMETRY_WAIT]) * 1000.0 / hz / (double)ticks);
         PUT(" |");
         for (i = 0; i < KHR_COUNT_N; i++) {
             PUT(" %s %lu", count_names[i], (unsigned long)(i == KHR_COUNT_UNMARKED || (i >= KHR_COUNT_SKIPPED && i <= KHR_COUNT_KEPT) ? counts[i] : i >= KHR_COUNT_PASSES && i < KHR_COUNT_POLLS ? counts[i] * 100 / displayed : counts[i] / displayed / (strstr(count_names[i], "kib") ? 1024 : 1)));

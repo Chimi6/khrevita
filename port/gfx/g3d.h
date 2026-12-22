@@ -128,6 +128,16 @@ uint32_t khr_g3d_read(uint32_t offset);
 /* GXSTAT written: bit 15 acknowledges a matrix stack error, bits 30-31 the FIFO's IRQ mode. */
 void khr_g3d_status_written(uint32_t value);
 
+/* The shadow: the same words followed on the game's thread while the engine runs them on another (gfx/g3d_queue.h). It
+ * runs the matrix commands and the tests only and answers every register but RAM_COUNT (0x604) as khr_g3d_read
+ * would once the engine had run all of them. Started from the engine's state (which must be at rest). */
+void khr_g3d_shadow_start(void);
+void khr_g3d_shadow_words(const uint32_t *words, uint32_t count);
+void khr_g3d_shadow_port(uint32_t offset, uint32_t value);
+void khr_g3d_shadow_status_written(uint32_t value);
+uint32_t khr_g3d_shadow_read(uint32_t offset);
+uint32_t khr_g3d_shadow_swaps(void); /* as khr_g3d_swap_count, of the words the shadow has seen */
+
 /* --- The lists ---------------------------------------------------------------------- */
 
 /* SwapBuffers so far. */
@@ -165,6 +175,7 @@ void khr_g3d_set_widen(float k);
  * well, after a snapshot of the engine's state, for `vblanks` VBlanks; then the file is closed. A
  * recording replays through khr_g3d_replay into the same lists. 0 if the file cannot be made. */
 int khr_g3d_record(const char *path, uint32_t vblanks);
+int khr_g3d_recording(void);
 
 /* Replays a recording made by khr_g3d_record (the engine reset and its state restored first); `each`,
  * when not NULL, is called at every VBlank that showed a new list. Returns the VBlanks replayed, -1 if

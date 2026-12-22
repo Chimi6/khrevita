@@ -40,6 +40,7 @@
 
 #include "../gfx/g3d.h"
 #include "../gfx/g3d_interp.h"
+#include "../gfx/g3d_queue.h"
 #include "khr_power.h"
 #include "../gpu/gpu2d.h"
 #include "khr_render3d.h"
@@ -545,6 +546,8 @@ static void frame_draw(Frame *f)
                 h = ((h ^ w[0]) * 16777619u ^ w[1]) * 16777619u;
             }
             khr_prof_count(KHR_COUNT_MOVED, h != before);
+            if (h != before)
+                khr_power_moved();
             before = h;
         }
         khr_prof_begin(KHR_PROF_3D);
@@ -996,6 +999,7 @@ void khr_display_vblank(void)
         }
         if (record_at > 0 && frame_no == (unsigned long)record_at) {
             const char *count = strchr(strchr(getenv("KHR_G3D_RECORD"), ':') + 1, ':');
+            khr_g3dq_finish();
             if (!khr_g3d_record(record_path, count ? (uint32_t)atol(count + 1) : 300))
                 fprintf(stderr, "khrevita: cannot record the 3D commands to %s\n", record_path);
         }

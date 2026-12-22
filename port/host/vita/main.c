@@ -201,6 +201,29 @@ int khr_host_helper_thread(void (*fn)(void))
     return t >= 0 && sceKernelStartThread(t, 0, NULL) >= 0;
 }
 
+/* The geometry engine (gfx/g3d_queue.h): on the second core with the render thread, which has room; KHR_GEOMETRY_CORE=0-2,
+ * or -1 for any core, KHR_GEOMETRY_PRIORITY=<n> below (n > 0) or above the render thread's (measuring). */
+static void (*geometry_fn)(void);
+
+static int geometry_entry(SceSize len, void *argp)
+{
+    (void)len;
+    (void)argp;
+    geometry_fn();
+    return 0;
+}
+
+int khr_host_geometry_thread(void (*fn)(void))
+{
+    SceUID t;
+    const int core = getenv("KHR_GEOMETRY_CORE") ? atoi(getenv("KHR_GEOMETRY_CORE")) : 1;
+    const int lower = getenv("KHR_GEOMETRY_PRIORITY") ? atoi(getenv("KHR_GEOMETRY_PRIORITY")) : 0;
+    geometry_fn = fn;
+    t = sceKernelCreateThread("khr geometry", geometry_entry, 0x10000100 + lower, 256 * 1024, 0,
+                              core < 0 ? 0 : SCE_KERNEL_CPU_MASK_USER_0 << core, NULL);
+    return t >= 0 && sceKernelStartThread(t, 0, NULL) >= 0;
+}
+
 void *khr_host_sem(int initial)
 {
     SceUID s = sceKernelCreateSema("khr frame", 0, initial, 1, NULL);

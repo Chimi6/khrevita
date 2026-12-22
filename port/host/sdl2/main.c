@@ -103,22 +103,32 @@ int khr_host_helper_thread(void (*fn)(void))
     return 0;
 }
 
+static int geometry_entry(void *fn)
+{
+    ((void (*)(void))fn)();
+    return 0;
+}
+
+int khr_host_geometry_thread(void (*fn)(void))
+{
+    return SDL_CreateThread(geometry_entry, "geometry", (void *)fn) != NULL;
+}
+
 void *khr_host_sem(int initial)
 {
-    (void)initial;
-    return NULL;
+    return SDL_CreateSemaphore((Uint32)initial);
 }
 
 void khr_host_sem_post(void *sem)
 {
-    (void)sem;
+    SDL_SemPost((SDL_sem *)sem);
 }
 
 int khr_host_sem_wait(void *sem, unsigned int timeout_us)
 {
-    (void)sem;
-    (void)timeout_us;
-    return 0;
+    if (!timeout_us)
+        return SDL_SemWait((SDL_sem *)sem) == 0 ? 0 : -1;
+    return SDL_SemWaitTimeout((SDL_sem *)sem, (timeout_us + 999) / 1000) == 0 ? 0 : -1;
 }
 
 /* The sound output: SDL2 audio at `rate`, 512-frame buffers, its callback pulling from the runtime

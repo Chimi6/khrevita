@@ -12,6 +12,8 @@ enum {
     KHR_PROF_INPUTS, /* the render thread taking the frame's memory while the game waits (2D upload, 3D textures, list) */
     KHR_PROF_HANDOFF, /* the game's thread waiting for the render thread (a free slot, then the inputs taken) */
     KHR_PROF_AHEAD, /* the helper thread: the 3D made ready ahead (render/khr_display.c) */
+    KHR_PROF_GEOMETRY, /* the geometry engine's thread at work (gfx/g3d_queue.h), what else ran on its core meanwhile included */
+    KHR_PROF_GEOMETRY_WAIT, /* the game's thread waiting for it */
     KHR_PROF_NESTED, /* from here: parts of the ones above, not added to them again */
     KHR_PROF_UPLOAD = KHR_PROF_NESTED, /* of the 2D: VRAM and palettes compared and sent to the GPU */
     KHR_PROF_SPRITES, /* of the 2D: the OBJ list built and drawn */

@@ -8,8 +8,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
+#include <semaphore.h>
+#include <time.h>
 
 #include "../gfx/g3d.h"
+#include "../gfx/g3d_queue.h"
 #include "../gpu/gpu3d.h"
 #include "../render/khr_gl3d.h"
 #include "../render/khr_render3d.h"
@@ -30,6 +34,43 @@ unsigned long long khr_host_counter(void)
 unsigned long long khr_host_counter_hz(void)
 {
     return 1;
+}
+
+/* the geometry engine's thread (gfx/g3d_queue.c), as a host gives it */
+int khr_host_geometry_thread(void (*fn)(void));
+void *khr_host_sem(int initial);
+void khr_host_sem_post(void *sem);
+int khr_host_sem_wait(void *sem, unsigned int timeout_us);
+static void *thread_entry(void *fn)
+{
+    ((void (*)(void))fn)();
+    return NULL;
+}
+int khr_host_geometry_thread(void (*fn)(void))
+{
+    pthread_t t;
+    return pthread_create(&t, NULL, thread_entry, (void *)fn) == 0;
+}
+void *khr_host_sem(int initial)
+{
+    sem_t *s = (sem_t *)malloc(sizeof *s);
+    sem_init(s, 0, (unsigned)initial);
+    return s;
+}
+void khr_host_sem_post(void *sem)
+{
+    sem_post((sem_t *)sem);
+}
+int khr_host_sem_wait(void *sem, unsigned int timeout_us)
+{
+    struct timespec t;
+    if (!timeout_us)
+        return sem_wait((sem_t *)sem);
+    clock_gettime(CLOCK_REALTIME, &t);
+    t.tv_nsec += (long)timeout_us * 1000;
+    t.tv_sec += t.tv_nsec / 1000000000;
+    t.tv_nsec %= 1000000000;
+    return sem_timedwait((sem_t *)sem, &t);
 }
 
 static int failures, checks;
@@ -458,6 +499,104 @@ static void test_nonplanar_quad(void)
           "red only towards the red corner: %08x %08x", px(out_soft, 70, 140), px(out_soft, 186, 52));
 }
 
+/* The engine on its own thread (gfx/g3d_queue.h) against the engine at once: the same made-up stream (packed words cut
+ * anywhere, single words, ports, GXSTAT stores, every command, some numbers that are none) gives the same lists and
+ * the same reads. */
+static uint32_t seed;
+static uint32_t rnd(uint32_t n)
+{
+    seed = seed * 1103515245u + 12345u;
+    return (seed >> 8) % n;
+}
+
+typedef struct Seen {
+    uint32_t lists, reads, nlists, nreads, npolys;
+} Seen;
+
+static uint32_t parameter(unsigned c)
+{
+    switch (c) {
+    case 0x10: return rnd(4);
+    case 0x12: return rnd(3) == 0 ? 63 : 1;
+    case 0x13: case 0x14: return rnd(32);
+    case 0x40: return rnd(4);
+    case 0x60: return 0xbfff0000u;
+    case 0x29: return 0x001f00c0u | rnd(16);
+    case 0x50: return rnd(4);
+    default: return c <= 0x1c ? rnd(0x2000) - 0x1000 : rnd(0x10000) << 16 | rnd(0x10000);
+    }
+}
+
+static void stream(Seen *out)
+{
+    static const uint8_t all[] = {0x10, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c,
+                                  0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x24, 0x24, 0x23, 0x25, 0x29,
+                                  0x2a, 0x2b, 0x30, 0x31, 0x32, 0x33, 0x34, 0x40, 0x40, 0x41, 0x60, 0x70, 0x71, 0x72,
+                                  0x00, 0x00, 0x05, 0x44, 0x90};
+    static uint32_t words[40000];
+    uint32_t v;
+    memset(out, 0, sizeof *out);
+    seed = 20261222;
+    for (v = 0; v < 300; v++) {
+        uint32_t n = 0, i, groups = v % 50 == 7 ? 5000 : rnd(400);
+        if (v % 5 != 4) { /* a list now and then takes two VBlanks */
+            words[n++] = 0x50;
+            words[n++] = rnd(4);
+        }
+        while (groups-- > 0 && n < 39000) {
+            uint8_t c[4];
+            int k, j;
+            for (k = 0; k < 4; k++)
+                c[k] = all[rnd(sizeof all)];
+            words[n++] = (uint32_t)c[0] | (uint32_t)c[1] << 8 | (uint32_t)c[2] << 16 | (uint32_t)c[3] << 24;
+            for (k = 0; k < 4; k++)
+                for (j = 0; j < khr_g3d_param_count(c[k]); j++)
+                    words[n++] = parameter(c[k]);
+        }
+        for (i = 0; i < n;) {
+            const uint32_t run = rnd(3) == 0 ? 1 : 1 + rnd(rnd(8) == 0 ? 3000 : 60), m = run < n - i ? run : n - i;
+            khr_g3dq_words(words + i, m);
+            i += m;
+            if (rnd(6) == 0) { /* what the game reads back */
+                static const uint16_t from[] = {0x600, 0x620, 0x624, 0x628, 0x62c, 0x630, 0x634, 0x640, 0x65c, 0x67c, 0x680, 0x6a0};
+                const uint32_t off = rnd(200) == 0 ? 0x604 : from[rnd(sizeof from / sizeof from[0])];
+                out->reads = (out->reads ^ khr_g3dq_read(off)) * 16777619u;
+                out->nreads++;
+            }
+            if (rnd(200) == 0)
+                khr_g3dq_status_written(rnd(2) << 15 | rnd(4) << 30);
+        }
+        /* (between packed commands: the words above end with one) */
+        khr_g3dq_port(0x440, 2);
+        khr_g3dq_port(0x454, 0);
+        if (khr_g3dq_vblank()) {
+            out->lists = (out->lists ^ khr_g3d_list_hash(khr_g3d_shown())) * 16777619u;
+            out->npolys += (uint32_t)khr_g3d_shown()->npolys;
+            out->nlists++;
+        }
+    }
+}
+
+static void test_thread(void)
+{
+    Seen at_once, threaded, again;
+    khr_g3d_reset();
+    stream(&at_once);
+    CHECK(at_once.nlists > 200 && at_once.npolys > 1000 && at_once.nreads > 1000, "the stream is too thin: %u lists, %u polygons, %u reads",
+          at_once.nlists, at_once.npolys, at_once.nreads);
+    khr_g3d_reset();
+    setenv("KHR_GEOMETRY_THREAD", "1", 1);
+    CHECK(khr_g3dq_start(), "no geometry thread");
+    stream(&threaded);
+    CHECK(threaded.nlists == at_once.nlists && threaded.lists == at_once.lists, "the lists differ with the engine on its own thread");
+    CHECK(threaded.nreads == at_once.nreads && threaded.reads == at_once.reads, "the reads differ with the engine on its own thread");
+    khr_g3dq_finish();
+    khr_g3d_reset();
+    khr_g3d_shadow_start();
+    stream(&again);
+    CHECK(again.lists == at_once.lists && again.reads == at_once.reads, "a second run differs");
+}
+
 int main(void)
 {
     test_triangle();
@@ -469,6 +608,7 @@ int main(void)
     test_depth();
     test_nonplanar_quad();
     test_hook();
+    test_thread(); /* last: the engine stays on its thread */
     if (have_gl == 0)
         fprintf(stderr, "g3d_test: no offscreen GL ES context: the GL renderer checks were skipped\n");
     printf("g3d_test: %d of %d checks passed%s\n", checks - failures, checks,

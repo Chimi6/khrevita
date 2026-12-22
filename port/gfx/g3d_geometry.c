@@ -183,7 +183,10 @@ typedef struct Clip {
 } Clip;
 typedef char clip_is_ten_words[sizeof(Clip) == sizeof(KhrG3dPreVertex) ? 1 : -1];
 
-static struct {
+/* The matrices and their stacks: all that the game reads back of the geometry engine depends on (with the tests'
+ * results below). There are two: the engine's own (g.m), and the shadow the game's thread keeps when the engine runs on
+ * another core ("The shadow" below). */
+typedef struct MtxState {
     int mode;
     Mtx proj, pos, vec, tex;
     Mtx proj_stack[1], pos_stack[32], vec_stack[32], tex_stack[1];
@@ -191,6 +194,19 @@ static struct {
     int stack_error;
     Mtx clip;
     int clip_dirty;
+} MtxState;
+
+/* The box, position and vector tests' results, and GXSTAT's IRQ mode. */
+typedef struct Results {
+    int box_result;
+    int32_t pos_result[4];
+    int16_t vec_result[3];
+    uint32_t irq_mode; /* GXSTAT bits 30-31 */
+} Results;
+
+/* (a recording holds this struct as it lies: its layout is the format's) */
+static struct {
+    MtxState m;
 
     uint32_t attr_pending, attr; /* POLYGON_ATTR: set / latched at BEGIN_VTXS */
     uint32_t teximage, pltt;
@@ -215,10 +231,7 @@ static struct {
     int32_t stream_capacity, stream_used;
     uint32_t swap_params; /* of the last SwapBuffers: the list being built uses them */
 
-    int box_result;
-    int32_t pos_result[4];
-    int16_t vec_result[3];
-    uint32_t irq_mode; /* GXSTAT bits 30-31 */
+    Results r;
 } g;
 
 /* The strip's vertices where they lie (g.strip[strip_at[i]] is its i-th), so that a strip moves on without
@@ -256,14 +269,15 @@ static struct {
 /* Memory about to be written or read, asked for early (the lists are larger than the Vita's caches). */
 #define AHEAD(p) __builtin_prefetch((const void *)(p))
 
-/* A command being gathered from the ports or from packed words. */
-static unsigned cur_cmd;
-static int cur_have;
-static uint32_t cur_params[32];
-
-/* GXFIFO's packed-command unpacking. */
-static uint8_t fifo_cmds[4];
-static int fifo_ncmds, fifo_index, fifo_left;
+/* The words' decoding: a command being gathered from the ports or from packed words, and GXFIFO's unpacking. */
+typedef struct Decode {
+    unsigned cur_cmd;
+    int cur_have;
+    uint32_t cur_params[32];
+    uint8_t fifo_cmds[4];
+    int fifo_ncmds, fifo_index, fifo_left;
+} Decode;
+static Decode dec;
 
 /* Recording (khr_g3d_record): the file, the VBlanks left, and whether it starts at the next SwapBuffers. */
 static FILE *rec;
@@ -400,8 +414,8 @@ void khr_g3d_reset(void)
     g.stream_capacity = capacity;
     if (capacity > 0)
         memset(keys, 0, sizeof(uint32_t) * (size_t)capacity);
-    g.proj = g.pos = g.vec = g.tex = identity;
-    g.clip = identity;
+    g.m.proj = g.m.pos = g.m.vec = g.m.tex = identity;
+    g.m.clip = identity;
     g.prim = -1;
     g.viewport[2] = 255;
     g.viewport[3] = 191;
@@ -413,138 +427,188 @@ void khr_g3d_reset(void)
     shown = &lists[1];
     nclosed = 0;
     ds_polys = ds_verts = 0;
-    cur_cmd = 0;
-    cur_have = 0;
-    fifo_ncmds = fifo_index = fifo_left = 0;
+    memset(&dec, 0, sizeof dec);
     last_material.known = 0;
 }
 
 /* --- Matrices --------------------------------------------------------------- */
 
-static Mtx *current(void)
+static Mtx *current(MtxState *s)
 {
-    switch (g.mode) {
-    case 0: return &g.proj;
-    case 3: return &g.tex;
-    default: return &g.pos;
+    switch (s->mode) {
+    case 0: return &s->proj;
+    case 3: return &s->tex;
+    default: return &s->pos;
     }
 }
 
-static void set_current(const Mtx *m)
+static void set_current(MtxState *s, const Mtx *m)
 {
-    if (g.mode == 0)
-        g.proj = *m;
-    else if (g.mode == 3)
-        g.tex = *m;
+    if (s->mode == 0)
+        s->proj = *m;
+    else if (s->mode == 3)
+        s->tex = *m;
     else
-        g.pos = *m;
-    g.clip_dirty = 1;
+        s->pos = *m;
+    s->clip_dirty = 1;
 }
 
 /* C = M * C, on the current matrix (and in mode 2 the vector matrix too, except for MTX_SCALE). */
-static void multiply(const Mtx *m, int is_scale)
+static void multiply(MtxState *s, const Mtx *m, int is_scale)
 {
-    Mtx r = mul(m, current());
-    set_current(&r);
-    if (g.mode == 2 && !is_scale)
-        g.vec = mul(m, &g.vec);
+    Mtx r = mul(m, current(s));
+    set_current(s, &r);
+    if (s->mode == 2 && !is_scale)
+        s->vec = mul(m, &s->vec);
 }
 
-static void load(const Mtx *m)
+static void load(MtxState *s, const Mtx *m)
 {
-    set_current(m);
-    if (g.mode == 2)
-        g.vec = *m;
+    set_current(s, m);
+    if (s->mode == 2)
+        s->vec = *m;
 }
 
-static const Mtx *clip_matrix(void)
+static const Mtx *clip_matrix(MtxState *s)
 {
-    if (g.clip_dirty) {
-        g.clip = mul(&g.pos, &g.proj);
-        g.clip_dirty = 0;
+    if (s->clip_dirty) {
+        s->clip = mul(&s->pos, &s->proj);
+        s->clip_dirty = 0;
     }
-    return &g.clip;
+    return &s->clip;
 }
 
-static void stack_push(void)
+static void stack_push(MtxState *s)
 {
-    if (g.mode == 0) {
-        if (g.proj_sp > 0)
-            g.stack_error = 1;
-        g.proj_stack[0] = g.proj;
-        g.proj_sp = (g.proj_sp + 1) & 1;
-    } else if (g.mode == 3) {
-        g.tex_stack[0] = g.tex;
-        g.tex_sp = (g.tex_sp + 1) & 1;
+    if (s->mode == 0) {
+        if (s->proj_sp > 0)
+            s->stack_error = 1;
+        s->proj_stack[0] = s->proj;
+        s->proj_sp = (s->proj_sp + 1) & 1;
+    } else if (s->mode == 3) {
+        s->tex_stack[0] = s->tex;
+        s->tex_sp = (s->tex_sp + 1) & 1;
     } else {
-        if (g.pos_sp >= 31)
-            g.stack_error = 1;
-        g.pos_stack[g.pos_sp & 31] = g.pos;
-        g.vec_stack[g.pos_sp & 31] = g.vec;
-        g.pos_sp = (g.pos_sp + 1) & 63;
+        if (s->pos_sp >= 31)
+            s->stack_error = 1;
+        s->pos_stack[s->pos_sp & 31] = s->pos;
+        s->vec_stack[s->pos_sp & 31] = s->vec;
+        s->pos_sp = (s->pos_sp + 1) & 63;
     }
 }
 
-static void stack_pop(uint32_t param)
+static void stack_pop(MtxState *s, uint32_t param)
 {
-    if (g.mode == 0) {
-        g.proj_sp = (g.proj_sp - 1) & 1;
-        g.proj = g.proj_stack[0];
-    } else if (g.mode == 3) {
-        g.tex_sp = (g.tex_sp - 1) & 1;
-        g.tex = g.tex_stack[0];
+    if (s->mode == 0) {
+        s->proj_sp = (s->proj_sp - 1) & 1;
+        s->proj = s->proj_stack[0];
+    } else if (s->mode == 3) {
+        s->tex_sp = (s->tex_sp - 1) & 1;
+        s->tex = s->tex_stack[0];
     } else {
-        g.pos_sp = (g.pos_sp - sext(param, 6)) & 63;
-        if (g.pos_sp >= 31)
-            g.stack_error = 1;
-        g.pos = g.pos_stack[g.pos_sp & 31];
-        g.vec = g.vec_stack[g.pos_sp & 31];
+        s->pos_sp = (s->pos_sp - sext(param, 6)) & 63;
+        if (s->pos_sp >= 31)
+            s->stack_error = 1;
+        s->pos = s->pos_stack[s->pos_sp & 31];
+        s->vec = s->vec_stack[s->pos_sp & 31];
     }
-    g.clip_dirty = 1;
+    s->clip_dirty = 1;
 }
 
-static void stack_store(uint32_t param)
+static void stack_store(MtxState *s, uint32_t param)
 {
     const int n = param & 31;
-    if (g.mode == 0) {
-        g.proj_stack[0] = g.proj;
-    } else if (g.mode == 3) {
-        g.tex_stack[0] = g.tex;
+    if (s->mode == 0) {
+        s->proj_stack[0] = s->proj;
+    } else if (s->mode == 3) {
+        s->tex_stack[0] = s->tex;
     } else {
         if (n == 31)
-            g.stack_error = 1;
-        g.pos_stack[n] = g.pos;
-        g.vec_stack[n] = g.vec;
+            s->stack_error = 1;
+        s->pos_stack[n] = s->pos;
+        s->vec_stack[n] = s->vec;
     }
 }
 
-static void stack_restore(uint32_t param)
+static void stack_restore(MtxState *s, uint32_t param)
 {
     const int n = param & 31;
-    if (g.mode == 0) {
-        g.proj = g.proj_stack[0];
-    } else if (g.mode == 3) {
-        g.tex = g.tex_stack[0];
+    if (s->mode == 0) {
+        s->proj = s->proj_stack[0];
+    } else if (s->mode == 3) {
+        s->tex = s->tex_stack[0];
     } else {
         if (n == 31)
-            g.stack_error = 1;
-        g.pos = g.pos_stack[n];
-        g.vec = g.vec_stack[n];
+            s->stack_error = 1;
+        s->pos = s->pos_stack[n];
+        s->vec = s->vec_stack[n];
     }
-    g.clip_dirty = 1;
+    s->clip_dirty = 1;
+}
+
+/* MTX_MODE to MTX_TRANS (0x10-0x1c). */
+static void matrix_command(MtxState *s, unsigned cmd, const uint32_t *p)
+{
+    Mtx m;
+    int i, r, c;
+    switch (cmd) {
+    case 0x10: s->mode = p[0] & 3; break;
+    case 0x11: stack_push(s); break;
+    case 0x12: stack_pop(s, p[0]); break;
+    case 0x13: stack_store(s, p[0]); break;
+    case 0x14: stack_restore(s, p[0]); break;
+    case 0x15: load(s, &identity); break;
+    case 0x16:
+        for (i = 0; i < 16; ++i)
+            m.m[i] = (int32_t)p[i];
+        load(s, &m);
+        break;
+    case 0x17:
+    case 0x19:
+    case 0x1a:
+        m = identity;
+        for (r = 0; r < (cmd == 0x1a ? 3 : 4); ++r)
+            for (c = 0; c < 3; ++c)
+                m.m[r * 4 + c] = (int32_t)p[r * 3 + c];
+        if (cmd == 0x17)
+            load(s, &m);
+        else
+            multiply(s, &m, 0);
+        break;
+    case 0x18:
+        for (i = 0; i < 16; ++i)
+            m.m[i] = (int32_t)p[i];
+        multiply(s, &m, 0);
+        break;
+    case 0x1b:
+        m = identity;
+        m.m[0] = (int32_t)p[0];
+        m.m[5] = (int32_t)p[1];
+        m.m[10] = (int32_t)p[2];
+        multiply(s, &m, 1);
+        break;
+    case 0x1c:
+        m = identity;
+        m.m[12] = (int32_t)p[0];
+        m.m[13] = (int32_t)p[1];
+        m.m[14] = (int32_t)p[2];
+        multiply(s, &m, 0);
+        break;
+    default: break;
+    }
 }
 
 /* --- Lighting --------------------------------------------------------------- */
 
 /* A 10-bit vector (1 sign + 9 fractional bits each) as 12 fractional bits, times the vector matrix's
  * upper-left 3x3. */
-static void direction(uint32_t packed, int32_t out[3])
+static void direction(const Mtx *vec, uint32_t packed, int32_t out[3])
 {
     const int64_t v[3] = {(int64_t)sext(packed, 10) << 3, (int64_t)sext(packed >> 10, 10) << 3,
                           (int64_t)sext(packed >> 20, 10) << 3};
     int j;
     for (j = 0; j < 3; ++j)
-        out[j] = (int32_t)((v[0] * g.vec.m[0 * 4 + j] + v[1] * g.vec.m[1 * 4 + j] + v[2] * g.vec.m[2 * 4 + j]) >> 12);
+        out[j] = (int32_t)((v[0] * vec->m[0 * 4 + j] + v[1] * vec->m[1 * 4 + j] + v[2] * vec->m[2 * 4 + j]) >> 12);
 }
 
 static int32_t dot(const int32_t a[3], const int32_t b[3])
@@ -559,15 +623,15 @@ static void normal(uint32_t packed)
     int32_t n[3];
     int color[3];
     int c, i;
-    direction(packed, n);
+    direction(&g.m.vec, packed, n);
     if ((g.teximage >> 30) == 2) {
         missing(MISSING_TEXGEN_NORMAL, "texture coordinates from normals (GBATEK's shift; not verified)");
-        g.s = (int32_t)((((int64_t)sext(packed, 10) * g.tex.m[0] + (int64_t)sext(packed >> 10, 10) * g.tex.m[4] +
-                          (int64_t)sext(packed >> 20, 10) * g.tex.m[8]) >>
+        g.s = (int32_t)((((int64_t)sext(packed, 10) * g.m.tex.m[0] + (int64_t)sext(packed >> 10, 10) * g.m.tex.m[4] +
+                          (int64_t)sext(packed >> 20, 10) * g.m.tex.m[8]) >>
                          17) +
                         g.raw_s);
-        g.t = (int32_t)((((int64_t)sext(packed, 10) * g.tex.m[1] + (int64_t)sext(packed >> 10, 10) * g.tex.m[5] +
-                          (int64_t)sext(packed >> 20, 10) * g.tex.m[9]) >>
+        g.t = (int32_t)((((int64_t)sext(packed, 10) * g.m.tex.m[1] + (int64_t)sext(packed >> 10, 10) * g.m.tex.m[5] +
+                          (int64_t)sext(packed >> 20, 10) * g.m.tex.m[9]) >>
                          17) +
                         g.raw_t);
     }
@@ -986,7 +1050,7 @@ static void emit_polygon(int n, int i0, int i1, int i2, int i3)
 
 static void vertex(int32_t x, int32_t y, int32_t z)
 {
-    const Mtx *m = clip_matrix();
+    const Mtx *m = clip_matrix(&g.m);
     Clip *c;
     int at;
     g.vx = x;
@@ -996,9 +1060,9 @@ static void vertex(int32_t x, int32_t y, int32_t z)
         return; /* outside BEGIN_VTXS */
     if ((g.teximage >> 30) == 3) {
         missing(MISSING_TEXGEN_VERTEX, "texture coordinates from vertices (GBATEK's shift; not verified)");
-        g.s = (int32_t)((((int64_t)x * g.tex.m[0] + (int64_t)y * g.tex.m[4] + (int64_t)z * g.tex.m[8]) >> 20) +
+        g.s = (int32_t)((((int64_t)x * g.m.tex.m[0] + (int64_t)y * g.m.tex.m[4] + (int64_t)z * g.m.tex.m[8]) >> 20) +
                         g.raw_s);
-        g.t = (int32_t)((((int64_t)x * g.tex.m[1] + (int64_t)y * g.tex.m[5] + (int64_t)z * g.tex.m[9]) >> 20) +
+        g.t = (int32_t)((((int64_t)x * g.m.tex.m[1] + (int64_t)y * g.m.tex.m[5] + (int64_t)z * g.m.tex.m[9]) >> 20) +
                         g.raw_t);
     }
     c = &g.strip[at = strip_at[g.strip_count++]];
@@ -1061,21 +1125,20 @@ static void vertex(int32_t x, int32_t y, int32_t z)
 
 /* --- Tests ------------------------------------------------------------------ */
 
-static void box_test(const uint32_t *p)
+static int box_test(MtxState *s, const uint32_t *p)
 {
     const int32_t x = sext(p[0], 16), y = sext(p[0] >> 16, 16), z = sext(p[1], 16);
     const int32_t w = sext(p[1] >> 16, 16), h = sext(p[2], 16), d = sext(p[2] >> 16, 16);
-    const Mtx *m = clip_matrix();
+    const Mtx *m = clip_matrix(s);
     Clip corner[8];
     static const int faces[6][4] = {{0, 1, 3, 2}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 3, 7, 5}};
-    int i, f;
+    int i, f, seen = 0;
     for (i = 0; i < 8; ++i) {
         const int64_t cx = x + ((i & 1) ? w : 0), cy = y + ((i & 2) ? h : 0), cz = z + ((i & 4) ? d : 0);
         memset(&corner[i], 0, sizeof(Clip));
         transform(m, (int32_t)cx, (int32_t)cy, (int32_t)cz, &corner[i].x);
     }
-    g.box_result = 0;
-    for (f = 0; f < 6 && !g.box_result; ++f) {
+    for (f = 0; f < 6 && !seen; ++f) {
         Clip a[10], b[10];
         int count = 4, axis;
         for (i = 0; i < 4; ++i)
@@ -1085,7 +1148,28 @@ static void box_test(const uint32_t *p)
             count = clip_plane(a, count, b, axis, 1, WIDEN_ONE);
             count = clip_plane(b, count, a, axis, -1, WIDEN_ONE);
         }
-        g.box_result = count > 0;
+        seen = count > 0;
+    }
+    return seen;
+}
+
+/* BOX_TEST, POS_TEST and VEC_TEST: their results, from the matrices. */
+static void test_command(MtxState *s, Results *out, unsigned cmd, const uint32_t *p)
+{
+    int j;
+    if (cmd == 0x70) {
+        out->box_result = box_test(s, p);
+    } else if (cmd == 0x71) {
+        const Mtx *cm = clip_matrix(s);
+        const int64_t x = sext(p[0], 16), y = sext(p[0] >> 16, 16), z = sext(p[1], 16);
+        for (j = 0; j < 4; ++j)
+            out->pos_result[j] =
+                (int32_t)((x * cm->m[j] + y * cm->m[4 + j] + z * cm->m[8 + j] + ((int64_t)cm->m[12 + j] << 12)) >> 12);
+    } else {
+        int32_t v[3];
+        direction(&s->vec, p[0], v);
+        for (j = 0; j < 3; ++j)
+            out->vec_result[j] = (int16_t)sext((uint32_t)v[j], 13); /* 4-bit sign, 12 fractional */
     }
 }
 
@@ -1293,54 +1377,15 @@ void (*khr_g3d_trace)(unsigned command, const uint32_t *params, int count, uint3
 
 void khr_g3d_command(unsigned cmd, const uint32_t *p)
 {
-    Mtx m;
-    int i, r, c;
+    int i, c;
     if (khr_g3d_trace)
         khr_g3d_trace(cmd, p, valid_command(cmd) ? param_count[cmd] : 0, swaps);
     if (rec && !rec_waiting)
         rec_put(cmd, valid_command(cmd) ? param_count[cmd] : 0, p);
     switch (cmd) {
-    case 0x10: g.mode = p[0] & 3; break;
-    case 0x11: stack_push(); break;
-    case 0x12: stack_pop(p[0]); break;
-    case 0x13: stack_store(p[0]); break;
-    case 0x14: stack_restore(p[0]); break;
-    case 0x15: load(&identity); break;
-    case 0x16:
-        for (i = 0; i < 16; ++i)
-            m.m[i] = (int32_t)p[i];
-        load(&m);
-        break;
-    case 0x17:
-    case 0x19:
-    case 0x1a:
-        m = identity;
-        for (r = 0; r < (cmd == 0x1a ? 3 : 4); ++r)
-            for (c = 0; c < 3; ++c)
-                m.m[r * 4 + c] = (int32_t)p[r * 3 + c];
-        if (cmd == 0x17)
-            load(&m);
-        else
-            multiply(&m, 0);
-        break;
-    case 0x18:
-        for (i = 0; i < 16; ++i)
-            m.m[i] = (int32_t)p[i];
-        multiply(&m, 0);
-        break;
-    case 0x1b:
-        m = identity;
-        m.m[0] = (int32_t)p[0];
-        m.m[5] = (int32_t)p[1];
-        m.m[10] = (int32_t)p[2];
-        multiply(&m, 1);
-        break;
-    case 0x1c:
-        m = identity;
-        m.m[12] = (int32_t)p[0];
-        m.m[13] = (int32_t)p[1];
-        m.m[14] = (int32_t)p[2];
-        multiply(&m, 0);
+    case 0x10: case 0x11: case 0x12: case 0x13: case 0x14: case 0x15: case 0x16:
+    case 0x17: case 0x18: case 0x19: case 0x1a: case 0x1b: case 0x1c:
+        matrix_command(&g.m, cmd, p);
         break;
     case 0x20:
         g.color[0] = p[0] & 31;
@@ -1352,11 +1397,11 @@ void khr_g3d_command(unsigned cmd, const uint32_t *p)
         g.raw_s = sext(p[0], 16);
         g.raw_t = sext(p[0] >> 16, 16);
         if ((g.teximage >> 30) == 1) {
-            g.s = (int32_t)(((int64_t)g.raw_s * g.tex.m[0] + (int64_t)g.raw_t * g.tex.m[4] + g.tex.m[8] +
-                             g.tex.m[12]) >>
+            g.s = (int32_t)(((int64_t)g.raw_s * g.m.tex.m[0] + (int64_t)g.raw_t * g.m.tex.m[4] + g.m.tex.m[8] +
+                             g.m.tex.m[12]) >>
                             12);
-            g.t = (int32_t)(((int64_t)g.raw_s * g.tex.m[1] + (int64_t)g.raw_t * g.tex.m[5] + g.tex.m[9] +
-                             g.tex.m[13]) >>
+            g.t = (int32_t)(((int64_t)g.raw_s * g.m.tex.m[1] + (int64_t)g.raw_t * g.m.tex.m[5] + g.m.tex.m[9] +
+                             g.m.tex.m[13]) >>
                             12);
         } else {
             g.s = g.raw_s;
@@ -1396,7 +1441,7 @@ void khr_g3d_command(unsigned cmd, const uint32_t *p)
         break;
     case 0x32: {
         const int l = p[0] >> 30;
-        direction(p[0], g.light_vec[l]);
+        direction(&g.m.vec, p[0], g.light_vec[l]);
         g.half_vec[l][0] = g.light_vec[l][0] / 2;
         g.half_vec[l][1] = g.light_vec[l][1] / 2;
         g.half_vec[l][2] = (g.light_vec[l][2] - 0x1000) / 2;
@@ -1430,146 +1475,229 @@ void khr_g3d_command(unsigned cmd, const uint32_t *p)
         g.viewport[2] = (uint8_t)(p[0] >> 16);
         g.viewport[3] = (uint8_t)(p[0] >> 24);
         break;
-    case 0x70: box_test(p); break;
-    case 0x71: {
-        const Mtx *cm = clip_matrix();
-        const int64_t x = sext(p[0], 16), y = sext(p[0] >> 16, 16), z = sext(p[1], 16);
-        int j;
-        g.vx = (int32_t)x;
-        g.vy = (int32_t)y;
-        g.vz = (int32_t)z;
-        for (j = 0; j < 4; ++j)
-            g.pos_result[j] =
-                (int32_t)((x * cm->m[j] + y * cm->m[4 + j] + z * cm->m[8 + j] + ((int64_t)cm->m[12 + j] << 12)) >> 12);
-        break;
-    }
-    case 0x72: {
-        int32_t v[3];
-        int j;
-        direction(p[0], v);
-        for (j = 0; j < 3; ++j)
-            g.vec_result[j] = (int16_t)sext((uint32_t)v[j], 13); /* 4-bit sign, 12 fractional */
-        break;
-    }
+    case 0x71: /* (the vertex the short forms go on from, too) */
+        g.vx = sext(p[0], 16);
+        g.vy = sext(p[0] >> 16, 16);
+        g.vz = sext(p[1], 16);
+        /* fall through */
+    case 0x70:
+    case 0x72: test_command(&g.m, &g.r, cmd, p); break;
     default: break;
     }
 }
 
+typedef void (*Run)(unsigned cmd, const uint32_t *p); /* what a whole command is given to */
+#define DECODE static inline __attribute__((always_inline))
+
 /* One parameter word for the command `cmd` (or the command itself, for one that takes none). */
-static void entry(unsigned cmd, uint32_t param)
+DECODE void entry(Decode *d, Run run, unsigned cmd, uint32_t param)
 {
     if (!valid_command(cmd))
         return; /* invalid commands fetch no parameters (GBATEK) */
     if (param_count[cmd] == 0) {
-        khr_g3d_command(cmd, NULL);
+        run(cmd, NULL);
         return;
     }
-    if (cur_have == 0)
-        cur_cmd = cmd;
-    cur_params[cur_have++] = param;
-    if (cur_have == param_count[cur_cmd]) {
-        cur_have = 0;
-        khr_g3d_command(cur_cmd, cur_params);
+    if (d->cur_have == 0)
+        d->cur_cmd = cmd;
+    d->cur_params[d->cur_have++] = param;
+    if (d->cur_have == param_count[d->cur_cmd]) {
+        d->cur_have = 0;
+        run(d->cur_cmd, d->cur_params);
     }
 }
 
 /* Moves the packed-command state past commands that take no parameters. */
-static void fifo_advance(void)
+DECODE void fifo_advance(Decode *d, Run run)
 {
-    while (fifo_index < fifo_ncmds) {
-        const unsigned cmd = fifo_cmds[fifo_index];
+    while (d->fifo_index < d->fifo_ncmds) {
+        const unsigned cmd = d->fifo_cmds[d->fifo_index];
         const int n = valid_command(cmd) ? param_count[cmd] : 0;
         if (n > 0) {
-            fifo_left = n;
+            d->fifo_left = n;
             return;
         }
         if (cmd != 0)
-            entry(cmd, 0);
-        ++fifo_index;
+            entry(d, run, cmd, 0);
+        ++d->fifo_index;
     }
-    fifo_ncmds = 0;
+    d->fifo_ncmds = 0;
 }
 
-static void fifo_word(uint32_t value)
+DECODE void fifo_word(Decode *d, Run run, uint32_t value)
 {
-    if (fifo_ncmds == 0) {
+    if (d->fifo_ncmds == 0) {
         int i;
         for (i = 0; i < 4; ++i)
-            fifo_cmds[i] = (uint8_t)(value >> (8 * i));
-        fifo_ncmds = 4;
-        while (fifo_ncmds > 1 && fifo_cmds[fifo_ncmds - 1] == 0)
-            --fifo_ncmds;
-        fifo_index = 0;
-        fifo_advance();
+            d->fifo_cmds[i] = (uint8_t)(value >> (8 * i));
+        d->fifo_ncmds = 4;
+        while (d->fifo_ncmds > 1 && d->fifo_cmds[d->fifo_ncmds - 1] == 0)
+            --d->fifo_ncmds;
+        d->fifo_index = 0;
+        fifo_advance(d, run);
         return;
     }
-    entry(fifo_cmds[fifo_index], value);
-    if (--fifo_left == 0) {
-        ++fifo_index;
-        fifo_advance();
+    entry(d, run, d->fifo_cmds[d->fifo_index], value);
+    if (--d->fifo_left == 0) {
+        ++d->fifo_index;
+        fifo_advance(d, run);
     }
+}
+
+/* One command whose parameters are all at `words` run from them as they lie, or one word taken; the words used. */
+DECODE uint32_t decode_step(Decode *d, Run run, const uint32_t *words, uint32_t count)
+{
+    if (d->fifo_ncmds != 0 && d->cur_have == 0 && (uint32_t)d->fifo_left <= count &&
+        d->fifo_left == param_count[d->fifo_cmds[d->fifo_index]]) {
+        const uint32_t n = (uint32_t)d->fifo_left;
+        run(d->fifo_cmds[d->fifo_index], words);
+        ++d->fifo_index;
+        fifo_advance(d, run);
+        return n;
+    }
+    fifo_word(d, run, words[0]);
+    return 1;
 }
 
 void khr_g3d_words(const uint32_t *words, uint32_t count)
 {
     uint32_t i = 0;
-    while (i < count) {
-        /* a packed command whose parameters are all here runs from them as they lie */
-        if (fifo_ncmds != 0 && cur_have == 0 && (uint32_t)fifo_left <= count - i &&
-            fifo_left == param_count[fifo_cmds[fifo_index]]) {
-            khr_g3d_command(fifo_cmds[fifo_index], words + i);
-            i += (uint32_t)fifo_left;
-            ++fifo_index;
-            fifo_advance();
-            continue;
-        }
-        fifo_word(words[i++]);
-    }
+    while (i < count)
+        i += decode_step(&dec, khr_g3d_command, words + i, count - i);
 }
 
 void khr_g3d_port(uint32_t offset, uint32_t value)
 {
-    entry((offset - 0x400) / 4, value);
+    entry(&dec, khr_g3d_command, (offset - 0x400) / 4, value);
 }
 
 /* --- What the game reads back ----------------------------------------------------- */
 
-void khr_g3d_status_written(uint32_t value)
+static void status_written(MtxState *s, Results *r, uint32_t value)
 {
-    if (rec && !rec_waiting)
-        rec_put(REC_STATUS, 1, &value);
     if (value & 0x8000) {
-        g.stack_error = 0;
-        g.proj_sp = 0;
-        g.tex_sp = 0;
+        s->stack_error = 0;
+        s->proj_sp = 0;
+        s->tex_sp = 0;
     }
-    g.irq_mode = value & 0xc0000000u;
+    r->irq_mode = value & 0xc0000000u;
 }
 
-uint32_t khr_g3d_read(uint32_t offset)
+/* the registers but RAM_COUNT */
+static uint32_t read_back(MtxState *s, const Results *r, uint32_t offset)
 {
     if (offset == 0x600) {
         /* GXSTAT: no test or matrix stack busy (bits 0, 14), the box test's result (1), the stack
          * levels (8-12, 13) and error (15), the FIFO empty (16-24 its level, 25 less than half full,
          * 26 empty), the geometry not busy (27), the IRQ mode (30-31) */
-        return (uint32_t)g.box_result << 1 | (uint32_t)(g.pos_sp & 31) << 8 | (uint32_t)(g.proj_sp & 1) << 13 |
-               (uint32_t)g.stack_error << 15 | 1u << 25 | 1u << 26 | g.irq_mode;
+        return (uint32_t)r->box_result << 1 | (uint32_t)(s->pos_sp & 31) << 8 | (uint32_t)(s->proj_sp & 1) << 13 |
+               (uint32_t)s->stack_error << 15 | 1u << 25 | 1u << 26 | r->irq_mode;
     }
-    if (offset == 0x604)
-        return (uint32_t)ds_polys | (uint32_t)ds_verts << 16;
     if (offset >= 0x620 && offset < 0x630)
-        return (uint32_t)g.pos_result[(offset - 0x620) / 4];
+        return (uint32_t)r->pos_result[(offset - 0x620) / 4];
     if (offset >= 0x630 && offset < 0x636) {
         const int i = (offset - 0x630) / 2;
-        return (uint16_t)g.vec_result[i] | (i < 2 ? (uint32_t)(uint16_t)g.vec_result[i + 1] << 16 : 0);
+        return (uint16_t)r->vec_result[i] | (i < 2 ? (uint32_t)(uint16_t)r->vec_result[i + 1] << 16 : 0);
     }
     if (offset >= 0x640 && offset < 0x680)
-        return (uint32_t)clip_matrix()->m[(offset - 0x640) / 4];
+        return (uint32_t)clip_matrix(s)->m[(offset - 0x640) / 4];
     if (offset >= 0x680 && offset < 0x6a4) {
         const int i = (offset - 0x680) / 4; /* 3x3: rows of the 4x4 */
-        return (uint32_t)g.vec.m[(i / 3) * 4 + i % 3];
+        return (uint32_t)s->vec.m[(i / 3) * 4 + i % 3];
     }
     return 0;
+}
+
+void khr_g3d_status_written(uint32_t value)
+{
+    if (rec && !rec_waiting)
+        rec_put(REC_STATUS, 1, &value);
+    status_written(&g.m, &g.r, value);
+}
+
+uint32_t khr_g3d_read(uint32_t offset)
+{
+    if (offset == 0x604)
+        return (uint32_t)ds_polys | (uint32_t)ds_verts << 16;
+    return read_back(&g.m, &g.r, offset);
+}
+
+/* --- The shadow ------------------------------------------------------------------------
+ * With the engine on another core (gfx/g3d_queue.h) the game's thread follows the same words with a decoding and
+ * matrices of its own: the matrix commands and the tests are run, everything else is stepped over. So what the game
+ * reads back is there at once, the same bits, without waiting for the engine. */
+
+static struct {
+    Decode dec;
+    MtxState m;
+    Results r;
+    uint32_t swaps;
+} shadow;
+
+/* for each command number: its parameter words, and whether the shadow runs it */
+static uint8_t shadow_params[256], shadow_runs[256];
+
+void khr_g3d_shadow_start(void)
+{
+    unsigned c;
+    for (c = 0; c < 256; ++c) {
+        shadow_params[c] = valid_command(c) ? (uint8_t)param_count[c] : 0;
+        shadow_runs[c] = (c >= 0x10 && c <= 0x1c) || c == 0x50 || (c >= 0x70 && c <= 0x72);
+    }
+    shadow.dec = dec;
+    shadow.m = g.m;
+    shadow.r = g.r;
+    shadow.swaps = swaps;
+}
+
+static void shadow_command(unsigned cmd, const uint32_t *p)
+{
+    if (cmd < 0x10)
+        return;
+    if (cmd <= 0x1c)
+        matrix_command(&shadow.m, cmd, p);
+    else if (cmd == 0x50)
+        ++shadow.swaps;
+    else if (cmd >= 0x70)
+        test_command(&shadow.m, &shadow.r, cmd, p);
+}
+
+void khr_g3d_shadow_words(const uint32_t *words, uint32_t count)
+{
+    Decode *d = &shadow.dec;
+    uint32_t i = 0;
+    while (i < count) {
+        if (d->fifo_ncmds == 0 && d->cur_have == 0) {
+            /* four commands of no interest here, with all their parameters: stepped over at once */
+            const uint32_t h = words[i], a = h & 255, b = h >> 8 & 255, c = h >> 16 & 255, e = h >> 24;
+            const uint32_t n = 1u + shadow_params[a] + shadow_params[b] + shadow_params[c] + shadow_params[e];
+            if (!(shadow_runs[a] | shadow_runs[b] | shadow_runs[c] | shadow_runs[e]) && n <= count - i) {
+                i += n;
+                continue;
+            }
+        }
+        i += decode_step(d, shadow_command, words + i, count - i);
+    }
+}
+
+void khr_g3d_shadow_port(uint32_t offset, uint32_t value)
+{
+    entry(&shadow.dec, shadow_command, (offset - 0x400) / 4, value);
+}
+
+void khr_g3d_shadow_status_written(uint32_t value)
+{
+    status_written(&shadow.m, &shadow.r, value);
+}
+
+uint32_t khr_g3d_shadow_read(uint32_t offset)
+{
+    return read_back(&shadow.m, &shadow.r, offset);
+}
+
+uint32_t khr_g3d_shadow_swaps(void)
+{
+    return shadow.swaps;
 }
 
 /* --- Recording and replay ------------------------------------------------------------ */
@@ -1601,13 +1729,13 @@ static void rec_snapshot(void)
     memset(&s, 0, sizeof s);
     s.swaps = swaps;
     rec_first_serial = swaps;
-    s.cur_cmd = cur_cmd;
-    s.cur_have = (uint32_t)cur_have;
-    memcpy(s.cur_params, cur_params, sizeof cur_params);
-    s.fifo_ncmds = (uint32_t)fifo_ncmds;
-    s.fifo_index = (uint32_t)fifo_index;
-    s.fifo_left = (uint32_t)fifo_left;
-    memcpy(s.fifo_cmds, fifo_cmds, 4);
+    s.cur_cmd = dec.cur_cmd;
+    s.cur_have = (uint32_t)dec.cur_have;
+    memcpy(s.cur_params, dec.cur_params, sizeof dec.cur_params);
+    s.fifo_ncmds = (uint32_t)dec.fifo_ncmds;
+    s.fifo_index = (uint32_t)dec.fifo_index;
+    s.fifo_left = (uint32_t)dec.fifo_left;
+    memcpy(s.fifo_cmds, dec.fifo_cmds, 4);
     head[0] = (uint32_t)sizeof g;
     head[1] = (uint32_t)sizeof s;
     {
@@ -1634,6 +1762,11 @@ static void rec_vblank(void)
         rec = NULL;
         fprintf(stderr, "g3d: recording done\n");
     }
+}
+
+int khr_g3d_recording(void)
+{
+    return rec != NULL;
 }
 
 int khr_g3d_record(const char *path, uint32_t vblanks)
@@ -1694,13 +1827,13 @@ int khr_g3d_replay(const void *data, uint32_t size, void (*each)(const KhrG3dLis
             if (capacity > 0)
                 memset(keys, 0, sizeof(uint32_t) * (size_t)capacity);
             swaps = s.swaps;
-            cur_cmd = s.cur_cmd;
-            cur_have = (int)s.cur_have;
-            memcpy(cur_params, s.cur_params, sizeof cur_params);
-            fifo_ncmds = (int)s.fifo_ncmds;
-            fifo_index = (int)s.fifo_index;
-            fifo_left = (int)s.fifo_left;
-            memcpy(fifo_cmds, s.fifo_cmds, 4);
+            dec.cur_cmd = s.cur_cmd;
+            dec.cur_have = (int)s.cur_have;
+            memcpy(dec.cur_params, s.cur_params, sizeof dec.cur_params);
+            dec.fifo_ncmds = (int)s.fifo_ncmds;
+            dec.fifo_index = (int)s.fifo_index;
+            dec.fifo_left = (int)s.fifo_left;
+            memcpy(dec.fifo_cmds, s.fifo_cmds, 4);
             break;
         }
         default: return -1;

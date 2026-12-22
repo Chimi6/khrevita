@@ -167,6 +167,7 @@ target_include_directories(game PRIVATE ${KHR_REDIRECT}/include ${KHR_DECOMP}/in
 # SDK routines, named for the routines they replace) and the runtime.
 set(KHR_PORT_SOURCES
   port/gfx/g3d_geometry.c
+  port/gfx/g3d_queue.c
   port/gfx/g3d_interp.c
   port/gfx/g3d_bench.c
   port/gpu/gpu2d.c
@@ -276,7 +277,7 @@ elseif(KHR_ARM_LINUX AND KHR_ARM_HIGH)
   target_compile_definitions(port PRIVATE KHR_HOST_HIGH_POINTERS=1 KHR_ARM_HIGH=1)
 endif()
 # the 2D engines, the 3D and the movie decoder run every frame
-set_source_files_properties(port/gpu/gpu2d.c port/gpu/vram_map.c port/gfx/g3d_geometry.c port/gfx/g3d_interp.c port/gpu/gpu3d.c
+set_source_files_properties(port/gpu/gpu2d.c port/gpu/vram_map.c port/gfx/g3d_geometry.c port/gfx/g3d_queue.c port/gfx/g3d_interp.c port/gpu/gpu3d.c
   port/gpu/texdecode.c port/render/khr_gl3d.c port/render/khr_gx.c port/render/khr_gl2d.c port/render/khr_layout.c
   port/movie/mobiclip_frame_core.cpp port/movie/mobiclip_reference.cpp
   port/sound/channels.c port/sound/snd7_channel.c port/sound/snd7_seq.c port/runtime/khr_sound.c
@@ -418,6 +419,7 @@ enable_testing()
 add_executable(g3d_test
   port/tests/g3d_test.c
   port/gfx/g3d_geometry.c
+  port/gfx/g3d_queue.c
   port/gpu/gpu3d.c
   port/gpu/texdecode.c
   port/render/khr_gl3d.c
@@ -434,7 +436,7 @@ target_link_options(g3d_test PRIVATE ${KHR_ARCH_FLAGS} -no-pie)
 if(KHR_ARM_LINUX)
   target_link_options(g3d_test PRIVATE -Wl,-Ttext-segment=0x08100000) # armhf's default image is over DS addresses
 endif()
-target_link_libraries(g3d_test PRIVATE ${KHR_GLES2_LIB} ${KHR_EGL_LIB} m)
+target_link_libraries(g3d_test PRIVATE ${KHR_GLES2_LIB} ${KHR_EGL_LIB} m pthread)
 add_test(NAME g3d_test COMMAND g3d_test)
 
 # Recorded command streams (KHR_G3D_RECORD) replayed: NEON against plain C, bit for bit, and timed

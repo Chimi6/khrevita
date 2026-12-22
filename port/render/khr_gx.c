@@ -30,6 +30,7 @@
 #include <string.h>
 
 #include "../gfx/g3d.h"
+#include "../gfx/g3d_queue.h"
 #include "khr_hw.h"
 
 #define MARK 0x7e5a1e7du /* "no store yet": a command word or parameter of this value is taken as none */
@@ -70,14 +71,15 @@ static void init(void)
     for (off = 0x400; off < 0x600; off += 4)
         IO32(off) = MARK;
     khr_g3d_reset();
+    khr_g3dq_start();
 }
 
 static void deliver(uint32_t off, uint32_t value)
 {
     if (off < 0x440)
-        khr_g3d_words(&value, 1);
+        khr_g3dq_words(&value, 1);
     else
-        khr_g3d_port(off, value);
+        khr_g3dq_port(off, value);
 }
 
 void khr_gx_flush(void)
@@ -131,20 +133,21 @@ static void arm(uint32_t off)
     armed[narmed++] = off;
 }
 
-static void refresh_status(void)
+static void refresh_status(uint32_t address)
 {
     uint32_t off;
     if (IO32(0x600) != gxstat_stored)
-        khr_g3d_status_written(IO32(0x600));
-    gxstat_stored = khr_g3d_read(0x600);
+        khr_g3dq_status_written(IO32(0x600));
+    gxstat_stored = khr_g3dq_read(0x600);
     IO32(0x600) = gxstat_stored;
-    IO32(0x604) = khr_g3d_read(0x604);
+    if (address == 0x604) /* (RAM_COUNT: the one register that waits for an engine on another core) */
+        IO32(0x604) = khr_g3dq_read(0x604);
     for (off = 0x620; off < 0x630; off += 4)
-        IO32(off) = khr_g3d_read(off);
+        IO32(off) = khr_g3dq_read(off);
     for (off = 0x630; off < 0x636; off += 2)
-        *(volatile uint16_t *)(khr_hw_io + off) = (uint16_t)khr_g3d_read(off);
+        *(volatile uint16_t *)(khr_hw_io + off) = (uint16_t)khr_g3dq_read(off);
     for (off = 0x640; off < 0x6a4; off += 4)
-        IO32(off) = khr_g3d_read(off);
+        IO32(off) = khr_g3dq_read(off);
 }
 
 void *khr_gx_reg(unsigned int address)
@@ -152,7 +155,7 @@ void *khr_gx_reg(unsigned int address)
     uint32_t off = (address - 0x04000000u) & ~3u;
     khr_gx_flush();
     if (off >= 0x600) {
-        refresh_status();
+        refresh_status(off);
         return khr_hw_io + (address - 0x04000000u);
     }
     arm(off);
@@ -188,7 +191,7 @@ int khr_gx_block(const volatile void *dst, const void *src, uint32_t words, int 
         for (i = 0; i < words;) {
             const uint32_t n = words - i < 256 ? words - i : 256;
             memcpy(run, s + 4 * i, 4 * n);
-            khr_g3d_words(run, n);
+            khr_g3dq_words(run, n);
             i += n;
         }
         return 1;
@@ -203,7 +206,7 @@ int khr_gx_block(const volatile void *dst, const void *src, uint32_t words, int 
 void khr_gx_vblank(void)
 {
     khr_gx_flush();
-    khr_g3d_vblank();
+    khr_g3dq_vblank();
 }
 
 int khr_gx_check(void)

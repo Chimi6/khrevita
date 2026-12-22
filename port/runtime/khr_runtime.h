@@ -218,6 +218,8 @@ void khr_setting_set_int(const char *key, int value);
 int khr_host_render_thread(void (*fn)(void));
 /* A second one for work ahead of the drawing (no GL), below the sound's priority. 0: none. */
 int khr_host_helper_thread(void (*fn)(void));
+/* One for the geometry engine (gfx/g3d_queue.h). 0: none. */
+int khr_host_geometry_thread(void (*fn)(void));
 void *khr_host_sem(int initial);
 void khr_host_sem_post(void *sem);
 int khr_host_sem_wait(void *sem, unsigned int timeout_us);
