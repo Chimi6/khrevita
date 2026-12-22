@@ -10,6 +10,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include <psp2/audioout.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
 #include <psp2/kernel/cpu.h>
@@ -120,6 +121,62 @@ int khr_host_sem_wait(void *sem, unsigned int timeout_us)
 {
     SceUInt t = timeout_us;
     return sceKernelWaitSema((SceUID)(intptr_t)sem, 1, timeout_us ? &t : NULL) < 0 ? -1 : 0;
+}
+
+/* The sound output: sceAudioOut's main port (48 kHz stereo), 256-frame buffers, fed by a thread of its
+ * own on the third core (the game's thread is on the first, the render thread on the second), which
+ * calls the runtime for each buffer (runtime/khr_sound.c: the driver brought up to now, then mixed).
+ * sceAudioOutOutput blocks until the port takes the buffer, which paces the thread. KHR_SOUND_OUT=0: none;
+ * KHR_SOUND_CORE=0-2 (default 2), -1 any. */
+#define AUDIO_FRAMES 256
+static int audio_port = -1;
+
+static int audio_entry(SceSize len, void *argp)
+{
+    static short buf[2][AUDIO_FRAMES * 2];
+    const int trace = getenv("KHR_TRACE_AUDIO") != NULL;
+    int b = 0, errors = 0;
+    (void)len;
+    (void)argp;
+    fprintf(stderr, "khrevita: audio thread affinity 0x%08x\n", (unsigned int)sceKernelGetThreadCpuAffinityMask(0));
+    for (unsigned int n = 0;; n++) {
+        int r;
+        khr_sound_fill(buf[b], AUDIO_FRAMES);
+        r = sceAudioOutOutput(audio_port, buf[b]);
+        if ((r < 0 && errors++ < 10) || (trace && (n < 3 || n % 2000 == 0)))
+            fprintf(stderr, "khrevita: audio buffer %u: 0x%08x\n", n, (unsigned int)r);
+        if (r < 0)
+            sceKernelDelayThread(AUDIO_FRAMES * 1000000 / 48000); /* the port refused it: keep the pace */
+        b ^= 1;
+    }
+    return 0;
+}
+
+int khr_host_audio_open(unsigned int rate)
+{
+    SceUID t;
+    const char *env = getenv("KHR_SOUND_OUT");
+    const int core = getenv("KHR_SOUND_CORE") ? atoi(getenv("KHR_SOUND_CORE")) : 2;
+    if ((env && *env && atoi(env) == 0) || rate != 48000)
+        return 0;
+    audio_port = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_MAIN, AUDIO_FRAMES, 48000, SCE_AUDIO_OUT_MODE_STEREO);
+    if (audio_port < 0) {
+        fprintf(stderr, "khrevita: no audio port (0x%08x)\n", (unsigned int)audio_port);
+        return 0;
+    }
+    {
+        int vol[2] = {SCE_AUDIO_VOLUME_0DB, SCE_AUDIO_VOLUME_0DB};
+        sceAudioOutSetVolume(audio_port, SCE_AUDIO_VOLUME_FLAG_L_CH | SCE_AUDIO_VOLUME_FLAG_R_CH, vol);
+    }
+    t = sceKernelCreateThread("khr audio", audio_entry, 64, 64 * 1024, 0,
+                              core < 0 ? 0 : SCE_KERNEL_CPU_MASK_USER_0 << core, NULL);
+    if (t < 0 || sceKernelStartThread(t, 0, NULL) < 0) {
+        fprintf(stderr, "khrevita: no audio thread (0x%08x)\n", (unsigned int)t);
+        sceAudioOutReleasePort(audio_port);
+        audio_port = -1;
+        return 0;
+    }
+    return 1;
 }
 
 /* Staged device runs (docs/port/vita.md): ux0:data/khrevita/stage.txt, one number, stops the start-up
