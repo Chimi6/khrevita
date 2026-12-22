@@ -10,6 +10,7 @@ it enters (KHR_COVERAGE) and dumps a picture every so often. A line per run says
 "stayed" when the area never came up. Pictures and saves are game data: under build/ (gitignored)."""
 import argparse
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -127,10 +128,20 @@ def places(rom, wanted, steps):
     return out
 
 
-def buttons(first, last, style):
-    """The button mix: ordinary keys that talk, choose, fight and wander."""
+def buttons(first, last, style, seed=""):
+    """The button mix: ordinary keys that talk, choose, fight and wander; "random" draws them, the same for a seed."""
+    if style == "random":
+        r = random.Random(seed)
+        keys = [k for k, w in dict(A=40, UP=12, LEFT=12, RIGHT=12, X=14, DOWN=10, B=9, Y=6, R=4, L=3).items() for _ in range(w)]
+        out, at = ["%d-%d/40*4 A" % (first, first + 1200)], first + 1200
+        out += ["%d-%d/400*4 START" % (first + k, first + 1200) for k in (100, 220)]
+        while at < last:
+            hold = 5 if r.random() < 0.6 else r.randrange(10, 50)
+            out.append("%d-%d %s" % (at, at + hold, r.choice(keys)))
+            at += hold + r.choice([7, 9, 14, 25])
+        return out
     # START in pairs: a movie takes two to leave, and in a battle the second ends the pause
-    out = ["%d-%d/400*4 START" % (first + at, first + 5000) for at in (100, 160)]
+    out = ["%d-%d/400*4 START" % (first + at, first + 5000) for at in (100, 220)]
     if style == "talk":
         return out + ["%d-%d/24*4 A" % (first, last)]
     turn = ["UP", "UP+RIGHT", "RIGHT", "DOWN+RIGHT", "DOWN", "DOWN+LEFT", "LEFT", "UP+LEFT"]
@@ -151,7 +162,7 @@ def one(a, place):
     d.mkdir(parents=True)
     shutil.copyfile(a.save, d / "run.sav")
     end = GOTO_FRAME + a.frames
-    (d / "script.txt").write_text("\n".join(CONTINUE + buttons(GOTO_FRAME + 300, end, a.style)) + "\n")
+    (d / "script.txt").write_text("\n".join(CONTINUE + buttons(GOTO_FRAME + 300, end, a.style, name_of(place) + a.seed)) + "\n")
     shots = [GOTO_FRAME + a.frames * (i + 1) // a.shots for i in range(a.shots)]
     env = {"KHR_HEADLESS": "1", "KHR_SAVE": d / "run.sav", "KHR_INPUT": "@%s" % (d / "script.txt"), "KHR_DUMP_DIR": d,
            "KHR_DUMP_FRAME": ",".join(map(str, shots)), "KHR_CHEAT": "god,strong", "KHR_WATCHDOG": a.timeout,
@@ -191,7 +202,8 @@ def main():
                     "step before")
     ap.add_argument("--frames", type=int, default=9000)
     ap.add_argument("--shots", type=int, default=8)
-    ap.add_argument("--style", choices=["mix", "talk"], default="mix")
+    ap.add_argument("--style", choices=["mix", "talk", "random"], default="mix")
+    ap.add_argument("--seed", default="", help="another draw for --style random")
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--timeout", type=int, default=240, help="seconds a run may take (KHR_WATCHDOG)")
     ap.add_argument("--binary", default="build/linux/khrevita")

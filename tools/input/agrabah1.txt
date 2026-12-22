@@ -1,0 +1,25 @@
+# Agrabah: Aladdin and the Palace Gates' fight.
+# Not a play-through: the room is reached by KHR_GOTO from the save of traverse16.txt, with cheats and warps.
+# env KHR_GOTO=2200:500,0+2400:0,40,1,-1,4 KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10 KHR_TELEPORT=4400-9000/500:enemy
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2500-9000/40*4 A
+2600-4100/400*4 START
+2720-4100/400*4 START
+4200-9000/960*100 UP
+4440-9000/960*100 LEFT
+4680-9000/960*100 DOWN
+4920-9000/960*100 RIGHT
+4300-9000/170*4 X
+# shot 3300 Agrabah 1
+# shot 3870 Agrabah 2
+# shot 4440 Agrabah 3
+# shot 5010 Agrabah 4
+# shot 5580 Agrabah 5
+# shot 6150 Agrabah 6
+# shot 6720 Agrabah 7
+# shot 7290 Agrabah 8
+# shot 7860 Agrabah 9
+# shot 8430 Agrabah 10

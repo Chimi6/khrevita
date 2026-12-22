@@ -54,7 +54,7 @@ def build_table(build, root):
     for module, address, size, name in functions(root):
         best = 0
         for n in known.get((module, name), []) + [name, "func_%s_%08x" % (module, address)]:
-            best = syms.get("%s__%s" % (n, module)) or syms.get(n) or 0
+            best = syms.get("%s__%s" % (n, module)) or syms.get("khr_game_" + n) or syms.get(n) or 0
             if best:
                 name = n
                 break

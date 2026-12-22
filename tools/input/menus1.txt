@@ -1,0 +1,22 @@
+# The save menu's Select a World and Title Screen, from the save of traverse16.txt. The last resets the console: the program
+# starts again (KHR_RESET_INPUT is its input from then on), so the shots up to 1,300 are of the second run.
+# env KHR_RESET_INPUT=1000-1005:A
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2450-2454 A
+2550-2554 DOWN
+2600-2604 A
+2700-2704 A
+2760-2764 B
+2820-2824 DOWN
+2840-2844 DOWN
+2900-2904 A
+2980-2984 LEFT
+3040-3044 A
+# shot 100 The logos after the reset
+# shot 500 More logos
+# shot 1300 The title after the reset
+# shot 2640 The title goes on
+# shot 3300 The save slots after CONTINUE

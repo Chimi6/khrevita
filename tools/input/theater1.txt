@@ -1,0 +1,14 @@
+# The title's Theater, from the save of traverse16.txt with the story finished: the list and the start of a movie.
+# savedit --cleared 1 --bits 0xbd9:11=0x7ff
+1680-1684 DOWN
+1710-1714 DOWN
+1750-1754 A
+1950-1954 DOWN
+1980-1984 DOWN
+2010-2014 A
+
+# shot 1820 The Theater
+# shot 2000 Another movie
+# shot 2300 A movie
+# shot 2700 Its second part
+# shot 3200 The movie goes on

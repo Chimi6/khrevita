@@ -62,6 +62,7 @@ void khr_goto_vblank(void)
 {
     extern unsigned char *data_ov001_020a0460, data_02060850[];
     extern void ConfigureFieldTracks_0206317c(int area, int entry, unsigned char param, int mode);
+    extern void SaveSessionCheckpoint_02064364(unsigned int flags);
     extern void WriteSessionPackedBits_0206459c(int bit, unsigned int width, unsigned int value);
     static Step to[32], bits[64];
     static int to_count = -1, bit_count, area;
@@ -90,6 +91,8 @@ void khr_goto_vblank(void)
             continue;
         if (!to[i].a && *(const short *)(s + 0x20a) == to[i].b) {
             fprintf(stderr, "GOTO %lu in room %d\n", now, to[i].b);
+            /* what a room's script does on the way in; without it a lost fight's "Retry" has nothing to go back to */
+            SaveSessionCheckpoint_02064364(0x83);
             to[i].frame = 0;
             continue;
         }
