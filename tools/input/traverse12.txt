@@ -1,0 +1,66 @@
+# Wonderland's Hedge Maze backdoor from the save that traverse11.txt writes (slot 1, the Bizarre Room's save point): gate16
+# to the maze's north ("Find the backdoor!"), the strange portal, its sector's floors 1 (blast blox) and 2 (the Core Blox),
+# the rewards (redeemed for munny), the repaired maze, gate06 to the Lotus Forest and a save at its save point in slot 1
+# (~10,040). Made with cheats and warps (docs/port/input_scripts.md "Cheats"): not a fair play-through. Skipped by warps:
+# the maze's walks past the Card Soldiers and the floors' climbs. Run with KHR_SAVE naming a copy of the save.
+# env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=2400:-9.0,0.2,-12.8
+# env KHR_TELEPORT=3230:14.5,0.5,-16.4
+# env KHR_TELEPORT=5460-5880/60:enemy
+# env KHR_TELEPORT=6000:10.5,4.2,12.5
+# env KHR_TELEPORT=7100:1.0,0.2,0.7
+# env KHR_TELEPORT=7600:-2.4,0.2,4.0
+# env KHR_TELEPORT=8000:16.5,1.2,-9.5
+# env KHR_TELEPORT=9300:-16.0,0.5,17.8
+# env KHR_TELEPORT=9600:14.0,0.3,-2.6
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2410-2500 UP
+2700-3100/40*4 A
+3260-3420/40*4 A
+3580-3600 UP
+3700-4300/40*4 A
+4440-4443 UP
+4480-4483 A
+4600-5100/40*4 A
+5460-5900/10*4 A
+6010-6016 DOWN
+6060-6063 A
+6180-6183 UP
+6220-6223 A
+6400-7000/40*4 A
+7120-7880/10*4 A
+7150-7880/120*20 LEFT
+7210-7880/120*20 RIGHT
+8010-8016 DOWN
+8060-8063 A
+8180-8183 UP
+8220-8223 A
+8500-8503 A
+8700-8703 A
+8780-8783 UP
+8840-8843 A
+8920-8923 LEFT
+8960-8963 A
+9320-9420 DOWN
+9700-9900/40*4 A
+10000-10003 LEFT
+10040-10043 A
+# shot 2380 The Bizarre Room's save point (continued)
+# shot 2700 The Hedge Maze full of Card Soldiers
+# shot 3300 Find the backdoor!
+# shot 3800 The strange portal
+# shot 4700 Floor challenge
+# shot 5000 Floor 1: blast blox
+# shot 5500 A blast
+# shot 6055 Floor 1's terminal
+# shot 7300 Floor 2: the Core Blox
+# shot 7750 The Core Blox hit
+# shot 8620 Challenge failed
+# shot 9100 The maze repaired
+# shot 9310 The Hedge Maze: the south-west
+# shot 9550 The Lotus Forest
+# shot 9690 The Lotus Forest's save point
+# shot 10200 Save complete (Wonderland: Lotus Forest)

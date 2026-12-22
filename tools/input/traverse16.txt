@@ -1,0 +1,175 @@
+# Wonderland's end from the save that traverse15.txt writes (slot 1, the Bizarre Room's save point): the Hedge Maze and
+# gate07 to the Clearing, Alice (four Inklings picked from her lists), the Queen's court, the Crank Tower (its sides hit until
+# the birdcage is down), the Keyhole's three shooter stages with the Trickmaster (sweeping while holding shots), the world's
+# end, Olympus Coliseum's first field and a save in its Vestibule in slot 1 (~71,320). Made with cheats and warps
+# (docs/port/input_scripts.md "Cheats"): not a fair play-through. Run with KHR_SAVE naming a copy of the save.
+# env KHR_CHEAT=god,strong KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=2300:-9.0,0.2,-12.8
+# env KHR_TELEPORT=2700:21.0,0.3,14.4
+# env KHR_TELEPORT=3100:-0.2,0.3,-1.0
+# env KHR_TELEPORT=11720:0.0,0.3,-6.8
+# env KHR_TELEPORT=11850:1.8,0.3,-5.0
+# env KHR_TELEPORT=11980:-1.8,0.3,-5.0
+# env KHR_TELEPORT=12110:0.0,0.3,-3.2
+# env KHR_TELEPORT=12240:0.0,0.3,-6.8
+# env KHR_TELEPORT=12370:1.8,0.3,-5.0
+# env KHR_TELEPORT=12500:-1.8,0.3,-5.0
+# env KHR_TELEPORT=12630:0.0,0.3,-3.2
+# env KHR_TELEPORT=12760:0.0,0.3,-6.8
+# env KHR_TELEPORT=12890:1.8,0.3,-5.0
+# env KHR_TELEPORT=13020:-1.8,0.3,-5.0
+# env KHR_TELEPORT=13150:0.0,0.3,-3.2
+# env KHR_TELEPORT=13640:3.1,0.3,-12.5
+# env KHR_TELEPORT=70900:-2.9,0.3,-3.9
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2310-2400 UP
+2710-2790 RIGHT
+3110-3114 DOWN
+3140-3143 A
+3220-3263/40*4 A
+3380-3383 UP
+3420-3423 A
+3540-3543 A
+3700-3703 A
+3870-3873 DOWN
+3910-3913 A
+4040-4043 A
+4110-4113 A
+4170-4173 A
+4230-4233 DOWN
+4250-4253 DOWN
+4270-4273 DOWN
+4290-4293 DOWN
+4310-4313 DOWN
+4340-4343 A
+4400-4403 A
+4460-4463 A
+4520-4523 A
+4580-4583 DOWN
+4600-4603 DOWN
+4620-4623 DOWN
+4640-4643 DOWN
+4660-4663 DOWN
+4680-4683 DOWN
+4700-4703 DOWN
+4730-4733 A
+4790-4793 A
+4850-4853 A
+4910-4913 A
+4970-4973 DOWN
+4990-4993 DOWN
+5010-5013 DOWN
+5030-5033 DOWN
+5050-5053 DOWN
+5070-5073 DOWN
+5100-5103 A
+5160-5163 A
+5220-5223 A
+5280-5283 A
+5340-5343 A
+5400-5403 A
+5460-5463 A
+5520-5523 A
+5580-5583 A
+5640-5643 A
+5700-5703 A
+5760-5763 A
+5820-5823 A
+5880-5883 A
+5940-5943 A
+6000-6003 A
+6060-6063 A
+6120-6123 A
+6180-6183 A
+6240-6243 A
+6300-6303 A
+6360-6363 A
+6450-6453 A
+6510-6513 A
+6570-6573 A
+6630-6633 A
+6690-6693 A
+6750-6753 A
+6810-6813 A
+6870-6873 A
+6930-6933 A
+6990-6993 A
+7050-7053 A
+7110-7113 A
+7170-7173 A
+7230-7233 A
+7290-7293 A
+7350-7353 A
+7410-7413 A
+7470-7473 A
+7520-11500/40*4 A
+11724-11729 DOWN
+11734-11830/12*4 A
+11854-11859 LEFT
+11864-11960/12*4 A
+11984-11989 RIGHT
+11994-12090/12*4 A
+12114-12119 UP
+12124-12220/12*4 A
+12244-12249 DOWN
+12254-12350/12*4 A
+12374-12379 LEFT
+12384-12480/12*4 A
+12504-12509 RIGHT
+12514-12610/12*4 A
+12634-12639 UP
+12644-12740/12*4 A
+12764-12769 DOWN
+12774-12870/12*4 A
+12894-12899 LEFT
+12904-13000/12*4 A
+13024-13029 RIGHT
+13034-13130/12*4 A
+13154-13159 UP
+13164-13260/12*4 A
+13400-13540/40*4 A
+13650-13655 UP
+13670-13673 A
+13760-16000/40*4 A
+16010-55720/50*36 A
+16010-55720/160*40 LEFT
+16050-55720/160*40 UP
+16090-55720/160*40 RIGHT
+16130-55720/160*40 DOWN
+55760-70500/40*4 A
+70600-70700 UP
+70980-71180/40*4 A
+71280-71283 LEFT
+71320-71323 A
+# shot 2900 The Clearing: Alice
+# shot 3400 Alice's question
+# shot 3890 Her first list
+# shot 6600 The Card Soldier
+# shot 8800 The Queen
+# shot 11500 The Queen's Castle
+# shot 11900 The Crank Tower
+# shot 12030 The birdcage
+# shot 13000 The birdcage lower
+# shot 13665 The Keyhole
+# shot 14400 Into the Keyhole
+# shot 15700 The shooter's controls
+# shot 18000 Stage 1: The Falsewood
+# shot 20000 Stage 1: blox
+# shot 24000 Stage 1: a hit
+# shot 27000 The Trickmaster
+# shot 28500 Stage 2: Fleeting Forest
+# shot 35000 Stage 2: the view tilted
+# shot 42000 The Trickmaster again
+# shot 46000 Stage 3: Terminus
+# shot 48000 Stage 3: the view upside down
+# shot 51000 Stage 3: a pool
+# shot 57000 Back at the court
+# shot 59000 The stranger
+# shot 63000 The movie
+# shot 67000 Olympus Coliseum: arrival
+# shot 70590 Olympus Coliseum: outside
+# shot 70870 The Vestibule
+# shot 71500 Save complete (Olympus Coliseum: Vestibule)

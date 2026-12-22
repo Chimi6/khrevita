@@ -76,7 +76,13 @@ Only frame ranges and keys: no game data.
 | `traverse8.txt` | with a copy of the save `traverse7.txt` writes: CONTINUE, Cid at his counter (~2,660-4,160, "Find Louie!"), the terrace's gate01 to the Second District (~4,815, trigger `pop_dbg1`: glitch blocks), the walkway over its bug blox, south over the glitch blocks to trigger `pop_dbg2` ("Is somebody...", "Find the backdoor!", ~7,600), up the glitch blocks by the plaza's west wall into its alcove and the stair lane, the strange portal (-20.0, 4.0, -13.5) (~8,700), its sector's floor 1 (slider blox, ~8,900-12,380), floor 2 (pair blox: two pairs pushed together into prize blox, the second freeing a grey column so Sora walks under it through the wall; the north-west levels up to the y 14 top, three bug Soldiers, the link, ~12,500-17,700), floor 3 (the slider to the y 4 level, a bounce blox, the moving metal platform, eight bug baddies in four spawn groups, the ladder, the terminal, ~17,800-25,940), the rewards (redeemed for EXP), the repaired Second District, the floating metal blox to the roof, Louie ("Obtained Blizzard.", "Take Louie back to Cid's place!", ~30,660) and a save at the Second District's save point in slot 1 (~32,450) |
 | `traverse9.txt` | with a copy of the save `traverse8.txt` writes: CONTINUE, gate02 to the First District (trigger `boss`): the stranger, Louie, the Mystery Pieces and the Keyhole (~2,600-5,300); the side-scrolling stage 1 (to trigger `end` ~20,980), stage 2 (the large Heartless rolled and jumped round, ~24,850; the climb to trigger `scr1`, ~26,300; the rooftops; the goal's waves, ~36,550), stage 3, the Terminus (Wind Spin kept) and the Guard Armor (~39,620-55,200), "World complete!", Wonderland's Clearing to "Retrieve the Inkling!" (~69,500), the Inkling on a stack of blox in the south-east corner, Alice ("Find more Inklings!", ~74,490) and a save at the Clearing's save point by the north gate in slot 1 (~75,230) |
 | `traverse10.txt` | with a copy of the save `traverse9.txt` writes: CONTINUE, gate08 to the Hedge Maze (~2,530), past the Card Soldiers (`tools/sneak.py`) to the Ace of Spades in the north-east (~4,650-5,420), an Inkling in the north-west corner (02/15, ~6,440), the north gate to the Bizarre Room (~7,240), the Large Body (~8,600-11,946; `tools/flank.py` then `tools/fightsearch.py`), the red liquid (Sora grows, ~13,370), the Doorknob ("Find the backdoor!", ~15,080; the walk kept out of the spawn groups' radii with `tools/walk.py`) and a save at the Bizarre Room's save point in slot 1 (~15,580) |
-| `traverse11.txt` | with a copy of the save `traverse10.txt` writes: CONTINUE, the chair and the table (~2,770-2,945), the backdoor (System Sector A, ~3,400): the entry room's Shadows and Soldiers, the ladder to its y 6 level, gate03 to the south room and back, gate02 to the bug room (~7,200), a bug baddie (~8,190, 1/2) and a bug Large Body (~8,400-10,100, `tools/flank.py` then `tools/fightsearch.py`; "Terminal open!"); no save yet: the terminal is back in the entry room, where its Soldiers and a 112-HP Heartless beat Sora at 20 HP |
+| `traverse11.txt` | (cheats, warps) from the save of `traverse10.txt`: the backdoor on the table, System Sector A's entry room and bug room, the terminal, the rewards, the Doorknob and a save in the Bizarre Room (~9,580) |
+| `traverse12.txt` | (cheats, warps) the Hedge Maze's backdoor and its sector's two floors (blast blox, the Core Blox), the Lotus Forest and a save there (~10,040) |
+| `traverse13.txt` | (cheats, warps) the Aimless Path, the Tea Party Garden's fight, the White Rabbit, two Inklings and a save there (~8,120) |
+| `traverse14.txt` | (cheats, warps) the Aimless Path's backdoor, System Sector C's three floors, the White Rabbit's list and a save in the garden (~15,720) |
+| `traverse15.txt` | (cheats, warps) the Clearing, the Rose Garden and the last Inklings (16/16), and a save in the Bizarre Room (~8,820) |
+| `traverse16.txt` | (cheats, warps) Alice's lists, the Queen's Castle, the Keyhole's three shooter stages, the Trickmaster, the world's end, and a save in Olympus Coliseum's Vestibule (~71,320) |
+| `traverse17.txt` | (cheats, warps) the Labyrinth's Layer 01: seven turn battles, Hades, Hercules, the north room (~24,000; no save yet) |
 | `field_walk.txt` | the same to the field, then Sora walks DOWN, LEFT, RIGHT and UP round the Station of Awakening's platform (frames 9,000-9,600), avoiding the centre, whose event starts the story (`first_battle.txt`) |
 
 Regression check (the field's HUD on the bottom screen at frame 14,900):
@@ -165,12 +171,15 @@ mapped (boot log, traverse8).
   `MFC <kind> <entry ids> n <normal> v <vertices>`. `python3 tools/meshmap.py <log> <out.png> [x0 x1 z0 z1] [--mark x,z]
   [--act FRAME]` draws them from above (floors filled by height, walls as lines; `--act` adds the actor slots as squares).
 - `KHR_TELEPORT=<frame>:<x>,<y>,<z>` puts Sora there at that traced frame (`KHR_TRACE_PLAYER` must be on). Inside a solid he
-  is stuck; on a floor he can walk, and the camera follows: a way to look round a place not reached yet.
+  is stuck; on a floor he can walk, and the camera follows: a way to look round a place not reached yet, or past a walking
+  puzzle. Several warps are joined by `+` (or given as one `# env KHR_TELEPORT=...` line each in a script);
+  `<frame>:enemy` lands behind the nearest live enemy, `<frame>-<last>/<period>:enemy` does so every period. Each prints
+  `WARP <frame> <x> <y> <z>`.
 - `KHR_FREECAM=<x>,<y>,<z>,<tx>,<ty>,<tz>` with `KHR_FREECAM_FROM=<frame>`: the camera looks from the first point at the
   second from that frame on (a port patch in `camera_commit_projection_0202a814`). Set it only after the frames you care
   about: the game's view tests follow the camera, so a run with it from boot plays differently.
 
-Runs with a teleport or a free camera are not play-throughs; the scripts never use them.
+Runs with a teleport or a free camera are not play-throughs; scripts that teleport say so in a `# env` line.
 
 ## Fights and side-scrolling stages: `KHR_TRACE_HITS`, `KHR_TRACE_HP`, `KHR_TRACE_SCROLL` (debugging)
 
