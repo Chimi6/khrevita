@@ -1,0 +1,18 @@
+# debug-hook: KHR_HIT (port/runtime/khr_goto.c) hits the battle targets once a field frame, outside the interrupt; without the variable nothing changes.
+--- a/src/ov001/field_manager/RunFieldPhases_02061af4.c
++++ b/src/ov001/field_manager/RunFieldPhases_02061af4.c
+@@ -19,12 +19,14 @@
+ extern void UpdateFieldBgm_02062d1c(FieldState *field);
+ extern FieldPhaseFunc data_ov001_0209e680[];
+ 
++extern void khr_hit_targets(void);
+ int RunFieldPhases_02061af4(void)
+ {
+     FieldState *field = NNSi_FndGetCurrentRootHeap_0202a764();
+     int next;
+ 
+     field->bgmActive = func_ov001_02087868(0) | field->bgmRequest;
+     UpdateFieldBgm_02062d1c(field);
++    khr_hit_targets(); /* KHR_HIT */
+     do {
+         field->rerun = FALSE;

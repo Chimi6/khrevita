@@ -6,8 +6,8 @@
 Every room script of the ROM's mi/mi folder (or the ones named; --steps: at each step of the story) gets a run of its own: CONTINUE from a copy of
 the save, KHR_GOTO to the place, then a fixed mix of buttons (A to talk, choose and attack; the stick round and round;
 START twice now and then to leave a movie; X, Y and B), with the cheats on, for --frames frames. The run marks the functions
-it enters (KHR_COVERAGE) and dumps a picture every so often. A line per run says how it ended: ok, crash, stub, hang, or
-"stayed" when the area never came up. Pictures and saves are game data: under build/ (gitignored)."""
+it enters (KHR_COVERAGE) and dumps a picture every so often. A line per run says how it ended: ok, crash, stub, hang, blank
+(--blank), or "stayed" when the area never came up. Pictures and saves are game data: under build/ (gitignored)."""
 import argparse
 import os
 import random
@@ -19,6 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import blankcheck  # noqa: E402
 import khrun  # noqa: E402
 
 REPO = khrun.REPO
@@ -164,6 +165,8 @@ def one(a, place):
     end = GOTO_FRAME + a.frames
     (d / "script.txt").write_text("\n".join(CONTINUE + buttons(GOTO_FRAME + 300, end, a.style, name_of(place) + a.seed)) + "\n")
     shots = [GOTO_FRAME + a.frames * (i + 1) // a.shots for i in range(a.shots)]
+    if a.blank:
+        shots = blankcheck.frames_to_dump(GOTO_FRAME + 400, end)[-blankcheck.DUMPS:]
     env = {"KHR_HEADLESS": "1", "KHR_SAVE": d / "run.sav", "KHR_INPUT": "@%s" % (d / "script.txt"), "KHR_DUMP_DIR": d,
            "KHR_DUMP_FRAME": ",".join(map(str, shots)), "KHR_CHEAT": "god,strong", "KHR_WATCHDOG": a.timeout,
            "KHR_GOTO": "%d:%d,0+%d:0,%d,1,%d,%d" % (GOTO_FRAME, area, GOTO_FRAME + 200, room, step, event), "KHR_COVERAGE": d / "cov.bin", "KHR_TRACE_OVERLAYS": 1,
@@ -172,6 +175,9 @@ def one(a, place):
     with open(d / "log.txt", "w") as log:
         code = subprocess.run(["env", *["%s=%s" % kv for kv in env.items()], str(REPO / a.binary), str(khrun.rom_path())],
                               cwd=REPO, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL).returncode
+    seen = []
+    if a.blank:
+        seen = blankcheck.stretches(blankcheck.collect(d))
     for f in d.glob("*_one.ppm"):
         f.unlink()
     text = (d / "log.txt").read_text(errors="replace")
@@ -190,6 +196,11 @@ def one(a, place):
             re.findall(r"khrevita\((\w+)\+", text.split("backtrace:")[-1])[2:8])])
     if state == "ok" and " in room " not in text:
         state = "stayed"
+    if seen:
+        at_end = seen[-1][1] == shots[-1]
+        where += " ".join(["%d-%d %s" % (f, t, blankcheck.colour_name(c)) for f, t, c in seen])
+        if state == "ok":
+            state = "blank" if at_end else "ok"
     pos = re.findall(r"^POS (\d+) (\S+) (\S+) (\S+)", text, re.M)
     return place, state, where, pos[-1] if pos else None
 
@@ -202,6 +213,9 @@ def main():
                     "step before")
     ap.add_argument("--frames", type=int, default=9000)
     ap.add_argument("--shots", type=int, default=8)
+    ap.add_argument("--blank", action="store_true", help="look at a picture every %d frames in place of --shots (none is "
+                    "kept) and name the screens that stay one colour for over %d; a run that ends in one is \"blank\""
+                    % (blankcheck.STEP, blankcheck.LONGEST))
     ap.add_argument("--style", choices=["mix", "talk", "random"], default="mix")
     ap.add_argument("--seed", default="", help="another draw for --style random")
     ap.add_argument("--jobs", type=int, default=4)

@@ -21,6 +21,8 @@ typedef struct {
     int a, b, c, d, e;
 } Step;
 
+static int going; /* a KHR_GOTO step has been taken */
+
 static int parse(const char *var, const char *format, Step *out, int max)
 {
     const char *p = getenv(var);
@@ -97,6 +99,7 @@ void khr_goto_vblank(void)
             continue;
         }
         fprintf(stderr, "GOTO %lu %d,%d\n", now, to[i].a, to[i].b);
+        going = 1;
         if (to[i].a) {
             to[i].frame = 0;
             area = to[i].a; /* a room asked for next waits until that area runs */
@@ -119,19 +122,76 @@ void khr_goto_vblank(void)
     }
 }
 
-/* Where Sora stands in the new room: the marker "pentNN" of the door he came by (GetMenuItemWorldMarker_02067fa4, a
- * debug-hook patch). KHR_GOTO names no door of the room it goes to, so when that one has none it is the first there is,
- * and in a room without any the middle. Never called for a marker that exists, so nothing changes without KHR_GOTO. */
-void *khr_goto_marker(void)
+/* KHR_HIT=<first>-<last>/<period>: every battle target takes a hit for a quarter of its HP, through the game's own
+ * damage code (DispatchStageEventArg_020878d4 with the HitInfo that ApplyHitToTarget_020ac33c fills). For fights that the button
+ * mash cannot win: in Hollow Bastion Sora has no Keyblade. Called once a field frame (RunFieldPhases_02061af4, patch):
+ * the hit plays sounds and makes objects, which the VBlank interrupt must not. */
+void khr_hit_targets(void)
 {
+    extern int GetStageEventTargetInfo_02087960(int id, void *info);
+    extern int DispatchStageEventArg_020878d4(unsigned int id, int hit);
+    extern unsigned char *g_stageManager_020a0508;
+    static unsigned long first, last, period, next;
+    const unsigned long now = khr_frame_number();
+    static int on = -1;
+    int id, n;
+    if (on < 0) {
+        const char *env = getenv("KHR_HIT");
+        on = env && sscanf(env, "%lu-%lu/%lu", &first, &last, &period) == 3 && period > 0;
+        if (env && *env && !on) {
+            fprintf(stderr, "khrevita: KHR_HIT: cannot read '%s'\n", env);
+            exit(2);
+        }
+    }
+    if (!on || now < first || now > last || now < next || !g_stageManager_020a0508)
+        return;
+    next = now + period;
+    n = *(const unsigned short *)(g_stageManager_020a0508 + 0x18de4);
+    for (id = 1; id <= n; id++) {
+        int info[9], hit[0x50 / 4];
+        if (!GetStageEventTargetInfo_02087960(id, info) || info[5] <= 0)
+            continue;
+        memset(hit, 0, sizeof hit);
+        hit[3] = (info[6] / 4 + 1) << 12; /* +0x0c damage */
+        ((unsigned short *)hit)[0x28 / 2] = 1 << 8 | 1 << 11; /* piercing, physical */
+        ((unsigned short *)hit)[0x2a / 2] = 1;
+        memcpy((char *)hit + 0x34, info + 2, 12);
+        fprintf(stderr, "HITALL %lu target %d hp %d/%d -> %d\n", now, id, info[5], info[6],
+                DispatchStageEventArg_020878d4((unsigned int)id, (int)hit));
+    }
+}
+
+/* Where the party stands in the new room (GetMenuItemWorldMarker_02067fa4, a debug-hook patch: its marker "pentNN" is that
+ * of the door Sora came by, or NULL). The story moves him in two ways: a door, and a script, which leaves the place in
+ * the session (command 02:10; +0x2748, three positions, +0x276c, their angles) and says so in session bit 0x3880.
+ * KHR_GOTO always asks as a door does, so where the script gave a place that one is taken: in the wrong place he may
+ * hang in the air, and an event waits for him to land (TryFinishIntroSequence_02088384). Without KHR_GOTO the marker is
+ * returned as it is. */
+void *khr_goto_marker(void *marker, int member)
+{
+    extern unsigned char *data_ov001_020a0460;
+    extern unsigned int ReadSessionPackedBits_02064574(int bit, unsigned int width);
     extern char *FindWorldCollisionEntry_02036548(void *name);
-    static int middle[8] = {0, 0, 0, 4096, 0, 0};
+    static int made[6]; /* two words, the position, the angle */
+    const unsigned char *s = data_ov001_020a0460;
     char name[16], *m;
     int i;
-    for (i = 0; i < 50; i++) {
+    if (!going)
+        return marker;
+    if (ReadSessionPackedBits_02064574(0x3880, 1)) {
+        memcpy(made + 2, s + 0x2748 + member * 12, 12);
+        made[5] = *(const unsigned short *)(s + 0x276c + member * 2);
+        return made;
+    }
+    for (i = 0; !marker && i < 50; i++) { /* KHR_GOTO names no door: the first there is */
         snprintf(name, sizeof name, "pent%02d", i);
         if ((m = FindWorldCollisionEntry_02036548(name)) != NULL)
-            return m;
+            marker = m;
     }
-    return middle;
+    if (!marker) {
+        memset(made, 0, sizeof made);
+        made[3] = 4096;
+        marker = made;
+    }
+    return marker;
 }
