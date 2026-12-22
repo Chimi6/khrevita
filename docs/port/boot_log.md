@@ -26,7 +26,7 @@ are offered after the 15. Not a port bug, and nothing there read an unset value.
 and in the two builds that fill uninitialised locals with a pattern and with zero: Sora's path and every trigger's state are the same in all three, in all 181.
 This finds only doors that the buttons touched, at one step of each room's story; the code's door conditions were not listed one by one. 154 rooms end well, the
 other 27 the same way in each build: 20 where Sora stays held, 6 scene rooms (40, 98) started without a scene, which loop, and a crash in 500:21 (`ScriptCmd_AttachActorObject_0208e524`
-copies from a bad address), started by the jump; not looked into. The Plaza entered from the menu is right.
+copies from a bad address), a state only the jump makes (`docs/port/coverage.md`). The Plaza entered from the menu is right.
 
 **Checks.** 1,065 play-test shots, the 1,027 older ones unchanged; sanitizer, pattern and zero builds over the new scripts: no new report, the same shots and saves; armhf:
 the same saves and shots. In `score4`, `olympus3` and `olympus4` the camera's position parts on armhf in its traced state, as in `traverse18` to `traverse21`.
