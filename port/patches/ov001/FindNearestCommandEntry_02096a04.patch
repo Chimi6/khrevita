@@ -1,0 +1,12 @@
+# best is never set before it is compared: in the ROM it is the caller's r5, the actor's address in ChooseWanderDestination_02097c78 (0x02......, larger than any distance: the first entry is always taken) and 0x18ed2 in ScriptCmd_SetProperty_020b39d4 (mode 1; 0x020b3fec). Natively it was what the register held, and an address above 0x80000000 is less than every distance: no entry was ever found.
+--- a/src/ov001/shared_engine/FindNearestCommandEntry_02096a04.c
++++ b/src/ov001/shared_engine/FindNearestCommandEntry_02096a04.c
+@@ -35,7 +35,7 @@
+     CommandEntry *found = 0;
+     void *node;
+     CommandEntry *entry;
+-    fx32 best;
++    fx32 best = mode == 1 ? 0x18ed2 : 0;
+ 
+     if (target == 0) {
+         return (int)found;
