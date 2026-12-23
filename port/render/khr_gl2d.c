@@ -36,6 +36,9 @@ void *vglGetTexDataPointer(GLenum target); /* vitaGL.h (which does not mix with 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 #define W KHR_SCREEN_W
 #define H KHR_SCREEN_H
@@ -161,6 +164,21 @@ static int differs(const uint8_t *a, const uint8_t *b, uint32_t n)
 {
     const uint32_t *x = (const uint32_t *)(const void *)a, *y = (const uint32_t *)(const void *)b;
     uint32_t i;
+#if defined(__ARM_NEON)
+    /* mostly the same, and in no cache: asked for ahead, and looked at once at the end */
+    if (n % 32 == 0) {
+        uint32x4_t any = vdupq_n_u32(0);
+        uint32x2_t any2;
+        for (i = 0; i < n / 4; i += 8) {
+            __builtin_prefetch(x + i + 48);
+            __builtin_prefetch(y + i + 48);
+            any = vorrq_u32(any, vorrq_u32(veorq_u32(vld1q_u32(x + i), vld1q_u32(y + i)),
+                                           veorq_u32(vld1q_u32(x + i + 4), vld1q_u32(y + i + 4))));
+        }
+        any2 = vorr_u32(vget_low_u32(any), vget_high_u32(any));
+        return (vget_lane_u32(any2, 0) | vget_lane_u32(any2, 1)) != 0;
+    }
+#endif
     for (i = 0; i < n / 4; i += 8)
         if ((x[i] ^ y[i]) | (x[i + 1] ^ y[i + 1]) | (x[i + 2] ^ y[i + 2]) | (x[i + 3] ^ y[i + 3]) |
             (x[i + 4] ^ y[i + 4]) | (x[i + 5] ^ y[i + 5]) | (x[i + 6] ^ y[i + 6]) | (x[i + 7] ^ y[i + 7]))
