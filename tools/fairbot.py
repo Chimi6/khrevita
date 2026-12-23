@@ -385,6 +385,33 @@ class Fair(storybot.S):
             for _ in range(3 - (i + 1) % 3):    # a deck of three
                 turn()
 
+    def chase(s, kind=9, n=20000):
+        """after an object of a kind (Iago with the lamp) from place to place, A beside it, until the step or the room changes"""
+        e, was, s.brave = s.frame + n, (s.step, s.room), False
+        while s.frame < e and (s.step, s.room) == was:
+            if s.fld != 4:
+                s.hold(4, "A")
+                s.hold(16)
+            o = [tuple(map(float, l.split()[4:7])) for l in s.state() if l.startswith("OBJ") and l.split()[3] == str(kind)]
+            if s.fld != 4 or not o or not any(o[0]):
+                s.hold(10)
+                continue
+            x, y, z = o[0]
+            if math.dist((x, z), s.pos[::2]) > 1.7 or abs(s.pos[1] - y) > 1.7:
+                a = math.atan2(s.pos[2] - z, s.pos[0] - x)
+                for t in (0, 1, -1, 2, -2, 3):
+                    if s.go(x + 1.2 * math.cos(a + t), z + 1.2 * math.sin(a + t), near=0.6, limit=25, once=True):
+                        break
+                else:
+                    a = s.rng.random() * 6.3
+                    s.hold(20, s.key(math.cos(a), math.sin(a)) or "UP")
+                if s.fld != 4:
+                    continue
+            s.at(x, z, near=0.9, n=3)
+            s.face(x, z, 3)
+            s.press("A", 26)
+        return (s.step, s.room) != was
+
     def duel(s, end, n=20000):
         """a boss that moves from ledge to ledge: after it, strikes in reach, the deck's spell when it is near"""
         e, s.brave, cast = s.frame + n, False, 0
