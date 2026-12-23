@@ -41,6 +41,8 @@ void khr_power_gpu_done(void);
 void khr_power_swap(unsigned int us);
 /* The settings menu open (the game held): the lowest clocks. */
 void khr_power_idle(int on);
+/* The console was asleep: the clocks in force are asked for again (the system may have put its own back). */
+void khr_power_awake(void);
 
 /* The host: sets the clocks in MHz (0: it has none), and the time each of the game's cores has been idle since the
  * start, in microseconds (0: not known). */

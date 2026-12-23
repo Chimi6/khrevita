@@ -294,8 +294,10 @@ static int decoder(SceSize size, void *arg)
     (void)arg;
     for (;;) {
         while (taken != asked) {
-            Picture *p = queue[taken % QUEUE];
-            __sync_synchronize();
+            Picture *p;
+            __sync_synchronize(); /* the entry after `asked`: ARM may read them the other way round, an old entry or none */
+            p = queue[taken % QUEUE];
+            __sync_synchronize(); /* ... and before its place is given back */
             taken++;
             decode(p);
         }

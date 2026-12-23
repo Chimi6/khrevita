@@ -70,6 +70,7 @@ typedef struct Reader {
     stb_vorbis *v;
     uint32_t at; /* the next frame */
     int again;   /* times it started over */
+    int failed;  /* the last read failed and the file was opened anew */
 } Reader;
 
 typedef struct Voice {
@@ -121,8 +122,10 @@ int khr_mods_sound_find(int kind, int number, int entry)
     }
     if (index_now && lo < index_now->count) {
         const Sound *s = sounds[index_now->n[lo]];
-        if (s->kind == kind && s->number == number && s->entry == entry && s->state > 0)
+        if (s->kind == kind && s->number == number && s->entry == entry && s->state > 0) {
+            __sync_synchronize(); /* what look_at found out, after its `state` */
             return index_now->n[lo];
+        }
     }
     return -1;
 }
@@ -321,6 +324,19 @@ static int reader_seek(Reader *r, uint32_t frame)
     return fseek(r->f, (long)(r->s->data + frame * (uint32_t)(r->s->channels * r->s->bits / 8)), SEEK_SET) == 0;
 }
 
+/* A read that gave nothing before the sound's end: the file opened anew where it was. */
+static int reader_again(Reader *r)
+{
+    const Sound *s = r->s;
+    const uint32_t at = r->at;
+    const int again = r->again;
+    if (!reader_open(r, s))
+        return 0;
+    r->again = again;
+    r->failed = 1;
+    return reader_seek(r, at);
+}
+
 /* --- the thread's work --- */
 
 static uint32_t kept_bytes;
@@ -362,7 +378,9 @@ static int fill(Voice *v)
     uint32_t room, i;
     int did = 0;
     if (want != v->have) { /* another sound, or the same from its start */
-        const int n = v->want_sound;
+        int n;
+        __sync_synchronize(); /* which, after `want` (khr_mods_sound_drive) */
+        n = v->want_sound;
         if (!v->ring)
             v->ring = malloc(RING * sizeof *v->ring);
         v->read = v->written = 0;
@@ -374,8 +392,20 @@ static int fill(Voice *v)
     }
     while (!v->at_end && (room = RING - (v->written - v->read)) >= 1024 && want == v->want) {
         const Sound *s = v->reader.s;
-        const uint32_t got = reader_take(&v->reader, part, 1024);
+        uint32_t got;
+        __sync_synchronize(); /* the room after `read`: the mixer is done with it */
+        got = reader_take(&v->reader, part, 1024);
         did = 1;
+        if (got) {
+            v->reader.failed = 0;
+        } else if (v->reader.at < (s->loop_end ? s->loop_end : s->frames)) {
+            /* the file cannot be read (its handle may be gone since the console slept): opened anew once */
+            if (v->reader.failed || !reader_again(&v->reader)) {
+                v->at_end = 1;
+                reader_close(&v->reader);
+            }
+            continue;
+        }
         for (i = 0; i < got; i++) {
             int16_t *to = v->ring[(v->written + i) & (RING - 1)];
             to[0] = part[i * (uint32_t)s->channels];
@@ -393,9 +423,12 @@ static int fill(Voice *v)
                 v->passes++;
             }
         }
-        if (want != v->have && v->written >= RING / 4) /* enough to begin with */
+        if (want != v->have && v->written >= RING / 4) { /* enough to begin with */
+            __sync_synchronize();
             v->have = want;
+        }
     }
+    __sync_synchronize(); /* the ring's new places before `have`: the mixer goes by them once it sees it */
     v->have = want;
     return did;
 }
@@ -526,13 +559,22 @@ void khr_mods_sound_mix(float *l, float *r, int samples, unsigned int rate)
     for (i = 0; i < VOICES; i++) {
         Voice *v = &voices[i];
         const Sound *s;
-        uint32_t step, whole;
+        uint32_t step, whole, read = 0, written = 0;
+        int at_end = 0;
         float slide;
         if (v->sound < 0 || v->over || v->paused)
             continue;
         s = sounds[v->sound];
         if (!s->kept && v->have != v->want)
             continue; /* not read yet */
+        if (!s->kept) { /* as they are for these samples: the thread's end before its last frames, those before the ring */
+            __sync_synchronize();
+            at_end = v->at_end;
+            __sync_synchronize();
+            written = v->written;
+            __sync_synchronize();
+            read = v->read;
+        }
         whole = s->rate / rate;
         step = (uint32_t)(((uint64_t)(s->rate % rate) << 32) / rate);
         slide = (v->gain - v->now) / (float)samples;
@@ -554,13 +596,13 @@ void khr_mods_sound_mix(float *l, float *r, int samples, unsigned int rate)
                 a = s->kept + v->frame * (uint32_t)s->channels;
                 b = s->kept + next * (uint32_t)s->channels;
             } else {
-                if (v->written - v->read < 2 + whole) {
-                    if (v->at_end)
+                if (written - read < 2 + whole) {
+                    if (at_end)
                         v->over = 1;
                     break; /* the thread is late: silence for a moment */
                 }
-                a = v->ring[v->read & (RING - 1)];
-                b = v->ring[(v->read + 1) & (RING - 1)];
+                a = v->ring[read & (RING - 1)];
+                b = v->ring[(read + 1) & (RING - 1)];
             }
             v->now += slide;
             l[k] += ((float)a[0] + (float)(b[0] - a[0]) * t) * g;
@@ -575,10 +617,14 @@ void khr_mods_sound_mix(float *l, float *r, int samples, unsigned int rate)
                 if (s->loop_end && v->frame >= s->loop_end)
                     v->frame = s->loop_start + (v->frame - s->loop_end) % (s->loop_end - s->loop_start);
             } else {
-                v->read += on;
+                read += on;
             }
         }
-        if (!s->kept && !v->at_end && v->written - v->read < RING / 2)
+        if (!s->kept) {
+            __sync_synchronize(); /* the frames read before their places are given back */
+            v->read = read;
+        }
+        if (!s->kept && !at_end && written - read < RING / 2)
             low = 1;
     }
     if (low)

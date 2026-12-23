@@ -24,7 +24,8 @@
 #define BLOCKS (0x20000000u / BLOCK) /* the largest DS card, 512 MiB */
 #define AHEAD_RUN 4u                 /* blocks read ahead at a time */
 
-static int rom = -1;
+static volatile int rom = -1; /* another once it had to be opened again (must_read) */
+static volatile int reopened;
 static char rom_path[512];
 static unsigned long rom_size;
 
@@ -52,22 +53,76 @@ unsigned int khr_card_chip_id(void)
     return 0xc2u | ((pow2 - 1u) & 0xffu) << 8;
 }
 
-/* `length` bytes at `offset` of the file into `dst`; what is missing reads as erased (0xff), as from the card. */
-static void file_read(int fd, unsigned char *dst, unsigned int offset, unsigned int length)
+static int file_open(void);
+
+/* KHR_CARD_FAIL=<n>[,<m>] (tests): the reads from the n-th on fail, m of them (1), or till the file is opened again (m 0). */
+static int test_failure(void)
+{
+    static int from = -1, count = 1, reads;
+    if (from < 0) {
+        const char *env = getenv("KHR_CARD_FAIL");
+        from = env ? atoi(env) : 0;
+        if (env && strchr(env, ','))
+            count = atoi(strchr(env, ',') + 1);
+    }
+    if (!from || __sync_add_and_fetch(&reads, 1) < from)
+        return 0;
+    if (!count)
+        return !reopened;
+    return reads < from + count;
+}
+
+/* `length` bytes at `offset` of the file into `dst`; what lies beyond the file's end reads as erased (0xff), as from the card.
+ * 0 when the file cannot be read (the rest is 0xff then). */
+static int file_read(int fd, unsigned char *dst, unsigned int offset, unsigned int length)
 {
     unsigned int got = 0;
-    while (fd >= 0 && got < length && offset + got < rom_size) {
+    int good = 1;
+    while (got < length && offset + got < rom_size) {
+        int n = -1;
+        if (fd >= 0 && !test_failure())
 #ifdef __vita__
-        const int n = sceIoPread(fd, dst + got, length - got, (SceOff)(offset + got));
+            n = sceIoPread(fd, dst + got, length - got, (SceOff)(offset + got));
 #else
-        const int n = (int)pread(fd, dst + got, length - got, (off_t)(offset + got));
+            n = (int)pread(fd, dst + got, length - got, (off_t)(offset + got));
 #endif
-        if (n <= 0)
+        if (n <= 0) {
+            good = 0;
             break;
+        }
         got += (unsigned int)n;
     }
     if (got < length)
         memset(dst + got, 0xff, length - got);
+    return good;
+}
+
+/* The same for the game, which cannot go on without its data: a read that fails (the console just awake, its card not ready or
+ * the file's handle gone with the sleep) is tried again, the file opened anew, for up to TRIES * 20 ms. The old handle stays
+ * open: another thread may be reading by it, and its number must not come to mean another file. */
+#define TRIES 500
+static int must_read(unsigned char *dst, unsigned int offset, unsigned int length)
+{
+    int i;
+    if (file_read(rom, dst, offset, length))
+        return 1;
+    fprintf(stderr, "khrevita: ROM: 0x%x bytes at 0x%x could not be read; trying again\n", length, offset);
+    for (i = 0; i < TRIES; i++) {
+        if (reopened < 16) {
+            const int fd = file_open();
+            if (fd >= 0) {
+                rom = fd;
+                reopened++;
+            }
+        }
+        if (file_read(rom, dst, offset, length)) {
+            fprintf(stderr, "khrevita: ROM: read after %d tries\n", i + 1);
+            return 1;
+        }
+        khr_host_sleep_ms(20);
+    }
+    fprintf(stderr, "khrevita: ROM: 0x%x bytes at 0x%x cannot be read\n", length, offset);
+    return 0;
 }
 
 static int file_open(void)
@@ -94,9 +149,10 @@ static const unsigned char *lru_load(unsigned int block)
         __sync_bool_compare_and_swap(&block_at[lru[at].block], lru_memory + at * BLOCK, NULL);
     }
     p = lru_memory + at * BLOCK;
-    file_read(rom, p, block * BLOCK, BLOCK);
     lru[at].block = block;
     lru[at].used = lru_clock;
+    if (!must_read(p, block * BLOCK, BLOCK))
+        return p; /* not kept: the next read of it asks the card again */
     __sync_bool_compare_and_swap(&block_at[block], NULL, p);
     return p;
 }
@@ -106,7 +162,7 @@ static unsigned int rom_read(void *dst, unsigned int offset, unsigned int length
     unsigned char *to = dst;
     unsigned int left = length;
     if (!lru_count || offset >= rom_size || length > rom_size - offset || __sync_lock_test_and_set(&lru_busy, 1)) {
-        file_read(rom, to, offset, length);
+        must_read(to, offset, length);
         return length;
     }
     lru_clock++;
@@ -120,7 +176,7 @@ static unsigned int rom_read(void *dst, unsigned int offset, unsigned int length
                 lru[(unsigned int)(p - lru_memory) / BLOCK].used = lru_clock;
         } else if (n == BLOCK) { /* large reads go straight to where they are wanted */
             const unsigned int whole = left / BLOCK * BLOCK;
-            file_read(rom, to, offset, whole);
+            must_read(to, offset, whole);
             to += whole;
             offset += whole;
             left -= whole;
@@ -200,7 +256,10 @@ static void ahead_read(void)
             n = 1;
             continue;
         }
-        file_read(fd, to, i * BLOCK, n * BLOCK);
+        if (!file_read(fd, to, i * BLOCK, n * BLOCK)) { /* (awake from a sleep) the game reads what is missing itself */
+            fprintf(stderr, "khrevita: card: the reading ahead ended early\n");
+            break;
+        }
         __sync_synchronize();
         for (k = 0; k < n; k++, to += BLOCK)
             block_at[i + k] = to;

@@ -89,6 +89,7 @@ int khr_pxi_recv(uint32_t *tag, uint32_t *data, uint32_t *err)
 #define SND_COMMAND_STOP_TIMER 0x0d
 #define SND_COMMAND_SETUP_ALARM 0x12
 #define SND_ALARMS 8
+#define ALARM_ROUND 240u /* a multiple of any count of parts a ring has (4 for the streams) */
 #define SND_TICK_CYCLES 64ull /* the sound alarms' tick: 33.513982 MHz / 64 */
 
 static struct {
@@ -172,8 +173,13 @@ void khr_sound_alarms(void)
                 alarms[i].due += alarms[i].period * SND_TICK_CYCLES;
             }
         }
-        if (alarms[i].active && alarms[i].due <= now)
-            alarms[i].due = now; /* far behind: do not catch up */
+        /* Still behind: the rest at the next delivery points. None is left out, or only in rounds of a stream's ring: the game
+         * counts them to know which part of the ring to refill (StrmCallback_0201e3b8), and with one missing it wrote where the
+         * channel was playing, for the rest of the piece. */
+        if (alarms[i].active && alarms[i].due <= now) {
+            const unsigned long long round = alarms[i].period * SND_TICK_CYCLES * ALARM_ROUND;
+            alarms[i].due += (now - alarms[i].due) / round * round;
+        }
     }
 }
 

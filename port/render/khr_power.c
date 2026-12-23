@@ -330,6 +330,19 @@ static void fixed_vblank(unsigned int lists, unsigned int missed)
     fixed_step();
 }
 
+void khr_power_awake(void)
+{
+    const int c = cpu, g = gpu;
+    if (fixed > 0)
+        return;
+    if (use_cpu) {
+        khr_power_use_clocks(use_cpu, use_gpu);
+    } else if (c >= 0 && g >= 0) {
+        cpu = gpu = -1;
+        to_steps(c, g);
+    }
+}
+
 void khr_power_idle(int on)
 {
     if (clocks_fixed())

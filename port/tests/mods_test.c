@@ -17,6 +17,7 @@ int khr_headless(void) { return 1; }
 unsigned long khr_frame_number(void) { return 0; }
 unsigned long long khr_host_counter(void) { return 0; }
 unsigned long long khr_host_counter_hz(void) { return 1; }
+void khr_host_sleep_ms(unsigned int ms) { (void)ms; }
 static char saved[100];
 int khr_setting_int(const char *key, int otherwise)
 {

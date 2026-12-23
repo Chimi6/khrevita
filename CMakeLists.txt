@@ -513,6 +513,13 @@ target_include_directories(script_test PRIVATE port/include port/runtime)
 target_link_options(script_test PRIVATE ${KHR_ARCH_FLAGS})
 add_test(NAME script_test COMMAND script_test ${CMAKE_CURRENT_BINARY_DIR})
 
+# The clock and the sound's alarms (port/tests/clock_test.c): the menu, long loads, the console asleep, days of play.
+add_executable(clock_test port/tests/clock_test.c port/runtime/khr_pxi.c)
+target_compile_options(clock_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
+target_include_directories(clock_test PRIVATE port/include port/runtime)
+target_link_options(clock_test PRIVATE ${KHR_ARCH_FLAGS})
+add_test(NAME clock_test COMMAND clock_test)
+
 # The battery test's steps and sums (port/tests/battery_test.c), on a made-up battery.
 add_executable(battery_test port/tests/battery_test.c)
 target_compile_options(battery_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)

@@ -45,6 +45,49 @@ static unsigned long long vcycles; /* fast clock: bus cycles since start */
 static unsigned long long base_ticks, base_cycles; /* the fast clock's when the host clock took over */
 static unsigned long fast_until;   /* KHR_FAST_UNTIL: the frame the host clock takes over at (0: never) */
 
+/* The console asleep (or the program suspended): the host's counter may go on meanwhile, and the game and its sound would then
+ * make up for the hours at once (the sound's thread, above all others, played them all in silence, and the 3D's helper beside
+ * it never ran). So the time does not count, as in the settings menu. Both the game's thread and the sound's note when they last
+ * looked at the clock (in units of about a millisecond, so that a word holds it for both); when neither did for STOPPED units,
+ * everything stood still. A load that holds the game's thread up is not that: the sound's thread goes on looking. Only the
+ * game's thread moves the clock's start, with the sound's lock held, as the sound's thread reads it (64 bits: two words). */
+#define STOPPED 2000u
+static unsigned int seen; /* when either thread looked last */
+static unsigned int seen_shift;
+static int clock_held; /* khr_clock_hold */
+
+static unsigned int not_seen_for(unsigned long long now)
+{
+    const unsigned int gap = (unsigned int)(now >> seen_shift) - __atomic_load_n(&seen, __ATOMIC_RELAXED);
+    return gap < 0x80000000u ? gap : 0; /* (the other thread looked a moment later) */
+}
+
+static void look(unsigned long long now)
+{
+    __atomic_store_n(&seen, (unsigned int)(now >> seen_shift), __ATOMIC_RELAXED);
+}
+
+/* The host's counter, for the game's thread. */
+static unsigned long long host_now(void)
+{
+    const unsigned long long now = khr_host_counter();
+    if (!clock_held) {
+        const unsigned int gap = not_seen_for(now);
+        if (gap > STOPPED) {
+            khr_sound_lock();
+            start_count += (unsigned long long)(gap - 1) << seen_shift;
+            look(now);
+            khr_sound_unlock();
+            fprintf(stderr, "khrevita: everything stood still for %u s: not counted\n",
+                    (unsigned int)(((unsigned long long)gap << seen_shift) / frequency));
+            khr_power_awake();
+        } else {
+            look(now);
+        }
+    }
+    return now;
+}
+
 void khr_time_start(void)
 {
     const char *env = getenv("KHR_FAST");
@@ -55,6 +98,9 @@ void khr_time_start(void)
         fast = 1;
     frequency = khr_host_counter_hz();
     start_count = khr_host_counter();
+    for (seen_shift = 0; frequency >> seen_shift > 1500; seen_shift++)
+        ;
+    look(start_count);
     ticks_done = 0;
     vcycles = 0;
     if (fast)
@@ -71,13 +117,21 @@ int khr_fast_clock(void)
 void khr_clock_hold(int on)
 {
     static unsigned long long held_at;
-    khr_sound_hold(on);
-    if (fast)
-        return;
+    /* The sound stops before the clock is read and goes on after its start has moved: with the sound going first, its thread
+     * could see the whole time held as passed and play it all at once. */
     if (on)
-        held_at = khr_host_counter();
-    else if (held_at)
-        start_count += khr_host_counter() - held_at;
+        khr_sound_hold(1);
+    if (!fast) {
+        const unsigned long long now = on ? host_now() : khr_host_counter();
+        if (on)
+            held_at = now;
+        else if (held_at)
+            start_count += now - held_at;
+        look(now);
+        clock_held = on;
+    }
+    if (!on)
+        khr_sound_hold(0);
 }
 
 /* KHR_FAST_UNTIL: at that frame the host clock goes on from where the fast clock is (no jump). */
@@ -85,13 +139,15 @@ static void switch_clock(void)
 {
     if (!fast || !fast_until || khr_frame_number() < fast_until)
         return;
-    fast = 0;
     fast_until = 0;
     /* the VBlank count and the bus cycles go on from the fast clock's (which count VBlanks and cycles
      * in their own proportion) */
     start_count = khr_host_counter();
     base_ticks = ticks_done;
     base_cycles = vcycles;
+    look(start_count);
+    __sync_synchronize();
+    fast = 0; /* last: the sound's thread goes by it */
     fprintf(stderr, "khrevita: host clock from frame %lu on\n", khr_frame_number());
 }
 
@@ -105,7 +161,8 @@ static unsigned long long ticks_due(void)
 {
     if (fast)
         return vcycles / CYCLES_PER_VBLANK;
-    unsigned long long elapsed = khr_host_counter() - start_count;
+    unsigned long long elapsed = host_now(); /* (it may move start_count) */
+    elapsed -= start_count;
     return base_ticks + (unsigned long long)((double)elapsed / (double)frequency * VBLANK_HZ);
 }
 
@@ -113,18 +170,43 @@ double khr_seconds(void)
 {
     if (fast)
         return (double)vcycles / BUS_HZ;
-    return (double)base_cycles / BUS_HZ + (double)(khr_host_counter() - start_count) / (double)frequency;
+    return (double)khr_bus_cycles() / BUS_HZ;
 }
 
 /* In integers, so that no host's floating point (x87's extended precision, ARM's doubles) moves
  * the OS tick or a sound alarm by a cycle (docs/port/arm.md). */
+static unsigned long long cycles_at(unsigned long long now)
+{
+    const unsigned long long elapsed = now - start_count;
+    return base_cycles + elapsed / frequency * BUS_CYCLES_HZ + elapsed % frequency * BUS_CYCLES_HZ / frequency;
+}
+
 unsigned long long khr_bus_cycles(void)
 {
-    unsigned long long elapsed;
+    unsigned long long now;
     if (fast)
         return vcycles;
-    elapsed = khr_host_counter() - start_count;
-    return base_cycles + elapsed / frequency * BUS_CYCLES_HZ + elapsed % frequency * BUS_CYCLES_HZ / frequency;
+    now = host_now(); /* (it may move start_count) */
+    return cycles_at(now);
+}
+
+/* The same for the sound's side, under its lock, from either thread: 0 when everything stood still and the game's thread has
+ * not moved the clock's start yet. */
+int khr_bus_cycles_sound(unsigned long long *cycles)
+{
+    unsigned long long now;
+    if (fast) {
+        *cycles = vcycles;
+        return 1;
+    }
+    now = khr_host_counter();
+    if (!clock_held) {
+        if (not_seen_for(now) > STOPPED)
+            return 0;
+        look(now);
+    }
+    *cycles = cycles_at(now);
+    return 1;
 }
 
 /* fast clock: move to the next thing that would wake a halted CPU */
