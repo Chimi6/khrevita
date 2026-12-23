@@ -49,6 +49,8 @@ Shortcuts taken and things left open, newest first.
   - `finish1.txt` to `finish4.txt` and the room scripts are random fights, not recordings of a route: after a change that moves a
     fight only their pictures change.
 
+- Found by random buttons (branch side2), a named port patch: `GetMenuItemWorldMarker_02067fa4` uses the marker without a check, as the ROM does; a door
+  touched during an event's fade to another room leaves a number that room has no marker for (boot log, 2026-12-22).
 - Found on the story's way to Castle Oblivion (branch story3), named port patches: `UpdateTriggerWallContact_0206ce78` reads `facing.y`, which nothing
   sets (the ROM neither); `ResolveContactPushOut_020382b0`'s `history` is written up to index 5 and declared as 4.
 - `ScriptOp_ApplyStageEventOutsideModeSeven_020b2550` (battle script command 77) resolves four operands where the command has two, and drops the last three

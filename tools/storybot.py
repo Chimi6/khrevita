@@ -30,16 +30,17 @@ class Stop(Exception):
 
 
 class S:
-    def __init__(s,save,env=None,quiet=False):
-        s.d=R/'build/story/run'; s.d.mkdir(parents=True,exist_ok=True)
+    def __init__(s,save,env=None,quiet=False,work=None,build='build/linux/khrevita'):
+        work=Path(work or R/'build/story'); s.dump=work/'dump'
+        s.d=work/'run'; s.d.mkdir(parents=True,exist_ok=True)
         s.sav=s.d/('r%d.sav'%os.getpid()); shutil.copyfile(save,s.sav)
-        s.log=open(R/'build/story/log.txt','w',buffering=1<<16)
+        s.log=open(work/'log.txt','w',buffering=1<<16)
         s.steps=[];s.warps=[];s.shots=[];s.env={"KHR_CHEAT":"god,strong","KHR_TRACE_PLAYER":"10"};s.env.update(env or {})
         s.doors=floorbot.Doors();s.trig={};s.on={};s.step=None;s.room=None;s.names={};s.frame=0;s.pos=None;s.up=None;s.play=0;s.fld=None;s.ev=[]
         s.moved=0;s.patience=5;s.fightmax=2500;s.fkeys='A';s.verbose=0;s.q=0;s.hubs=(40,97,98,99,95,96);s.saves=0;s.tgt=[];s.obj=[]
-        e=dict(os.environ,KHR_HEADLESS="1",KHR_LIVE="1",KHR_SAVE=str(s.sav),KHR_DUMP_DIR=str(R/'build/story/dump'),KHR_TRACE_TRIGGERS="1",KHR_TRACE_SCRIPT="1",**s.env)
-        (R/'build/story/dump').mkdir(exist_ok=True)
-        s.p=subprocess.Popen([str(R/'build/linux/khrevita'),str(khrun.rom_path())],cwd=R,env=e,stdin=subprocess.PIPE,stderr=subprocess.PIPE,stdout=subprocess.DEVNULL,text=True,errors='replace',bufsize=1<<20)
+        e=dict(os.environ,KHR_HEADLESS="1",KHR_LIVE="1",KHR_SAVE=str(s.sav),KHR_DUMP_DIR=str(s.dump),KHR_TRACE_TRIGGERS="1",KHR_TRACE_SCRIPT="1",**s.env)
+        s.dump.mkdir(exist_ok=True)
+        s.p=subprocess.Popen([str(R/build),str(khrun.rom_path())],cwd=R,env=e,stdin=subprocess.PIPE,stderr=subprocess.PIPE,stdout=subprocess.DEVNULL,text=True,errors='replace',bufsize=1<<20)
         s.wait()
     def say(s,*a): print('%6d'%s.frame,*a,flush=True)
     def wait(s):
@@ -175,7 +176,7 @@ class S:
         for i,t in s.trig.items(): i in s.names and print('    trig',i,s.names.get(i),t[0])
     def tg(s,i,settle=20,dy=0.3):
         t=s.trig[i][0]; s.warp(t[0],t[1]+dy,t[2],settle)
-    def write(s,name,head):
+    def write(s,name,head,work=None):
         out=['# '+l for l in head.strip().splitlines()]
         out.append('# env '+' '.join('%s=%s'%k for k in s.env.items()))
         out+=['# env KHR_TELEPORT='+w for w in s.warps]
@@ -193,7 +194,7 @@ class S:
             if m-i>=3: out.append('%d-%d/%d*%d %s'%(f,j[m-1][0]+n-1,d,n,k)); i=m
             else: out.append('%d-%d %s'%(f,f+n-1,k) if n>1 else '%d %s'%(f,k)); i+=1
         out+=['# shot %d %s'%x for x in s.shots]
-        (R/'build/story'/(name+'.txt')).write_text('\n'.join(out)+'\n')
+        (Path(work or R/'build/story')/(name+'.txt')).write_text('\n'.join(out)+'\n')
     def savehere(s,x=None):
         """on a save point: the menu, slot 1, Yes"""
         s.settle(600)

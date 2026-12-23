@@ -3,6 +3,70 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-22: Olympus's Layers 01 to 15, Phil's quest, two Score Attacks, the Gauntlet on foot (branch side3, decomp us-abi2 6ef5a07b5)
+
+Run: `olympus3.txt` (from the save of `sector1.txt`), `olympus4.txt`, `quest2.txt`, one after the other; `score3.txt` (from `sector1.txt`), `score4.txt`;
+`gauntlet1.txt`, `gauntlet2.txt` (from `traverse27.txt`). No `KHR_GOTO`, no `KHR_SETBITS`. Warps and cheats inside rooms, but none in the Gauntlet.
+
+**Why the way into the layers was shut: it is not there, in the ROM's own script.** In a Questploration the Vestibule (room 400:76) has one door, to the
+gates outside (room 71); the dark opening behind Phil holds a hidden backdoor (Scan 3), no passage. The layers open from Phil's talk (event `phil`: story
+step 2, scene 98, room 1), which only Replay Episode starts. After the first visit he asks "How many layers are you ready to take on?": 5 or 15
+(session bits 0x388a, 2 wide). How often the world was finished is in 0xbf8, 2 wide: 1 after Hades, 2 after the Rock Titan, 3 after Layer 30; 30 layers
+are offered after the 15. Not a port bug, and nothing there read an unset value.
+
+- `olympus3`: 15 layers asked for; Layers 01 to 05 with Cloud's question, Cerberus and Hades, a save in the Save Room;
+- `olympus4`: Layers 06 to 15, Hades, the Rock Titan, Phil, the replayed episode's end, Select a World, a save in Castle Oblivion. A room's metal blocks
+  turn into ones that break once its enemies are beaten and its bug level is under the bar's mark; one of them hides the way out (0x3791, 10 wide, names it);
+- `quest2`: Phil's first quest, done with the Rock Titan's wristbands: "Obtained Debug Device: R.", as the walkthroughs say;
+- `score3`, `score4`: Traverse Town's Score Attack (21,870 as its last stage is counted) and Wonderland's (26,300, a new record), to Select a World;
+- `gauntlet1`: the Gauntlet from its save point to the barred door on foot: two moving platforms, the enemies, the hammers; `gauntlet2`: a missed platform, the pit,
+  the room below, its steps, "Find the backdoor!". While the way was sought Sora fell from four places, each time into the room below; none crashed.
+
+**Doors and triggers against unset values.** Every room of the ROM (181, one start each with `KHR_GOTO`, 5,000 frames of mixed buttons) ran in the ordinary build
+and in the two builds that fill uninitialised locals with a pattern and with zero: Sora's path and every trigger's state are the same in all three, in all 181.
+This finds only doors that the buttons touched, at one step of each room's story; the code's door conditions were not listed one by one. 154 rooms end well, the
+other 27 the same way in each build: 20 where Sora stays held, 6 scene rooms (40, 98) started without a scene, which loop, and a crash in 500:21 (`ScriptCmd_AttachActorObject_0208e524`
+copies from a bad address), a state only the jump makes (`docs/port/coverage.md`). The Plaza entered from the menu is right.
+
+**Checks.** 1,065 play-test shots, the 1,027 older ones unchanged; sanitizer, pattern and zero builds over the new scripts: no new report, the same shots and saves; armhf:
+the same saves and shots. In `score4`, `olympus3` and `olympus4` the camera's position parts on armhf in its traced state, as in `traverse18` to `traverse21`.
+
+**Seen.** The upper screen is black behind Phil's question about the layers, and the lower screen is white for some frames as a turn battle begins; neither was
+compared with the DS.
+
+**Not reached:** Layers 16 to 30 with the Ice Titan; quests of Traverse Town, Destiny Islands and Agrabah (their items are rewards of backdoors that ask for Scan 2 to 4
+and 7,000 to 310,000 SP; Hollow Bastion Part I has none in the walkthroughs read); falls in other rooms with pits.
+
+## 2026-12-22: random buttons, the deck, a floor challenge won, two Score Attacks (branch side2, decomp us-abi2 6ef5a07b5)
+
+Run: `tools/mashbot.py` over every save, and `deck1.txt`, `sector1.txt` (from the save of `quest1.txt`), `score2.txt` (from `sector1.txt`), `pit1.txt` (from
+`traverse27.txt`). No `KHR_GOTO`, no `KHR_SETBITS`; cheats and warps inside rooms.
+
+- `mashbot`: 88 saves with eight seeds each: 688 runs of about 32,000 frames, 23.3 million in all, some 19,800 openings of the menu, 49,000 talks or event waits
+  and 19,900 rounds of fighting. Two runs crashed (one cause, below), none hung or stayed blank; 48 ended in a shop, a save menu, a turn battle, an event or, through a
+  warp, inside a wall (seen in pictures) Menus, the map, the deck and START are pressed in the air, in fights, at doors, in talks and as rooms load; START and its Skip in talks;
+- `deck1`: the deck emptied and used empty, seven spells, five items and an attack used, the clock at its highest level, START in a finish command, another Keyblade;
+- `sector1`: a floor challenge won (35 blox: 100 SP come back as 200), one lost, the deck, Keyblade and finish command changed between a floor's last
+  enemy and its terminal, an accessory bought for 1,200 SP and put on, the sector left after its first floor, a save. With enemies near, START only pauses;
+- `score2`: Agrabah's and Hollow Bastion Part I's Score Attacks with their scores, and "Return to Main Story".
+
+**Fixed: a crash in Agrabah's Gauntlet** (`GetMenuItemWorldMarker_02067fa4`, a named patch). Sora falls into the pit; its event leads to the room below, but
+in the 32 frames of its fade he touches the door to the Hall of Beginnings, and the door's number stays behind: the room below has no marker "pent20". The ROM
+reads address 8 then (code words: a place 108,000 units away) and the emulated DS did not arrive where the port now does; natively it was a segmentation fault. Now
+Sora keeps the place that the room's script gave him. The random runs met it by a warp under the floor; eight falls beside the door did not touch it.
+
+**Fixed for headless runs only:** a movie skipped after its sound had ended waited for ever on the fast clock (`khr_irq_async`; the real clock was right).
+
+**The sanitizer's lower-screen upload is the ROM's.** A floor challenge's board is built twice in one frame (`CreateBoardScreen_020b6800`, then
+`ResetBoardCursor_020b72e4`): the second build frees the six pictures that the first one queued for the VBlank, loads and queues them again. The first uploads
+read freed blocks, the second ones are right. Listed in `tools/sansweep.supp`.
+
+**Not faults.** "Destroy 35 blox" counts hits, not blox: those that a blast takes with it do not count (`FieldObject_TakeDamage_020a229c`). A warp asked for
+inside a turn battle waits for the field and leaves it white: the bot no longer does it.
+
+**Not reached:** Olympus's optional layers (as a Questploration the Vestibule's way in did not open; Phil's quest is taken), Replay Episode to its end, Score
+Attacks of Traverse Town and Wonderland (begun: side-scrolling and shooter stages), Hollow Bastion Part II and Castle Oblivion, quests of other worlds.
+
 ## 2026-12-22: what lies between the scenes: matrices, shop, a quest, Score Attack, a game over (branch side, decomp us-abi2 6ef5a07b5)
 
 Run: `matrix1.txt` (from the save of `traverse50.txt`), `shop1.txt`, `quest1.txt`, then `score1.txt` and `gameover1.txt` (both from the save of
