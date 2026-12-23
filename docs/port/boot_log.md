@@ -3,6 +3,34 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-23: Agrabah played fairly as far as the genie, Hollow Bastion begun on foot (branch fair-agrabah, decomp us-abi2 6ef5a07b5)
+
+Run: `fair15.txt` (from the save of `fair13.txt`) to `fair20.txt`, one after the other; `fair21.txt` from the save of `traverse28.txt`. No `KHR_CHEAT`, `KHR_TELEPORT`, `KHR_GOTO`,
+`KHR_SETBITS` or `KHR_HIT` in them, but `traverse28.txt`, whose save the last one starts from, was made with cheats and warps.
+
+- `fair15`: the merchant in the Plaza (eight Hi-Potions, Cure), the deck, a save; `fair16`: the lamp, time stops, Iago caught three times (the Plaza; the Palace Gates, where the pink blox
+  under his column is struck and he flies off; the Bazaar, over the roof with its two moving blox), the Cave of Wonders' entrance, a save;
+- `fair17`: the Stat Matrix's two processors linked (LV 9 to 15), the Keyblade Olympia, the entrance's system sector, five rewards, the Hall of Beginnings on foot, a save at LV 16;
+- `fair18`: back to the second strange portal, its three floors (ladders, bounce blox, floors drawn at random), Block, a Debug Device, the Hall once more, a save at LV 18;
+- `fair19`: the Gauntlet's islands and fans, ten Hi-Potions from the Moogle, a save; `fair20`: the blocks, the lift's three waves, Jafar (196 HP, the solid one of three), the Keyhole behind
+  the blox with 2:50 left, the genie's first stage, and the start of his second. No save;
+- `fair21`: Hollow Bastion: eight Level Up chips (LV 2 to 14), Hi-Potions, the locked castle doors, on foot to the lift, the Waterway's first pair of switches. No save.
+
+**No port bug found.** Nothing stopped or crashed, and Sora did not fall through a floor. What looked like one and is not: the hunt's clock ran out four times too soon. Twice of that is
+the scripts' own clock (`KHR_FAST=1` runs twice as fast as the DS against the frames, `docs/port/input_scripts.md`), so these scripts run with `KHR_FAST=2`; the other two is the game's: while
+Jafar's shadow touches Sora the time goes twice as fast (`FieldObject_HandlePush_0208334c` sets the timer's rate to 0x2000).
+
+**How hard it was.** The entrance's sector was lost in every one of 5 tries at LV 9 and in 7 of 15 at LV 15 with Olympia; the second sector's last floor was won in 6 of 20, the Hall's second crossing in
+1 of 10, the lift in 9 of 20 or fewer, Jafar in 4 of 20, the genie's first stage in 2 of 15. Each script holds the try that was won. Jafar's pattern (which of the three is solid, where he goes when struck) was
+watched in a run with `KHR_CHEAT=god` that is not part of any script.
+
+**Not played fairly:** the genie's second stage (Iago, 190 HP, sits on floating blocks 6 up; the bot reaches him for two blows of 4 or 5 at a time and is burnt meanwhile: 0 of 50 tries) and
+all that follows it to the world's end; Hollow Bastion from the Waterway's second pair of switches (the way there leads between hurting blox) on, with Goofy, Donald, the emblem pieces, Pete and Riku.
+Those stay with `traverse28.txt` and `traverse29.txt` on (cheats, warps).
+
+**Checks.** 1,221 play-test shots, the 1,171 older ones unchanged; on armhf the seven new scripts (and the 42 whose saves they need) leave the same saves and shots, the new ones also the
+same state on every frame.
+
 ## 2026-12-23: Olympus Coliseum played fairly, Agrabah as far as Iago (branch fair-olympus, decomp us-abi2 6ef5a07b5)
 
 Run: `fair7.txt` (from the save of `fair6.txt`) to `fair14.txt`, one after the other; no `KHR_CHEAT`, `KHR_TELEPORT`, `KHR_GOTO`, `KHR_SETBITS` or `KHR_HIT`.

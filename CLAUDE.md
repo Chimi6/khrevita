@@ -364,7 +364,9 @@ then ask the user what to start.
   catch of Iago (no save after `fair13.txt`). `tools/fairbot.py` now fights turn battles by their prompts and breaks the blox that raise a room's bug level. No port bug found.
 - The battery test and the owner's notes (branch `owner-notes`; `docs/port/vita.md` "Battery"): Auto 7.7 hours a charge, Sharp Auto 6.9, the savers 8.6 and 8.7 (field, ~75 % brightness); 222 MHz dropped by the owner (its
   PSVshell profile took the console down at the start). The settings menu draws six times faster and selects with the console's own button; the falling letters stand at the edges of the wide picture.
-- Next: Olympus's Layers 16 to 30, the other worlds' quests (Scan chips and SP), the Score Attacks of Hollow Bastion Part II and Castle Oblivion, and a play-through without cheats and warps from Agrabah's stopped time (`fair13.txt`'s save) on.
+- Agrabah played fairly as far as the genie (branch `fair-agrabah`, `docs/port/boot_log.md`): `fair15.txt` to `fair20.txt`: the hunt for Iago, the Cave of Wonders' two system sectors, the Gauntlet, the lift, Jafar, the Keyhole and
+  the genie's first stage; his second was not won (no save after `fair19.txt`). `fair21.txt` walks Hollow Bastion to the Waterway's first switches, from `traverse28.txt`'s cheated save. These run on the DS's clock (`KHR_FAST=2`). No port bug found.
+- Next: Olympus's Layers 16 to 30, the other worlds' quests (Scan chips and SP), the Score Attacks of Hollow Bastion Part II and Castle Oblivion, and a play-through without cheats and warps from the genie's second stage (`fair20.txt`) and from Hollow Bastion's Waterway (`fair21.txt`) on.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the OpenFieldSubScreenLayer overlay name among them).
