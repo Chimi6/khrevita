@@ -109,7 +109,7 @@ static void read_steps(void)
     path = getenv("KHR_BATTERY_FILE") ? getenv("KHR_BATTERY_FILE") : "battery.txt";
     if (minutes <= 0)
         return;
-    snprintf(text, sizeof text, "%s", env && *env ? env : "sharp,auto,sharp-saver,saver");
+    snprintf(text, sizeof text, "%s", env && *env ? env : "sharp,auto,sharp-saver");
     while (p && nsteps < MOST_STEPS) {
         char *comma = strchr(p, ',');
         if (comma)

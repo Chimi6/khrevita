@@ -958,7 +958,10 @@ another program), and `put` sends them to an installed copy: replacing `eboot.bi
 as before, now with "Preparing the graphics" and a bar on the screen (drawn by the CPU and given to the display directly). The picture was looked at on Linux; on the device the
 display took it without an error, but nobody has seen it there yet.
 
-### Four modes (2026-12-22, branch `modes`)
+### Four modes (2026-12-22, branch `modes`), three since 2026-12-23
+
+**The menu has three now:** Sharp Auto, Auto and Battery Saver, which is `sharp-saver` below. The old Battery Saver (`saver`, the DS's own size) won 0.1 h a charge in the field and 0.4 h in a fight for a far coarser
+picture, so the owner dropped it; `power=saver` in a settings file is Battery Saver, and measuring runs still know both.
 
 The owner's choice: two modes at 60 pictures a second and two at 30, each with a 3D sharpness of its own; no separate sharpness setting. They take the place
 of Auto, Performance, Balanced and Battery saver of the sections above (`power=performance` in an old settings file is Sharp Auto now, `balanced` Auto).

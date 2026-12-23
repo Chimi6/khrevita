@@ -5,7 +5,8 @@
 
 /* The four modes of the menu: two at 60 pictures a second and two at 30, each with its own 3D sharpness; all follow the work.
  * KHR_POWER_PERFORMANCE, the top clocks locked, is for measuring only (KHR_POWER=performance, the battery test). */
-enum { KHR_POWER_SHARP, KHR_POWER_AUTO, KHR_POWER_SHARP_SAVER, KHR_POWER_SAVER, KHR_POWER_COUNT, KHR_POWER_PERFORMANCE = KHR_POWER_COUNT, KHR_POWER_ALL };
+/* (after KHR_POWER_COUNT: not in the menu, for measuring: 30 at the DS's own size, and the clocks locked at the top) */
+enum { KHR_POWER_SHARP, KHR_POWER_AUTO, KHR_POWER_SHARP_SAVER, KHR_POWER_COUNT, KHR_POWER_SAVER = KHR_POWER_COUNT, KHR_POWER_PERFORMANCE, KHR_POWER_ALL };
 
 int khr_power_mode(void); /* the `power` setting */
 void khr_power_set_mode(int mode);

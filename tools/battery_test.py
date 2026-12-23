@@ -5,7 +5,7 @@
     python3 tools/battery_test.py table                                # the result, at any time
     python3 tools/battery_test.py end                                  # back to a normal start (env.txt)
 
-LIST: steps by commas, the parts of a step joined by '/'. Default: the four power modes.
+LIST: steps by commas, the parts of a step joined by '/'. Default: the three power modes.
     sharp, auto, sharp-saver, saver      a power mode (performance: locked at 444/222, for comparison)
     333/111                              fixed clocks: CPU 333 or 444, GPU 55, 83, 111, 166 or 222
     menu                                 the settings menu, still: the screen and the system by themselves
@@ -62,7 +62,7 @@ NORMAL = """# khReVita: optional KEY=VALUE switches (docs/port/vita.md). Empty: 
 
 
 MODES = ("sharp", "auto", "sharp-saver", "saver", "performance")
-STEPS = ",".join(MODES[:4])
+STEPS = ",".join(MODES[:3])
 
 
 LEAST = 5

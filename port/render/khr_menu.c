@@ -356,17 +356,16 @@ static void item_text(int item, const char **label, const char **value, const ch
         const int m = khr_power_mode();
         *label = "Power";
         *value = khr_power_title(m);
-        *desc = m == KHR_POWER_SHARP         ? "60 fps with the sharpest 3D. Uses the most battery."
-                : m == KHR_POWER_AUTO        ? "60 fps with sharp 3D. Best for most."
-                : m == KHR_POWER_SHARP_SAVER ? "30 fps with sharp 3D. Saves battery."
-                                             : "30 fps with the DS's own 3D. Saves the most battery.";
+        *desc = m == KHR_POWER_SHARP  ? "60 fps with the sharpest 3D. Uses the most battery."
+                : m == KHR_POWER_AUTO ? "60 fps with sharp 3D. Best for most."
+                                      : "30 fps with sharp 3D. Saves battery.";
         break;
     }
     case IT_INTERP:
         *label = "60 fps interpolation";
         *greyed = khr_power_native_rate();
         *value = interp_setting() && !*greyed ? "On" : "Off";
-        *desc = *greyed ? "Off in the Battery Saver modes: they run at 30 fps." : "Draws a frame between the game's own for smoother motion.";
+        *desc = *greyed ? "Off in Battery Saver: it runs at 30 fps." : "Draws a frame between the game's own for smoother motion.";
         break;
     case IT_FPS:
         *label = "FPS counter";

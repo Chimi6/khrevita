@@ -115,11 +115,13 @@ int main(int argc, char **argv)
     CHECK(PARSE("menu/5m") && s.menu && s.minutes == 5 && s.mode == -1);
     CHECK(!PARSE("333") && !PARSE("333/") && !PARSE("333/x") && !PARSE("fast") && !PARSE("auto/45") && !PARSE("") && !PARSE("9999/111"));
 
-    /* the default: the four modes; nothing on the charger or the fast clock */
+    /* the default: the three modes; nothing on the charger or the fast clock */
     unsetenv("KHR_BATTERY_STEPS");
     setenv("KHR_BATTERY_TEST", "10", 1);
     fast = 1;
-    CHECK(run(100) == 0 && nsteps == 4 && at == -1);
+    CHECK(run(100) == 0 && nsteps == 3 && at == -1);
+    setenv("KHR_BATTERY_STEPS", "sharp,auto,sharp-saver,saver", 1);
+    read_steps();
     fast = 0;
     CHECK(run(100) == 0 && at == -1);
     charger = 0;

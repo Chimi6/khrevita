@@ -28,12 +28,11 @@ could. This is where it landed:
 |---|---|---|---|---|
 | Sharp Auto | 960x544 | 60 | ~6.9 h | ~5.4 h |
 | **Auto** (default) | 676x384 | 60 | ~7.7 h | ~6.6 h |
-| Sharp Battery Saver | 676x384 | 30 | ~8.6 h | ~7.6 h |
-| Battery Saver | 338x192 | 30 | ~8.7 h | ~8.0 h |
+| Battery Saver | 676x384 | 30 | ~8.6 h | ~7.6 h |
 
 That's hours per charge on my Vita at about 75% brightness, worked out from the drain. Exploring is Traverse Town, fighting is
-one Sora against 99 Shadows. All four modes hold their fps in both. They run the
-CPU at the Vita's normal 333 MHz and only go to 444 when a scene needs it. No overclocking plugin needed.
+one Sora against 99 Shadows. All three hold their fps in
+both. They run the CPU at the Vita's normal 333 MHz and only go to 444 when a scene needs it. No overclocking plugin needed.
 
 Install
 -------
@@ -43,7 +42,8 @@ You need a Vita with HENkaku or Ensō, and VitaShell.
 1. In HENkaku Settings, turn on **Enable Unsafe Homebrew**.
 2. Get `libshacccg.suprx` into `ur0:data/`. If you run other homebrew ports you probably have it already. If not,
    [this guide](https://cimmerian.gitbook.io/vita-troubleshooting-guide/shader-compiler/extract-libshacccg.suprx) shows how.
-3. Install `khrevita.vpk` with VitaShell.
+3. Install `khrevita.vpk` with VitaShell. The ready-made download isn't up yet. Until it is, you'll have to
+   [build it](#building-it-yourself).
 4. Dump your own US copy of the game, name it `rom.nds` and put it in `ux0:data/khrevita/`. It has to be the US version (`BK9E`).
 5. Start khReVita.
 

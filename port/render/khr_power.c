@@ -24,7 +24,7 @@ static const int gpu_steps[] = {55, 83, 111, 166, 222};
 enum { CPU_TOP = 1, GPU_TOP = 4 };
 
 static const char *const names[KHR_POWER_ALL] = {"sharp", "auto", "sharp-saver", "saver", "performance"};
-static const char *const titles[KHR_POWER_ALL] = {"Sharp Auto", "Auto", "Sharp Battery Saver", "Battery Saver", "Locked at the top"};
+static const char *const titles[KHR_POWER_ALL] = {"Sharp Auto", "Auto", "Battery Saver", "Battery Saver, 1x", "Locked at the top"};
 
 #define WINDOW 15        /* VBlanks a look (a quarter of a second) */
 #define CALM 8           /* looks with room before a step down (2 s) */
@@ -51,6 +51,8 @@ int khr_power_mode(void)
                 mode = i;
         if (!env && mode == KHR_POWER_PERFORMANCE)
             mode = KHR_POWER_SHARP; /* what took its place */
+        if (!env && mode == KHR_POWER_SAVER)
+            mode = KHR_POWER_SHARP_SAVER; /* the menu's one battery saver */
     }
     return mode;
 }
