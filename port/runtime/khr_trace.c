@@ -226,7 +226,7 @@ void khr_trace_now(int mesh)
     if (data_ov001_020a0460)
         fprintf(stderr, "FLD %d\n", *(const int *)(data_ov001_020a0460 + 0x1c));    /* the field session's state: 4 runs */
     if (data_ov001_020a0460 && *(const int *)(data_ov001_020a0460 + 0x1c) == 4) {
-        /* the command deck as the screen shows it (InitFieldCommandMenu_0207723c): DCK <the chosen place> then for each place <command>:<reloaded>/<reload time>:<items left> */
+        /* the command deck as the screen shows it (InitFieldCommandMenu_0207723c): DCK <the chosen place> then for each place <command>:<reloaded>/<reload time>:<items left>:<flags, 1 to be used> */
         extern unsigned char *data_ov001_020a04b0[2];
         const unsigned char *menu = data_ov001_020a04b0[1], *e;
         int i, n = menu ? *(const int *)(menu + 0xd0) : 0;

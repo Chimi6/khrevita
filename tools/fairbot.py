@@ -11,7 +11,9 @@ kept: alive, `s.goal` set, then the most HP. build/fair/NAME/last.png is the las
 Moves: s.go(x, z[, y]) walks over levels, gaps and ledges (tools/floorbot.py's search) and fights what comes near; s.fight(r) fights
 until nobody is left within r: strikes in reach, rolls away from hits, goes round to the back of a guarded enemy, uses the deck
 command; s.door(room) walks into a door; s.press("A DOWN*3 B") taps; s.talkto(x, z); s.title(), s.settle(), s.shot(), s.savehere()
-as in storybot. The game's state is read (KHR_TRACE_ACTORS), never written."""
+as in storybot. s.far(x, z, mid, box) crosses a room longer than one look; s.fly(x, z, b) steers a jump; s.mage = True lets the fights
+use the deck by what the screen shows of it (Cure, potions, Thunder); s.wants names the rewards to redeem after a system sector;
+s.back() leaves the menus. The game's state is read (KHR_TRACE_ACTORS), never written."""
 import argparse
 import heapq
 import json
@@ -224,8 +226,11 @@ class Walker(floorbot.Bot):
         r = super().levels()
         r.__class__ = Room
         if self.s.slant is None:
-            self.s.slant = slanted(self.s.mesh)
-            self.s.upright = straight(self.s.mesh)
+            # an entry's faces stand in nobody's way while its kinds are 0
+            off = {i for i, v in self.s.doors.names.items() if v[0].startswith("col_wall") and not any(v[1])}
+            mesh = "\n".join(l for l in self.s.mesh.splitlines() if not off & {int(i, 16) for i in l.split()[2:6]})
+            self.s.slant = slanted(mesh)
+            self.s.upright = straight(mesh)
         r.slant, r.upright = self.s.slant, self.s.upright
         return r
 

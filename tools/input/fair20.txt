@@ -2653,8 +2653,8 @@
 # shot 3478 Hi-Potions twice in the deck
 # shot 3988 Over the blocks
 # shot 4513 The lift
-# shot 16500 Jafar in the Lamp Chamber
-# shot 26300 Jafar beaten
+# shot 16500 The bandits on the lift
+# shot 22200 Jafar in the Lamp Chamber
 # shot 45000 Iago with the lamp
 # shot 49600 The lamp retrieved once
 # shot 50898 Iago with the lamp on the floating blocks

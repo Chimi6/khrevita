@@ -139,7 +139,8 @@
 10067-10070 A
 10249-10420/84*4 B
 10501-10520 RIGHT
-# shot 4500 The Gauntlet
+# shot 4620 The Gauntlet
+# shot 5800 The corridor to the islands
 # shot 6700 Between the islands
 # shot 8310 Ten Hi-Potions from the Moogle
 # shot 10187 Save complete

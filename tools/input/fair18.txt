@@ -5159,10 +5159,10 @@
 103266-103269 UP
 103296-103299 A
 # shot 14961 The strange portal
-# shot 15480 System sector, floor 1
-# shot 30547 System sector, floor 1
+# shot 15600 System sector, floor 1
+# shot 30547 Floor 1 cleared
 # shot 31307 System sector, floor 2
 # shot 53312 System sector, floor 3
 # shot 54601 Block learned from the Stat Matrix
-# shot 54870 System sector, floor 1
+# shot 58000 Floor 3 at LV 17
 # shot 102832 Save complete

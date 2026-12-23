@@ -62,3 +62,5 @@
 # shot 4747 The merchant's shop
 # shot 7048 Cure, Hi-Potions and Thunder in the deck
 # shot 7897 Save complete
+# shot 2600 Back in the Plaza
+# shot 8262 By the save point
