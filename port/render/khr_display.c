@@ -20,7 +20,7 @@
  * as build/frame_<N>.ppm, or under KHR_DUMP_DIR; headless runs exit after the
  * last one), KHR_INPUT="start-end[/period]:KEYS;..." or KHR_INPUT=@file (scripted
  * buttons by frame, docs/port/input_scripts.md; KEYS
- * joined by '+': A B X Y L R START SELECT UP DOWN LEFT RIGHT), KHR_RENDER3D=soft|check (the 3D
+ * joined by '+': A B X Y L R START SELECT UP DOWN LEFT RIGHT; in KHR_HOST_INPUT also RS_UP ...), KHR_RENDER3D=soft|check (the 3D
  * by the software rasteriser, or by both with the differences reported), KHR_RENDER2D=gpu|soft|check (the
  * 2D engines composed on the GPU, render/khr_gl2d.c, the default with a window; in software,
  * gpu/gpu2d.c, the default headless; or both, the GPU's picture used and the differing pixels
@@ -49,10 +49,10 @@
 #include "khr_menu.h"
 #include "../mods/khr_mods.h"
 #include "khr_script.h"
+#include "khr_shortcuts.h"
 #include "khr_gl3d.h"
 #include <GLES2/gl2.h>
 
-extern unsigned int khr_projection_aspect; /* render/khr_layout.c */
 #include "khr_hw.h"
 #include "../runtime/khr_prof.h"
 
@@ -378,6 +378,7 @@ typedef struct Frame {
     int threaded; /* drawn on the render thread */
     int present_only; /* the picture presented again as it is (the settings menu over it) */
     unsigned long dump_menu; /* with present_only: the picture written as a menu dump at this host poll (KHR_MENU_DUMP) */
+    unsigned int parts; /* what the layout showed as it was drawn (parts_shown) */
     int view; /* only the parts of the screens the layout shows are drawn (with a window; not for dumps or checks) */
     struct Ahead *ahead; /* what the helper made for its 3D list (NULL: nothing) */
     int half_2d; /* a 2D-only screen drawn at most every other frame (KHR_2D_HALF, on with the render thread) */
@@ -584,6 +585,16 @@ static void count_fps(void)
 
 static unsigned long long frame_start; /* when the render thread got it */
 
+/* Which parts of the two screens the layout shows, as a number. */
+static unsigned int parts_shown(void)
+{
+    unsigned int n = 0;
+    int i, x, y, w, h;
+    for (i = 0; i < 2; i++)
+        n = n * 16777619u + (khr_layout_screen_view(i, &x, &y, &w, &h) ? (unsigned)(x + 256 * (y + 256 * (w + 257 * h))) : 0);
+    return n;
+}
+
 /* the frame drawn and presented (from its own copies of the registers) */
 static void frame_draw(Frame *f)
 {
@@ -599,6 +610,7 @@ static void frame_draw(Frame *f)
     in.vram = &f->pages;
     for (i = 0; i < 4; i++)
         in.bank[i] = khr_hw_vram + 0x100000 + khr_vram_bank_offset[i];
+    f->parts = parts_shown();
     st[0] = f->state[0];
     st[1] = f->state[1];
     khr_gl3d_set_columns(f->cols);
@@ -665,7 +677,8 @@ static void frame_draw(Frame *f)
                 drew_last[e] = 0;
                 continue;
             }
-            khr_gl2d_set_view(e, vx, vy, vw, vh);
+            if (khr_gl2d_set_view(e, vx, vy, vw, vh))
+                drew_last[e] = 0; /* more of it may show than was drawn: now, whatever its turn */
         }
         if (f->half_2d && !(e == 0 && (rd32_io(f->io) & 8)) && drew_last[e]) {
             /* an engine without the 3D drawn again at most every other frame (its picture kept between), and
@@ -754,10 +767,11 @@ static void helper_start(void)
     helper = 1;
 }
 
-/* The settings menu is open and the sharpness was changed there: the picture held is drawn anew with it. */
+/* The settings menu is open and the sharpness was changed there, or a part of a screen shows that was not drawn: the
+ * picture held is drawn anew. */
 static int redrawn_sharp(void)
 {
-    if (render2d != R2D_GPU || !fr.frame || fr.sharp == khr_sharp())
+    if (render2d != R2D_GPU || !fr.frame || (fr.sharp == khr_sharp() && (!fr.view || fr.parts == parts_shown())))
         return 0;
     fr.sharp = khr_sharp();
     fr.ahead = NULL;
@@ -808,6 +822,17 @@ static void render_thread(void)
     }
 }
 
+/* A shortcut of the right stick is done while nothing is being drawn, so that no picture is half before and half after
+ * it: with a render thread, once that is done with the last frame (gpu_vblank). */
+static int shortcut;
+static void shortcut_due(void)
+{
+    const int action = shortcut;
+    shortcut = KHR_ACT_NONE;
+    khr_layout_settle();
+    khr_shortcuts_do(action);
+}
+
 /* The frame of this VBlank, as the game leaves it (the game's thread); gpu_loaded does the rest. */
 static void gpu_vblank(int last_dump)
 {
@@ -840,10 +865,6 @@ static void gpu_vblank(int last_dump)
         if (getenv("KHR_2D_OVERLAY_EVERY") && atoi(getenv("KHR_2D_OVERLAY_EVERY")) > 0)
             overlay_every = atoi(getenv("KHR_2D_OVERLAY_EVERY"));
     }
-    /* widescreen (a layout's `wide` shape): with a window only, so that headless runs stay the DS's */
-    if (khr_layout_can_widen && top_is_a && render2d != R2D_CHECK)
-        cols = khr_layout_wide_columns(); /* KHR_WIDE=2 forces it headless too (pictures to look at; the run differs) */
-    khr_projection_aspect = (unsigned int)(0x1555 * (KHR_SCREEN_W + 2 * cols) / KHR_SCREEN_W);
     /* whether this VBlank shows a new list, two VBlanks after the one before (then drawn in between) */
     /* (khr_g3d_take_shown leaves an older list behind once the render thread has taken the new one) */
     if (shown && shown->serial > last_serial) {
@@ -876,6 +897,11 @@ static void gpu_vblank(int last_dump)
             return;
         }
     }
+    shortcut_due();
+    /* widescreen (a layout's `wide` shape): with a window only, so that headless runs stay the DS's */
+    if (khr_layout_can_widen && top_is_a && render2d != R2D_CHECK)
+        cols = khr_layout_wide_columns(); /* KHR_WIDE=2 forces it headless too (pictures to look at; the run differs) */
+    khr_projection_set_columns(cols);
     f->frame = frame_no;
     f->present_only = 0;
     memcpy(f->io, khr_hw_io, KHR_IO_SIZE);
@@ -1161,6 +1187,11 @@ void khr_display_vblank(void)
         menu_loop();
         host_keys = host_buttons(host_poll()); /* what is held as it closes is kept from the game until released */
     }
+    {
+        const int action = khr_shortcuts_push(host_keys);
+        if (action != KHR_ACT_NONE)
+            shortcut = action;
+    }
     khr_mods_shake(frame_no);
     {
         /* KHR_MENU_TEST=N: the settings menu shown over frame N only (dumps of it, headless) */
@@ -1186,6 +1217,8 @@ void khr_display_vblank(void)
     if (khr_live_on())
         last_dump = 0; /* the session says when to stop */
     khr_layout_update(); /* every frame: its choice waits for a scene to hold */
+    if (threaded <= 0)
+        shortcut_due();
     for (i = 0; i < dump_count; i++)
         if (dump_frames[i] > frame_no)
             last_dump = 0;

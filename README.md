@@ -63,6 +63,7 @@ Controls
 | Circle, Cross, Triangle, Square | A, B, X, Y, in the same spots as on the DS |
 | D-pad or left stick | Move |
 | L / R | Command shortcuts / camera behind Sora |
+| Right stick | Shortcuts: up swaps the two screens, right changes the view, down hides the minimap. Change them in the menu under Display |
 | Touch screen | The DS's touch screen |
 | **Start + Select** | The khReVita menu |
 

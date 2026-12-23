@@ -202,6 +202,7 @@ set(KHR_PORT_SOURCES
   port/render/khr_gl_present.c
   port/render/khr_layout.c
   port/render/khr_menu.c
+  port/render/khr_shortcuts.c
   port/render/khr_power.c
   port/render/khr_battery.c
   port/render/khr_gx.c
@@ -522,6 +523,13 @@ target_compile_options(clock_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
 target_include_directories(clock_test PRIVATE port/include port/runtime)
 target_link_options(clock_test PRIVATE ${KHR_ARCH_FLAGS})
 add_test(NAME clock_test COMMAND clock_test)
+
+# The right stick's shortcuts (port/tests/shortcuts_test.c).
+add_executable(shortcuts_test port/tests/shortcuts_test.c port/render/khr_shortcuts.c)
+target_compile_options(shortcuts_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
+target_include_directories(shortcuts_test PRIVATE port/include port/runtime)
+target_link_options(shortcuts_test PRIVATE ${KHR_ARCH_FLAGS})
+add_test(NAME shortcuts_test COMMAND shortcuts_test)
 
 # The battery test's steps and sums (port/tests/battery_test.c), on a made-up battery.
 add_executable(battery_test port/tests/battery_test.c)

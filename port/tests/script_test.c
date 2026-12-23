@@ -46,6 +46,9 @@ int main(int argc, char **argv)
     CHECK(khr_script_keys(&sc, 32) == (KHR_KEY_B | KHR_KEY_X) && khr_script_keys(&sc, 33) == 0);
     CHECK(khr_script_keys(&sc, 40) == (KHR_KEY_B | KHR_KEY_X) && khr_script_keys(&sc, 51) == 0);
     khr_script_free(&sc);
+    khr_script_parse(&sc, "5 RS_UP+A;6 rs_right"); /* the right stick (KHR_HOST_INPUT) */
+    CHECK(khr_script_keys(&sc, 5) == (KHR_KEY_RS_UP | KHR_KEY_A) && khr_script_keys(&sc, 6) == KHR_KEY_RS_RIGHT);
+    khr_script_free(&sc);
     {
         int x = -1, y = -1;
         khr_script_parse(&sc, "5-15 TOUCH@10,20>110,40;30 TOUCH@7,8;40 A");

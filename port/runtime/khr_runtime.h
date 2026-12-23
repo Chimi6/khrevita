@@ -175,6 +175,12 @@ void khr_gxdump_write(const char *dir, unsigned long frame);
 #define KHR_KEY_L 0x200u
 #define KHR_KEY_X 0x400u
 #define KHR_KEY_Y 0x800u
+/* The right stick, which the DS has not: the port's shortcuts (render/khr_shortcuts.h); never handed to the game. */
+#define KHR_KEY_RS_UP 0x1000u
+#define KHR_KEY_RS_DOWN 0x2000u
+#define KHR_KEY_RS_LEFT 0x4000u
+#define KHR_KEY_RS_RIGHT 0x8000u
+#define KHR_KEYS_RS 0xf000u
 /* At each VBlank: input in, both screens rendered, presented and/or dumped. */
 void khr_display_vblank(void);
 /* The game has loaded what it loads in this VBlank: the 3D of the VBlank's picture is drawn, with the textures and palettes

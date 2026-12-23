@@ -1,14 +1,16 @@
-# debug-hook: lets KHR_FREECAM (port/runtime/khr_trace.c) replace the camera's eye and target before the view matrix is built, to look round a room from anywhere while working out a route; without the variable nothing changes.
+# debug-hook: lets KHR_FREECAM (port/runtime/khr_trace.c) replace the camera's eye and target before the view matrix is built, to look round a room from anywhere while working out a route; without the variable nothing changes. khr_projection_follow (render/khr_layout.c): the camera's aspect is the picture's of now, not of when the camera was made.
 --- a/src/arm9/graphics/camera_commit_projection_0202a814.c
 +++ b/src/arm9/graphics/camera_commit_projection_0202a814.c
-@@ -24,8 +24,10 @@ extern void func_02005dc4(int fovySin, int fovyCos, int aspect, int nearClip, in
+@@ -24,8 +24,12 @@ extern void func_02005dc4(int fovySin, int fovyCos, int aspect, int nearClip, in
  extern void func_01ff9b70(const VecFx32 *pos, const VecFx32 *up, const VecFx32 *target,
                            void *viewOut);
  
 +extern void khr_freecam(void *pos, void *up, void *target);
++extern void khr_projection_follow(int *aspect);
  void camera_commit_projection_0202a814(CamActor *camera)
  {
 +    khr_freecam(&camera->pos, &camera->up, &camera->target); /* KHR_FREECAM (port/runtime/khr_trace.c) */
++    khr_projection_follow(&camera->perspectiveParams[2]); /* widescreen on or off since the camera was made */
      func_02005dc4(camera->perspectiveParams[0], camera->perspectiveParams[1], camera->perspectiveParams[2],
                    camera->perspectiveParams[3], camera->farClip, 0x1000, data_0205a92c);
      data_0205a924.flags &= ~0x50;

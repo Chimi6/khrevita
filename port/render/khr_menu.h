@@ -21,7 +21,11 @@ void khr_menu_render(uint32_t *out);
 void khr_menu_notice(uint32_t *out, int stride, const char *title, const char *line, int done, int total);
 /* The fps counter's figures (drawn frames and the game's own a second), shown when the `fps` setting is on. */
 void khr_menu_set_fps(int drawn, int game);
-/* A number that changes when the menu or the counter would be drawn otherwise. */
+/* The counter off, or on again in the corner it had last. */
+void khr_menu_toggle_fps(void);
+/* A few words at the bottom of the picture for about a second (what a shortcut did). While nothing is being drawn. */
+void khr_menu_note(const char *text);
+/* A number that changes when the menu, a note or the counter would be drawn otherwise. */
 unsigned int khr_menu_look(void);
 /* The `interp` setting: 60 fps interpolation on (default) or off. */
 int khr_menu_interp(void);

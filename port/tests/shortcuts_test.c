@@ -1,0 +1,95 @@
+/* The right stick's pushes (render/khr_shortcuts.c): one action a push, by the settings. */
+#include <stdio.h>
+#include <string.h>
+
+#include "khr_runtime.h"
+#include "../render/khr_layout.h"
+#include "../render/khr_menu.h"
+#include "../render/khr_power.h"
+#include "../render/khr_shortcuts.h"
+
+static int failed;
+#define CHECK(c) ((c) ? (void)0 : (void)(failed++, printf("line %d: %s\n", __LINE__, #c)))
+
+/* the display and its settings, as little of them as it asks for */
+static int swap, view, minimap = 1, bottom = 1, both, dark, fps, power;
+static char set_key[32], set_value[32], noted[64];
+const char *khr_setting(const char *key, const char *otherwise) { return !strcmp(key, set_key) ? set_value : otherwise; }
+void khr_setting_set(const char *key, const char *value)
+{
+    snprintf(set_key, sizeof set_key, "%s", key);
+    snprintf(set_value, sizeof set_value, "%s", value);
+}
+int khr_layout_swap(void) { return swap; }
+void khr_layout_set_swap(int on) { swap = on; }
+int khr_layout_shows_both(void) { return both; }
+int khr_layout_lower_dark(void) { return dark; }
+int khr_layout_view(void) { return view; }
+void khr_layout_cycle(int dir) { view = (view + dir) % KHR_VIEW_COUNT; }
+const char *khr_layout_view_title(int v) { return v == KHR_VIEW_43 ? "4:3" : "?"; }
+int khr_layout_minimap(void) { return minimap; }
+void khr_layout_set_minimap(int on) { minimap = on; }
+int khr_layout_bottom(void) { return bottom; }
+void khr_layout_set_bottom(int on) { bottom = on; }
+void khr_menu_toggle_fps(void) { fps = !fps; }
+void khr_menu_note(const char *text) { snprintf(noted, sizeof noted, "%s", text); }
+int khr_power_mode(void) { return power; }
+void khr_power_set_mode(int m) { power = m; }
+const char *khr_power_title(int m) { return m == 1 ? "Auto" : "?"; }
+
+int main(void)
+{
+    unsigned int held = 0;
+    int i;
+    /* the stick: well out, one direction, until it is back near the centre */
+    CHECK(khr_stick_flick(0, 0, &held) == 0 && khr_stick_flick(0, -80, &held) == 0);
+    CHECK(khr_stick_flick(5, -120, &held) == KHR_KEY_RS_UP);
+    CHECK(khr_stick_flick(120, 0, &held) == KHR_KEY_RS_UP && khr_stick_flick(0, -50, &held) == KHR_KEY_RS_UP);
+    CHECK(khr_stick_flick(0, 20, &held) == 0 && khr_stick_flick(0, 60, &held) == 0); /* (the spring's swing back) */
+    CHECK(khr_stick_flick(90, 90, &held) == 0); /* slanted: neither */
+    CHECK(khr_stick_flick(127, 60, &held) == KHR_KEY_RS_RIGHT);
+    held = 0;
+    CHECK(khr_stick_flick(-128, -128, &held) == 0 && khr_stick_flick(-128, 0, &held) == KHR_KEY_RS_LEFT);
+    held = 0;
+    CHECK(khr_stick_flick(0, 127, &held) == KHR_KEY_RS_DOWN);
+
+    /* one push, one action; the game's own buttons are none */
+    CHECK(khr_shortcuts_push(KHR_KEY_A | KHR_KEY_UP) == KHR_ACT_NONE);
+    CHECK(khr_shortcuts_push(KHR_KEY_A | KHR_KEY_RS_UP) == KHR_ACT_SWAP);
+    for (i = 0; i < 100; i++)
+        CHECK(khr_shortcuts_push(i & 1 ? KHR_KEY_RS_UP : KHR_KEY_RS_RIGHT) == KHR_ACT_NONE);
+    CHECK(khr_shortcuts_push(0) == KHR_ACT_NONE && khr_shortcuts_push(KHR_KEY_RS_RIGHT) == KHR_ACT_VIEW);
+    khr_shortcuts_push(0);
+    CHECK(khr_shortcuts_push(KHR_KEY_RS_DOWN) == KHR_ACT_MINIMAP);
+    khr_shortcuts_push(0);
+    CHECK(khr_shortcuts_push(KHR_KEY_RS_LEFT) == KHR_ACT_NONE);
+    khr_shortcuts_push(0);
+    khr_shortcuts_set_action(KHR_FLICK_LEFT, KHR_ACT_POWER);
+    CHECK(!strcmp(set_key, "stick_left") && !strcmp(set_value, "power") && khr_shortcuts_push(KHR_KEY_RS_LEFT) == KHR_ACT_POWER);
+    khr_setting_set("stick_left", "something newer");
+    CHECK(khr_shortcuts_action(KHR_FLICK_LEFT) == KHR_ACT_NONE);
+
+    /* what they do and say */
+    khr_shortcuts_do(KHR_ACT_SWAP);
+    CHECK(swap && !strcmp(noted, "Bottom screen"));
+    khr_shortcuts_do(KHR_ACT_SWAP);
+    CHECK(!swap && !strcmp(noted, "Top screen"));
+    both = 1;
+    khr_shortcuts_do(KHR_ACT_SWAP);
+    CHECK(swap && !strcmp(noted, "Screens swapped"));
+    khr_shortcuts_do(KHR_ACT_VIEW);
+    CHECK(view == KHR_VIEW_43 && !strcmp(noted, "4:3"));
+    khr_shortcuts_do(KHR_ACT_MINIMAP);
+    CHECK(!minimap && !strcmp(noted, "Minimap off"));
+    bottom = 0;
+    khr_shortcuts_do(KHR_ACT_MINIMAP);
+    CHECK(minimap && bottom && !strcmp(noted, "Minimap on"));
+    view = KHR_VIEW_43SIDE;
+    khr_shortcuts_do(KHR_ACT_MINIMAP);
+    CHECK(minimap && !strcmp(noted, "No minimap in this view"));
+    khr_shortcuts_do(KHR_ACT_FPS);
+    khr_shortcuts_do(KHR_ACT_POWER);
+    CHECK(fps && power == 1 && !strcmp(noted, "Power: Auto"));
+    printf(failed ? "shortcuts_test: %d failed\n" : "shortcuts_test: ok\n", failed);
+    return failed != 0;
+}

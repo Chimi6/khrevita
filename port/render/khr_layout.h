@@ -21,6 +21,8 @@ const char *khr_layout_name(void);
  * columns of DS dots each side of the DS's 256 (0 when not). */
 int khr_layout_wide_columns(void);
 void khr_layout_set_middle_only(int on);
+/* The game's cameras drawn that much wider from now on (0: the DS's 4:3). */
+void khr_projection_set_columns(int cols);
 
 /* The size for a sharper 3D on that screen (`lower` 1: the lower one), `cols` columns wider on each side: `level` 1 twice
  * the DS's, 2 one 3D pixel for each of the picture's. 0: the layout shows it no larger, or through a key or see-through. */
@@ -63,9 +65,15 @@ void khr_layout_overlay_reset(void);
 /* The screens filtered when scaled: sharp (0, nearest) or smooth (1, linear). */
 int khr_layout_smooth(void);
 void khr_layout_set_smooth(int on);
-/* The two screens swapped. */
+/* The two screens swapped: in the field views the bottom screen alone, as large as its shape allows. */
 int khr_layout_swap(void);
 void khr_layout_set_swap(int on);
+/* 1: the layout shown has both screens side by side (not one with a box over it). */
+int khr_layout_shows_both(void);
+/* 1: the game shows nothing on the bottom screen; a field view swapped to it shows the top one meanwhile. */
+int khr_layout_lower_dark(void);
+/* Before a frame is begun, with nothing being drawn: takes over whether the bottom screen is dark. */
+void khr_layout_settle(void);
 /* Layout mode: auto (1: the rules pick per scene) or locked (0: the field view everywhere). */
 int khr_layout_auto(void);
 void khr_layout_set_auto(int on);

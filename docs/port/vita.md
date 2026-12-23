@@ -16,17 +16,18 @@ volumes in the settings menu's Sound page). The save is `ux0:data/khrevita/recod
 | D-pad or left stick | the D-pad (the stick in eight directions with a dead zone; the game has no analog movement) |
 | Start, Select | Start (the main menu, skipping movies), Select (the map zoom) |
 | Select + Start (hold Select, press Start; or both at once) | the port's settings menu (the game is paused while it is open) |
+| right stick up, down, left, right | shortcuts: swap screens, minimap on/off, nothing, next field view (settings menu > Display > Shortcuts to change them) |
 | front touch | the DS's touch screen, through the layout (the bottom screen's box or side screen, the side-by-side view) |
 | rear touch, top right corner (tap) | the bottom screen's overlay box on or off |
 
 The settings menu (docs/port/layouts.md "Settings menu"): up/down to choose, left/right to change, circle to select,
 cross to go back, Start to close. Pages: Display (layout mode Auto/Locked, field view Widescreen / 4:3 centred / 4:3 +
-side screen / Stretch, bottom screen Overlay/Hidden, 3D sharpness, filter Crisp/Smooth, swap screens), Overlays (the minimap on/off,
+side screen / Stretch, bottom screen Overlay/Hidden, 3D sharpness, filter Crisp/Smooth, swap screens, the right stick's shortcuts), Overlays (the minimap on/off,
 moved with the D-pad over the live picture, reset), Sound, Performance (power mode, 60 fps interpolation, fps counter:
 "Power modes" below) and Quit game
 (asks again). Choices are kept in `ux0:data/khrevita/settings.txt`; the default is Auto, Widescreen, the overlay on.
-The right stick does nothing yet: the game has no free camera on its buttons (L is the shortcut modifier, R puts the
-camera behind Sora).
+The right stick has the port's shortcuts (docs/port/layouts.md "Shortcuts") and no camera: the game has no free camera
+on its buttons (L is the shortcut modifier, R puts the camera behind Sora).
 
 Start reaches the game at once. Select reaches it three VBlanks (50 ms) late, so that Start joining it makes the
 menu's chord (a short Select press keeps its length); Start pressed first and Select then also opens the menu, but

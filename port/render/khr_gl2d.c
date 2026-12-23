@@ -1599,16 +1599,17 @@ static int view[2][4] = {{0, 0, 256, 192}, {0, 0, 256, 192}}; /* the part of eac
 static int view_engine, view_scale, view_cols;
 
 
-void khr_gl2d_set_view(int engine, int x, int y, int w, int h)
+int khr_gl2d_set_view(int engine, int x, int y, int w, int h)
 {
     int *v = view[engine & 1];
     if (v[0] == x && v[1] == y && v[2] == w && v[3] == h)
-        return;
+        return 0;
     v[0] = x;
     v[1] = y;
     v[2] = w;
     v[3] = h;
     invalidate(engine & 1); /* what was drawn of it before may be partial */
+    return 1;
 }
 
 /* the passes of a screen only partly shown are cut to that part (the target bound: a layer's or the screen's) */
