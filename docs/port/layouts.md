@@ -70,7 +70,9 @@ an overlay box is drawn every fourth frame (`KHR_2D_OVERLAY_EVERY`), and only th
 Swap screens: every shape shows the other screen in its place, whole and at its aspect, or stretched where the
 layout stretches its own (Stretch); a `wide` shape loses its widening, and the overlay box is left out. So a field
 view shows one screen alone, the upper one as usual or the lower one as large as its shape allows, and touches
-reach the lower one wherever it is drawn; 4:3 + side screen and `menu.txt` have both screens change places. While
+reach the lower one wherever it is drawn; 4:3 + side screen and `menu.txt` have both screens change places. The two are apart:
+the field's (the right stick) is not kept, each start shows the upper screen, and leaves the game's side-by-side menus alone; the
+side-by-side one is the setting `swap` (Display > Swap screens, or the stick while both show). While
 the game shows nothing on the lower screen (many events blank it) a swapped field view shows the upper one rather
 than black. With `minimap=0` neither screen has anything over it. Filter: the shapes that
 are not overlays drawn with nearest (Crisp) or linear (Smooth) filtering.

@@ -191,7 +191,7 @@ static int change(int item, int dir)
         khr_layout_set_bottom(!khr_layout_bottom());
         return 1;
     case IT_FILTER: khr_layout_set_smooth(!khr_layout_smooth()); return 1;
-    case IT_SWAP: khr_layout_set_swap(!khr_layout_swap()); return 1;
+    case IT_SWAP: khr_layout_set_sides(!khr_layout_sides()); return 1;
     case IT_MINIMAP: khr_layout_set_minimap(!khr_layout_minimap()); return 1;
     case IT_POWER: khr_power_set_mode((khr_power_mode() + KHR_POWER_COUNT + dir) % KHR_POWER_COUNT); return 1;
     case IT_INTERP:
@@ -378,8 +378,8 @@ static void item_text(int item, const char **label, const char **value, const ch
         break;
     case IT_SWAP:
         *label = "Swap screens";
-        *value = khr_layout_swap() ? "On" : "Off";
-        *desc = "Fields show the bottom screen instead of the top one. Side by side, they change places.";
+        *value = khr_layout_sides() ? "On" : "Off";
+        *desc = "Where both screens show side by side, they change places.";
         break;
     case IT_SHORTCUTS: *label = "Shortcuts"; *desc = "What the right stick does while you play."; break;
     case IT_MINIMAP:

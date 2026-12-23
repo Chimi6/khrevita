@@ -175,12 +175,25 @@ static const char *overlay_key(const Layout *l, char *key, size_t n)
     return key;
 }
 
+static int field_swap; /* the bottom screen instead of the top one where a field shows one alone: for this run, every start shows the top one */
+
+/* A layout with one screen alone (a box over it aside). */
+static int alone(const Layout *l)
+{
+    int i, upper = 0, lower = 0;
+    for (i = 0; i < l->nshapes; i++) {
+        upper |= !l->shape[i].lower && !l->shape[i].overlay;
+        lower |= l->shape[i].lower && !l->shape[i].overlay;
+    }
+    return !(upper && lower);
+}
+
 /* Whether the screens change places in that layout. Not in a field view while the bottom screen is dark (an event has
  * blanked it: the picture would be black), nor while the menu shows the overlay box to place it. */
 static int swapped(const Layout *l)
 {
     int i;
-    if (!swap_on || preview_field)
+    if (preview_field || !(alone(l) ? field_swap : swap_on))
         return 0;
     if (lower_dark && field_index > 0)
         for (i = 0; i < KHR_VIEW_COUNT; i++)
@@ -297,10 +310,24 @@ void khr_layout_set_smooth(int on)
 int khr_layout_swap(void)
 {
     settings();
-    return swap_on;
+    return khr_layout_shows_both() ? swap_on : field_swap;
 }
 
 void khr_layout_set_swap(int on)
+{
+    if (khr_layout_shows_both())
+        khr_layout_set_sides(on);
+    else
+        field_swap = on != 0;
+}
+
+int khr_layout_sides(void)
+{
+    settings();
+    return swap_on;
+}
+
+void khr_layout_set_sides(int on)
 {
     settings();
     swap_on = on != 0;
