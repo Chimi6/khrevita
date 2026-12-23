@@ -1009,8 +1009,9 @@ void khr_menu_notice(uint32_t *out, int stride, const char *title, const char *l
     clear_pic();
     panel(x, y, w, h, 14, 0x15307a, 0x081544, 255, 0x8fb8ff, 255);
     text(&khr_font_item, x + 28, y + 18, title, WHITE, 255);
-    text(&khr_font_small, x + 28, y + 50, line, SOFT, 255);
-    panel(x + 28, y + 88, bar, 12, 6, 0x050c2c, 0x050c2c, 255, 0, 0);
+    wrapped(&khr_font_small, x + 28, y + 50, bar, line, SOFT);
+    if (total > 0)
+        panel(x + 28, y + 88, bar, 12, 6, 0x050c2c, 0x050c2c, 255, 0, 0);
     if (full >= 12)
         panel(x + 28, y + 88, full, 12, 6, 0x9cc4ff, 0x4a86e8, 255, 0, 0);
     for (py = 0; py < CH; py++)

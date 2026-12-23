@@ -53,6 +53,7 @@ unsigned int _newlib_heap_size_user = 96 * 1024 * 1024;
 
 int khr_game_main(void);
 void khr_vita_stay_awake(void); /* video.c */
+void khr_vita_cannot_start(const char *title, const char *line); /* video.c */
 void khr_vita_shader_check(void (*crumb)(const char *fmt, ...)); /* video.c */
 void khr_placed_init(void);
 void khr_code_tables_init(void);
@@ -716,6 +717,29 @@ static void clock_probe(void)
     khr_host_set_clocks(444, 222, 222, 166);
 }
 
+static int there(const char *path)
+{
+    SceIoStat st;
+    return sceIoGetstat(path, &st) >= 0;
+}
+
+/* What a new player can have wrong, said on the screen: the ROM missing or another one, or no shader compiler on the console (needed as long
+ * as the package has no compiled shaders; vitaShaRK looks for it in these two places). */
+static void check_files(const char *rom)
+{
+    unsigned char head[0x20] = {0};
+    const SceUID f = sceIoOpen(rom, SCE_O_RDONLY, 0);
+    int n;
+    if (f < 0)
+        khr_vita_cannot_start("No game found", "Put your own dump of the US game at ux0:data/khrevita/rom.nds, then start again.");
+    n = sceIoRead(f, head, sizeof head);
+    sceIoClose(f);
+    if (n != (int)sizeof head || memcmp(head + 0x0c, "BK9E", 4) != 0 || head[0x1e] != 0)
+        khr_vita_cannot_start("This is another game", "rom.nds has to be the US version of Re:coded (BK9E, revision 0).");
+    if (!there("app0:shaders") && !there("ur0:data/libshacccg.suprx") && !there("ur0:data/external/libshacccg.suprx"))
+        khr_vita_cannot_start("The shader compiler is missing", "libshacccg.suprx has to be in ur0:data/. The README says how to get it.");
+}
+
 static int runtime_thread(SceSize len, void *argp)
 {
     const char *rom;
@@ -750,6 +774,7 @@ static int runtime_thread(SceSize len, void *argp)
     fprintf(stderr, "khrevita: Vita build, CPU %d MHz, bus %d MHz, GPU %d MHz\n", scePowerGetArmClockFrequency(),
             scePowerGetBusClockFrequency(), scePowerGetGpuClockFrequency());
     rom = getenv("KHR_ROM") ? getenv("KHR_ROM") : DIR "/rom.nds";
+    check_files(rom);
     khr_prof_report_hook(memory_report);
     report_thread_start();
     memory_report();

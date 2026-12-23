@@ -65,7 +65,7 @@ static int notice_swaps;
 
 extern void (*khr_gl_making)(int before, int total); /* render/khr_glcache.h (its GL ES header clashes with vitaGL.h) */
 
-static void notice(int before, int total)
+static void show_notice(const char *title, const char *line, int before, int total)
 {
     SceDisplayFrameBuf fb;
     void *base = NULL;
@@ -74,7 +74,7 @@ static void notice(int before, int total)
     if (notice_block < 0 || sceKernelGetMemBlockBase(notice_block, &base) < 0)
         return; /* no room: a black screen, as before */
     notice_swaps = 0;
-    khr_menu_notice(base, 960, "Preparing the graphics", "First start only. This takes some 20 seconds.", before, total);
+    khr_menu_notice(base, 960, title, line, before, total);
     memset(&fb, 0, sizeof fb);
     fb.size = sizeof fb;
     fb.base = base;
@@ -87,6 +87,28 @@ static void notice(int before, int total)
         if (r < 0)
             fprintf(stderr, "khrevita: the start's notice cannot be shown (0x%08x)\n", (unsigned)r);
     }
+}
+
+static void notice(int before, int total)
+{
+    show_notice("Preparing the graphics", "First start only. This takes some 20 seconds.", before, total);
+}
+
+/* What keeps the game from starting, said on the screen until a button is pressed; then the app closes. Before vitaGL is up. */
+void khr_vita_cannot_start(const char *title, const char *line)
+{
+    SceCtrlData pad;
+    int i;
+    fprintf(stderr, "khrevita: cannot start: %s: %s\n", title, line);
+    show_notice(title, line, 0, 0);
+    sceKernelDelayThread(1000000); /* the press that opened the app is over */
+    for (i = 0; i < 20 * 300; i++) {
+        memset(&pad, 0, sizeof pad);
+        if (sceCtrlPeekBufferPositive(0, &pad, 1) >= 0 && pad.buttons)
+            break;
+        sceKernelDelayThread(50000);
+    }
+    sceKernelExitProcess(0);
 }
 
 static void notice_swapped(void)
