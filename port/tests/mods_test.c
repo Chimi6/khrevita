@@ -803,7 +803,7 @@ static void switch_new(void)
     CHECK(khr_mods_count() == 0);
     khr_mods_look();
     CHECK(khr_mods_count() == 2 && khr_mods_on(0) && khr_mods_on(1));
-    CHECK(says(0, "restart") && says(1, "now"));
+    CHECK(says(0, "restart") && says(1, "close this menu"));
     khr_mods_apply();
     khr_mods_room(), khr_mods_scene(1);
     CHECK(game_reads(2, plain[0]) || !game_reads(2, 7));

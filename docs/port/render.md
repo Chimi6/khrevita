@@ -284,3 +284,22 @@ dumps draw on the game's thread, so their frames do not change.
   interpolation's CPU cost (finishing a whole list again).
 - Edge marking (a polygon-ID target), the rear-plane bitmap, lines and dots, W-buffer depth per
   pixel (`GL_EXT_frag_depth` where present).
+
+## The picture between two lists: the camera's way (2026-12-23, `gfx/g3d_interp.c`)
+
+A polygon used to be drawn halfway between its place and that of its partner, the polygon with the same place among its material's in the list before, and
+as it is where the two lay more than an eighth of the view apart. The owner saw what that does: black cracks in the stained-glass platform, boxes on
+Destiny Islands that tore and flickered, holes in the land as the camera turned. Three causes: corners beside the view run many views' widths in a step
+(the floor under the camera); a box that leaves the view shifts all like it by one, so each was drawn between itself and its neighbour; and a polygon
+drawn as it is lies beside one drawn halfway.
+
+Now the camera's way is worked out first: for what stands still, one list's clip space is a linear map of the other's, found from four pairs of corners
+that most others agree with (weighted by distance: Sora has more polygons than the room, and the camera goes with him). What stood still is known by there
+having been such a polygon where the map takes it back to, whichever its place in the list; without a partner it is placed by the map. The rest moves with its
+partner, a run of one material as a whole; polygons without a partner that touch a moving thing go with it. At a cut the newer list is drawn as it is. Where the map
+cannot be found (flat scenes) the old way stays.
+
+`KHR_TRACE_BETWEEN=1` counts, for each picture between, corners that meet in the newer list and lie more than a pixel (of 960) apart in it, "wide" more than five.
+`KHR_CHECK_PERIOD=1 KHR_INTERP=1 KHR_WIDE=2 KHR_RENDER2D=gpu` makes them for every frame of a script. Pictures with wide ones, before and after: Destiny Islands
+by the boxes, turning the camera 134 and 10 of 3,624; the backdoor's sector 359 and 20 of 3,719; the First District 27 and 0 of 1,325; the Lotus Forest 68 and 34 of 2,023 (a
+flat mark on the screen); the stained-glass platform 9 and 0 of 1,564. What is left: a few very fast body parts, water.

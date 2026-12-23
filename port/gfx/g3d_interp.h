@@ -6,8 +6,10 @@
  * newer list shares with the older one get their vertices placed between the two at `alpha` (0 the
  * older, 1 the newer), linearly in clip space -- their places, colours and alpha; their texture
  * coordinates are the newer's --; then the list is finished like the game's, so at 1 it is exactly the
- * newer list. A polygon that moved more than an eighth of the view (a cut, a wrong match) is drawn
- * where the newer list has it. Plain C, no shared state (docs/port/render.md, "60 fps"). */
+ * newer list. How the camera moved is worked out from the polygons that both lists have, and what stands still
+ * without a (right) partner in the older list is placed by that; at a cut the newer list is drawn as it is. Where
+ * the camera's way cannot be told, a polygon that moved more than an eighth of the view is drawn where the newer
+ * list has it. Plain C, no shared state (docs/port/render.md, "60 fps"). */
 #ifndef KHR_GFX_G3D_INTERP_H
 #define KHR_GFX_G3D_INTERP_H
 
@@ -17,6 +19,17 @@ typedef struct KhrG3dInterp {
     int32_t *slots; /* the older list's polygons by key: index + 1, 0 free */
     int32_t slot_capacity;
     int32_t matched, polygons, jumped; /* the last picture's: placed between, of all, moved too far */
+    int32_t *match; /* for each of the newer list's polygons its place in the older list, -1 none */
+    uint8_t *how; /* and how each is placed */
+    int32_t match_capacity;
+    int32_t *taken; /* the older list's polygons: what stood still, and chains of the rest */
+    uint32_t *stood_by;
+    void *lone; /* polygons without a partner that go with what they touch */
+    int lones;
+    int32_t taken_capacity;
+    int32_t camera; /* 1: `back` holds, 0: it could not be told, -1: a cut */
+    float back[16]; /* what stands still: the older list's clip space from the newer's (rows of 4) */
+    int32_t stood;  /* polygons placed by it, having no polygon of their own in the older list */
 } KhrG3dInterp;
 
 /* The picture at `alpha` between `older` and `newer` into `out`; 0 when there is no memory (`out` then
