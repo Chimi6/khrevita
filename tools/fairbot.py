@@ -42,6 +42,49 @@ class Dead(Exception):
     pass
 
 
+def slanted(mesh):
+    """{cell: [(x0, z0, x1, z1, bottom, top)]} of the mesh's steep faces that run aslant (floorbot sees only the others)"""
+    out = {}
+    for l in mesh.splitlines():
+        p = l.split()
+        if abs(float(p[8])) > 0.5:
+            continue
+        v = list(map(float, p[11:]))
+        pts = list(zip(v[0::3], v[2::3]))
+        a, b = max(((a, b) for a in pts for b in pts), key=lambda q: math.dist(*q))
+        if min(abs(a[0] - b[0]), abs(a[1] - b[1])) < 0.3:
+            continue
+        w = (*a, *b, min(v[1::3]), max(v[1::3]))
+        n = int(math.dist(a, b) * 2) + 1
+        cells = {(round((a[0] + (b[0] - a[0]) * i / n) * 2) + i1, round((a[1] + (b[1] - a[1]) * i / n) * 2) + j1)
+                 for i in range(n + 1) for i1 in (-1, 0, 1) for j1 in (-1, 0, 1)}
+        for c in cells:
+            out.setdefault(c, []).append(w)
+    return out
+
+
+def off(x, z, w):
+    """the distance of a point from a wall's line"""
+    x0, z0, x1, z1 = w[:4]
+    k = ((x - x0) * (x1 - x0) + (z - z0) * (z1 - z0)) / ((x1 - x0) ** 2 + (z1 - z0) ** 2)
+    k = min(1, max(0, k))
+    return math.hypot(x - x0 - k * (x1 - x0), z - z0 - k * (z1 - z0))
+
+
+class Room(floorbot.Room):
+    slant = {}
+
+    def step(self, a, b):
+        new = (a, b) not in self._step
+        r = super().step(a, b)
+        if new and r:
+            x, z = (a[0] + b[0]) / 4, (a[1] + b[1]) / 4
+            top = max(self.h.get(a, -1), self.h.get(b, -1))
+            if any(w[5] > top + 0.6 and w[4] < top + 1.5 and off(x, z, w) < 0.35 for w in self.slant.get(b, ())):
+                r = self._step[a, b] = None
+        return r
+
+
 class Walker(floorbot.Bot):
     """floorbot's walk with this bot's fights in between."""
     out = property(lambda self: sys.stdout)
@@ -54,6 +97,14 @@ class Walker(floorbot.Bot):
         now = super().look(mesh)
         self.doors, self.walls = self.s.doors, self.s.walls
         return now
+
+    def levels(self):
+        r = super().levels()
+        r.__class__ = Room
+        if self.s.slant is None:
+            self.s.slant = slanted(self.s.mesh)
+        r.slant = self.s.slant
+        return r
 
     def goto(self, target, near=0.6, stop=None, limit=60):
         """walk(), then by a ladder that ends at or under the target's level"""
@@ -114,7 +165,8 @@ class Fair(storybot.S):
             s.state(True)
 
     quietly = climbing = False
-    gwas = None
+    gwas = slant = None
+    pace = 1.0
 
     def say(s, *a):
         if not s.quietly:
@@ -126,6 +178,7 @@ class Fair(storybot.S):
         if any(l.startswith("MFC") for l in out):
             s.mesh = "\n".join(l for l in out if l.startswith("MFC"))
             s.walls = floorbot.read_walls(s.mesh)
+            s.slant = None
             lad = {i for i, v in s.doors.names.items() if v[0] == "ladder"}
             s.ladders = set()
             for l in out:
@@ -456,8 +509,14 @@ class Fair(storybot.S):
     def ahead(s, before, now, dt, t, horizon):
         """where a guard goes: seen at before (dt frames ago) and now, on the recorded round that fits both best"""
         best = None
+        slow = min((r.length / (len(r.pts) * 5) for r in s.rounds if r.length > 1), default=1)
+        s.pace = max(s.pace, min(2.5, 0.98 * math.dist(before, now) / dt / slow))     # they walk faster after an Inkling is found
         for rd in s.rounds:
-            v = rd.length / (len(rd.pts) * 5)
+            if rd.length < 1:
+                if math.dist(rd.pts[0], now) < 0.3:
+                    return {f: (99, 99, 0, 0) for f in range(t, t + horizon + 1, 5)}     # it never moves: no guard
+                continue
+            v = s.pace * rd.length / (len(rd.pts) * 5)
             for i, q in enumerate(rd.pts):
                 if math.dist(q, now) < 0.5:
                     c = math.dist(q, now) + 2 * math.dist(rd.at(rd.s[i] - v * dt), before)
