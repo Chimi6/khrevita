@@ -868,7 +868,18 @@ No leak: the heap stands still over 16 minutes (its one step in floor 70 is one 
   matter to the CPU. The verdict is the older table's. The scenes move while the clocks step (the Hall's fight most: core 2 at 63 to 86 % at 333), so a figure is good to some 10 points.
 - At 333 no picture was missed at 30, and at 60 only in the Hall (up to 2 in 6.5 s) and one in the field; at 444 none after the scene had loaded.
 
-### A lighter frame (2026-12-22, branch `lean`; the repaired build is NOT YET MEASURED ON THE CONSOLE)
+### A lighter frame (2026-12-22, branch `lean`)
+
+**Measured on the console** (2026-12-23; steps of 6.5 s at a GPU of 222, 3D at the DS's size; pictures missed: 0 or 1 in both builds):
+
+| Scene | busiest core at 333, before > after | at 444 | 222 predicted (load at 333 + 2 x the rise from 444) |
+|---|---|---|---|
+| First District, walking | 75 > 68 % | 57 > 52 | 109 > 100 |
+| Lotus Forest fight | 64 > 57 | 49 > 44 | 95 > 84 |
+| turn battle, three fighters | 77 > 69 | 58 > 52 | 115 > 104 |
+| Hollow Bastion, Entrance Hall | 64 > 56 | 35 > 30 | 121 > 108 |
+
+So 60 at 222 is still not to be expected (a prediction; nothing below 333 has been run).
 
 Aim: 60 pictures at a CPU of 222, for which the busiest core must fall from 50 to 62 % at 444 to about 42. The older logs say where the third core's time goes (Lotus Forest at 444): the sound
 160 ms a second (16 % of the core, 135 of it reading and decoding channels), the helper 6.9 ms a VBlank (41 %). The second core: the drawing about 4 ms a VBlank, the geometry engine up to 3.9 more.
