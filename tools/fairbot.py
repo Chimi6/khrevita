@@ -766,6 +766,56 @@ class Fair(storybot.S):
                 s.press("A", 26)
         return False
 
+    def shooter(s, n=45000, until=None):
+        """the Keyhole's shooter stages: under the nearest enemy ahead with A held for a lock and let go to fire, out of the
+        way of its shots (the locked targets)"""
+        e, side, roll = s.frame + n, 1, s.rng.choice([1.0, 1.4, 1.8])
+        charge = s.rng.choice([1, 2, 3, 5])
+        i = pit = 0
+        while s.frame < e:
+            o = s.state()
+            i += 1
+            if until and until():
+                return True
+            if s.fld != 4 or not s.pos:
+                s.press("A", 16)
+                continue
+            foes, shots = [], []
+            for l in o:
+                p = l.split()
+                if l.startswith("TGT"):
+                    (foes if p[10] == "0" else shots).append(tuple(map(float, p[2:5])))
+            x, y = s.pos[:2]
+            if y < -0.5 or y > 3.5:             # a pit in the middle of the way: off to a side and stay there a while
+                pit = s.frame + 500
+                side = 1 if x > 0 else -1
+            if s.frame < pit and x * side < 2.6:
+                s.hold(8, "A+" + ("RIGHT" if side > 0 else "LEFT"))
+                continue
+            near = [q for q in shots + foes if -3.5 < q[2] < 0.6 and abs(q[0] - x) < roll and abs(q[1] - y - 0.6) < 1.8]
+            if near:
+                q = max(near, key=lambda q: q[2])
+                side = -1 if q[0] > x else 1
+                if x * side > 3.6:
+                    side = -side
+                k = "RIGHT" if side > 0 else "LEFT"
+                s.hold(4, k + "+Y" if s.rng.random() < 0.4 else k + "+A")
+                s.hold(5, k)
+                continue
+            aim = [q for q in foes if q[2] < -1 and (s.frame > pit or q[0] * side > 2)]
+            k = ""
+            if aim:
+                q = max(aim, key=lambda q: q[2] - abs(q[0] - x) * 0.5)
+                k = "+RIGHT" if q[0] > x + 0.4 else "+LEFT" if q[0] < x - 0.4 else ""
+                if q[1] - 0.6 > y + 0.7:
+                    k += "+UP"
+                elif q[1] - 0.6 < y - 0.7:
+                    k += "+DOWN"
+            elif abs(x) > 1:
+                k = "+LEFT" if x > 0 else "+RIGHT"
+            s.hold(5, ("A" if i % (charge + 1) else "") + k if i % (charge + 1) else k[1:] or "-")
+        return False
+
     def face(s, x, z, n=4):
         s.state()
         s.hold(n, s.key(x - s.pos[0], z - s.pos[2]) or "UP")
