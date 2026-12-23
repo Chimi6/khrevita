@@ -74,8 +74,9 @@ the reads of the VBlank count `func_01ff80d4`, `OS_Halt`). A bit stays set until
 VBlank and PXI that fall due together are taken one after the other, lowest bit first, as on the DS (up to 32 a poll, the rest at the next). Several VBlanks at once are one interrupt; the ARM7's
 counter at 0x027ffc3c gets all of them.
 
-All loops of the game were looked at, in the source and as compiled (loops that store nothing and count nothing: 223 without calls, 436
-whose calls reach no delivery point; none was compiled into a loop without an exit). Those that wait:
+The game's loops were listed twice: from the source (short loops that change nothing they test) and from the compiled code (loops without a
+count or a step: 223 without calls, 436 whose direct calls reach no delivery point; most walk lists). Every one that reads a register, a flag of an
+interrupt or another thread's state was read; the rest went by name and shape. No loop was compiled into one without an exit. Those that wait:
 
 | Loop | Waits for | How it ends here |
 |---|---|---|
@@ -102,7 +103,7 @@ whose calls reach no delivery point; none was compiled into a loop without an ex
   counts a stream's alarms to know which quarter of the ring to refill, so none may be lost by itself.
 - **Long play.** Bus cycles, OS ticks and the sound's time are 64 bits. 32 bits and running over: queue positions (~2 h), the sound rings' positions
   (24.8 h at 48 kHz), `seen` (49 days), frame numbers and list serials (828 days). All but the last two are compared by difference. The game itself keeps ticks in 64 bits
-  wherever it takes them (31 places).
+  wherever it takes them.
 - **Card and files after sleep.** A handle may be dead or the card not ready. ROM reads open the file again and try for 10 s (a failed read used to read as 0xff, and the cache kept
   it); mods' files for 1 s; a save's write for 2 s. A save that cannot be written after that is only logged: **the game says it saved**.
 
@@ -111,7 +112,7 @@ whose calls reach no delivery point; none was compiled into a loop without an ex
 - `clock_test` (ctest): the clock and the sound's alarms on a made-up counter: menu, a load of 10 s, 8 h of sleep, sleep in the menu, starts after 1, 5, 12 and 48 h and
   beside the overflow of `seen`, two days at a stroke, streams after 201 lengths of stall.
 - `KHR_TEST_THREADS=<seed>` (Linux, in a window; `SDL_VIDEODRIVER=offscreen` needs no screen): all the Vita's threads, semaphores that count to 1, and random delays at every
-  post and wait: up to 3 ms one time in eight, up to a second one time in 4,000. With `KHR_FAST=1` the game itself stays deterministic: the save at the
+  post and wait (no picture dumps then): up to 3 ms one time in eight, up to a second one time in 4,000. With `KHR_FAST=1` the game itself stays deterministic: the save at the
   end must be the one of a run without threads.
 - `KHR_CARD_FAIL=<n>[,<m>]`: the ROM's reads from the n-th on fail, m of them, or (0) until the file is opened again.
 - Clang's thread sanitizer exists only for 64-bit programs: `mods_test` and `g3d_test` build and run under it, the game does not. It takes

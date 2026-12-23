@@ -131,9 +131,13 @@ int khr_headless(void)
 }
 
 /* The live session's "dump" (khr_live.c): this frame's picture too. */
+static int threaded = -1;
+
 void khr_display_dump_now(void)
 {
     static int slot;
+    if (threaded > 0) /* (pictures are written by the thread that has the game's memory to itself) */
+        return;
     dump_frames[slot++ % DUMP_MAX] = frame_no;
     if (dump_count < slot)
         dump_count = slot < DUMP_MAX ? slot : DUMP_MAX;
@@ -383,7 +387,6 @@ typedef struct Frame {
 static Frame fr;
 static KhrG3dList rlists[2]; /* the drawing's copies of the last two lists shown: rlists[rcur] the newer */
 static int rcur;
-static int threaded = -1;
 static void *sem_go, *sem_taken, *sem_free;
 static unsigned int render_wait_us = 8000;
 static int render_sync;
