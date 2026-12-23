@@ -467,7 +467,7 @@ static void helper_thread(void)
         if (a->want_between &&
             khr_gl3d_build_between(a->built[0], &work, &a->older, &a->newer, &a->between, a->newer.serial | BETWEEN_SERIAL,
                                    a->textures_on, a->cols))
-            a->between.serial = a->newer.serial | BETWEEN_SERIAL; /* (of the list only this and its swap_params are looked at) */
+            a->between.serial = a->newer.serial | BETWEEN_SERIAL; /* (its polygons are there only where built[0] had no room) */
         else
             a->between.serial = 0;
         __sync_synchronize();
@@ -524,8 +524,9 @@ static const KhrG3dList *ahead_list(const Frame *f)
     if (f->between && !between && rlists[rcur ^ 1].serial + 1 == newer->serial)
         return NULL; /* a between picture nobody asked for: made here */
     ahead_wait(a, between ? 1 : 2);
-    if (between && a->between.serial == 0)
-        return NULL;
+    if (between && (a->between.serial == 0 ||
+                    (a->between.npolys == 0 && !khr_gl3d_built_fits(a->built[0], f->io, gl_scale))))
+        return NULL; /* (built for another size or view, just changed in the menu: made here) */
     khr_gl3d_use_built(a->built[between ? 0 : 1]);
     if (between)
         khr_prof_count(KHR_COUNT_BETWEEN, 1);

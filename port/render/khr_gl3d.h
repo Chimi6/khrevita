@@ -31,9 +31,13 @@ typedef struct KhrGl3dBuilt KhrGl3dBuilt;
 KhrGl3dBuilt *khr_gl3d_built_new(void);
 int khr_gl3d_build(KhrGl3dBuilt *built, const KhrG3dList *list, int textures_on, int columns);
 /* The same for the picture halfway between two lists, made on the way (gfx/g3d_interp.h); `spare` a list of the caller's for
- * the work, whose npolys then says how many polygons the picture has. */
+ * the work: what to draw afterwards, with this serial and khr_gl3d_use_built(built). Its polygons are
+ * in it (npolys not 0) only when `built` had no room for them. 0: nothing to draw. */
 int khr_gl3d_build_between(KhrGl3dBuilt *built, KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer,
                            KhrG3dList *spare, uint32_t serial, int textures_on, int columns);
+/* Whether what was built is for the size, the columns and the texture switch of the draw to come (else a draw builds anew
+ * from the list, which must then have its polygons). */
+int khr_gl3d_built_fits(const KhrGl3dBuilt *built, const uint8_t *io, int scale);
 /* For KHR_TRACE_MOTION: builds hash their polygons' places on the screen while it is set; khr_gl3d_places gives the hash of
  * the picture to be drawn next, 0 when `list` was not built ahead. */
 extern int khr_gl3d_hash_places;

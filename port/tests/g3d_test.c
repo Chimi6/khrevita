@@ -841,6 +841,83 @@ static void test_twisted_quad(void)
     draw_both(l, "twisted quad", 1, 800); /* 3,072 without the bands (a twist far beyond any of the game's) */
 }
 
+/* The picture between two lists built ahead into memory the host lends, too small for it at first: it must be drawn all
+ * the same, and larger memory be lent, so that the next one is built (once it stayed too small for good, and every such
+ * picture was made again by the thread that draws). */
+static void *lend_memory(unsigned int size)
+{
+    unsigned int *p = (unsigned int *)malloc(size + 16);
+    p[0] = size;
+    return p + 4;
+}
+static void lent_used(unsigned int target, void *memory)
+{
+    glBufferData(target, (GLsizeiptr)((unsigned int *)memory)[-4], memory, GL_STREAM_DRAW);
+}
+static void lent_back(void *memory)
+{
+    free((unsigned int *)memory - 4);
+}
+
+static void many_quads(int32_t shift)
+{
+    int k;
+    khr_g3d_reset();
+    identity_all();
+    cmd1(0x2a, 0);
+    for (k = 0; k < 1000; k++) {
+        const int32_t x = -ONE + (k % 40) * 200 + shift, y = -ONE + (k / 40) * 300;
+        cmd1(0x29, ATTR(31, 1, CULL_NONE));
+        cmd1(0x40, 1);
+        cmd1(0x20, RGB5(k & 31, (k >> 3) & 31, 31 - (k & 31)));
+        vtx(x, y, 0);
+        vtx(x + 150, y, 0);
+        vtx(x + 150, y + 200, 0);
+        vtx(x, y + 200, 0);
+    }
+}
+
+static void test_lent_memory(void)
+{
+    static KhrG3dList older, newer, spare, between;
+    static KhrG3dInterp work;
+    static uint32_t want[256 * 192];
+    KhrGl3dBuilt *b;
+    int pass, k, differ;
+    if (have_gl != 1)
+        return;
+    many_quads(0);
+    khr_g3d_list_copy(&older, swap_and_show(0));
+    many_quads(20);
+    khr_g3d_list_copy(&newer, swap_and_show(0));
+    setup_render(0, 0);
+    CHECK(khr_g3d_interpolate(&work, &older, &newer, 0.5f, &between) && between.npolys == 1000, "lent memory: %d polygons",
+          between.npolys);
+    between.serial = 0x7000;
+    khr_gl3d_draw(&between, io, &vram, 1, want);
+    khr_gl3d_stream_alloc = lend_memory;
+    khr_gl3d_stream_use = lent_used;
+    khr_gl3d_stream_free = lent_back;
+    b = khr_gl3d_built_new();
+    for (pass = 0; pass < 4; pass++) {
+        const int there = khr_gl3d_build_between(b, &work, &older, &newer, &spare, 0x7001u + (uint32_t)pass, 0, 0);
+        const int built_so = there && khr_gl3d_built_fits(b, io, 1);
+        CHECK(there, "lent memory: no picture in pass %d", pass);
+        CHECK(built_so == (pass > 0), "lent memory: pass %d %s", pass, built_so ? "fitted" : "did not fit");
+        CHECK(built_so ? spare.npolys == 0 : spare.npolys == 1000, "lent memory: pass %d leaves %d polygons", pass, spare.npolys);
+        khr_gl3d_use_built(b);
+        khr_gl3d_draw(&spare, io, &vram, 1, out_gl);
+        for (k = differ = 0; k < 256 * 192; k++)
+            differ += out_gl[k] != want[k];
+        CHECK(differ == 0, "lent memory: %d pixels differ in pass %d", differ, pass);
+    }
+    khr_gl3d_build_between(b, &work, &older, &newer, &spare, 0x7010u, 0, 0);
+    khr_gl3d_set_columns(41);
+    CHECK(!khr_gl3d_built_fits(b, io, 1), "lent memory: built for other columns, yet it fits");
+    khr_gl3d_set_columns(0);
+    khr_gl3d_stream_alloc = NULL;
+}
+
 int main(void)
 {
     test_triangle();
@@ -856,6 +933,7 @@ int main(void)
     test_thin();
     test_own_shadow();
     test_twisted_quad();
+    test_lent_memory();
     test_hook();
     test_arithmetic();
     test_thread(); /* last: the engine stays on its thread */

@@ -1224,6 +1224,7 @@ struct KhrGl3dBuilt {
     uint32_t serial;         /* the list's (0: nothing built) */
     int textures_on, cols;   /* what it was built for */
     float row_scale;
+    int polygons;            /* of its list */
     uint32_t places;         /* a hash of its polygons' places (khr_gl3d_hash_places) */
 };
 static struct KhrGl3dBuilt own; /* what the draw builds for itself */
@@ -2031,11 +2032,13 @@ static int build_vertices(struct KhrGl3dBuilt *t, const KhrG3dList *list, int te
         if (ok < 0)
             break;
     }
+    t->polygons = list->npolys;
     return build_end(&how, list->serial);
 }
 
 /* The picture halfway between two lists, built as it is made, polygon by polygon: what khr_g3d_interpolate's list would give,
- * without that list. 1: built; 0: no memory, or no polygon in it. */
+ * without that list. 1: `spare` is there to be drawn, with `t` or, where that had no room, without; 0: no memory, or no
+ * polygon in it. */
 typedef struct BuildBetween {
     Build how;
     int ok, polygons;
@@ -2054,15 +2057,25 @@ int khr_gl3d_build_between(struct KhrGl3dBuilt *t, KhrG3dInterp *work, const Khr
 {
     BuildBetween b;
     t->serial = 0;
-    if (t->lent && (!t->verts || !t->qverts || !t->qindex))
+    if (!t->lent || (t->verts && t->qverts && t->qindex)) {
+        build_begin(&b.how, t, newer, textures_on, cols);
+        b.ok = 1;
+        b.polygons = 0;
+        if (!khr_g3d_interpolate_each(work, older, newer, 0.5f, spare, build_one, &b) || b.polygons == 0)
+            return 0;
+        spare->serial = serial;
+        if (b.ok != 0) {
+            spare->npolys = 0; /* (what is left in it is only the work's) */
+            t->polygons = b.polygons;
+            return build_end(&b.how, serial);
+        }
+    }
+    /* The lent memory did not hold it: the picture as a list, whose draw builds it for itself and lends `t` larger memory
+     * (draw_list). Were there nothing to draw here, `t` would never be drawn from, and stay too small for good. */
+    if (!khr_g3d_interpolate(work, older, newer, 0.5f, spare) || spare->npolys == 0)
         return 0;
-    build_begin(&b.how, t, newer, textures_on, cols);
-    b.ok = 1;
-    b.polygons = 0;
-    if (!khr_g3d_interpolate_each(work, older, newer, 0.5f, spare, build_one, &b) || b.polygons == 0)
-        return 0;
-    spare->npolys = b.polygons;
-    return b.ok == 0 ? 0 : build_end(&b.how, serial);
+    spare->serial = serial;
+    return 1;
 }
 
 /* One of the host's buffers for the next build (the thread that draws): `*at` as it is when nothing took it, else
@@ -2137,6 +2150,12 @@ static double bench_ms_between[2];
 static uint32_t bench_all = 2166136261u;
 static unsigned long bench_betweens, bench_between_differ;
 static unsigned long bench_lists, bench_verts, bench_batches, bench_polys, bench_differ;
+
+int khr_gl3d_built_fits(const struct KhrGl3dBuilt *t, const uint8_t *io, int scale)
+{
+    const int h = want_w ? want_h : H * (scale < 1 ? 1 : scale);
+    return t->serial != 0 && t->textures_on == (io[0x60] & 1) && t->cols == want_cols && t->row_scale == (float)h / (float)H;
+}
 
 int khr_gl3d_places(const KhrG3dList *list, uint32_t *hash)
 {
@@ -2276,7 +2295,7 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
     khr_prof_count(KHR_COUNT_VERTS, (unsigned long)(nv + nq));
     khr_prof_end(KHR_PROF_VERTICES);
     khr_prof_count(KHR_COUNT_BATCHES, (unsigned long)nb);
-    khr_prof_count(KHR_COUNT_POLYS, (unsigned long)list->npolys);
+    khr_prof_count(KHR_COUNT_POLYS, (unsigned long)t->polygons);
     khr_prof_begin(KHR_PROF_SUBMIT);
 
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
