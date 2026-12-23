@@ -113,6 +113,9 @@ Only frame ranges and keys: no game data.
 | `olympus3.txt`, `olympus4.txt`, `quest2.txt` | (cheats, warps) from `sector1.txt`, one after the other: Replay Episode of Olympus Coliseum with 15 layers, Layers 01 to 05 (~44,950), Layers 06 to 15, the Rock Titan and the episode's end (~80,600), Phil's quest (~6,150), a save after each |
 | `score3.txt`, `score4.txt` | (cheats; warps in the first) from `sector1.txt`: the Score Attacks of Traverse Town (~46,150) and Wonderland (~52,890), a save after each |
 | `gauntlet1.txt`, `gauntlet2.txt` | (no cheats, no warps) from `traverse27.txt`: Agrabah's Gauntlet on foot to the barred door (~6,300); a fall into its pit and the room below (~3,530) |
+| `olympus5.txt` to `olympus9.txt` | (cheats, warps) from `olympus4.txt`, one after the other: Replay Episode of Olympus Coliseum with 30 layers: Layers 01 to 05 (~46,610), 06 to 15 with the Rock Titan (~40,280), 16 to 20 (~15,980), 21 to 25 with the Behemoth (~15,210), 26 to 30 with the Ice Titan and the episode's end (~38,110), a save after each |
+| `score5.txt` | (cheats, warps) from `olympus9.txt`: the Score Attacks of Castle Oblivion (Roxas) and Hollow Bastion Part II (A: the escape and the Dragon, B: the Data Tunnel and Sora's Heartless) and a save (~42,010) |
+| `quest3.txt` to `quest16.txt` | (cheats, warps; `quest3` with Scan chips put in the save, all with `KHR_CHEAT=sp`) from `score5.txt`, one after the other: the quests of Destiny Islands (`3`, `4`, `9`), Traverse Town (`10`, `11`), Wonderland (`12`), Olympus Coliseum (`13`) and Agrabah (`14`, `15`), all three of each world; `5` to `8` Replay Episode of Hollow Bastion Part II for four of their items; `16` the 13-floor sector and the Ultima Weapon; a save after each |
 | `reports1.txt`, `menus1.txt`, `theater1.txt` | from the same save (edited): the Debug Reports with all trophies' notices; Select a World and "Title Screen" with the soft reset; the title's Theater |
 | `finish1.txt` to `finish4.txt` | (cheats, warps, `KHR_GOTO`) eight deck commands each and a finish command: Zone of Ruin, Speed Combo, Spinner Saw, D-Fira |
 | `agrabah1`-`3`, `bastion1`, `riku1`, `oblivion1`-`3`, `olympus1` | (cheats, warps, `KHR_GOTO`) one place each of the worlds the chain has not reached; `# env` names the room |
@@ -122,6 +125,7 @@ Only frame ranges and keys: no game data.
 | `avatar2.txt` | the same save with 90 letters put in (`# savedit`): floors 1-3 of the Avatar Sector (~8,900, ~13,500, ~20,100), the rewards, a save (~21,300). Cheats |
 | `avatar3.txt` | with a copy of the save `avatar2.txt` writes: floors 4-6 (~24,500). Cheats |
 | `avatar4.txt`, `avatar5.txt`, `avatar6.txt` | the `awakening.txt` save with the sector cleared to floor 8, 94, 99: floors 9 and 10 (the wager), 95, and 100 (Data-Riku, the rewards, "Legend"). Cheats |
+| `avatar7.txt` to `avatar10.txt` | the `awakening.txt` save edited: three floors on a Saturday at noon (the weekend, daytime and night challenges, ~12,380); floor 25 with a virus and the rewards (~9,730); floor 59 at ten in the evening (~11,240); the 91st letter, a floor removed, a save (~16,550). The first three with cheats and warps |
 | `field_walk.txt` | the same to the field, then Sora walks DOWN, LEFT, RIGHT and UP round the Station of Awakening's platform (frames 9,000-9,600), avoiding the centre, whose event starts the story (`first_battle.txt`) |
 
 Regression check (the field's HUD on the bottom screen at frame 14,900):
@@ -287,7 +291,7 @@ mesh dump). Runs go through `tools/container.sh` (or straight in when already in
 
 ## Cheats: `KHR_CHEAT` (debugging)
 
-`KHR_CHEAT=god`, `strong`, `clock` or several with commas (off unless set; `port/runtime/khr_cheat.c`, called from debug-hook patches at the
+`KHR_CHEAT=god`, `strong`, `clock`, `sp` or several with commas (off unless set; `port/runtime/khr_cheat.c`, called from debug-hook patches at the
 game's damage code) lets a script cover ground without winning every fight fairly:
 
 - `god`: Sora loses no HP (`AddClampedHealth_020a75ec`, the real-time modes; `ResolveEntryHit_020c4d38`, the turn battles).
@@ -296,6 +300,7 @@ game's damage code) lets a script cover ground without winning every fight fairl
   A guarded front still blocks.
 
 - `clock`: any hit fills the clock gauge by a level (`AddGaugePoints_02073074`): Overclock abilities, then the finish command.
+- `sp`: an SP prize in a system sector is worth a thousand times as much (`ApplyRewardByTier_020a7a40`): the rewards for quests cost up to 310,000 SP.
 
 A script made with them says so in a directive, `# env KHR_CHEAT=god,strong`. The game takes that line for a comment;
 `tools/khrun.py` (and the search tools) and `tools/playtest.py` set the variables it names, also from included scripts.
@@ -304,7 +309,8 @@ With the variable unset the chain's saves are the same byte for byte as before t
 ## Live sessions: `KHR_LIVE`, `tools/floorbot.py` (debugging)
 
 `tools/storybot.py` plays a short plan over a live session (doors, triggers, talks, questions, system sectors, fights) and writes it as an
-ordinary script: `traverse24.txt` to `traverse30.txt` were made with it.
+ordinary script: `traverse24.txt` to `traverse30.txt` were made with it. `tools/storyhelp.py` and `tools/storyside.py` hold more moves for plans (the second: Olympus's layers, hidden
+backdoors, a sector's rewards, talks with a question, shooter stages, Score Attacks, the Avatar Sector). A run takes at most 1,024 warps.
 
 `KHR_LIVE=1`: the game prints `LIVE <frame>` on stderr and waits for a line on stdin whenever the last one has run out:
 `hold N KEYS` (`-` for none), `state [mesh]` (the lines of `KHR_TRACE_ACTORS`, now), `probe X0 X1 Z0 Z1 Y STEP` (floor heights),

@@ -1,0 +1,184 @@
+# From the save of quest9.txt: Traverse Town: the Third District's hidden backdoor, sector 8, the wrench; Cid's first two quests done and the third taken, a save. Cheats and warps.
+# env KHR_CHEAT=god,strong,sp KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=3847:2.6,2.5,-5.3
+# env KHR_TELEPORT=4525:16.2,0.2,8.4
+# env KHR_TELEPORT=4701:-19.8,0.1,5.2
+# env KHR_TELEPORT=4803:-18.6,0.1,4
+# env KHR_TELEPORT=4905:-21,0.1,4
+# env KHR_TELEPORT=6095:-9,8.3,-12
+# env KHR_TELEPORT=6145:9,0.3,-9
+# env KHR_TELEPORT=6195:3,10.3,-6
+# env KHR_TELEPORT=6245:enemy
+# env KHR_TELEPORT=6295:-9,14.3,0
+# env KHR_TELEPORT=6345:enemy
+# env KHR_TELEPORT=6395:enemy
+# env KHR_TELEPORT=6445:enemy
+# env KHR_TELEPORT=6495:-16.5,6.3,1.5
+# env KHR_TELEPORT=6545:enemy
+# env KHR_TELEPORT=6595:13.5,2.3,1.5
+# env KHR_TELEPORT=6645:enemy
+# env KHR_TELEPORT=6695:6,2.3,9
+# env KHR_TELEPORT=6745:enemy
+# env KHR_TELEPORT=6795:enemy
+# env KHR_TELEPORT=6845:-3,4.3,15
+# env KHR_TELEPORT=6895:enemy
+# env KHR_TELEPORT=6945:enemy
+# env KHR_TELEPORT=6995:-9,8.3,-12
+# env KHR_TELEPORT=7045:enemy
+# env KHR_TELEPORT=7395:-4.5,14.3,2.8
+# env KHR_TELEPORT=8249:-4.3,0.3,-19.3
+# env KHR_TELEPORT=8419:-6,0.3,-9
+# env KHR_TELEPORT=8469:enemy
+# env KHR_TELEPORT=8519:enemy
+# env KHR_TELEPORT=8569:enemy
+# env KHR_TELEPORT=8619:enemy
+# env KHR_TELEPORT=8669:enemy
+# env KHR_TELEPORT=8719:19.2,1.3,-4.3
+# env KHR_TELEPORT=8979:-22.3,0.3,-1.6
+# env KHR_TELEPORT=9449:-1.5,2.3,-6.2
+# env KHR_TELEPORT=10303:-3,0.3,-4.5
+# env KHR_TELEPORT=10353:4.5,0.3,0
+# env KHR_TELEPORT=10403:-6,0.3,0
+# env KHR_TELEPORT=10453:-3,0.3,-4.5
+# env KHR_TELEPORT=10503:4.5,0.3,0
+# env KHR_TELEPORT=10553:enemy
+# env KHR_TELEPORT=10603:enemy
+# env KHR_TELEPORT=10953:1.5,3.3,-9.2
+# env KHR_TELEPORT=13023:18.3,0.2,-1.7
+# env KHR_TELEPORT=13219:2.6,2.5,-5.3
+# env KHR_TELEPORT=14017:2.6,2.5,-5.3
+# env KHR_TELEPORT=14815:2.6,2.5,-5.3
+# env KHR_TELEPORT=15613:2.6,2.5,-5.3
+# env KHR_TELEPORT=16441:-8,0.1,1.7
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2446-2449 A
+2570-2573 DOWN
+2614-2617 A
+2918-3441/104*4 LEFT
+3544-3547 A
+3648-3651 LEFT
+3712-3719 A
+3866-3873 UP
+3884-3887 A
+3950-3953 A
+4312-4315 UP
+4342-4345 A
+4434-4437 A
+4540-4569 RIGHT
+4720-4727 RIGHT
+4738-4741 A
+4822-4829 UP
+4840-4843 A
+4924-4931 DOWN
+4942-4945 A
+5310-5313 UP
+5340-5343 A
+5432-5915/60*4 A
+6244-6287/10*4 A
+6344-6487/10*4 A
+6544-6587/10*4 A
+6644-6687/10*4 A
+6744-6837/10*4 A
+6894-6987/10*4 A
+7044-7087/10*4 A
+7414-7419 LEFT
+7434-7437 A
+7548-7551 UP
+7582-7585 A
+8066-8149/40*4 A
+8268-8297 DOWN
+8468-8711/10*4 A
+8738-8777 DOWN
+8998-9027 RIGHT
+9468-9473 UP
+9488-9491 A
+9602-9605 UP
+9636-9639 A
+10120-10203/40*4 A
+10552-10645/10*4 A
+10972-10977 DOWN
+10992-10995 A
+11106-11109 UP
+11140-11143 A
+11626-11629 A
+11826-11829 DOWN
+11862-11865 A
+11942-11945 LEFT
+11982-11985 A
+12188-12191 UP
+12248-12251 A
+12328-12331 LEFT
+12368-12371 A
+12490-12493 A
+12690-12693 UP
+12750-12753 A
+12830-12833 LEFT
+12870-12873 A
+13038-13067 RIGHT
+13238-13245 RIGHT
+13256-13259 A
+13322-13325 A
+13382-13385 A
+13744-13747 UP
+13774-13777 A
+13866-13869 A
+13926-13929 A
+14036-14043 RIGHT
+14054-14057 A
+14120-14123 A
+14180-14183 A
+14542-14545 UP
+14572-14575 A
+14664-14667 A
+14724-14727 A
+14834-14841 RIGHT
+14852-14855 A
+14918-14921 A
+14978-14981 A
+15340-15343 UP
+15370-15373 A
+15462-15465 A
+15522-15525 A
+15632-15639 RIGHT
+15650-15653 A
+15716-15719 A
+15776-15779 A
+16138-16141 UP
+16168-16171 A
+16260-16263 A
+16320-16323 A
+16460-16469 RIGHT
+16510-16633/60*4 A
+16690-16693 LEFT
+16730-16733 A
+# shot 3542 Select a World
+# shot 3948 Cid: the wrench
+# shot 4210 Cid: the wrench: the question
+# shot 4432 Cid: the wrench, after the answer
+# shot 5006 A hidden backdoor
+# shot 5208 A hidden backdoor: the question
+# shot 5430 A hidden backdoor, after the answer
+# shot 6092 System sector, floor 1
+# shot 8246 System sector, floor 2
+# shot 10300 System sector, floor 3
+# shot 11624 Rewards
+# shot 11860 Rewards: row 1
+# shot 12186 Redeemed
+# shot 12488 Another reward
+# shot 12990 Back from the sector
+# shot 13320 Cid: the wrench found
+# shot 13642 Cid: the wrench found: the question
+# shot 13864 Cid: the wrench found, after the answer
+# shot 14118 Cid: the waistband
+# shot 14440 Cid: the waistband: the question
+# shot 14662 Cid: the waistband, after the answer
+# shot 14916 Cid: the waistband given
+# shot 15238 Cid: the waistband given: the question
+# shot 15460 Cid: the waistband given, after the answer
+# shot 15714 Cid: the goggles
+# shot 16036 Cid: the goggles: the question
+# shot 16258 Cid: the goggles, after the answer
+# shot 16850 Save complete

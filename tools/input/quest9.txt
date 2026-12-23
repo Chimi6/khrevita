@@ -1,0 +1,39 @@
+# From the save of quest8.txt: out of the replay to Destiny Islands: Selphie's third quest done, a save. Cheats and warps.
+# env KHR_CHEAT=god,strong,sp KHR_TRACE_PLAYER=10
+# env KHR_TELEPORT=3951:29,-0.06,9.2
+# env KHR_TELEPORT=4053:30.2,-0.02,8
+# env KHR_TELEPORT=4791:29,-0.06,9.2
+# env KHR_TELEPORT=5015:30.5,1.1,1.2
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2446-2449 A
+2570-2573 DOWN
+2614-2617 A
+2918-3545/104*4 LEFT
+3648-3651 A
+3752-3755 LEFT
+3816-3823 A
+3970-3977 UP
+3988-3991 A
+4072-4079 LEFT
+4090-4093 A
+4156-4159 A
+4518-4521 UP
+4548-4551 A
+4640-4643 A
+4700-4703 A
+4810-4817 UP
+4828-4831 A
+4894-4897 A
+5034-5043 UP
+5084-5207/60*4 A
+5264-5267 LEFT
+5304-5307 A
+# shot 3646 Select a World
+# shot 4154 Selphie: the folding fan
+# shot 4416 Selphie: the folding fan: the question
+# shot 4638 Selphie: the folding fan, after the answer
+# shot 4892 Selphie: all three quests done
+# shot 5424 Save complete

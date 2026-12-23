@@ -1,0 +1,111 @@
+# Floor 25 of the Avatar Sector (an earlier bot had not cleared it) with a virus on it, the challenge met; an Elixir bought with its SP, the rest redeemed, the virus gone.
+# From an edited copy of the save awakening.txt writes. Cheats and warps.
+# savedit --avatar-letters 90 --avatar-reached 24 --avatar-challenges 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31 --bits 0x13be5:1=1
+# env KHR_CHEAT=god,strong,sp KHR_TRACE_PLAYER=10 KHR_RTC=2011-01-11T12:00:00
+# env KHR_TELEPORT=3649:-13.5,8.3,3
+# env KHR_TELEPORT=3699:3,2.3,-1.5
+# env KHR_TELEPORT=3749:0,8.3,-21
+# env KHR_TELEPORT=3799:18,8.3,-15
+# env KHR_TELEPORT=3849:-6,0.3,9
+# env KHR_TELEPORT=3899:enemy
+# env KHR_TELEPORT=3949:12,0.3,3
+# env KHR_TELEPORT=3999:enemy
+# env KHR_TELEPORT=4049:-15,0.3,-15
+# env KHR_TELEPORT=4099:enemy
+# env KHR_TELEPORT=4149:-9,4.3,-9
+# env KHR_TELEPORT=4199:enemy
+# env KHR_TELEPORT=4249:-18,8.3,18
+# env KHR_TELEPORT=4299:enemy
+# env KHR_TELEPORT=4349:-22.2,8.3,4.3
+# env KHR_TELEPORT=4559:-13.5,8.3,3
+# env KHR_TELEPORT=4609:3,2.3,-1.5
+# env KHR_TELEPORT=4659:enemy
+# env KHR_TELEPORT=4709:0,8.3,-21
+# env KHR_TELEPORT=4759:18,8.3,-15
+# env KHR_TELEPORT=4809:6,0.3,-15
+# env KHR_TELEPORT=4859:6,0.3,-9
+# env KHR_TELEPORT=4909:9.5,0.3,-12
+# env KHR_TELEPORT=4959:7.5,0.3,6
+# env KHR_TELEPORT=5009:enemy
+# env KHR_TELEPORT=5059:-13.2,6.3,1.3
+# env KHR_TELEPORT=5309:-13.5,8.3,3
+# env KHR_TELEPORT=5359:enemy
+# env KHR_TELEPORT=5409:enemy
+# env KHR_TELEPORT=5459:enemy
+# env KHR_TELEPORT=5509:enemy
+# env KHR_TELEPORT=5559:enemy
+# env KHR_TELEPORT=5609:3,2.3,-1.5
+# env KHR_TELEPORT=5659:enemy
+# env KHR_TELEPORT=5709:enemy
+# env KHR_TELEPORT=5759:enemy
+# env KHR_TELEPORT=5809:enemy
+# env KHR_TELEPORT=5859:0,8.3,-21
+# env KHR_TELEPORT=5909:18,8.3,-15
+# env KHR_TELEPORT=5959:6,0.3,-15
+# env KHR_TELEPORT=6009:6,0.3,-9
+# env KHR_TELEPORT=6059:9.5,0.3,-12
+# env KHR_TELEPORT=6109:-6,4.3,-6
+# env KHR_TELEPORT=6159:-9,6.3,9
+# env KHR_TELEPORT=6209:enemy
+# env KHR_TELEPORT=6259:enemy
+# env KHR_TELEPORT=6309:enemy
+# env KHR_TELEPORT=6359:enemy
+# env KHR_TELEPORT=6409:enemy
+# env KHR_TELEPORT=6459:enemy
+# env KHR_TELEPORT=6509:enemy
+# env KHR_TELEPORT=6559:enemy
+# env KHR_TELEPORT=6609:enemy
+# env KHR_TELEPORT=6659:-9,12.3,-12
+# env KHR_TELEPORT=6709:-16.2,6.3,-4.7
+# env KHR_TELEPORT=7239:-4.5,6.3,5.8
+1660-1664 DOWN
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2400-2403 DOWN
+2450-2453 A
+2700-2703 A
+2790-2976/8*3 DOWN
+3044-3047 A
+3108-3111 LEFT
+3142-3145 A
+3266-3525/64*4 A
+3898-3941/10*4 A
+3998-4041/10*4 A
+4098-4141/10*4 A
+4198-4241/10*4 A
+4298-4341/10*4 A
+4368-4397 DOWN
+4658-4701/10*4 A
+5008-5051/10*4 A
+5078-5107 UP
+5358-5601/10*4 A
+5658-5851/10*4 A
+6208-6651/10*4 A
+6728-6757 DOWN
+7258-7263 LEFT
+7278-7281 A
+7392-7395 UP
+7426-7429 A
+8012-8015 DOWN
+8056-8059 A
+8312-8315 B
+8416-8419 UP
+8480-8483 UP
+8546-8549 A
+8630-8633 LEFT
+8674-8677 A
+8930-8933 B
+9034-9037 DOWN
+9098-9101 A
+9182-9185 LEFT
+9226-9229 A
+9480-9483 A
+# shot 3042 Floor 25 in the list
+# shot 3586 Floor 25, infected
+# shot 7910 Floor 25 cleared
+# shot 8310 Rewards: what is not open yet
+# shot 8544 An Elixir for 10,000 SP
+# shot 8928 Redeemed
+# shot 9734 The virus is gone

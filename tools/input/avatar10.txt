@@ -1,0 +1,50 @@
+# Tag Mode with 90 letters: the 91st takes the place of the oldest; a friend and floor removed; a save with 98 floors. From an edited copy of the save awakening.txt writes.
+# No cheats.
+# savedit --avatar-letters 90
+# env KHR_TRACE_PLAYER=10 KHR_RTC=2011-01-15T12:00:00 KHR_SET_TAG_LETTERS=60 KHR_SET_PLAYER_NAME=Sora KHR_SET_PLAYER_MESSAGE=Hi!
+1660-1664 DOWN
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2400-2403 UP
+2450-2453 A
+2600-2603 A
+2700-2703 START
+2900-2903 LEFT
+2950-2953 A
+12602-12605 A
+12908-12911 A
+13212-13215 B
+13516-13519 LEFT
+13560-13563 A
+13864-13867 B
+14168-14171 LEFT
+14212-14215 A
+14516-14519 UP
+14560-14563 UP
+14606-14609 A
+14860-14863 A
+14966-14969 UP
+15122-15125 UP
+15278-15281 DOWN
+15432-15435 DOWN
+15586-15589 Y
+15652-15655 LEFT
+15696-15699 A
+15852-15855 B
+16056-16059 DOWN
+16100-16103 A
+16204-16207 LEFT
+16250-16253 A
+# shot 2954 Tag Mode: the floor code and challenge
+# shot 12600 The letter
+# shot 12906 The 91st letter
+# shot 14604 Avatar Menu
+# shot 14964 100 floors: the oldest letter is gone
+# shot 15120 Floor 100, an SP challenge
+# shot 15276 Floor 99: the new letter
+# shot 15650 Remove this friend and floor?
+# shot 15850 98 floors
+# shot 16248 Save
+# shot 16554 Save complete
