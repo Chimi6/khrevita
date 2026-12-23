@@ -11,7 +11,7 @@ import battery_test  # noqa: E402
 def test_default_is_the_four_modes():
     env, least, most = battery_test.test_env(battery_test.STEPS, 20)
     assert (least, most) == (24, 84)
-    assert "KHR_BATTERY_STEPS=performance,auto,balanced,saver\n" in env
+    assert "KHR_BATTERY_STEPS=sharp,auto,sharp-saver,saver\n" in env
     assert "test.sav" in env and "recoded.sav" not in env
 
 

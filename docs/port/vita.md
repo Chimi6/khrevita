@@ -876,6 +876,21 @@ another program), and `put` sends them to an installed copy: replacing `eboot.bi
 as before, now with "Preparing the graphics" and a bar on the screen (drawn by the CPU and given to the display directly). The picture was looked at on Linux; on the device the
 display took it without an error, but nobody has seen it there yet.
 
+### Four modes (2026-12-22, branch `modes`)
+
+The owner's choice: two modes at 60 pictures a second and two at 30, each with a 3D sharpness of its own; no separate sharpness setting. They take the place
+of Auto, Performance, Balanced and Battery saver of the sections above (`power=performance` in an old settings file is Sharp Auto now, `balanced` Auto).
+
+| Mode (`power=`) | Pictures | 3D | Clocks (CPU / GPU) |
+|---|---|---|---|
+| Sharp Auto (`sharp`) | 60 | the screen's size, 960x544 | follow the work: 333, 444 when needed / up to 222 |
+| Auto (`auto`, the default) | 60 | twice the DS's | the same |
+| Sharp Battery Saver (`sharp-saver`) | 30 | twice the DS's | the same |
+| Battery Saver (`saver`) | 30 | the DS's own | the same |
+
+Why Performance went: the screen's size held 60 at 333 / 222 in all six scenes mapped ("Sharper 3D"), so a CPU locked at 444 bought room and no picture. Sharp Auto draws
+twice the DS's size for a while only when the GPU is behind at its top. The clocks locked at 444 / 222 are still there for measuring (`KHR_POWER=performance`, a step of the battery test).
+
 ### Battery
 
 The profile's report (every 5 s) has a line of the cores' load, the clocks and the battery: percent, mAh left and full, millivolts,

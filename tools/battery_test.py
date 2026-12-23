@@ -6,11 +6,11 @@
     python3 tools/battery_test.py end                                  # back to a normal start (env.txt)
 
 LIST: steps by commas, the parts of a step joined by '/'. Default: the four power modes.
-    performance, auto, balanced, saver   a power mode
+    sharp, auto, sharp-saver, saver      a power mode (performance: locked at 444/222, for comparison)
     333/111                              fixed clocks: CPU 333 or 444, GPU 55, 83, 111, 166 or 222
     menu                                 the settings menu, still: the screen and the system by themselves
 then, if wanted: 60 or 30 (pictures a second), 1x, 2x or max (3D sharpness), 12m (just that many minutes).
-    start --steps performance,auto,saver,333/111/60,333/55/30,444/222/60/2x,menu/6m --minutes 8
+    start --steps sharp,auto,saver,333/111/60,333/55/30,444/222/60/2x,menu/6m --minutes 8
 
 `start` uploads the scene's script and an env.txt that asks for the test and launches khReVita. The game loads its
 field by itself (about 40 s); then unplug the charger and leave the console alone: nothing is measured before it is
@@ -39,8 +39,8 @@ NORMAL = """# khReVita: optional KEY=VALUE switches (docs/port/vita.md). Empty: 
 """
 
 
-MODES = ("performance", "auto", "balanced", "saver")
-STEPS = ",".join(MODES)
+MODES = ("sharp", "auto", "sharp-saver", "saver", "performance")
+STEPS = ",".join(MODES[:4])
 
 
 LEAST = 5
