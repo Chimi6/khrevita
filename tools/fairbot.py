@@ -236,6 +236,9 @@ class Fair(storybot.S):
             s.room = None if s.room in s.hubs else s.room
             s.state(True)
 
+    licenses = {}       # {turns gone: how many licenses to use then} of the next turn battle
+    topup = False       # heal at a battle's end too: another follows
+    heals, healat = 0, 40       # turn battles: how many healing items lead the deck, and under which HP to use one
     answerno = 0        # which answer battle() gives to a question (pick)
     quietly = climbing = choice = False
     gwas = slant = None
@@ -869,9 +872,41 @@ class Fair(storybot.S):
                     out[x, z] = top, min(y, out.get((x, z), (0, 99))[1])
         return out
 
+    def tstate(s):
+        """the turn battle's state: 6 the command menu, 9 a turn running, None: no battle"""
+        for l in s.state():
+            if l.startswith("TBT"):
+                return int(l.split()[2])
+
+    def license(s, n=1):
+        """from a turn battle's command menu: n licenses for the whole party (they cost no turn)"""
+        def toggle():
+            s.hold(6, "L")
+            s.hold(4, "L+Y")
+            s.hold(20)
+        toggle()
+        for _ in range(8):
+            if n < 1:
+                break
+            s.hold(4, "X")
+            s.hold(20)
+            if s.tstate() == 6:
+                s.hold(4, "L")
+                s.hold(4, "L+DOWN")     # not one for a battle: the next
+                s.hold(12)
+                continue
+            n -= 1
+            s.pic()
+            s.hold(4, "A")
+            for _ in range(40):
+                s.hold(10)
+                if s.tstate() == 6:
+                    break
+        toggle()
+
     def battle(s, n=30000):
         """a turn battle (or a talk) to its end: A or Y when the screen asks for it, else A through the menus. A lost one is Dead"""
-        e, low = s.frame + n, None
+        e, turns, last = s.frame + n, 0, None
         while s.frame < e:
             o = s.state()
             if s.fld == 4 and s.room not in s.hubs:
@@ -902,6 +937,27 @@ class Fair(storybot.S):
                     s.hp = h
             if s.hp == 0:
                 raise Dead("lost a turn battle at %d" % s.frame)
+            turns += st == 9 and last != 9
+            last = st
+            if st == 6 and turns in s.licenses:
+                s.license(s.licenses.pop(turns))
+                continue
+            foes = [int(p[5].split("/")[0]) for p in b[1:] if int(p[3], 16) & 1]
+            if st == 6 and s.heals > 0 and (s.hp < s.healat or s.topup and s.hp < 45 and sum(foes) < 60):
+                s.hold(20)
+                for _ in range(4):
+                    s.hold(4, "X")
+                    s.hold(20)
+                    if any(l.startswith("TBT state") and " state 6 " not in l for l in s.state()):
+                        s.heals -= 1
+                        break
+                    s.hold(4, "L")
+                    s.hold(4, "L+DOWN")         # that place of the deck is empty: the next one
+                    s.hold(12)
+                else:
+                    s.heals = 0
+                s.verbose > 1 and s.say("HP", s.hp, "items left", s.heals)
+                continue
             if st == 9:
                 s.hold(2, "A" if ask == 1 else "Y" if ask == 2 else "-")
             else:
