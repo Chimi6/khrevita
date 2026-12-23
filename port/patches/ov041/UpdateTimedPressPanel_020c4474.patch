@@ -1,0 +1,19 @@
+# debug-hook: tells a live session (KHR_LIVE, port/runtime/khr_trace.c) that the turn battle shows its A or Y prompt; nothing else changes.
+--- a/src/ov041/unclassified_helpers/UpdateTimedPressPanel_020c4474.c
++++ b/src/ov041/unclassified_helpers/UpdateTimedPressPanel_020c4474.c
+@@ -571,6 +571,7 @@
+     PlaceSlotPanelAtWorldPosition_0207d540(panel, &position, lit);
+ }
+ 
++extern void khr_trace_prompt(int guard);
+ void UpdateTimedPressPanel_020c4474(StageEntry *player, StageEntry *other, BOOL playerFirst)
+ {
+     StageWork *work = gMovieContextState_020bc4e0->stageWork;
+@@ -596,6 +597,7 @@
+         player->flags |= STAGE_ENTRY_TIMED_PRESS;
+         return;
+     }
++    khr_trace_prompt(!playerFirst); /* a live session's TBT line */
+     if (playerFirst) {
+         if (gPadPressedStorage_02060500 & PAD_BUTTON_A) {
+             pressed = TRUE;

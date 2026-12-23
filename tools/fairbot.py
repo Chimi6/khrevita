@@ -275,6 +275,12 @@ class Fair(storybot.S):
                 s.hits.append(int(l.split()[1]))
         return out
 
+    def state(s, mesh=False):
+        o = super().state(mesh)
+        if s.fld == 4 and s.room not in s.hubs and not any(l.startswith("POS") for l in o):
+            s.fld = 41          # a turn battle: a field without Sora
+        return o
+
     def title(s):
         super().title()
         s.room = None
@@ -849,6 +855,153 @@ class Fair(storybot.S):
                 s.press("A", 10)
         s.say("roamed no further than", s.pos)
         return False
+
+    def blox(s):
+        """{(x, z): height} of the Labyrinth's columns of blox (a broken one's actor stays, so the floor heights decide)"""
+        o = s.state()
+        who = [tuple(map(float, l.split()[2:5])) for l in o if l[:3] in ("STG", "TGT")] + [s.pos]
+        w = Walker(s, 30)
+        w.look(True)
+        h, out = w.levels().h, {}
+        for l in o:
+            p = l.split()
+            if l.startswith("LNK"):
+                x, y, z = map(float, p[1:4])
+                lv, top = (y - 0.2) / 1.5, h.get((round(x * 2), round(z * 2)), 0)
+                if abs(lv - round(lv)) < 0.08 and top > 1 and all(math.dist((x, y, z), q) > 0.3 for q in who):
+                    out[x, z] = top
+        return out
+
+    def battle(s, n=30000):
+        """a turn battle (or a talk) to its end: A or Y when the screen asks for it, else A through the menus. A lost one is Dead"""
+        e, low = s.frame + n, None
+        while s.frame < e:
+            o = s.state()
+            if s.fld == 4 and s.room not in s.hubs:
+                s.hold(20)
+                s.state()
+                if s.fld == 4 and s.room not in s.hubs:
+                    return True
+                continue
+            b = [l.split() for l in o if l.startswith("TB")]
+            if s.fld != 41 or not b or b[0][0] != "TBT":
+                s.hold(4, "A")
+                s.hold(26)
+                continue
+            st, ask = int(b[0][2]), int(b[0][6])
+            for p in b[1:]:
+                if p[1] == "0":
+                    h = int(p[5].split("/")[0])
+                    if h != s.hp:
+                        s.verbose > 1 and s.say("HP", h, [q[5] for q in b[1:]])
+                    s.hp = h
+            if s.hp == 0:
+                raise Dead("lost a turn battle at %d" % s.frame)
+            if st == 9:
+                s.hold(2, "A" if ask == 1 else "Y" if ask == 2 else "-")
+            else:
+                s.hold(2, "A")
+                s.hold(6)
+        raise Stop("a battle without an end")
+
+    def smash(s, x0, x1, z0, z1, only=None, hits=4, tries=1):
+        """break the blox of a part of the Labyrinth that can be broken, the turn battles on the way fought; the rest is returned"""
+        s.brave = False
+        hard, broke = {}, False      # how often a column was struck in vain
+        while True:
+            s.state()
+            if s.fld != 4:
+                s.battle()
+                continue
+            b = s.blox()
+            mine = [q for q in b if x0 <= q[0] <= x1 and z0 <= q[1] <= z1 and (only is None or q in only)]
+            c = [q for q in mine if hard.get(q, 0) < tries]
+            if not c:
+                if broke:       # a lower bug level turns metal blox into ones that break
+                    broke = False
+                    hard.clear()
+                    continue
+                return {q: b[q] for q in mine}
+            x, z = q = min(c, key=lambda q: (hard.get(q, 0), math.dist(q, (s.pos[0], s.pos[2]))))
+            sides = [(dx, dz) for dx, dz in ((1.35, 0), (-1.35, 0), (0, 1.35), (0, -1.35))
+                     if not any(abs(a - x - dx) < 0.95 and abs(c - z - dz) < 0.95 for a, c in b if (a, c) != q)]
+            sides.sort(key=lambda d: math.dist((x + d[0], z + d[1]), (s.pos[0], s.pos[2])))
+            ok = False
+            for d in sides:
+                ok = s.go(x + d[0], z + d[1], near=0.45, stop=lambda: s.fld != 4, limit=12)
+                if s.fld != 4 or ok:
+                    break
+            if s.fld != 4:
+                s.battle()
+                continue
+            hard[q] = hard.get(q, 0) + 1
+            if not ok:
+                continue
+            s.face(x, z, 3)
+            for _ in range(hits):
+                s.press("A", 14)
+                s.state()
+                if s.fld != 4:
+                    break
+            if s.fld == 4 and s.blox().get(q, 0) < b[q] - 1:
+                hard[q], broke = 0, True
+                s.say("broke", q)
+
+    def hunt(s, x0, x1, z0, z1, n=6000):
+        """strike the Labyrinth's enemies of a part and fight them"""
+        s.brave = False
+        e, k = s.frame + n, 0
+        while s.frame < e and k < 3:
+            o = s.state()
+            if s.fld != 4:
+                s.battle()
+                s.say("fought, HP", s.hp)
+                continue
+            f = {tuple(map(float, l.split()[2:5])) for l in o if l.startswith("STG")}
+            f = [q for q in f if x0 <= q[0] <= x1 and z0 <= q[2] <= z1]
+            if not f:
+                return True
+            q = min(f, key=lambda q: math.dist(q, s.pos))
+            d = math.dist(q[::2], s.pos[::2])
+            if d > 3:
+                k += not s.go(q[0], q[2], near=2.5, stop=lambda: s.fld != 4, limit=6)
+            elif d > 1.7:
+                s.hold(5, s.key(q[0] - s.pos[0], q[2] - s.pos[2]) or "UP")
+            else:
+                s.hold(2, s.key(q[0] - s.pos[0], q[2] - s.pos[2]) or "UP")
+                s.press("A", 8)
+        return False
+
+    def wayout(s):
+        """where the layer's way out is, once the block over it is broken"""
+        for l in s.state():
+            p = l.split()
+            if l.startswith("OBJ") and p[3] == "1" and any(map(float, p[4:7])):
+                return float(p[4]), float(p[6])
+
+    def leave(s, n=60):
+        """onto the way out, Yes, the layer's review, and on until Sora is free in the next room"""
+        x, z = s.wayout()
+        was = s.room
+        s.brave = False
+        for _ in range(4):
+            s.go(x, z, near=0.4, stop=lambda: s.fld != 4)
+            if s.fld == 4:
+                break
+            s.battle()
+        s.shot("The way out")
+        for i in range(n):
+            s.state()
+            if s.room not in s.hubs and s.room not in (None, was) and s.fld == 4:
+                break
+            if s.q:
+                s.answer()
+            s.press("A", 40)
+            if i == 12:
+                s.shot("The layer's review")
+        else:
+            raise Stop("no way out at %s" % ((x, z),))
+        s.settle()
 
     def face(s, x, z, n=4):
         s.state()
