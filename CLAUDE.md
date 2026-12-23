@@ -355,7 +355,9 @@ then ask the user what to start.
   without cheats. No port bug found.
 - The whole route on the console (branch `vita-route`, `docs/port/vita.md` "The story on the console"): `tools/vita_playtest.py` plays the chain on the Vita: all 89 scripts leave Linux's save, byte for byte. On the real
   clock no underrun and no leak in 16 minutes. Fixed: a story movie kept a core at 96 %; Performance fell short on the Avatar Sector's floor of 99 Shadows (Sharp takes over there for a while).
-- Next: Olympus's Layers 16 to 30, the other worlds' quests (Scan chips and SP), the Score Attacks of Hollow Bastion Part II and Castle Oblivion, and a play-through without cheats and warps from `traverse11.txt` on.
+- Wonderland played fairly (branch `fair`, `docs/port/boot_log.md`): `fair1.txt` to `fair6.txt`, from the save of `traverse10.txt` without cheats or warps, to the Keyhole's Trickmaster (no save
+  after `fair5.txt`), made with the new `tools/fairbot.py` (walks with jumps, ladders and guards, fights, talks, system sectors; it only reads the game's state). No port bug found.
+- Next: Olympus's Layers 16 to 30, the other worlds' quests (Scan chips and SP), the Score Attacks of Hollow Bastion Part II and Castle Oblivion, and a play-through without cheats and warps from the Trickmaster (`fair6.txt`) and Olympus Coliseum on.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the OpenFieldSubScreenLayer overlay name among them).

@@ -3,6 +3,27 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-23: Wonderland played fairly, to the Trickmaster (branch fair, decomp us-abi2 6ef5a07b5)
+
+Run: `fair1.txt` (from the save of `traverse10.txt`) to `fair6.txt`, one after the other. No `KHR_CHEAT`, `KHR_TELEPORT`, `KHR_GOTO`, `KHR_SETBITS` or
+`KHR_HIT`: every step, jump, fight and menu is by buttons, made with the new `tools/fairbot.py` (it reads positions, HP and the guards; it writes nothing).
+
+- `fair1`: Stat Matrix (three Level Up chips lying unused since Traverse Town: LV 2 to 5; the difficulty dial on Beginner), Command Matrix (Blizzard,
+  Thunder, a test conversion), the chair and table, System Sector A on foot with its ladder and bug Large Body, the Doorknob, a save;
+- `fair2`: the Hedge Maze's backdoor, blast blox, the Core Blox on its tower, past the six Card Soldiers, a save in the Lotus Forest;
+- `fair3`: the forest's two Inklings, the Aimless Path and its north-west Inkling (seen there once and sent back), a save in the garden;
+- `fair4`: the fight at the table, two Inklings, the Card Soldiers that run, System Sector C's three floors, the Watch for the White Rabbit, a save;
+- `fair5`: the Moogle's shop (Thundara), two commands converted, the Rose Garden's portal maze, the White Roses for the Card Soldier, the Bizarre
+  Room's ladder to the Cheshire Cat's Inkling (13/16), a save at LV 7;
+- `fair6`: Alice's four questions, the Crank Tower from both sides, round the hedges to the birdcage, the Keyhole's first shooter stage over its pits, to
+  the Trickmaster. No save: the bot loses to him (eight tries of eight). Skipped from there: the Trickmaster, stages 2 and 3.
+
+**No port bug found**; nothing stopped, and Sora never fell through or stuck in the scenery. Two things looked wrong and are not:
+the Card Soldiers of the Aimless Path run at about 0.7 a frame while its glitch lasts (seven times Sora's walk; the KH Wiki's walkthrough says the same of
+the original), and the lower screen goes black for some frames as an event's end fades it. Neither was compared with the emulated DS.
+
+Olympus Coliseum, Agrabah and Hollow Bastion have still not been played fairly.
+
 ## 2026-12-22: Olympus's Layers 01 to 15, Phil's quest, two Score Attacks, the Gauntlet on foot (branch side3, decomp us-abi2 6ef5a07b5)
 
 Run: `olympus3.txt` (from the save of `sector1.txt`), `olympus4.txt`, `quest2.txt`, one after the other; `score3.txt` (from `sector1.txt`), `score4.txt`;
