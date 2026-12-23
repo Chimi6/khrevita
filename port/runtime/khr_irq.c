@@ -45,6 +45,30 @@ static unsigned long long vcycles; /* fast clock: bus cycles since start */
 static unsigned long long base_ticks, base_cycles; /* the fast clock's when the host clock took over */
 static unsigned long fast_until;   /* KHR_FAST_UNTIL: the frame the host clock takes over at (0: never) */
 
+/* The host clock's time since the start, for the game's thread and the sound's. More than a second in which neither looked at
+ * the clock was no time of the game's: the console slept, or the process was stopped. It is left out, or the game would wake
+ * hours late: a film decodes and drops every picture of that time to catch up. A stop of the game's thread alone (a dump, a
+ * slow card) still counts, as the sound went on in it. */
+static unsigned long long clock_seen; /* the last look; 0 while the game is held (khr_clock_hold keeps the time then) */
+static int clock_lock;
+static unsigned long long host_elapsed(void)
+{
+    unsigned long long now, elapsed;
+    unsigned int spins = 0;
+    while (__sync_lock_test_and_set(&clock_lock, 1))
+        if (++spins > 200)
+            khr_host_sleep_ms(0);
+    now = khr_host_counter();
+    if (clock_seen) {
+        if (now > clock_seen && now - clock_seen > frequency)
+            start_count += now - clock_seen;
+        clock_seen = now;
+    }
+    elapsed = now - start_count;
+    __sync_lock_release(&clock_lock);
+    return elapsed;
+}
+
 void khr_time_start(void)
 {
     const char *env = getenv("KHR_FAST");
@@ -54,7 +78,7 @@ void khr_time_start(void)
     if (fast_until)
         fast = 1;
     frequency = khr_host_counter_hz();
-    start_count = khr_host_counter();
+    start_count = clock_seen = khr_host_counter();
     ticks_done = 0;
     vcycles = 0;
     if (fast)
@@ -74,10 +98,15 @@ void khr_clock_hold(int on)
     khr_sound_hold(on);
     if (fast)
         return;
-    if (on)
+    if (on) {
+        (void)host_elapsed(); /* (a sleep just before) */
         held_at = khr_host_counter();
-    else if (held_at)
-        start_count += khr_host_counter() - held_at;
+        clock_seen = 0;
+    } else if (held_at) {
+        const unsigned long long now = khr_host_counter();
+        start_count += now - held_at;
+        clock_seen = now;
+    }
 }
 
 /* KHR_FAST_UNTIL: at that frame the host clock goes on from where the fast clock is (no jump). */
@@ -89,7 +118,7 @@ static void switch_clock(void)
     fast_until = 0;
     /* the VBlank count and the bus cycles go on from the fast clock's (which count VBlanks and cycles
      * in their own proportion) */
-    start_count = khr_host_counter();
+    start_count = clock_seen = khr_host_counter();
     base_ticks = ticks_done;
     base_cycles = vcycles;
     fprintf(stderr, "khrevita: host clock from frame %lu on\n", khr_frame_number());
@@ -105,7 +134,7 @@ static unsigned long long ticks_due(void)
 {
     if (fast)
         return vcycles / CYCLES_PER_VBLANK;
-    unsigned long long elapsed = khr_host_counter() - start_count;
+    unsigned long long elapsed = host_elapsed();
     return base_ticks + (unsigned long long)((double)elapsed / (double)frequency * VBLANK_HZ);
 }
 
@@ -113,7 +142,7 @@ double khr_seconds(void)
 {
     if (fast)
         return (double)vcycles / BUS_HZ;
-    return (double)base_cycles / BUS_HZ + (double)(khr_host_counter() - start_count) / (double)frequency;
+    return (double)base_cycles / BUS_HZ + (double)host_elapsed() / (double)frequency;
 }
 
 /* In integers, so that no host's floating point (x87's extended precision, ARM's doubles) moves
@@ -123,7 +152,7 @@ unsigned long long khr_bus_cycles(void)
     unsigned long long elapsed;
     if (fast)
         return vcycles;
-    elapsed = khr_host_counter() - start_count;
+    elapsed = host_elapsed();
     return base_cycles + elapsed / frequency * BUS_CYCLES_HZ + elapsed % frequency * BUS_CYCLES_HZ / frequency;
 }
 
@@ -192,6 +221,44 @@ static int look_due(int always)
     return 1;
 }
 
+/* Test switches for the host clock: KHR_STALL=<frame>:<ms>[:<every>] stops the game's thread that long in the VBlank of that
+ * frame (and again every so many frames), while the sound's looks at the clock as ever; KHR_SLEEP=<frame>:<ms> stops
+ * everything, as when the console sleeps; KHR_JITTER=<us> makes one delivery in eight take up to that much longer, at random. */
+static void test_delays(int ticked)
+{
+    static int on = -1;
+    static unsigned long at, every, sleep_at;
+    static unsigned int stall_ms, sleep_ms, jitter, seed = 1;
+    if (on < 0) {
+        const char *s = getenv("KHR_STALL"), *j = getenv("KHR_JITTER"), *z = getenv("KHR_SLEEP");
+        if (s)
+            sscanf(s, "%lu:%u:%lu", &at, &stall_ms, &every);
+        if (j)
+            sscanf(j, "%u:%u", &jitter, &seed);
+        if (z)
+            sscanf(z, "%lu:%u", &sleep_at, &sleep_ms);
+        on = s || j || z;
+    }
+    if (!on || fast)
+        return;
+    if (ticked && at && khr_frame_number() >= at) {
+        at = every ? khr_frame_number() + every : 0;
+        for (unsigned int ms = 0; ms < stall_ms; ms += 100) {
+            khr_host_sleep_ms(stall_ms - ms < 100 ? stall_ms - ms : 100);
+            (void)host_elapsed();
+        }
+    }
+    if (ticked && sleep_at && khr_frame_number() >= sleep_at) {
+        sleep_at = 0;
+        khr_host_sleep_ms(sleep_ms);
+    }
+    if (jitter) {
+        seed = seed * 1103515245u + 12345u;
+        if ((seed >> 16 & 7) == 0)
+            khr_host_sleep_us((seed >> 8) % jitter);
+    }
+}
+
 static int delivering; /* in deliver(): the display and the alarms read the tick themselves */
 
 /* the VBlanks and alarms that fell due raise their flags (and the display draws) */
@@ -210,6 +277,7 @@ static int deliver(void)
         ticks_done = due;
         ticked = 1;
     }
+    test_delays(ticked);
     khr_sound_alarms();
     khr_sound_poll();
     khr_alarm_poll();
