@@ -59,7 +59,8 @@ in a window, after the settings menu's chord handling (the game gets them as the
 `KHR_HOST_INPUT` takes the same format for the player's buttons: they go through the same path as the host's
 (Start at once, Select held back for the settings menu's chord, the menu's own keys while it is open), also
 headless. Its numbers count host polls: the frame number until the settings menu first opens, then also one per
-poll of the open menu (every 16 ms) and one as it closes. With `KHR_MENU_DUMP=N,...` the picture with the menu is
+poll of the open menu (every 16 ms) and one as it closes. It also knows the right stick's four directions, `RS_UP RS_DOWN
+RS_LEFT RS_RIGHT` (the shortcuts, docs/port/layouts.md "Shortcuts"; in `KHR_INPUT` they do nothing). With `KHR_MENU_DUMP=N,...` the picture with the menu is
 written at those polls (`menu_<N>.ppm`; docs/port/layouts.md "Settings menu").
 
 ## Checked-in scripts (`tools/input/`)

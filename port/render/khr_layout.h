@@ -65,9 +65,15 @@ void khr_layout_overlay_reset(void);
 /* The screens filtered when scaled: sharp (0, nearest) or smooth (1, linear). */
 int khr_layout_smooth(void);
 void khr_layout_set_smooth(int on);
-/* The two screens swapped. */
+/* The two screens swapped: in the field views the bottom screen alone, as large as its shape allows. */
 int khr_layout_swap(void);
 void khr_layout_set_swap(int on);
+/* 1: the layout shown has both screens side by side (not one with a box over it). */
+int khr_layout_shows_both(void);
+/* 1: the game shows nothing on the bottom screen; a field view swapped to it shows the top one meanwhile. */
+int khr_layout_lower_dark(void);
+/* Before a frame is begun, with nothing being drawn: takes over whether the bottom screen is dark. */
+void khr_layout_settle(void);
 /* Layout mode: auto (1: the rules pick per scene) or locked (0: the field view everywhere). */
 int khr_layout_auto(void);
 void khr_layout_set_auto(int on);

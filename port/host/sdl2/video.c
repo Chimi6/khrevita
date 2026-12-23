@@ -8,10 +8,12 @@
  *
  *   keyboard: arrows = D-pad, X = A, Z = B, S = X, A = Y, Q = L, W = R,
  *             Enter = Start, Right Shift or Backspace = Select, Escape quits,
- *             F1 = the next one-screen layout (render/khr_layout.h), F2 = the settings menu
+ *             F1 = the next one-screen layout (render/khr_layout.h), F2 = the settings menu,
+ *             I, K, J, L = the right stick up, down, left, right (the shortcuts, render/khr_shortcuts.h)
  *   controller (SDL's Xbox layout): right face (B) = DS A, bottom (A) = DS B,
  *             top (Y) = DS X, left (X) = DS Y, shoulders = L/R, Start, Back =
- *             Select, D-pad or left stick = D-pad
+ *             Select, D-pad or left stick = D-pad,
+ *             right stick = the shortcuts
  *
  * (DS A on the right face button and DS B on the bottom one, as khdays-port
  * maps them; this file's code is our own.) */
@@ -22,6 +24,7 @@
 #include "khr_runtime.h"
 #include "../../render/khr_render3d.h"
 #include "../../render/khr_layout.h"
+#include "../../render/khr_shortcuts.h"
 
 static SDL_Window *window;
 static SDL_GLContext gl;
@@ -113,10 +116,14 @@ static unsigned int keyboard_keys(void)
     if (k[SDL_SCANCODE_DOWN]) keys |= KHR_KEY_DOWN;
     if (k[SDL_SCANCODE_LEFT]) keys |= KHR_KEY_LEFT;
     if (k[SDL_SCANCODE_RIGHT]) keys |= KHR_KEY_RIGHT;
+    if (k[SDL_SCANCODE_I]) keys |= KHR_KEY_RS_UP;
+    if (k[SDL_SCANCODE_K]) keys |= KHR_KEY_RS_DOWN;
+    if (k[SDL_SCANCODE_J]) keys |= KHR_KEY_RS_LEFT;
+    if (k[SDL_SCANCODE_L]) keys |= KHR_KEY_RS_RIGHT;
     return keys;
 }
 
-static unsigned int pad_keys(SDL_GameController *c)
+static unsigned int pad_keys(SDL_GameController *c, unsigned int *flick)
 {
     static const struct {
         SDL_GameControllerButton button;
@@ -148,11 +155,14 @@ static unsigned int pad_keys(SDL_GameController *c)
     if (x > dead) keys |= KHR_KEY_RIGHT;
     if (y < -dead) keys |= KHR_KEY_UP;
     if (y > dead) keys |= KHR_KEY_DOWN;
+    keys |= khr_stick_flick(SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTX) / 256,
+                            SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTY) / 256, flick);
     return keys;
 }
 
 unsigned int khr_host_poll(void)
 {
+    static unsigned int flick[4];
     SDL_Event ev;
     unsigned int keys;
     int i;
@@ -192,7 +202,7 @@ unsigned int khr_host_poll(void)
     keys = keyboard_keys();
     for (i = 0; i < 4; i++)
         if (pads[i])
-            keys |= pad_keys(pads[i]);
+            keys |= pad_keys(pads[i], &flick[i]);
     /* the D-pad cannot hold both opposites */
     if ((keys & (KHR_KEY_LEFT | KHR_KEY_RIGHT)) == (KHR_KEY_LEFT | KHR_KEY_RIGHT))
         keys &= ~(KHR_KEY_LEFT | KHR_KEY_RIGHT);

@@ -129,6 +129,7 @@ static int view = -1, bottom_on, minimap_on, smooth_on, swap_on, auto_on;
 static int hide_overlays; /* the rule that chose the active layout hides the overlays (cutscenes) */
 static int preview_field; /* the settings menu shows the field view whatever the scene (moving the box) */
 int khr_layout_can_widen = 1;
+static int lower_dark;    /* the game shows nothing on the bottom screen (khr_layout_settle) */
 static float overlay_fade = 1; /* the bottom screen's overlays faded out where the game blanks that screen */
 
 static void settings(void)
@@ -174,6 +175,20 @@ static const char *overlay_key(const Layout *l, char *key, size_t n)
     return key;
 }
 
+/* Whether the screens change places in that layout. Not in a field view while the bottom screen is dark (an event has
+ * blanked it: the picture would be black), nor while the menu shows the overlay box to place it. */
+static int swapped(const Layout *l)
+{
+    int i;
+    if (!swap_on || preview_field)
+        return 0;
+    if (lower_dark && field_index > 0)
+        for (i = 0; i < KHR_VIEW_COUNT; i++)
+            if (l == &layouts[variant[i]])
+                return 0;
+    return 1;
+}
+
 /* a shape as drawn: the settings applied (the filter, the screens swapped, the overlay's place and whether
  * it shows) */
 static int shape_drawn(const Layout *l, const Shape *in, Shape *out)
@@ -181,16 +196,19 @@ static int shape_drawn(const Layout *l, const Shape *in, Shape *out)
     *out = *in;
     if (!in->overlay && !in->nkeys)
         out->smooth = smooth_on;
-    if (swap_on) {
-        /* the other screen in the same place: whole and at its aspect (the lower screen has no wide 3D) */
+    if (swapped(l)) {
+        /* the other screen in the same place, whole: at its aspect (the lower screen has no wide 3D), or stretched where
+         * the layout stretches its own. Nothing goes over it: the overlay box would hide a part of the lower screen. */
+        const float off = in->dw * in->sh - in->dh * in->sw; /* 0: the shape keeps its source's aspect */
+        const int keeps = in->wide || (off < 0 ? -off : off) < 0.01f * in->dh * in->sw;
+        if (in->overlay)
+            return 0;
         out->lower = !in->lower;
         out->sx = out->sy = 0;
         out->sw = DS_W;
         out->sh = DS_H;
         out->wide = 0;
-        if (in->overlay) {
-            out->dh = in->dw * DS_H / DS_W;
-        } else if (in->dw * DS_H != in->dh * DS_W) {
+        if (keeps && in->dw * DS_H != in->dh * DS_W) {
             const float w = in->dh * DS_W / DS_H < in->dw ? in->dh * DS_W / DS_H : in->dw;
             const float h = w * DS_H / DS_W;
             out->dx = in->dx + (in->dw - w) / 2;
@@ -287,6 +305,16 @@ void khr_layout_set_swap(int on)
     settings();
     swap_on = on != 0;
     khr_setting_set_int("swap", swap_on);
+}
+
+int khr_layout_lower_dark(void)
+{
+    return lower_dark;
+}
+
+void khr_layout_settle(void)
+{
+    lower_dark = overlay_fade <= 0.0f;
 }
 
 int khr_layout_auto(void)
@@ -462,6 +490,13 @@ int khr_layout_screen_overlay_only(int lower)
         any = 1;
     }
     return any;
+}
+
+int khr_layout_shows_both(void)
+{
+    int x, y, w, h;
+    return khr_layout_screen_view(0, &x, &y, &w, &h) && !khr_layout_screen_overlay_only(0) &&
+           khr_layout_screen_view(1, &x, &y, &w, &h) && !khr_layout_screen_overlay_only(1);
 }
 
 static const char *const builtin_stacked = "shape upper to 299 0 362 272\nshape lower to 299 272 362 272\n";

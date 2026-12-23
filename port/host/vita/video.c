@@ -2,7 +2,7 @@
  * screens stacked and scaled to the screen's height (render/khr_gl_present.c), no vsync wait
  * (the runtime paces frames to the DS's VBlank). Buttons by position, as the DS has them:
  * circle = A, cross = B, triangle = X, square = Y, L, R, START, SELECT, D-pad or left stick (eight
- * directions, as the D-pad). Start and Select together: the settings menu (render/khr_display.c tells the
+ * directions, as the D-pad). The right stick: the shortcuts (render/khr_shortcuts.h). Start and Select together: the settings menu (render/khr_display.c tells the
  * chord apart, render/khr_menu.h). Our own code. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,6 +24,7 @@
 #include "../../render/khr_layout.h"
 #include "../../render/khr_menu.h"
 #include "../../render/khr_power.h"
+#include "../../render/khr_shortcuts.h"
 
 /* vitaGL's pools (docs/port/vita.md, Memory) */
 #define KHR_VGL_RAM (32 * 1024 * 1024)
@@ -283,6 +284,10 @@ unsigned int khr_host_poll(void)
             last_input = sceKernelGetProcessTimeWide(), khr_touch.down = khr_layout_touch(t.report[0].x / 2, t.report[0].y / 2, &khr_touch.x, &khr_touch.y);
     }
     keys |= stick_keys(pad.lx, pad.ly);
+    {
+        static unsigned int flick;
+        keys |= khr_stick_flick(pad.rx - 128, pad.ry - 128, &flick);
+    }
     if ((keys & (KHR_KEY_LEFT | KHR_KEY_RIGHT)) == (KHR_KEY_LEFT | KHR_KEY_RIGHT))
         keys &= ~(KHR_KEY_LEFT | KHR_KEY_RIGHT);
     if ((keys & (KHR_KEY_UP | KHR_KEY_DOWN)) == (KHR_KEY_UP | KHR_KEY_DOWN))

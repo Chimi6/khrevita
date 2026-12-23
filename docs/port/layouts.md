@@ -58,7 +58,7 @@ Rules (`rules.txt`), used in the Auto layout mode: fields and battles (`3d-upper
 get the field view; cutscenes over the field (`3d-upper cutscene`) the field view full screen (the rule option
 `hide-overlays`: no overlay box); everything else (menus, the Stat Matrix, shops, saves, the title, movies)
 both screens side by side. In the Locked mode the field view is shown everywhere. `KHR_LAYOUT=<name>` forces
-one layout (tests); F1 on Linux steps through the field views.
+one layout (tests); F1 on Linux and the shortcut "Next view" step through the field views.
 
 The bottom screen in Widescreen, 4:3 centred and Stretch: the overlay box (`bottom=overlay`, the default; its
 place stored per layout file, moved in the menu) or hidden (`bottom=hidden`). Overlays (`overlay` shapes) fade
@@ -67,8 +67,12 @@ black (master brightness, or a darkening of every layer by BLDY), so an event th
 longer leaves a black box over the picture. A screen the layout does not show is not drawn; one shown only in
 an overlay box is drawn every fourth frame (`KHR_2D_OVERLAY_EVERY`), and only the part the layout shows.
 
-Swap screens: every shape shows the other screen in its place, whole and at its aspect (a `wide` shape loses
-its widening; the overlay box keeps its width and takes the upper screen's 4:3 height). Filter: the shapes that
+Swap screens: every shape shows the other screen in its place, whole and at its aspect, or stretched where the
+layout stretches its own (Stretch); a `wide` shape loses its widening, and the overlay box is left out. So a field
+view shows one screen alone, the upper one as usual or the lower one as large as its shape allows, and touches
+reach the lower one wherever it is drawn; 4:3 + side screen and `menu.txt` have both screens change places. While
+the game shows nothing on the lower screen (many events blank it) a swapped field view shows the upper one rather
+than black. With `minimap=0` neither screen has anything over it. Filter: the shapes that
 are not overlays drawn with nearest (Crisp) or linear (Smooth) filtering.
 
 ## Settings
@@ -86,12 +90,36 @@ by the app when a setting changes; unknown keys are kept, so the format grows wi
 | `overlay_pos_<layout file>` | `x,y`: the box's place in that file's picture (empty or missing: the file's own, top right) |
 | `filter` | `sharp` (default) or `smooth` |
 | `swap` | 0 (default) or 1 |
+| `stick_up`, `stick_down`, `stick_left`, `stick_right` | what a push of the right stick does ("Shortcuts" below): `none`, `swap`, `view`, `minimap`, `fps`, `power`; missing or unknown: `swap`, `minimap`, `none`, `view` |
 | `interp` | 1 (default) or 0: 60 fps interpolation (`KHR_INTERP` overrides it) |
 | `fps` | 0 (default) or 1: the fps counter |
 | `tag_letters` | seconds a balloon letter takes on average in Tag Mode with nobody near (50 at least); missing or 0: the DS's odds, some 40 minutes (`docs/port/avatar_sector.md`; not in the menu yet) |
 | `player_name`, `player_message` | the DS owner's nickname (10 characters, default Sora) and message (26) |
 
 A tap in the rear touch pad's top right corner shows or hides the bottom screen (`bottom`).
+
+## Shortcuts
+
+The Vita's right stick, which the game does not know, has an action for each of four directions
+(`render/khr_shortcuts.c`; Settings menu > Display > Shortcuts):
+
+| Right stick | Default | |
+|---|---|---|
+| up | Swap screens | the bottom screen instead of the top one in fields, and back; side by side they change places |
+| down | Minimap on/off | the overlay box |
+| left | Nothing | |
+| right | Next view | Widescreen, 4:3 centred, 4:3 + side screen, Stretch, and round again |
+
+Also to choose from: FPS counter (off, or on in the corner it had last; top right at first) and Power mode (the next one).
+What a push changes is kept in `settings.txt` like the menu's choices. One push is one action: the stick has to go well out in
+one direction (88 of 128; slanted pushes do nothing) and come back near the centre (40) before the next. The game never gets it,
+and with the settings menu open it does nothing. The action is done when the render thread has finished a frame, so no picture
+is half before and half after it. A note says what was done for 1.25 seconds at the bottom ("Bottom screen", "4:3 centred"): a
+texture of 320x40, drawn once, as the fps counter's. On Linux: I, K, J, L or a controller's right stick; in scripts `RS_UP`,
+`RS_DOWN`, `RS_LEFT`, `RS_RIGHT` in `KHR_HOST_INPUT`. Test: `build/linux/shortcuts_test`.
+
+After a change to or from Widescreen the 3D may stand squeezed or stretched for about three VBlanks, until the pictures the
+game had under way are through.
 
 ## Settings menu
 
@@ -113,7 +141,8 @@ only when the menu changes.
 | Page | Items (value, what the description line says) |
 |---|---|
 | Settings (main) | Resume; Display >; Overlays >; Sound >; Performance >; Mods >; Quit game |
-| Display | Layout mode (Auto / Locked); Field view (Widescreen / 4:3 centred / 4:3 + side screen / Stretch); Bottom screen (Overlay / Hidden; "Side screen", greyed, in 4:3 + side screen); Filter (Crisp / Smooth); Swap screens (Off / On) |
+| Display | Layout mode (Auto / Locked); Field view (Widescreen / 4:3 centred / 4:3 + side screen / Stretch); Bottom screen (Overlay / Hidden; "Side screen", greyed, in 4:3 + side screen); Filter (Crisp / Smooth); Swap screens (Off / On); Shortcuts > |
+| Shortcuts (under Display, as the main page is full at its seven rows and most of the actions are Display's) | Right stick up, down, left, right: Nothing / Swap screens / Next view / Minimap on/off / FPS counter / Power mode |
 | Overlays | Minimap (On / Off); Move minimap (the D-pad moves the box 8 dots a press over the live picture, a gold frame round it and a small bar at the bottom; circle or cross when done); Reset position |
 | Sound | Master volume, Music, Effects and voices (0-100 %, steps of 10; `volume`, `volume_music`, `volume_sfx` in `settings.txt`; greyed with the sound off; heard when the menu closes: the game, and so its sound, is held while it is open; docs/port/sound.md "Volumes") |
 | Performance | Power (Sharp Auto / Auto / Battery Saver; `power`, docs/port/vita.md "Four modes"; the 3D's sharpness goes with it, seen at once behind the menu); 60 fps interpolation (On / Off; greyed in the Battery Saver modes); FPS counter (Off / Top right / Top left / Bottom right / Bottom left: drawn and game frames a second; it moves off the minimap's box) |

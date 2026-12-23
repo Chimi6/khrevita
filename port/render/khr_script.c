@@ -55,6 +55,7 @@ static const struct {
     {"A", KHR_KEY_A},         {"B", KHR_KEY_B},       {"SELECT", KHR_KEY_SELECT}, {"START", KHR_KEY_START},
     {"RIGHT", KHR_KEY_RIGHT}, {"LEFT", KHR_KEY_LEFT}, {"UP", KHR_KEY_UP},         {"DOWN", KHR_KEY_DOWN},
     {"R", KHR_KEY_R},         {"L", KHR_KEY_L},       {"X", KHR_KEY_X},           {"Y", KHR_KEY_Y},
+    {"RS_UP", KHR_KEY_RS_UP}, {"RS_DOWN", KHR_KEY_RS_DOWN}, {"RS_LEFT", KHR_KEY_RS_LEFT}, {"RS_RIGHT", KHR_KEY_RS_RIGHT},
 };
 
 unsigned int khr_script_parse_keys(const char *s, const char *end)
