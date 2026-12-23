@@ -77,7 +77,7 @@ static void khr_trace_scroll(void)
  * word; a guarded front blocks hits), every <period> frames up to <last>; "fight" for "enemy" does it only while the field
  * runs, not in an event, which may wait for him to stand (TryFinishIntroSequence_02088384). For reaching a place without its walk; runs that use it are not
  * play-throughs. Warps are independent of each other's order. */
-static struct { unsigned long next, last, period; int enemy; double at[3]; } warp[256];
+static struct { unsigned long next, last, period; int enemy; double at[3]; } warp[1024];
 static int warps = -1;
 static int looking;    /* a live session's "state": warps wait for the next traced frame, as in a replay */
 
