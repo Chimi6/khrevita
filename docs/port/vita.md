@@ -996,6 +996,12 @@ The voltage at each step's start and end is beside it, and all readings (every 1
 sharpness (1x, 2x, max) and minutes of its own (`6m`). `menu` is the settings menu, still: what the screen and the system take by themselves. `battery_test` (`ctest`) runs the
 logic on a made-up battery; on the device it was seen to start, to wait for the charger to be unplugged and to end cleanly.
 
+**A second scene**, a fight: `start --scene fight --save <save>`. The Avatar Sector's floor 70 with its 99 Shadows after Sora, who walks among them and strikes every ten seconds (god mode); on Linux 33
+of the 99 were left after an hour. The save: `tools/savedit.py edit <the save of awakening.txt> <new> --avatar-letters 90 --avatar-reached 69`.
+
+**A name to be read with care**: "Lotus Forest fight" in the tables above is the room 300:4 entered by a jump, with A pressed all the time. The first minute or so is a Card Soldier's talk and walks in the Hedge
+Maze beside it, and in many of those runs Sora never got to the forest's enemies. Comparisons between builds and clocks stand, as each played the same; the scene is lighter than its name says.
+
 ## Status (2026-12-21)
 
 - On the device: the staged runs pass all five stages; the game boots through the logos to the title

@@ -29,3 +29,8 @@ def test_bad_steps(bad):
 
 def test_the_normal_env_is_the_one_kept():
     assert hashlib.sha256(battery_test.NORMAL.encode()).hexdigest().startswith("9a8078f31a10df1a")
+
+
+def test_the_fight_plays_from_its_own_save():
+    env, _, _ = battery_test.test_env("sharp,saver", 12, "fight")
+    assert "battery.sav" in env and "recoded.sav" not in env and "KHR_CHEAT=god\n" in env and "KHR_FAST_UNTIL=4600\n" in env
