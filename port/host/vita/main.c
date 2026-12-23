@@ -432,6 +432,12 @@ static void restart_param(void)
         setenv("KHR_RESET_PARAM", text, 1);
     fclose(f);
     remove(RESTART);
+    /* env.txt is read again: a script goes on with the input it names for after the reset, as on Linux (it would play its
+     * first one again, and reset again, for ever) */
+    if (getenv("KHR_RESET_INPUT")) {
+        setenv("KHR_INPUT", getenv("KHR_RESET_INPUT"), 1);
+        unsetenv("KHR_RESET_INPUT");
+    }
 }
 
 /* A fatal runtime error was logged (a context stack check, no room for a stack): end the process
