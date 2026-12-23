@@ -25,7 +25,9 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import floorbot  # noqa: E402
+import khrun  # noqa: E402
 import playtest  # noqa: E402
+import sneak  # noqa: E402
 import storybot  # noqa: E402
 from storybot import Stop  # noqa: E402
 
@@ -79,11 +81,15 @@ class Fair(storybot.S):
         s.hp = s.maxhp = None
         s.dead = False
         s.goal = False
+        s.keep = work / "rounds.json"
+        old = work.parent / "rounds.json"
         s.brave = True
-        s.strikes, s.hits, s.walls = [], [], []
+        s.strikes, s.hits, s.walls, s.rounds, s.mesh = [], [], [], [], ""
         s.doors = floorbot.Doors()
         s.ladders = set()     # (x, bottom, top, z, normal x, normal z) of the ladders' faces
         s.guards = set()       # maximum HPs of enemies that have blocked a hit
+        if old.exists():
+            s.rounds = [sneak.Round([tuple(p) for p in r]) for r in json.loads(old.read_text())]
         s.rng = random.Random(seed)
         s.combo = s.rng.choice([2, 3, 4, 6])
         s.reach = s.rng.choice([1.6, 1.9, 2.2])
@@ -104,9 +110,11 @@ class Fair(storybot.S):
             s.ask("hold %d -" % (pre["frame"] - s.frame))
             s.ev = []
             s.quietly = False
+            s.room = None if s.room in s.hubs else s.room
             s.state(True)
 
     quietly = climbing = False
+    gwas = None
 
     def say(s, *a):
         if not s.quietly:
@@ -116,7 +124,8 @@ class Fair(storybot.S):
         out = super().wait()
         s.doors.read(out)
         if any(l.startswith("MFC") for l in out):
-            s.walls = floorbot.read_walls("\n".join(out))
+            s.mesh = "\n".join(l for l in out if l.startswith("MFC"))
+            s.walls = floorbot.read_walls(s.mesh)
             lad = {i for i, v in s.doors.names.items() if v[0] == "ladder"}
             s.ladders = set()
             for l in out:
@@ -139,6 +148,10 @@ class Fair(storybot.S):
             elif l.startswith("HIT "):
                 s.hits.append(int(l.split()[1]))
         return out
+
+    def title(s):
+        super().title()
+        s.room = None
 
     def scr(s, p):
         if s.quietly:
@@ -189,7 +202,15 @@ class Fair(storybot.S):
                 near = min(stg, key=lambda e: math.dist(e[:3], (x, y, z)), default=None)
                 f = near[3:] if near and math.dist((near[0], near[2]), (x, z)) < 1.0 else None
                 out.append((math.dist((s.pos[0], s.pos[2]), (x, z)), x, y, z, h, m, f))
-        return sorted(out, key=lambda e: e[0])
+        if any(e[2] > s.pos[1] + 2.5 for e in out):
+            # a Core Blox on its tower: the tower's lowest blox first
+            for l in o:
+                p = l.split()
+                if l.startswith("FOB") and p[6] == "16":
+                    x, y, z = map(float, p[13:16])
+                    if abs(y - s.pos[1]) < 2.2:
+                        out.append((math.dist((s.pos[0], s.pos[2]), (x, z)), x, y, z, 1, 1, None))
+        return sorted(out, key=lambda e: (abs(e[2] - s.pos[1]) > 2.5, e[0]))
 
     def fight(s, r=9.0, dy=4.0, ticks=600, until=None, quiet=3):
         """Fight until nobody is within r. True: somebody was. Stops early when until()."""
@@ -258,7 +279,12 @@ class Fair(storybot.S):
         w.look(True)
         if y is None:
             y = w.levels().h.get((round(x * 2), round(z * 2)), s.pos[1])
-        ok = w.walk((x, y, z), near, stop, limit)
+        ok = False
+        for a, b in ((0, 0), (.5, 0), (-.5, 0), (0, .5), (0, -.5), (1, 0), (-1, 0), (0, 1), (0, -1)):
+            f = s.frame
+            ok = w.goto((x + a, y, z + b), near, stop, limit)
+            if ok or s.frame > f + 300:
+                break
         s.state(True)
         if not ok:
             s.say("no way to", (x, y, z), "from", s.pos)
@@ -306,20 +332,37 @@ class Fair(storybot.S):
         s.state()
         s.say("jumped to", s.pos)
 
+    def enter(s):
+        """Examine the strange portal here, Yes, and on until its sector's first floor runs"""
+        s.shot("The strange portal")
+        for _ in range(4):
+            s.yes(600)
+            for _ in range(8):
+                if s.room is not None and s.room > 90 or s.fld != 4:
+                    return True
+                s.hold(20)
+                s.state()
+        raise Stop("no portal here")
+
+    def newfloor(s, rewards=False):
+        """on to the next floor; False: the rewards were redeemed instead"""
+        for _ in range(80):
+            o = s.lk()
+            if o.total and s.fld == 4:
+                return True
+            if s.fld == 5 and rewards:
+                s.rewards()
+                s.room = None
+                return False
+            s.hold(4, "A")
+            s.hold(36)
+        raise Stop("no floor")
+
     def clear(s, floors=9):
         """a system sector on foot: every floor's bug baddies and its terminal (tools/floorbot.py), then the rewards"""
         for f in range(floors):
-            for _ in range(80):
-                o = s.lk()
-                if o.total and s.fld == 4:
-                    break
-                if s.fld == 5 and f and last:
-                    s.rewards()
-                    return True
-                s.hold(4, "A")
-                s.hold(36)
-            else:
-                raise Stop("no floor")
+            if not s.newfloor(f and last):
+                return True
             s.hold(40)
             s.shot("System sector, floor %d" % (f + 1))
             w = Walker(s, 26)
@@ -386,9 +429,97 @@ class Fair(storybot.S):
         s.hold(60)
         if s.saved() == n:
             raise Stop("not saved")
-        s.press("B*3", 80)
-        s.free(600)
+        for _ in range(8):
+            s.press("B", 80)
+            s.state()
+            if s.fld == 4:
+                break
+        s.hold(20, s.key(dx, dz))
         s.say("SAVED")
+
+    def watch(s, n=4000):
+        """learn the guards' rounds (tools/sneak.py) from where Sora stands, out of sight"""
+        log, first, s.rounds = [], s.frame, []
+        for i in range(n // 5):
+            log += s.state()
+            s.hold(5)
+            if i % 100 == 99:
+                s.rounds = sneak.read_rounds("\n".join(log), first)
+                if len(s.rounds) >= len([l for l in s.state() if l.startswith("STG")]):
+                    break
+        s.keep.write_text(json.dumps([r.pts for r in s.rounds]))
+        s.say("rounds", [round(r.length, 1) for r in s.rounds])
+
+    def stg(s):
+        return [tuple(float(l.split()[i]) for i in (2, 4)) for l in s.state() if l.startswith("STG")]
+
+    def ahead(s, before, now, dt, t, horizon):
+        """where a guard goes: seen at before (dt frames ago) and now, on the recorded round that fits both best"""
+        best = None
+        for rd in s.rounds:
+            v = rd.length / (len(rd.pts) * 5)
+            for i, q in enumerate(rd.pts):
+                if math.dist(q, now) < 0.5:
+                    c = math.dist(q, now) + 2 * math.dist(rd.at(rd.s[i] - v * dt), before)
+                    if best is None or c < best[0]:
+                        best = c, rd, rd.s[i], v
+        if best is None or best[0] > 1.2:
+            return None
+        _, rd, a, v = best
+        out = {}
+        for f in range(t, t + horizon + 1, 5):
+            (x, z), (x2, z2) = rd.at(a + v * (f - t)), rd.at(a + v * (f - t) + 0.2)
+            n = math.hypot(x2 - x, z2 - z) or 1
+            out[f] = (x, z, (x2 - x) / n, (z2 - z) / n)
+        return out
+
+    def sneak(s, x, z, radius=3.0, sight=7.0, cone=50.0, leg=40, horizon=1500, near=0.5):
+        """tools/sneak.py's walk past the guards; False when one has seen Sora"""
+        w = sneak.World(khrun.mesh_walls(s.mesh), radius, sight, cone)
+        old, dt = s.stg(), 30
+        s.hold(30)
+        lost = 0
+        while True:
+            now = s.stg()
+            if s.fld != 4 or not s.pos:
+                s.say("seen, or an event, at", s.pos, "guards", now, "before", old)
+                return False
+            if math.hypot(s.pos[0] - x, s.pos[2] - z) <= near:
+                return True
+            t = s.frame - s.frame % 5
+            g = {f: [] for f in range(t, t + horizon + 1, 5)}
+            bad = 0
+            for p in now:
+                b = min(old, key=lambda q: math.dist(p, q), default=p)
+                pr = s.ahead(b, p, dt, t, horizon)
+                if pr is None:
+                    bad += 1
+                    pr = {f: (p[0], p[1], 0, 0) for f in g}
+                for f, q in pr.items():
+                    g[f].append(q)
+            if s.verbose and s.gwas:
+                f = min(s.gwas, key=lambda f: abs(f - t))
+                off = [(p, round(m, 1)) for p in now for m in [min(math.dist(p, q[:2]) for q in s.gwas[f])] if m > 0.7]
+                off and s.say("off their rounds", off, "Sora", s.pos)
+            s.gwas = g
+            w.set_guards(g)
+            mv = sneak.plan(w, sneak.nearest_free(w, s.pos[0], s.pos[2]), t, (round(x * 2), round(z * 2)))
+            if not mv:
+                lost += 1
+                if lost > 40:
+                    raise Stop("no way past the guards to (%s, %s) from %s, %d on no round" % (x, z, s.pos, bad))
+                s.hold(30)
+                old, dt = now, 30
+                continue
+            d, n = mv[0][1], 0
+            while n < len(mv) and mv[n][1] == d and (n + 1) * 5 <= leg:
+                n += 1
+            k = s.key(*d) if d else "-"
+            s.hold(n * 5, k)
+            if n > 3 or dt > 30:
+                old, dt = now, n * 5
+            else:
+                dt += n * 5
 
     def face(s, x, z, n=4):
         s.state()
@@ -410,6 +541,18 @@ class Fair(storybot.S):
         s.ask("dump")
         s.hold(2)
 
+    def examine(s, x, z, y=None, n=1200):
+        """walk up to something from a side with a way to it, A, and on until Sora is free"""
+        s.state()
+        y = s.pos[1] if y is None else y
+        for dx, dz in ((0, 1), (1, 0), (-1, 0), (0, -1)):
+            if s.go(x + dx * 1.2, z + dz * 1.2, y=y, near=0.5):
+                break
+        s.at(x + dx, z + dz)
+        s.face(x, z)
+        s.press("A", 60)
+        s.free(n)
+
     def map(s, x0=-22, x1=22, z0=-22, z1=22):
         """print the floor heights, a cell a unit: 0-9 A (10) B..., . for none, + a half more, @ Sora"""
         w = Walker(s, 26)
@@ -422,7 +565,8 @@ class Fair(storybot.S):
                 v = h.get((x * 2, z * 2), -1)
                 c = "." if v < 0 else "0123456789ABCDEFGHIJK"[int(v + 0.1)] + ("+" if v % 1 > 0.3 and v % 1 < 0.9 else " ")
                 row += "@ " if (round(s.pos[0]), round(s.pos[2])) == (x, z) else c.ljust(2)
-            print("%4d %s" % (z, row.rstrip()))
+            if row.strip(". "):
+                print("%4d %s" % (z, row.rstrip(". ")))
 
     def status(s):
         s.say("HP %s/%s" % (s.hp, s.maxhp), "at", s.pos, "strikes", len(s.strikes), "hits taken", len(s.hits))
@@ -495,6 +639,7 @@ def main():
     ap.add_argument("--try", dest="trial", action="store_true")
     ap.add_argument("--seeds")
     ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--take", metavar="SEED[:FRAME]", help="first keep a seed's play of the last call, up to a frame")
     ap.add_argument("--export", metavar="HEAD", help="write tools/input/NAME.txt with this comment")
     ap.add_argument("--shots", action="append", default=[], metavar="'FRAME LABEL'", help="with --export: more pictures")
     a = ap.parse_args()
@@ -503,6 +648,12 @@ def main():
     if a.save:
         shutil.copyfile(a.save, d / "start.sav")
         (d / "steps.json").unlink(missing_ok=True)
+    if a.take:
+        i, _, cut = a.take.partition(":")
+        j = json.loads((d / ("seed" + i) / "steps.json").read_text())
+        cut = int(cut or j["frame"])
+        j = {"steps": [x for x in j["steps"] if x[0] + x[1] <= cut], "shots": [x for x in j["shots"] if x[0] < cut], "frame": cut}
+        (d / "steps.json").write_text(json.dumps(j))
     if a.export:
         j = json.loads((d / "steps.json").read_text())
         f = SimpleNamespace(env={"KHR_TRACE_PLAYER": "10"}, warps=[], steps=j["steps"],
@@ -526,6 +677,8 @@ def main():
         best = job((a.name, src, 1, False))
         w = d / "seed1"
     shutil.copyfile(w / "last.png", d / "last.png")
+    if (w / "rounds.json").exists():
+        shutil.move(w / "rounds.json", d / "rounds.json")
     if best["how"] == "ok" and not a.trial:
         shutil.copyfile(w / "steps.json", d / "steps.json")
         shutil.copyfile(w / "end.sav", d / "end.sav")
