@@ -23,6 +23,8 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import floorbot  # noqa: E402
 import khrun  # noqa: E402
@@ -85,6 +87,74 @@ class Room(floorbot.Room):
         return r
 
 
+class Watched(sneak.World):
+    """sneak.World on numpy masks: where the guards of each moment are or look, and a search by layers of time"""
+    N, O = 128, 64      # cells a side, the cell of 0
+    grid = {}           # masks that depend on the walls alone, by their number
+
+    def __init__(self, walls, radius, sight, cone, slack=10):
+        super().__init__(walls, radius, sight, cone)
+        self.slack, self.masks = slack, {}
+        if len(walls) not in self.grid:
+            free = np.array([[self.free((i - self.O, j - self.O)) for j in range(self.N)] for i in range(self.N)])
+            solid = np.array([[self.wall_at((i - 256) / 4, (j - 256) / 4, 0.05) for j in range(512)] for i in range(512)])
+            self.grid[len(walls)] = free, solid
+        self.open, self.solid = self.grid[len(walls)]
+
+    def mask(self, g):
+        k = (round(g[0] * 4), round(g[1] * 4), round(g[2]), round(g[3]))
+        if k not in self.masks:
+            m = np.zeros((self.N, self.N), bool)
+            x0, z0, r = k[0] / 4, k[1] / 4, int(self.sight * 2) + 1
+            for i in range(round(x0 * 2) - r, round(x0 * 2) + r + 1):
+                for j in range(round(z0 * 2) - r, round(z0 * 2) + r + 1):
+                    vx, vz = i / 2 - x0, j / 2 - z0
+                    d = math.hypot(vx, vz)
+                    if d < self.radius or d < self.sight and (vx * k[2] + vz * k[3]) / d >= self.cos_cone and not any(
+                            self.solid[round((x0 + vx * u / 12) * 4) + 256, round((z0 + vz * u / 12) * 4) + 256] for u in range(1, 12)):
+                        if 0 <= i + self.O < self.N and 0 <= j + self.O < self.N:
+                            m[i + self.O, j + self.O] = True
+            self.masks[k] = m
+        return self.masks[k]
+
+    def plan(self, start, t0, goal):
+        """[(frame, step or None)] to the goal, soonest, or None"""
+        bad = {}
+
+        def danger(f):
+            f = min(f, self.tmax)
+            if f not in bad:
+                bad[f] = np.logical_or.reduce([self.mask(g) for g in self.guards[f]] or [np.zeros((self.N, self.N), bool)])
+            return bad[f]
+        r = np.zeros((self.N, self.N), bool)
+        r[start[0] + self.O, start[1] + self.O] = True
+        gi, gj = goal[0] + self.O, goal[1] + self.O
+        layers, t = [r], t0
+        while not r[gi, gj]:
+            if t + 5 > self.tmax or not r.any():
+                return None
+            n = r.copy()
+            n[1:] |= r[:-1]
+            n[:-1] |= r[1:]
+            n[:, 1:] |= r[:, :-1]
+            n[:, :-1] |= r[:, 1:]
+            n &= self.open
+            for f in range(t, t + self.slack + 1, 5):
+                n &= ~danger(f)
+            r = n
+            layers.append(r)
+            t += 5
+        out, c, last = [], (gi, gj), None
+        for i in range(len(layers) - 2, -1, -1):
+            for d in [last] * (last is not None) + [(1, 0), (-1, 0), (0, 1), (0, -1), None]:
+                p = c if d is None else (c[0] - d[0], c[1] - d[1])
+                if layers[i][p]:
+                    break
+            out.append((t0 + i * 5, d))
+            c, last = p, d
+        return out[::-1]
+
+
 class Walker(floorbot.Bot):
     """floorbot's walk with this bot's fights in between."""
     out = property(lambda self: sys.stdout)
@@ -140,7 +210,8 @@ class Fair(storybot.S):
         s.ladders = set()     # (x, bottom, top, z, normal x, normal z) of the ladders' faces
         s.guards = set()       # maximum HPs of enemies that have blocked a hit
         if old.exists():
-            s.rounds = [sneak.Round([tuple(p) for p in r]) for r in json.loads(old.read_text())]
+            s.every, r = json.loads(old.read_text())
+            s.rounds = [[tuple(p) for p in q] for q in r]
         s.rng = random.Random(seed)
         s.combo = s.rng.choice([2, 3, 4, 6])
         s.reach = s.rng.choice([1.6, 1.9, 2.2])
@@ -166,7 +237,7 @@ class Fair(storybot.S):
 
     quietly = climbing = False
     gwas = slant = None
-    pace = 1.0
+    every = 5
 
     def say(s, *a):
         if not s.quietly:
@@ -490,56 +561,88 @@ class Fair(storybot.S):
         s.hold(20, s.key(dx, dz))
         s.say("SAVED")
 
-    def watch(s, n=4000):
-        """learn the guards' rounds (tools/sneak.py) from where Sora stands, out of sight"""
-        log, first, s.rounds = [], s.frame, []
-        for i in range(n // 5):
-            log += s.state()
-            s.hold(5)
+    def watch(s, n=5000, every=5):
+        """learn the guards' rounds from where Sora stands, out of sight: each one's places every few frames until it is
+        back where it was, heading the same way"""
+        tr, s.rounds, s.every = {}, [], every
+        for i in range(n // every):
+            for k, p in s.guardsnow().items():
+                tr.setdefault(k, []).append(p)
+            if s.fld != 4:
+                s.say("seen while watching")
+                tr = {}
+            s.hold(every)
             if i % 100 == 99:
-                s.rounds = sneak.read_rounds("\n".join(log), first)
-                if len(s.rounds) >= len([l for l in s.state() if l.startswith("STG")]):
+                got = [s.closed(p) for p in tr.values()]
+                if got and all(got):
                     break
-        s.keep.write_text(json.dumps([r.pts for r in s.rounds]))
-        s.say("rounds", [round(r.length, 1) for r in s.rounds])
+        s.rounds = [p[:c] for p in tr.values() for c in [s.closed(p)] if c]
+        s.keep.write_text(json.dumps([every, s.rounds]))
+        s.say("rounds: frames", [len(r) * every for r in s.rounds], "of", len(tr))
+
+    @staticmethod
+    def closed(p):
+        """after how many places a track is closed, or 0"""
+        for a in range(0, min(200, len(p) // 3), 20):
+            for i in range(a + 30, len(p) - 40):
+                if all(math.dist(p[i + k], p[a + k]) < max(0.15, 0.8 * math.dist(p[a + k], p[a + k + 1])) for k in range(0, 40, 3)):
+                    del p[:a]
+                    return i - a
+        return 0
+
+    def guardsnow(s):
+        """{id: (x, z)} of the guards: the hidden targets"""
+        return {int(l.split()[1]): (float(l.split()[2]), float(l.split()[4])) for l in s.state()
+                if l.startswith("TGT") and l.split()[12] == "1"}
 
     def stg(s):
-        return [tuple(float(l.split()[i]) for i in (2, 4)) for l in s.state() if l.startswith("STG")]
+        return list(s.guardsnow().values())
 
     def ahead(s, before, now, dt, t, horizon):
         """where a guard goes: seen at before (dt frames ago) and now, on the recorded round that fits both best"""
-        best = None
-        slow = min((r.length / (len(r.pts) * 5) for r in s.rounds if r.length > 1), default=1)
-        s.pace = max(s.pace, min(2.5, 0.98 * math.dist(before, now) / dt / slow))     # they walk faster after an Inkling is found
-        for rd in s.rounds:
-            if rd.length < 1:
-                if math.dist(rd.pts[0], now) < 0.3:
-                    return {f: (99, 99, 0, 0) for f in range(t, t + horizon + 1, 5)}     # it never moves: no guard
-                continue
-            v = s.pace * rd.length / (len(rd.pts) * 5)
-            for i, q in enumerate(rd.pts):
-                if math.dist(q, now) < 0.5:
-                    c = math.dist(q, now) + 2 * math.dist(rd.at(rd.s[i] - v * dt), before)
+        best, k = None, round(dt / s.every)
+        for r in s.rounds:
+            for i, q in enumerate(r):
+                if math.dist(q, now) < 3:
+                    c = math.dist(q, now) + math.dist(r[(i - k) % len(r)], before)
                     if best is None or c < best[0]:
-                        best = c, rd, rd.s[i], v
-        if best is None or best[0] > 1.2:
+                        best = c, r, i
+        if best is None or best[0] > 2.5:
             return None
-        _, rd, a, v = best
-        out = {}
+        _, r, i = best
+        out, n = {}, len(r)
+        sub = 5 if s.every < 5 else 1       # guards that run: their places between the steps too
         for f in range(t, t + horizon + 1, 5):
-            (x, z), (x2, z2) = rd.at(a + v * (f - t)), rd.at(a + v * (f - t) + 0.2)
-            n = math.hypot(x2 - x, z2 - z) or 1
-            out[f] = (x, z, (x2 - x) / n, (z2 - z) / n)
+            out[f] = []
+            for j in range(sub):
+                a = i + (f + j - t) / s.every
+                (x, z), (x2, z2), u = r[int(a) % n], r[(int(a) + 1) % n], a % 1
+                m = math.hypot(x2 - x, z2 - z)
+                m2 = 0
+                while m < 0.05 and m2 < 40:     # he stands: the way he will go next
+                    m2 += 1
+                    x2, z2 = r[(int(a) + 1 + m2) % n]
+                    m = math.hypot(x2 - x, z2 - z)
+                m = m or 1
+                if m2:
+                    u = 0
+                out[f].append((x + (x2 - x) * u, z + (z2 - z) * u, (x2 - x) / m, (z2 - z) / m))
         return out
 
     def sneak(s, x, z, radius=3.0, sight=7.0, cone=50.0, leg=40, horizon=1500, near=0.5):
         """tools/sneak.py's walk past the guards; False when one has seen Sora"""
-        w = sneak.World(khrun.mesh_walls(s.mesh), radius, sight, cone)
-        old, dt = s.stg(), 30
-        s.hold(30)
+        w = Watched(khrun.mesh_walls(s.mesh), radius, sight, cone)
+        ws = [w]
+        if s.every < 5:
+            for rad, si, sl in ((3, 5, 20), (2.5, 5, 15), (2, 4, 10), (1.5, 3, 10), (1.2, 2, 5)):
+                ws.insert(-1, Watched(khrun.mesh_walls(s.mesh), rad, si, 35, sl))
+            ws.pop()
+        s.hold(5 - s.frame % 5)
+        old, dt = s.guardsnow(), 10
+        s.hold(10)
         lost = 0
         while True:
-            now = s.stg()
+            now = s.guardsnow()
             if s.fld != 4 or not s.pos:
                 s.say("seen, or an event, at", s.pos, "guards", now, "before", old)
                 return False
@@ -548,21 +651,25 @@ class Fair(storybot.S):
             t = s.frame - s.frame % 5
             g = {f: [] for f in range(t, t + horizon + 1, 5)}
             bad = 0
-            for p in now:
-                b = min(old, key=lambda q: math.dist(p, q), default=p)
+            for i, p in now.items():
+                b = old.get(i, p)
                 pr = s.ahead(b, p, dt, t, horizon)
                 if pr is None:
                     bad += 1
-                    pr = {f: (p[0], p[1], 0, 0) for f in g}
+                    pr = {f: [(p[0], p[1], 0, 0)] for f in g}
                 for f, q in pr.items():
-                    g[f].append(q)
+                    g[f] += q
             if s.verbose and s.gwas:
                 f = min(s.gwas, key=lambda f: abs(f - t))
-                off = [(p, round(m, 1)) for p in now for m in [min(math.dist(p, q[:2]) for q in s.gwas[f])] if m > 0.7]
+                off = [(p, round(m, 1)) for p in now.values() for m in [min(math.dist(p, q[:2]) for q in s.gwas[f])] if m > 0.7]
                 off and s.say("off their rounds", off, "Sora", s.pos)
             s.gwas = g
             w.set_guards(g)
-            mv = sneak.plan(w, sneak.nearest_free(w, s.pos[0], s.pos[2]), t, (round(x * 2), round(z * 2)))
+            for v in ws:        # the widest berth there is a way with
+                v.set_guards(g)
+                mv = v.plan(sneak.nearest_free(v, s.pos[0], s.pos[2]), t, (round(x * 2), round(z * 2)))
+                if mv:
+                    break
             if not mv:
                 lost += 1
                 if lost > 40:
@@ -570,6 +677,7 @@ class Fair(storybot.S):
                 s.hold(30)
                 old, dt = now, 30
                 continue
+            s.verbose > 1 and s.say(s.pos, v.radius, len(mv) * 5, mv[0][1], mv[1:2])
             d, n = mv[0][1], 0
             while n < len(mv) and mv[n][1] == d and (n + 1) * 5 <= leg:
                 n += 1
