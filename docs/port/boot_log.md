@@ -23,7 +23,12 @@ session (a debug hook in `UpdateTimedPressPanel_020c4474`) and presses then: a q
 bandits beat Sora in 4 of 12 tries, Jafar in the Alley in 11 of 12 with the last way of fighting (won with 5 HP of 80). Each script holds the try that was won.
 
 **No port bug found.** Nothing stopped or crashed, and Sora did not fall through or stick in anything. Cloud's question and the door of Layer 04 come again as long as the lower
-answer, where the cursor starts, is taken: that is the ROM's script. The Trickmaster's stage 3 (LEFT and RIGHT change sides) is still not compared with the DS.
+answer, where the cursor starts, is taken: that is the ROM's script. That LEFT and RIGHT change sides in
+the Keyhole's stage 3 while the view is turned over is the DS's too: `traverse16.txt` followed on the ROM (`tools/oracle.py`) moves Sora the same ways under the same keys, the
+swap (script frames 45,000 to 48,000) and the way back included.
+
+**Checks.** 1,171 play-test shots, the 1,111 older ones unchanged; on armhf the 26 scripts up to `fair14.txt` leave the same saves and shots (in `fair7` to `fair10` the camera
+parts in the traced state, as in `traverse18` to `traverse21`).
 
 **Not played fairly:** the rest of the hunt for Iago (at the Palace Gates he hides out of the bot's reach), the Cave of Wonders, the Gauntlet, Jafar's end, Hollow Bastion.
 

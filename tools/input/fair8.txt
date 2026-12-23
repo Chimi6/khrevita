@@ -871,7 +871,7 @@
 45168-45171 A
 45350-45521/84*4 B
 45602-45621 DOWN
-# shot 3594 Three chips more
+# shot 3594 Two chips more
 # shot 4065 The way out
 # shot 8300 The licenses' room
 # shot 13600 Hercules

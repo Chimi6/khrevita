@@ -1021,5 +1021,5 @@
 # shot 23500 A turn battle
 # shot 28740 On a hanging blox
 # shot 34500 The turn battle with Cloud
-# shot 41000 After the battle
+# shot 41300 After the battle
 # shot 47273 Save complete

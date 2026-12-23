@@ -131,5 +131,5 @@
 # shot 9700 Iago's second place
 # shot 10300 Iago caught
 # shot 10900 Jafar in the Plaza
-# shot 11600 The Palace Gates
+# shot 11600 A talk on the way
 # shot 14350 Time over

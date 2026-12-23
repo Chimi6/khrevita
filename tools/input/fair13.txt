@@ -991,6 +991,6 @@
 # shot 7450 Jafar
 # shot 13000 On the blox after Jafar
 # shot 20000 Jafar on a ledge
-# shot 23600 Jafar gone
+# shot 23800 Jafar gone
 # shot 26500 Find Aladdin!
 # shot 28095 Save complete
