@@ -127,5 +127,6 @@ every path can be walked, nor that fights are fair.
 Without warps, as ordinary scripts in the play-test chain (`avatar1` to `avatar6`): a letter from Tag Mode with its scratch card;
 floors 1-3, the rewards and a save; that save resumed for floors 4-6 (so each code once); 9 and 10; 95; 100. These use the same cheat.
 
-Not checked: challenges 12-14 by time of day, viruses, deleting floors, a 91st letter, the shop's items, sound, and any of it on
-the Vita. (The menus are drawn like the rest, and touch is given to the game there.)
+On the Vita the same six scripts leave the same saves, byte for byte, and floor 70 (99 Shadows) holds 60 on the real clock (`docs/port/vita.md` "The story on the console").
+
+Not checked: challenges 12-14 by time of day, viruses, deleting floors, a 91st letter, the shop's items, how it sounds.

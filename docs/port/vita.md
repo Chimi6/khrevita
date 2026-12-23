@@ -816,6 +816,58 @@ What stops the picture as the Lotus Forest's fight (300:4) loads, by the checkin
   the palette for each texel; now once for each texture (`tex_test`: 3,072 textures of all formats and sizes, the same texels).
 - What is left is the game's own way of reading, the unpacking (single gaps of 2 to 9 ms) and the 32 ms of textures. To hand a file over in one piece would change the SDK's calls; not tried.
 
+### The story on the console (2026-12-22, branch `vita-route`)
+
+**Play tests on the console**: `python3 tools/vita_playtest.py run [scripts]` plays the scripts of `tools/playtest.py`'s chain on the Vita, on the fast clock, each from Linux's save of the script before it
+(`tools/playtest.py --keep-saves build/vpt/linux` first), and compares each save with Linux's byte for byte. It uses a save, a settings file and scripts of its own (`ux0:data/khrevita/playtest/`), notes hangs, crash
+dumps and time, and stops cleanly at any moment (Ctrl-C, SIGTERM): the app is closed and the normal `env.txt` put back (`restore` does only that). The game runs at 70 to 260 frames a second; the whole chain
+takes about four hours. The fast clock puts no sound out, so underruns can only be counted on the real clock.
+
+**All 89 scripts leave Linux's save, byte for byte** (1.6 million frames: New Game to the clear save, the Avatar Sector's `avatar1` to `avatar6`, the side content, the rooms reached by jumps), without a crash, a hang or a crash dump.
+START > Skip in a field's talk works there too (`shop1`). The builds changed a little as the faults below were fixed; `traverse49`, `matrix1` and nineteen others ran on the last one, `menus1` on the one before it.
+
+- A new game's save differed at first by the DS owner's name ("Sora" where a player plays, none in headless runs): the tool now sets it as headless runs have it. Not a fault.
+- `env.txt` lines were cut at 512 bytes, so the longer lists of warps would have been wrong: now 16 KB.
+- `menus1` (the game's own soft reset): the console starts the program again as it should, but took the script's first input again and reset for ever; it now goes on with `KHR_RESET_INPUT`, as on Linux.
+
+**On the real clock**, distinct pictures in each 5 s (`KHR_TRACE_MOTION=1`), scripted, Widescreen, sharpness Auto; the reports of loads are in the figures:
+
+| Run | Mode | Minutes | Distinct of 300: median, 10th and 5th percentile | VBlanks without a new frame | Underruns | Heap in use, start and end, KiB |
+|---|---|---|---|---|---|---|
+| Avatar Sector, floor 70 (99 Shadows, one long fight) | Auto | 6.7 | 300, 297, 296 | 16 of 24,000 | 0 | 6354, 6357 |
+| | Performance, before | 6.7 | 295, 274, 266 | 695 of 24,000 | 0 | 5802, 6021 |
+| | Performance, now | 6.7 | 300, 298, 294 | 49 of 24,000 | 0 | 5802, 6037 |
+| "Riku's data" from `traverse35.txt`'s save | Auto | 16.2 | 300, 297, 277 | 34 of 58,200 | 0 | 6359, 6366 |
+| | Performance | 16.0 | 300, 299, 278 | 0 of 57,600 | 0 | 6359, 6366 |
+| the ending: talk, two movies, all the credits | Auto | 15.8 | (2D and film) | 251 of 57,000, in movies at a CPU of 333 | 0 | 6113, 6114 |
+| | Performance | 12.7 | (2D and film) | 43 of 45,600 | 0 | 6112, 6113 |
+
+No leak: the heap stands still over 16 minutes (its one step in floor 70 is one block, kept), and free memory never moves.
+
+- **Performance missed pictures on floor 70** (99 Shadows, up to 12 at a time): 695 of 24,000, up to 46 in 5 s, the GPU being behind with the Sharpest 3D at its top clock. Now, where that happens and
+  the sharpness is Auto, Sharp takes over for a while (`ease_sharpness`, `render/khr_power.c`; tried again after 10 s, then 20, up to 2 minutes): 49 of 24,000. A sharpness chosen by hand is kept.
+- **A movie played inside the story kept the game's core at 96 %**: its loop (`RunMoviePlaybackState_020a7414`) looks at the clock until the film's next frame. The title's movies had their sleep already,
+  these had none. Now it sleeps 0.2 ms at a time when it only waits (`khr_movie_wait`): 24 % at 444 MHz (Linux: 100 to 1 %).
+- Scripts are timed by frames, and on the real clock loads take more of them, so such a run can leave its route: in "Riku's data" Sora goes through the first room and scenes, then fights and walks about in the
+  First District for the rest.
+
+**The load again, and 222 MHz (a PREDICTION, by the rule above: load at 333 + 2 x (load at 333 - load at 444); nothing below 333 was run).** Cores 0 / 1 / 2 in %, averages of steps of 6.5 s at a GPU of 222:
+
+| Scene | 3D | 60: at 444 | at 333 | 222 predicted | 30: at 444 | at 333 | 222 predicted |
+|---|---|---|---|---|---|---|---|
+| First District, walking | Original | 26 / 52 / 56 | 38 / 62 / 74 | 64 / 82 / **110** | 23 / 39 / 28 | 30 / 52 / 38 | 46 / 76 / 56 |
+| | Sharp | 26 / 52 / 56 | 38 / 61 / 73 | 63 / 81 / **108** | 24 / 40 / 28 | 30 / 52 / 37 | 42 / 76 / 55 |
+| Lotus Forest fight | Original | 22 / 42 / 50 | 28 / 53 / 62 | 38 / 75 / 86 | 20 / 32 / 27 | 24 / 40 / 34 | 32 / 58 / 46 |
+| | Sharp | 20 / 38 / 47 | 27 / 52 / 64 | 42 / 79 / 98 | 18 / 30 / 26 | 24 / 39 / 35 | 35 / 58 / 53 |
+| turn battle, three fighters | Original | 27 / 50 / 58 | 36 / 63 / 76 | 52 / 89 / **112** | 25 / 38 / 31 | 32 / 49 / 41 | 44 / 71 / 61 |
+| | Sharp | 27 / 48 / 57 | 35 / 61 / 76 | 50 / 88 / **113** | 25 / 37 / 30 | 31 / 48 / 41 | 44 / 71 / 62 |
+| Hollow Bastion, Entrance Hall, a fight with Donald and Goofy | Original | 34 / 58 / 62 | 45 / 58 / 70 | 67 / 60 / 84 | 29 / 43 / 30 | 36 / 55 / 38 | 50 / 79 / 52 |
+| | Sharp | 32 / 53 / 58 | 48 / 61 / 76 | 80 / 76 / **114** | 30 / 44 / 30 | 36 / 56 / 39 | 48 / 79 / 56 |
+
+- **30 should hold at 222** in all four, with a fifth of the busiest core to spare or more; **60 should not**, the third core (the drawing's helper, the sound) being the one that is short. The sharpness does not
+  matter to the CPU. The verdict is the older table's. The scenes move while the clocks step (the Hall's fight most: core 2 at 63 to 86 % at 333), so a figure is good to some 10 points.
+- At 333 no picture was missed at 30, and at 60 only in the Hall (up to 2 in 6.5 s) and one in the field; at 444 none after the scene had loaded.
+
 ### The first start
 
 The 39 shader programs took 19.4 s to compile with a black screen. The package carries them compiled (`app0:shaders`, 78 KiB) if they are in `port/host/vita/shaders` when it is
