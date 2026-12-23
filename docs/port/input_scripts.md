@@ -314,6 +314,9 @@ start a run per leg; the holds written as a script then play the same without it
 targets, drawn or not; a locked one is a shot) and `SEC enemies <done>/<total> floor .. room .. terminal .. rooms ..` (a system
 sector's floor; a nonzero room holds bug baddies).
 
+A live session's `state` also has `LNK <x> <y> <z>` (every actor in the world: a labyrinth has more than the 96 `ACT` lines) and, in a turn battle,
+`TBT state <s> entry <whose turn> prompt <0 none, 1 A, 2 Y>` with `TBE <i> flags <f> hp <hp>/<max>` for each fighter.
+
 `tools/fairbot.py` plays on without cheats or warps: a stretch is built up call by call, each plan tried with several seeds and the best kept, then written
 as a script (`--export`); usage in the file.
 

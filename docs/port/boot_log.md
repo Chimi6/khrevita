@@ -3,6 +3,30 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-23: Olympus Coliseum played fairly, Agrabah as far as Iago (branch fair-olympus, decomp us-abi2 6ef5a07b5)
+
+Run: `fair7.txt` (from the save of `fair6.txt`) to `fair14.txt`, one after the other; no `KHR_CHEAT`, `KHR_TELEPORT`, `KHR_GOTO`, `KHR_SETBITS` or `KHR_HIT`.
+
+- `fair7` to `fair10`: Layers 01 to 04, a save after each: Hercules, Cloud (520 HP) beaten, his question answered with the upper line, the battle beside him;
+- `fair11`: six Hi-Potions from the Moogle; Cerberus (1,248 HP) and Hades (1,040) one after the other with no rest; the world's end, the movie, Agrabah's Plaza, a save;
+- `fair12`: Main Street's bandits, Aladdin at the Palace Gates, "Find Jasmine!", a save; `fair13`: LV 9, Jafar in the Alley, "Find Aladdin!", a save;
+- `fair14`: the lamp, time stops, Iago found twice in the Plaza and caught once, on to the Palace Gates, where the time runs out and the hunt starts again. No save.
+
+**The metal blocks that shut the way: the black and red blox beside them are the bugs.** Breaking those (and winning battles) lowers the room's bug level, and under the
+bar's mark the metal blox turn into ones that break. The bot had only fought. It was no port bug.
+
+**How the turn battles are won.** A strike goes on when A is pressed while its prompt shows, and Y at its prompt halves a hit; a press up to four frames before the prompt
+spoils it (`HandleTimedPressWindow_020c433c`), so tapping fails. Items and licenses cost no turn. `tools/fairbot.py` sees the prompt through a new `TBT` line of a live
+session (a debug hook in `UpdateTimedPressPanel_020c4474`) and presses then: a quicker eye than a player's, but only buttons.
+
+**How hard it was** (Beginner, LV 7 to 9): Cerberus and Hades were lost some thirty times while the potions and licenses were worked out, then won with 3 of 8 seeds; the first
+bandits beat Sora in 4 of 12 tries, Jafar in the Alley in 11 of 12 with the last way of fighting (won with 5 HP of 80). Each script holds the try that was won.
+
+**No port bug found.** Nothing stopped or crashed, and Sora did not fall through or stick in anything. Cloud's question and the door of Layer 04 come again as long as the lower
+answer, where the cursor starts, is taken: that is the ROM's script. The Trickmaster's stage 3 (LEFT and RIGHT change sides) is still not compared with the DS.
+
+**Not played fairly:** the rest of the hunt for Iago (at the Palace Gates he hides out of the bot's reach), the Cave of Wonders, the Gauntlet, Jafar's end, Hollow Bastion.
+
 ## 2026-12-23: Wonderland played fairly to its end (branch fair, decomp us-abi2 6ef5a07b5)
 
 Run: `fair1.txt` (from the save of `traverse10.txt`) to `fair6.txt`, one after the other. No `KHR_CHEAT`, `KHR_TELEPORT`, `KHR_GOTO`, `KHR_SETBITS` or
