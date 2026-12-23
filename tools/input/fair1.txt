@@ -1523,7 +1523,6 @@
 # shot 4774 The Stat Matrix
 # shot 7860 The Command Matrix
 # shot 17061 The backdoor
-# shot 19892 System sector, floor 1
 # shot 22394 The bug Large Body
 # shot 38854 System sector, floor 1
 # shot 51223 Rewards
