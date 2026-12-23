@@ -259,6 +259,25 @@ void khr_irq_async(void)
     poll(1);
 }
 
+/* Each turn of the loop of a movie played in a field (RunMoviePlaybackState_020a7414, patched to call this): a delivery
+ * point, and on the host clock a short sleep when the last eight turns took next to no time, for then the loop only looks at
+ * the clock until the film's next frame is due. The title's movies have a loop of their own (func_01ff80d4). */
+void khr_movie_wait(void)
+{
+    static unsigned long long last;
+    static unsigned int quick;
+    khr_irq_async();
+    if (fast)
+        return;
+    quick = (khr_host_counter() - last) * 1000000 / frequency < 100 ? quick + 1 : 0;
+    if (quick >= 8) {
+        khr_prof_begin(KHR_PROF_WAIT);
+        khr_host_sleep_us(200);
+        khr_prof_end(KHR_PROF_WAIT);
+    }
+    last = khr_host_counter();
+}
+
 void khr_irq_wait(void)
 {
     unsigned long long due;

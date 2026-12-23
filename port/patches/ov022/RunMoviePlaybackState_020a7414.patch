@@ -1,11 +1,11 @@
-# delivery-point: the movie loop waits, after Start skips a movie, for the fade that the VBlank moves on (fadeStep), with no delivery point left in it (the pad sampling is left out once skipping; the decoder no longer reads its file): on the host clock the game froze there. Native only: on the DS the interrupt comes by itself.
+# delivery-point: the movie loop waits, after Start skips a movie, for the fade that the VBlank moves on (fadeStep), with no delivery point left in it (the pad sampling is left out once skipping; the decoder no longer reads its file): on the host clock the game froze there. Native only: on the DS the interrupt comes by itself. The same call sleeps a little while the loop only waits for the next frame of the film (it kept a core of the Vita at 96 % through the ending's movie).
 --- a/src/ov022/video_playback/RunMoviePlaybackState_020a7414.c
 +++ b/src/ov022/video_playback/RunMoviePlaybackState_020a7414.c
 @@ -59,6 +59,8 @@
  
  #define LID_STATUS (*(vu16 *)0x02ffffa8)
  
-+extern void khr_irq_async(void); /* port: interrupts come only at delivery points natively */
++extern void khr_movie_wait(void); /* port: interrupts come only at delivery points natively */
 +
  void *RunMoviePlaybackState_020a7414(void)
  {
@@ -14,7 +14,7 @@
  
      if (!(state->flags & 2) && state->phase == 2) {
          while (!TickSubtitleTimer_020a88c4()) {
-+            khr_irq_async();
++            khr_movie_wait();
              if (state->flags & 4) {
                  if (func_ov022_020a73f4()) {
                      if (state->flags & 1) {
