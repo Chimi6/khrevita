@@ -1,0 +1,9 @@
+# caption-after-film: the script of a film waits after each caption until the film's VBlank has shown it (func_ov022_020a6f24 clears the flag). When the film ends with captions still to come (it lost pictures to catch up after a stop, and the captions go by the pictures shown), that VBlank is gone and the script waited for ever: the ending stood on its last caption. Over (state 3), nothing is waited for. The DS's code has the same weakness.
+--- a/src/ov022/video_playback/IsMoviePlaybackIdle_020a78fc.c
++++ b/src/ov022/video_playback/IsMoviePlaybackIdle_020a78fc.c
+@@ -9,4 +9,4 @@
+ 
+ BOOL IsMoviePlaybackIdle_020a78fc(void) {
+-    return data_ov022_020b7d80->playing == 0;
++    return data_ov022_020b7d80->playing == 0 || *(s32 *)((u8 *)data_ov022_020b7d80 + 0x8b0) == 3; /* port */
+ }

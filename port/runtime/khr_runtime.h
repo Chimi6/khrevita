@@ -19,6 +19,9 @@ void khr_irq_wait(void);
 /* Where the DS would take a due interrupt by itself (a loop that waits for one, a read of the OS tick): on
  * the host clock a delivery point when one is due; nothing on the fast clock (khr_irq.c). */
 void khr_irq_async(void);
+void khr_movie_step(const void *timer); /* khr_movie_watch.c */
+void khr_alarm_report(void);
+void khr_threads_report(void (*describe)(const char *what, void *address));
 /* Raises interrupt request bits (IF) from the runtime (timers, PXI replies). */
 void khr_irq_raise(unsigned int bits);
 /* Clears IF bits (the write-one-to-clear the game's acknowledgements mean). */

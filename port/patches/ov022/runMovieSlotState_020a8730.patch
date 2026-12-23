@@ -1,0 +1,15 @@
+# film-watch: each step of a film tells the port, which reports a film that stands still (runtime/khr_movie_watch.c). Native only.
+--- a/src/ov022/video_playback/runMovieSlotState_020a8730.c
++++ b/src/ov022/video_playback/runMovieSlotState_020a8730.c
+@@ -55,3 +55,5 @@
+ extern void func_ov024_0208421c(struct MobiClipFrameTimer *pTimer);
+ 
++extern void khr_movie_step(const void *timer); /* port */
++
+ int runMovieSlotState_020a8730(struct MobiClipFrameTimer *pTimer)
+@@ -64,4 +66,5 @@
+         return 1;
+     }
++    khr_movie_step(pTimer);
+ 
+     bOwnsAudio = 0;

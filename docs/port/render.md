@@ -230,7 +230,7 @@ Result (2026-12-21, Linux, offscreen EGL on Mesa): all eight input scripts with 
 loads to Traverse Town: **0 pixels differ** in every frame (no tolerance needed). `tools/playtest.py
 --render2d check` reports the same for its 98 shots.
 
-## Sharper 3D (Display > 3D sharpness; `khr_sharp`, `khr_layout_sharp_size`)
+## Sharper 3D (it goes with the power mode, docs/port/vita.md "Four modes"; `khr_sharp`, `khr_layout_sharp_size`)
 
 The DS's vertices have fractions of a pixel, so the same list can be drawn at any size. Three levels:
 

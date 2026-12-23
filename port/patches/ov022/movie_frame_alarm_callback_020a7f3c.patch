@@ -1,0 +1,16 @@
+# film-overtaken: the DS's own weakness (the ROM's code does the same). After a stop, or whenever decoding falls behind, this alarm uses up the queue's film frames one after another to catch up with the clock. With the queue empty it went on counting if a picture had just been shown (bPrimed), so nConsumed passed nDecoded; the player's step (runMovieSlotState_020a8730) then takes nDecoded - nConsumed as unsigned, finds the queue full, and never decodes again: the picture stood still for ever and the game waited for the film's end. While the film still has frames to come (state below 4) an empty queue now waits for the decoder; at the film's end nothing changes. Before, this case always ended in the freeze, so nothing that was shown is different. A picture dropped to catch up now counts in nPresented as one shown: the film's subtitles and events wait for that number (func_ov022_020a7958), so after a stop they stayed behind the film and its sound to the end by as many pictures as were dropped.
+--- a/src/ov022/movie/movie_frame_alarm_callback_020a7f3c.c
++++ b/src/ov022/movie/movie_frame_alarm_callback_020a7f3c.c
+@@ -35,6 +35,12 @@
+     u64 nextDeadline;
+ 
++    if (decodedAhead <= 0 && frameTimer->nState < 4) { /* port */
++        OS_SetAlarm(frameTimer->alarm, 1, (void *)&movie_frame_alarm_callback_020a7f3c, frameTimer);
++        return;
++    }
++
+     if (decodedAhead > 0) {
+         if (decodedAhead <= 3 && frameTimer->nState < 4) {
+             func_020a935c(frameTimer->pDecoder);
++            frameTimer->nPresented++; /* port */
+         } else if (frameTimer->bPrimed == 0) {

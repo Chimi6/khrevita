@@ -1,8 +1,8 @@
 /* Power modes (khr_power.h, docs/port/vita.md "Power modes"). Our own code.
  *
  * On the owner's Vita the system grants an application a CPU of 333 or 444 MHz (less is asked for in vain), a bus of
- * 222 and a GPU of 41 to 222: so there are two CPU steps and a few GPU ones, chosen apart. Performance is the top of
- * both, Balanced the lower CPU step with a middle GPU. Auto and Battery saver follow the work. Every WINDOW VBlanks they
+ * 222 and a GPU of 41 to 222: so there are two CPU steps and a few GPU ones, chosen apart. The four
+ * modes follow the work (they differ in pictures a second and in the 3D's sharpness). Every WINDOW VBlanks they
  * look at the busiest core's share, the longest of the game's own frames and the time a picture takes (from its VBlank to
  * being sent); before a
  * GPU step down, at the GPU's time for one picture (waited for that once). A step down is taken only when there has been
@@ -21,10 +21,10 @@
 
 static const int cpu_steps[] = {333, 444};
 static const int gpu_steps[] = {55, 83, 111, 166, 222};
-enum { CPU_TOP = 1, GPU_TOP = 4, GPU_MIDDLE = 3 };
+enum { CPU_TOP = 1, GPU_TOP = 4 };
 
-static const char *const names[KHR_POWER_COUNT] = {"auto", "performance", "balanced", "saver"};
-static const char *const titles[KHR_POWER_COUNT] = {"Auto", "Performance", "Balanced", "Battery saver"};
+static const char *const names[KHR_POWER_ALL] = {"sharp", "auto", "sharp-saver", "saver", "performance"};
+static const char *const titles[KHR_POWER_ALL] = {"Sharp Auto", "Auto", "Sharp Battery Saver", "Battery Saver", "Locked at the top"};
 
 #define WINDOW 15        /* VBlanks a look (a quarter of a second) */
 #define CALM 8           /* looks with room before a step down (2 s) */
@@ -43,19 +43,21 @@ static volatile int probe;
 int khr_power_mode(void)
 {
     if (mode < 0) {
-        const char *v = getenv("KHR_POWER") ? getenv("KHR_POWER") : khr_setting("power", names[KHR_POWER_AUTO]);
+        const char *env = getenv("KHR_POWER"), *v = env ? env : khr_setting("power", names[KHR_POWER_AUTO]);
         int i;
-        mode = KHR_POWER_AUTO;
-        for (i = 0; i < KHR_POWER_COUNT; i++)
+        mode = KHR_POWER_AUTO; /* ("balanced", of settings files before the four modes, too) */
+        for (i = 0; i < KHR_POWER_ALL; i++)
             if (!strcmp(v, names[i]))
                 mode = i;
+        if (!env && mode == KHR_POWER_PERFORMANCE)
+            mode = KHR_POWER_SHARP; /* what took its place */
     }
     return mode;
 }
 
 const char *khr_power_title(int m)
 {
-    return m >= 0 && m < KHR_POWER_COUNT ? titles[m] : "?";
+    return m >= 0 && m < KHR_POWER_ALL ? titles[m] : "?";
 }
 
 static int use_cpu, use_gpu, use_rate; /* khr_power_use_clocks, khr_power_use_rate */
@@ -63,7 +65,7 @@ static void start_steps(void);
 
 int khr_power_native_rate(void)
 {
-    return use_rate ? use_rate == 30 : khr_power_mode() == KHR_POWER_SAVER;
+    return use_rate ? use_rate == 30 : khr_power_mode() == KHR_POWER_SAVER || khr_power_mode() == KHR_POWER_SHARP_SAVER;
 }
 
 void khr_power_use_rate(int pictures)
@@ -82,59 +84,42 @@ void khr_power_use_clocks(int c, int g)
         start_steps();
 }
 
-static const char *const sharp_names[KHR_SHARP_COUNT] = {"original", "sharp", "sharpest", "auto"};
-static const char *const sharp_titles[KHR_SHARP_COUNT] = {"Original", "Sharp", "Sharpest", "Auto"};
-/* Auto's, by power mode: what holds 60 in every scene measured, at clocks the mode has (docs/port/vita.md "Sharper 3D") */
-static const int sharp_auto[KHR_POWER_COUNT] = {KHR_SHARP_TWICE, KHR_SHARP_SCREEN, KHR_SHARP_TWICE, KHR_SHARP_ORIGINAL};
-static int sharp = -1, sharp_forced = -1, sharp_w, sharp_h;
-static int sharp_eased; /* Performance, sharpness Auto: Sharp for a while, the GPU is behind (ease_sharpness) */
+/* By power mode: what holds its pictures a second in every scene measured (docs/port/vita.md "Sharper 3D", "Four modes") */
+static const int sharp_of[KHR_POWER_ALL] = {KHR_SHARP_SCREEN, KHR_SHARP_TWICE, KHR_SHARP_TWICE, KHR_SHARP_ORIGINAL, KHR_SHARP_SCREEN};
+static int sharp_forced = -2, sharp_w, sharp_h; /* -2: KHR_SHARP not read yet */
+static int sharp_eased; /* the screen's size: twice the DS's for a while, the GPU is behind (ease_sharpness) */
 
-int khr_sharp_setting(void)
+static const char *sharp_title(int level)
 {
-    if (sharp < 0) {
-        /* (headless runs: the DS's own, so that their pictures stay the same) */
-        const char *v = khr_setting("sharpness", sharp_names[khr_headless() ? KHR_SHARP_ORIGINAL : KHR_SHARP_AUTO]), *env = getenv("KHR_SHARP");
-        int i;
-        sharp = KHR_SHARP_AUTO;
-        for (i = 0; i < KHR_SHARP_COUNT; i++)
-            if (!strcmp(v, sharp_names[i]))
-                sharp = i;
+    static const char *const text[KHR_SHARP_COUNT] = {"Original", "Sharp", "Sharpest"};
+    return level >= 0 && level < KHR_SHARP_COUNT ? text[level] : "?";
+}
+
+static int sharp_run(void)
+{
+    if (sharp_forced == -2) {
+        const char *env = getenv("KHR_SHARP");
+        sharp_forced = khr_headless() ? KHR_SHARP_ORIGINAL : -1; /* (headless runs: the DS's own, so that their pictures stay the same) */
         if (env && sscanf(env, "%dx%d", &sharp_w, &sharp_h) == 2)
             sharp_forced = KHR_SHARP_TWICE;
         else if (env && *env)
-            sharp_forced = atoi(env) < 0 || atoi(env) >= KHR_SHARP_AUTO ? 0 : atoi(env);
+            sharp_forced = atoi(env) < 0 || atoi(env) >= KHR_SHARP_COUNT ? 0 : atoi(env);
     }
-    return sharp;
-}
-
-void khr_sharp_set(int level)
-{
-    khr_sharp_setting();
-    if (level < 0 || level >= KHR_SHARP_COUNT)
-        return;
-    sharp = level;
-    khr_setting_set("sharpness", sharp_names[level]);
+    return sharp_forced;
 }
 
 void khr_sharp_use(int level)
 {
-    khr_sharp_setting();
+    sharp_run();
     sharp_forced = level;
-}
-
-const char *khr_sharp_title(int level)
-{
-    return level >= 0 && level < KHR_SHARP_COUNT ? sharp_titles[level] : "?";
 }
 
 int khr_sharp(void)
 {
-    const int level = khr_sharp_setting();
-    if (sharp_forced >= 0)
-        return sharp_forced;
-    if (level != KHR_SHARP_AUTO)
-        return level;
-    return sharp_eased && sharp_auto[khr_power_mode()] == KHR_SHARP_SCREEN ? KHR_SHARP_TWICE : sharp_auto[khr_power_mode()];
+    const int run = sharp_run(), own = sharp_of[khr_power_mode()];
+    if (run >= 0)
+        return run;
+    return sharp_eased && own == KHR_SHARP_SCREEN ? KHR_SHARP_TWICE : own;
 }
 
 int khr_sharp_size(int level, int lower, int cols, int *w, int *h)
@@ -168,7 +153,7 @@ static void to_steps(int c, int g)
 
 static void start_steps(void)
 {
-    to_steps(khr_power_mode() == KHR_POWER_BALANCED ? 0 : CPU_TOP, khr_power_mode() == KHR_POWER_BALANCED ? GPU_MIDDLE : GPU_TOP); /* Auto comes down as the work allows */
+    to_steps(CPU_TOP, GPU_TOP); /* the modes come down as the work allows */
 }
 
 void khr_power_use_mode(int m)
@@ -259,7 +244,7 @@ static void fixed_step(void)
     int c[4] = {444, 222, 222, 166}, level = -1;
     if (!fixed_next || sscanf(fixed_next, "%d,%d,%d,%d,%d", &c[0], &c[1], &c[2], &c[3], &level) < 1)
         return;
-    if (level >= 0 && level < KHR_SHARP_AUTO)
+    if (level >= 0 && level < KHR_SHARP_COUNT)
         khr_sharp_use(level);
     khr_host_set_clocks(c[0], c[1], c[2], c[3]);
     fprintf(stderr, "khrevita: power: clocks set to %d %d %d %d\n", c[0], c[1], c[2], c[3]);
@@ -320,7 +305,7 @@ static void fixed_vblank(unsigned int lists, unsigned int missed)
         khr_host_get_clocks(granted);
         fprintf(stderr, "khrevita: map CPU %d bus %d GPU %d xbar %d 3D %s: %.1f pictures/s (%.1f moved), %.1f game frames/s, missed %u, late VBlanks %u, slow game frames %u, longest %.1f ms; cores %d%% %d%% %d%%; "
                         "longest frame %.1f ms; GPU %.1f ms a picture, at most %.1f\n",
-                granted[0], granted[1], granted[2], granted[3], khr_sharp_title(khr_sharp()), (frames_drawn - drawn0) * 1e6 / us,
+                granted[0], granted[1], granted[2], granted[3], sharp_title(khr_sharp()), (frames_drawn - drawn0) * 1e6 / us,
                 (frames_moved - moved0) * 1e6 / us, (lists - lists0) * 1e6 / us, missed - missed0, vblanks_late - late0, worked_over,
                 worked_longest / 1000.0, (int)(100.5 - 100.0 * (double)(idle_now[0] - idle0[0]) / us),
                 (int)(100.5 - 100.0 * (double)(idle_now[1] - idle0[1]) / us),
@@ -398,10 +383,10 @@ static void failed(Governed *g, unsigned int look)
     g->until = look + g->hold;
 }
 
-/* Performance has the GPU at its top already; where its Sharpest 3D is still too much (the Avatar Sector's floor of 99
- * Shadows: up to 46 pictures of 300 missed) and the sharpness is Auto, Sharp takes over for a while. A second with four
+/* Where the screen's own size is too much for the GPU even at its top (the Avatar Sector's floor of 99
+ * Shadows: up to 46 pictures of 300 missed), twice the DS's size takes over for a while. A second with four
  * pictures missed while swaps wait for the GPU is one too many (a room that loads misses pictures too, but not for the GPU).
- * Sharpest is tried again after 10 s, then 20, up to 2 minutes; 30 s without such a second and the next wait is short again. */
+ * The screen's is tried again after 10 s, then 20, up to 2 minutes; 30 s without such a second and the next wait is short again. */
 #define EASE_LOOK 60
 #define EASE_MISSED 4
 #define EASE_FIRST 10
@@ -409,13 +394,13 @@ static void failed(Governed *g, unsigned int look)
 static void ease_sharpness(unsigned int missed)
 {
     static unsigned int vblanks, before, waits, seconds, hold;
-    if (sharp_forced >= 0 || khr_sharp_setting() != KHR_SHARP_AUTO || sharp_auto[khr_power_mode()] != KHR_SHARP_SCREEN) {
+    if (sharp_run() >= 0 || sharp_of[khr_power_mode()] != KHR_SHARP_SCREEN) {
         sharp_eased = 0;
         vblanks = seconds = hold = waits = 0;
         before = missed;
         return;
     }
-    waits += held_up >= 2;
+    waits += held_up >= 2 && gpu == GPU_TOP; /* (below the top the GPU is put up first) */
     if (++vblanks < EASE_LOOK)
         return;
     seconds++;
@@ -465,7 +450,7 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
         start_steps();
     }
     ease_sharpness(missed);
-    if (last_mode == KHR_POWER_PERFORMANCE || last_mode == KHR_POWER_BALANCED)
+    if (last_mode == KHR_POWER_PERFORMANCE)
         return;
     if (trace < 0) {
         trace = getenv("KHR_TRACE_POWER") && atoi(getenv("KHR_TRACE_POWER"));

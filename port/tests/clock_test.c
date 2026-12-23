@@ -25,6 +25,7 @@ static int awake;
 unsigned long long khr_host_counter(void) { return counter; }
 unsigned long long khr_host_counter_hz(void) { return 1000000; }
 void khr_host_sleep_us(unsigned int us) { counter += us; }
+void khr_host_sleep_ms(unsigned int ms) { khr_host_sleep_us(ms * 1000u); }
 int khr_headless(void) { return 0; }
 int khr_irq_take(void) { return 0; }
 long long khr_alarm_cycles_left(void) { return -1; }

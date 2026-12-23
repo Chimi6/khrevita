@@ -29,7 +29,7 @@ enum { PAGE_MAIN, PAGE_DISPLAY, PAGE_OVERLAYS, PAGE_PERF, PAGE_QUIT, PAGE_MOVE, 
 
 enum {
     IT_RESUME, IT_DISPLAY, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_MODS, IT_QUIT, /* main */
-    IT_MODE, IT_VIEW, IT_SHARP, IT_BOTTOM, IT_FILTER, IT_SWAP,            /* display */
+    IT_MODE, IT_VIEW, IT_BOTTOM, IT_FILTER, IT_SWAP,            /* display */
     IT_MINIMAP, IT_MOVE, IT_RESET,                                        /* overlays */
     IT_POWER, IT_INTERP, IT_FPS,                                                 /* performance */
     IT_NO, IT_YES,                                                        /* quit */
@@ -41,7 +41,7 @@ enum {
 #define ROWS 7 /* the most rows a page shows (the Mods page scrolls) */
 static const int page_items[PAGE_COUNT][ROWS + 1] = {
     {IT_RESUME, IT_DISPLAY, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_MODS, IT_QUIT, -1},
-    {IT_MODE, IT_VIEW, IT_SHARP, IT_BOTTOM, IT_FILTER, IT_SWAP, -1},
+    {IT_MODE, IT_VIEW, IT_BOTTOM, IT_FILTER, IT_SWAP, -1},
     {IT_MINIMAP, IT_MOVE, IT_RESET, -1},
     {IT_POWER, IT_INTERP, IT_FPS, -1},
     {IT_NO, IT_YES, -1},
@@ -148,9 +148,6 @@ static int change(int item, int dir)
     switch (item) {
     case IT_MODE: khr_layout_set_auto(!khr_layout_auto()); return 1;
     case IT_VIEW: khr_layout_set_view((khr_layout_view() + KHR_VIEW_COUNT + dir) % KHR_VIEW_COUNT); return 1;
-    case IT_SHARP:
-        khr_sharp_set((khr_sharp_setting() + KHR_SHARP_COUNT + dir) % KHR_SHARP_COUNT);
-        return 1;
     case IT_BOTTOM:
         if (khr_layout_view() == KHR_VIEW_43SIDE)
             return 0;
@@ -307,20 +304,6 @@ static void item_text(int item, const char **label, const char **value, const ch
                 : v == KHR_VIEW_43SIDE ? "The DS's shape at the left, the bottom screen small at the right."
                                        : "The DS's picture stretched over the whole screen.";
         break;
-    case IT_SHARP: {
-        const int level = khr_sharp_setting();
-        *label = "3D sharpness";
-        *value = khr_sharp_title(level);
-        if (level == KHR_SHARP_AUTO) {
-            snprintf(buf, sizeof buf, "Goes with the Power setting. Now: %s.", khr_sharp_title(khr_sharp()));
-            *desc = buf;
-            break;
-        }
-        *desc = level == KHR_SHARP_ORIGINAL   ? "The 3D as coarse as on the DS. Uses the least battery."
-                : level == KHR_SHARP_TWICE    ? "The 3D twice as fine as on the DS. Uses more battery."
-                                              : "The 3D as fine as the screen. Busy fights may slow down.";
-        break;
-    }
     case IT_BOTTOM:
         *label = "Bottom screen";
         if (v == KHR_VIEW_43SIDE) {
@@ -362,17 +345,17 @@ static void item_text(int item, const char **label, const char **value, const ch
         const int m = khr_power_mode();
         *label = "Power";
         *value = khr_power_title(m);
-        *desc = m == KHR_POWER_AUTO          ? "The lowest speed that keeps the game smooth. Best for most."
-                : m == KHR_POWER_PERFORMANCE ? "Always full speed. Uses the most battery."
-                : m == KHR_POWER_BALANCED    ? "Steady three quarters of full speed."
-                                             : "The DS's own 30 frames a second, at the lowest speed.";
+        *desc = m == KHR_POWER_SHARP         ? "60 fps with the sharpest 3D. Uses the most battery."
+                : m == KHR_POWER_AUTO        ? "60 fps with sharp 3D. Best for most."
+                : m == KHR_POWER_SHARP_SAVER ? "30 fps with sharp 3D. Saves battery."
+                                             : "30 fps with the DS's own 3D. Saves the most battery.";
         break;
     }
     case IT_INTERP:
         *label = "60 fps interpolation";
         *greyed = khr_power_native_rate();
         *value = interp_setting() && !*greyed ? "On" : "Off";
-        *desc = *greyed ? "Off while Power is Battery saver." : "Draws a frame between the game's own for smoother motion.";
+        *desc = *greyed ? "Off in the Battery Saver modes: they run at 30 fps." : "Draws a frame between the game's own for smoother motion.";
         break;
     case IT_FPS:
         *label = "FPS counter";

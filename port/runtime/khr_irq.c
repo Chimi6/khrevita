@@ -274,6 +274,44 @@ static int look_due(int always)
     return 1;
 }
 
+/* Test switches for the host clock: KHR_STALL=<frame>:<ms>[:<every>] stops the game's thread that long in the VBlank of that
+ * frame (and again every so many frames), while the sound's looks at the clock as ever; KHR_SLEEP=<frame>:<ms> stops
+ * everything, as when the console sleeps; KHR_JITTER=<us> makes one delivery in eight take up to that much longer, at random. */
+static void test_delays(int ticked)
+{
+    static int on = -1;
+    static unsigned long at, every, sleep_at;
+    static unsigned int stall_ms, sleep_ms, jitter, seed = 1;
+    if (on < 0) {
+        const char *s = getenv("KHR_STALL"), *j = getenv("KHR_JITTER"), *z = getenv("KHR_SLEEP");
+        if (s)
+            sscanf(s, "%lu:%u:%lu", &at, &stall_ms, &every);
+        if (j)
+            sscanf(j, "%u:%u", &jitter, &seed);
+        if (z)
+            sscanf(z, "%lu:%u", &sleep_at, &sleep_ms);
+        on = s || j || z;
+    }
+    if (!on || fast)
+        return;
+    if (ticked && at && khr_frame_number() >= at) {
+        at = every ? khr_frame_number() + every : 0;
+        for (unsigned int ms = 0; ms < stall_ms; ms += 100) {
+            khr_host_sleep_ms(stall_ms - ms < 100 ? stall_ms - ms : 100);
+            (void)host_now();
+        }
+    }
+    if (ticked && sleep_at && khr_frame_number() >= sleep_at) {
+        sleep_at = 0;
+        khr_host_sleep_ms(sleep_ms);
+    }
+    if (jitter) {
+        seed = seed * 1103515245u + 12345u;
+        if ((seed >> 16 & 7) == 0)
+            khr_host_sleep_us((seed >> 8) % jitter);
+    }
+}
+
 static int delivering; /* in deliver(): the display and the alarms read the tick themselves */
 
 /* the VBlanks and alarms that fell due raise their flags (and the display draws) */
@@ -292,6 +330,7 @@ static int deliver(void)
         ticks_done = due;
         ticked = 1;
     }
+    test_delays(ticked);
     khr_sound_alarms();
     khr_sound_poll();
     khr_alarm_poll();
