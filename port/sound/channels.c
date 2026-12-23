@@ -552,7 +552,17 @@ void khr_sound_hw_render_linear(KhrSoundHw *hw, int n, const uint32_t *counts, i
         int32_t end = samples, need, ready, i = 0, special = 0;
         for (;;) { /* how many samples the output up to `end` takes */
             int32_t j = k;
-            sum = most = 0;
+            uint32x4_t sums = vdupq_n_u32(0), mosts = sums;
+            uint32x2_t sum2, most2;
+            for (; j + 4 <= end; j += 4) {
+                const uint32x4_t four = vld1q_u32(counts + j);
+                sums = vaddq_u32(sums, four);
+                mosts = vmaxq_u32(mosts, four);
+            }
+            sum2 = vadd_u32(vget_low_u32(sums), vget_high_u32(sums));
+            most2 = vmax_u32(vget_low_u32(mosts), vget_high_u32(mosts));
+            sum = vget_lane_u32(vpadd_u32(sum2, sum2), 0);
+            most = vget_lane_u32(vpmax_u32(most2, most2), 0);
             for (; j < end; ++j) {
                 sum += counts[j];
                 most = counts[j] > most ? counts[j] : most;

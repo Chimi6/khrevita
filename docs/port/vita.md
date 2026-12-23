@@ -868,6 +868,28 @@ No leak: the heap stands still over 16 minutes (its one step in floor 70 is one 
   matter to the CPU. The verdict is the older table's. The scenes move while the clocks step (the Hall's fight most: core 2 at 63 to 86 % at 333), so a figure is good to some 10 points.
 - At 333 no picture was missed at 30, and at 60 only in the Hall (up to 2 in 6.5 s) and one in the field; at 444 none after the scene had loaded.
 
+### A lighter frame (2026-12-22, branch `lean`; NOT YET MEASURED ON THE CONSOLE)
+
+Aim: 60 pictures at a CPU of 222, for which the busiest core must fall from 50 to 62 % at 444 to about 42. The older logs say where the third core's time goes (Lotus Forest at 444): the sound
+160 ms a second (16 % of the core, 135 of it reading and decoding channels), the helper 6.9 ms a VBlank (41 %). The second core: the drawing about 4 ms a VBlank, the geometry engine up to 3.9 more.
+
+What was changed, with instructions counted under qemu (they leave out what the changes save in waiting for floats and memory, so the console's gain is still to be seen):
+
+| Step | before | after | the same? |
+|---|---|---|---|
+| a sound channel (`khr_sound_hw_render_linear`): decoded in one go, read between without branches; ADPCM at 0.7 samples an output sample | 74 an output sample | 44 | samples and states of 6,000 sounds the same |
+| the 3D's vertices, both pictures (field / forest / turn battle / Hall), M a list | 2.17 / 1.41 / 2.20 / 1.65 | 1.82 / 1.18 / 1.82 / 1.41 | vertices the same, bit for bit |
+| geometry engine, with the in-between picture's finish | 4.39 / 2.78 / 3.35 / 3.18 | 4.15 / 2.66 / 3.18 / 3.09 | lists the same, NEON and C, 4:3 and widescreen |
+
+- **The in-between picture is built as it is made** (`khr_gl3d_build_between`), polygon by polygon: its list is no longer written to memory and read back.
+- **Restored matrices stay in the stack** (`Places`, `g3d_geometry.c`), each with its clip matrix: a list restores 450 to 1,450 times, mostly one of a handful. The game's thread's shadow gains by it too.
+- **Quads**: the ends of the rows are found from the corners, not by a search of all edges for each row. **Clipping**: widescreen had only the 64-bit C test, for each polygon; now NEON, one look for all planes.
+- **Floats told apart as integers** in the vertices' work (the A9 waits some 20 cycles for a comparison).
+- **The 2D's memory compare**: NEON, asked for ahead.
+- `KHR_TRACE_MOTION=1` now hashes the places as the vertices are built; `KHR_G3D_BENCH` also times and compares the in-between picture made both ways.
+
+To measure: cores and missed pictures before and after in the four scenes, 444 and 333; then `KHR_GEOMETRY_CORE=-1` (the engine on any core), as the third core should now have room.
+
 ### The first start
 
 The 39 shader programs took 19.4 s to compile with a black screen. The package carries them compiled (`app0:shaders`, 78 KiB) if they are in `port/host/vita/shaders` when it is
