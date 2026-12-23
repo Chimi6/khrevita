@@ -90,6 +90,16 @@ static inline uint32x2_t outside_neon(int32x4_t q)
     return vorr_u32(vget_low_u32(out), vget_high_u32(out));
 }
 
+/* outside_neon with the x planes at `widen` (above 1/4096) times w. */
+static inline uint32x2_t outside_wide_neon(int32x4_t q, int32_t widen)
+{
+    const int32x2_t w = vdup_lane_s32(vget_high_s32(q), 1), wx = vqshrn_n_s64(vmull_n_s32(w, widen), 12);
+    const int32x4_t to = vcombine_s32(vtrn_s32(wx, w).val[0], w);
+    const uint32x4_t out = vorrq_u32(vcgtq_u32(vreinterpretq_u32_s32(vabsq_s32(q)), vreinterpretq_u32_s32(to)),
+                                     vreinterpretq_u32_s32(vshrq_n_s32(to, 31)));
+    return vorr_u32(vget_low_u32(out), vget_high_u32(out));
+}
+
 /* (x, y, z, 1) * m, the clip matrix's form (the translation row with 12 fractional bits). */
 static inline int32x4_t transform_neon(const Mtx *m, int32_t x, int32_t y, int32_t z, int32_t *out)
 {
@@ -401,6 +411,17 @@ static void clear_list(List *l)
     l->serial = 0;
 }
 
+/* What saves copies and products, beside each MtxState (whose layout is the recordings'): a game's models restore a place of
+ * the stack for every few vertices (up to 1,500 times a list), mostly one of a handful. The position and vector matrices
+ * then stay where they lie in the stack, and the clip matrix of each place is kept until the place or the projection
+ * changes. */
+typedef struct Places {
+    int at;       /* the stack's place the position and vector matrices are; -1: s->pos and s->vec */
+    uint32_t has; /* bit n: clip[n] is place n's */
+    Mtx clip[32];
+} Places;
+static Places places_g, places_shadow;
+
 void khr_g3d_reset(void)
 {
     uint32_t *keys = g.stream_keys, *counts = g.stream_counts;
@@ -416,6 +437,8 @@ void khr_g3d_reset(void)
         memset(keys, 0, sizeof(uint32_t) * (size_t)capacity);
     g.m.proj = g.m.pos = g.m.vec = g.m.tex = identity;
     g.m.clip = identity;
+    places_g.at = -1;
+    places_g.has = 0;
     g.prim = -1;
     g.viewport[2] = 255;
     g.viewport[3] = 191;
@@ -433,49 +456,105 @@ void khr_g3d_reset(void)
 
 /* --- Matrices --------------------------------------------------------------- */
 
-static Mtx *current(MtxState *s)
+static inline Places *places_of(const MtxState *s)
 {
-    switch (s->mode) {
-    case 0: return &s->proj;
-    case 3: return &s->tex;
-    default: return &s->pos;
-    }
+    return s == &g.m ? &places_g : &places_shadow;
 }
 
-static void set_current(MtxState *s, const Mtx *m)
+static inline const Mtx *pos_matrix(const MtxState *s)
 {
-    if (s->mode == 0)
+    const int at = places_of(s)->at;
+    return at >= 0 ? &s->pos_stack[at] : &s->pos;
+}
+
+static inline const Mtx *vec_matrix(const MtxState *s)
+{
+    const int at = places_of(s)->at;
+    return at >= 0 ? &s->vec_stack[at] : &s->vec;
+}
+
+/* The state as its struct says it, with nothing left in the stack (to be copied or written). */
+static void places_settle(MtxState *s)
+{
+    Places *const l = places_of(s);
+    if (l->at >= 0) {
+        s->pos = s->pos_stack[l->at];
+        s->vec = s->vec_stack[l->at];
+    }
+    s->clip_dirty |= l->at >= 0;
+    l->at = -1;
+    l->has = 0;
+}
+
+/* The current matrix, and with a vector matrix `vec` that one too, set anew. */
+static void set_current(MtxState *s, const Mtx *m, const Mtx *vec)
+{
+    if (s->mode == 0) {
         s->proj = *m;
-    else if (s->mode == 3)
+        places_of(s)->has = 0;
+    } else if (s->mode == 3) {
         s->tex = *m;
-    else
+        return; /* not in the clip matrix */
+    } else {
+        if (vec)
+            s->vec = *vec;
+        else if (places_of(s)->at >= 0)
+            s->vec = *vec_matrix(s);
         s->pos = *m;
+        places_of(s)->at = -1;
+    }
     s->clip_dirty = 1;
 }
 
 /* C = M * C, on the current matrix (and in mode 2 the vector matrix too, except for MTX_SCALE). */
 static void multiply(MtxState *s, const Mtx *m, int is_scale)
 {
-    Mtx r = mul(m, current(s));
-    set_current(s, &r);
-    if (s->mode == 2 && !is_scale)
-        s->vec = mul(m, &s->vec);
+    const Mtx r = mul(m, s->mode == 0 ? &s->proj : s->mode == 3 ? &s->tex : pos_matrix(s));
+    if (s->mode == 2 && !is_scale) {
+        const Mtx v = mul(m, vec_matrix(s));
+        set_current(s, &r, &v);
+    } else {
+        set_current(s, &r, NULL);
+    }
 }
 
 static void load(MtxState *s, const Mtx *m)
 {
-    set_current(s, m);
-    if (s->mode == 2)
-        s->vec = *m;
+    set_current(s, m, s->mode == 2 ? m : NULL);
 }
 
 static const Mtx *clip_matrix(MtxState *s)
 {
+    Places *const l = places_of(s);
+    if (l->at >= 0) {
+        if (!(l->has >> l->at & 1)) {
+            l->clip[l->at] = mul(&s->pos_stack[l->at], &s->proj);
+            l->has |= 1u << l->at;
+        }
+        return &l->clip[l->at];
+    }
     if (s->clip_dirty) {
         s->clip = mul(&s->pos, &s->proj);
         s->clip_dirty = 0;
     }
     return &s->clip;
+}
+
+/* The position and vector matrices into the stack's place `n`; from there. */
+static void place_store(MtxState *s, int n)
+{
+    Places *const l = places_of(s);
+    if (l->at == n)
+        return;
+    s->pos_stack[n] = *pos_matrix(s);
+    s->vec_stack[n] = *vec_matrix(s);
+    l->has &= ~(1u << n);
+}
+
+static void place_restore(MtxState *s, int n)
+{
+    places_of(s)->at = n;
+    s->clip_dirty = 1;
 }
 
 static void stack_push(MtxState *s)
@@ -491,8 +570,7 @@ static void stack_push(MtxState *s)
     } else {
         if (s->pos_sp >= 31)
             s->stack_error = 1;
-        s->pos_stack[s->pos_sp & 31] = s->pos;
-        s->vec_stack[s->pos_sp & 31] = s->vec;
+        place_store(s, s->pos_sp & 31);
         s->pos_sp = (s->pos_sp + 1) & 63;
     }
 }
@@ -502,6 +580,8 @@ static void stack_pop(MtxState *s, uint32_t param)
     if (s->mode == 0) {
         s->proj_sp = (s->proj_sp - 1) & 1;
         s->proj = s->proj_stack[0];
+        places_of(s)->has = 0;
+        s->clip_dirty = 1;
     } else if (s->mode == 3) {
         s->tex_sp = (s->tex_sp - 1) & 1;
         s->tex = s->tex_stack[0];
@@ -509,10 +589,8 @@ static void stack_pop(MtxState *s, uint32_t param)
         s->pos_sp = (s->pos_sp - sext(param, 6)) & 63;
         if (s->pos_sp >= 31)
             s->stack_error = 1;
-        s->pos = s->pos_stack[s->pos_sp & 31];
-        s->vec = s->vec_stack[s->pos_sp & 31];
+        place_restore(s, s->pos_sp & 31);
     }
-    s->clip_dirty = 1;
 }
 
 static void stack_store(MtxState *s, uint32_t param)
@@ -525,8 +603,7 @@ static void stack_store(MtxState *s, uint32_t param)
     } else {
         if (n == 31)
             s->stack_error = 1;
-        s->pos_stack[n] = s->pos;
-        s->vec_stack[n] = s->vec;
+        place_store(s, n);
     }
 }
 
@@ -535,15 +612,15 @@ static void stack_restore(MtxState *s, uint32_t param)
     const int n = param & 31;
     if (s->mode == 0) {
         s->proj = s->proj_stack[0];
+        places_of(s)->has = 0;
+        s->clip_dirty = 1;
     } else if (s->mode == 3) {
         s->tex = s->tex_stack[0];
     } else {
         if (n == 31)
             s->stack_error = 1;
-        s->pos = s->pos_stack[n];
-        s->vec = s->vec_stack[n];
+        place_restore(s, n);
     }
-    s->clip_dirty = 1;
 }
 
 /* MTX_MODE to MTX_TRANS (0x10-0x1c). */
@@ -623,7 +700,7 @@ static void normal(uint32_t packed)
     int32_t n[3];
     int color[3];
     int c, i;
-    direction(&g.m.vec, packed, n);
+    direction(vec_matrix(&g.m), packed, n);
     if ((g.teximage >> 30) == 2) {
         missing(MISSING_TEXGEN_NORMAL, "texture coordinates from normals (GBATEK's shift; not verified)");
         g.s = (int32_t)((((int64_t)sext(packed, 10) * g.m.tex.m[0] + (int64_t)sext(packed >> 10, 10) * g.m.tex.m[4] +
@@ -880,6 +957,12 @@ static int inside_volume(const Clip *v, int n, int32_t widen)
             any = vorr_u32(any, outside_neon(vld1q_s32(&v[i].x)));
         return vget_lane_u32(vpmax_u32(any, any), 0) == 0;
     }
+    if (khr_g3d_neon) {
+        uint32x2_t any = vdup_n_u32(0);
+        for (i = 0; i < n; ++i)
+            any = vorr_u32(any, outside_wide_neon(vld1q_s32(&v[i].x), widen));
+        return vget_lane_u32(vpmax_u32(any, any), 0) == 0;
+    }
 #endif
     for (i = 0; i < n; ++i) {
         const int64_t wx = ((int64_t)v[i].w * widen) >> 12;
@@ -916,8 +999,8 @@ static void finish_polygon(List *out, int32_t ds[2], const Clip *v, int n, const
         if ((sign.bits << 1) != 0 && ((sign.bits > 0 && !(attr & 0x80)) || (sign.bits < 0 && !(attr & 0x40))))
             return;
     }
-    /* inside every plane, clipping would give the same vertices back */
-    if (!(inside && info->widen == WIDEN_ONE) && !inside_volume(v, n, info->widen)) {
+    /* inside every plane, clipping would give the same vertices back (inside the DS's volume, inside a wider one too) */
+    if (!(inside && info->widen >= WIDEN_ONE) && !inside_volume(v, n, info->widen)) {
         if (!(attr & 0x1000)) { /* far-plane intersecting polygons hidden */
             for (i = 0; i < n; ++i)
                 if (v[i].z > v[i].w)
@@ -1167,7 +1250,7 @@ static void test_command(MtxState *s, Results *out, unsigned cmd, const uint32_t
                 (int32_t)((x * cm->m[j] + y * cm->m[4 + j] + z * cm->m[8 + j] + ((int64_t)cm->m[12 + j] << 12)) >> 12);
     } else {
         int32_t v[3];
-        direction(&s->vec, p[0], v);
+        direction(vec_matrix(s), p[0], v);
         for (j = 0; j < 3; ++j)
             out->vec_result[j] = (int16_t)sext((uint32_t)v[j], 13); /* 4-bit sign, 12 fractional */
     }
@@ -1441,7 +1524,7 @@ void khr_g3d_command(unsigned cmd, const uint32_t *p)
         break;
     case 0x32: {
         const int l = p[0] >> 30;
-        direction(&g.m.vec, p[0], g.light_vec[l]);
+        direction(vec_matrix(&g.m), p[0], g.light_vec[l]);
         g.half_vec[l][0] = g.light_vec[l][0] / 2;
         g.half_vec[l][1] = g.light_vec[l][1] / 2;
         g.half_vec[l][2] = (g.light_vec[l][2] - 0x1000) / 2;
@@ -1603,7 +1686,7 @@ static uint32_t read_back(MtxState *s, const Results *r, uint32_t offset)
         return (uint32_t)clip_matrix(s)->m[(offset - 0x640) / 4];
     if (offset >= 0x680 && offset < 0x6a4) {
         const int i = (offset - 0x680) / 4; /* 3x3: rows of the 4x4 */
-        return (uint32_t)s->vec.m[(i / 3) * 4 + i % 3];
+        return (uint32_t)vec_matrix(s)->m[(i / 3) * 4 + i % 3];
     }
     return 0;
 }
@@ -1645,7 +1728,10 @@ void khr_g3d_shadow_start(void)
         shadow_runs[c] = (c >= 0x10 && c <= 0x1c) || c == 0x50 || (c >= 0x70 && c <= 0x72);
     }
     shadow.dec = dec;
+    places_settle(&g.m);
     shadow.m = g.m;
+    places_shadow.at = -1;
+    places_shadow.has = 0;
     shadow.r = g.r;
     shadow.swaps = swaps;
 }
@@ -1730,6 +1816,7 @@ static void rec_snapshot(void)
 {
     Snapshot s;
     uint32_t head[2];
+    places_settle(&g.m);
     memset(&s, 0, sizeof s);
     s.swaps = swaps;
     rec_first_serial = swaps;
@@ -1822,6 +1909,8 @@ int khr_g3d_replay(const void *data, uint32_t size, void (*each)(const KhrG3dLis
             if (n < 2 || p[0] != sizeof g || p[1] != sizeof s)
                 return -1;
             memcpy(&g, p + 2, sizeof g);
+            places_g.at = -1;
+            places_g.has = 0;
             memcpy(&s, (const uint8_t *)(p + 2) + sizeof g, sizeof s);
             g.stream_keys = keys;
             g.stream_counts = counts;

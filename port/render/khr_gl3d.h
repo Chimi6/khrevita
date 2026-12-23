@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include "../gfx/g3d.h"
+#include "../gfx/g3d_interp.h"
 #include "../gpu/vram_map.h"
 
 /* Draws `list` with the rendering registers in `io` (0x04000000: DISP3DCNT, the rear plane, the
@@ -29,6 +30,14 @@ void khr_gl3d_prepare(const KhrG3dList *list, const uint8_t *io, const KhrVramPa
 typedef struct KhrGl3dBuilt KhrGl3dBuilt;
 KhrGl3dBuilt *khr_gl3d_built_new(void);
 int khr_gl3d_build(KhrGl3dBuilt *built, const KhrG3dList *list, int textures_on, int columns);
+/* The same for the picture halfway between two lists, made on the way (gfx/g3d_interp.h); `spare` a list of the caller's for
+ * the work, whose npolys then says how many polygons the picture has. */
+int khr_gl3d_build_between(KhrGl3dBuilt *built, KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer,
+                           KhrG3dList *spare, uint32_t serial, int textures_on, int columns);
+/* For KHR_TRACE_MOTION: builds hash their polygons' places on the screen while it is set; khr_gl3d_places gives the hash of
+ * the picture to be drawn next, 0 when `list` was not built ahead. */
+extern int khr_gl3d_hash_places;
+int khr_gl3d_places(const KhrG3dList *list, uint32_t *hash);
 void khr_gl3d_use_built(KhrGl3dBuilt *built);
 
 /* A host whose GPU shares its memory (the Vita) may lend it for those vertices, so that they are not copied:

@@ -964,6 +964,13 @@ static int has_shadows(const KhrG3dList *list)
     return 0;
 }
 
+static inline int32_t float_bits(const float *f)
+{
+    int32_t i;
+    memcpy(&i, f, 4);
+    return i;
+}
+
 /* The rows a polygon gets, as the DS and gpu3d.c have them, where GL gives it none: a polygon between two rows of pixel
  * centres is drawn on one all the same (made a pixel thick), and a row whose centre lies exactly on the upper edge is
  * the polygon's (GL's rule for such ties is the other way round in a picture stored bottom row first; the edge goes up
@@ -973,16 +980,21 @@ static int fix_rows(const KhrG3dPolygon *p, const KhrG3dVertex *v, KhrG3dVertex 
 {
     const float top = p->ymin * scale + 0.5f, height = (p->ymax - p->ymin) * scale;
     const float below = top - (float)(int)top; /* how far the edge is below the last centre above or on it, 0-1 */
-    float f, up;
+    /* (compared as integers, which order as the numbers do: the Vita's CPU waits ~20 cycles for each comparison of floats) */
+    const int32_t below_bits = float_bits(&below), height_bits = float_bits(&height);
+    float f, up, bottom;
     int k;
-    if (below == 0.0f || below > 1.0f - 1.0f / 512.0f) { /* on a centre, or so little above that the rasteriser rounds it there */
+    if ((below_bits << 1) == 0 || below_bits > 0x3f7f8000) { /* 0, or above 1 - 1/512: */ /* on a centre, or so little above that the rasteriser rounds it there */
         memcpy(fixed, v, sizeof *v * (size_t)p->count);
         for (k = 0; k < p->count; k++)
             if (v[k].y == p->ymin)
                 fixed[k].y -= 1.0f / (128.0f * scale);
         return 1;
     }
-    if (height >= 1.0f || height <= 0.0f || below + height > 1.0f)
+    if (height_bits >= 0x3f800000 || height_bits <= 0) /* 1 or more, 0 or less */
+        return 0;
+    bottom = below + height;
+    if (float_bits(&bottom) > 0x3f800000)
         return 0;
     f = 1.0f / height;
     up = p->ymin - 0.5f / scale;
@@ -1212,6 +1224,7 @@ struct KhrGl3dBuilt {
     uint32_t serial;         /* the list's (0: nothing built) */
     int textures_on, cols;   /* what it was built for */
     float row_scale;
+    uint32_t places;         /* a hash of its polygons' places (khr_gl3d_hash_places) */
 };
 static struct KhrGl3dBuilt own; /* what the draw builds for itself */
 
@@ -1268,13 +1281,6 @@ typedef struct Ow {
 static inline int32_t order_key(int32_t bits)
 {
     return bits >= 0 ? bits : (bits << 1) == 0 ? 0 : bits ^ 0x7fffffff;
-}
-
-static inline int32_t float_bits(const float *f)
-{
-    int32_t i;
-    memcpy(&i, f, 4);
-    return i;
 }
 
 static inline void to_ow(const KhrG3dVertex *v, Ow *o)
@@ -1466,9 +1472,11 @@ static inline int twist_bands(const Ow *l0, const Ow *r0, const Ow *l1, const Ow
     const float span = r0->x - l0->x, h = l1->py - l0->py;
     float off;
     int n, most;
-    if (span < 1.0f || h < 2.0f)
+    if (float_bits(&span) < 0x3f800000 || float_bits(&h) < 0x40000000) /* under 1, under 2 (as integers: see fix_rows) */
         return 1;
     off = l1->z - r1->z + (r0->z - l0->z) * ((r1->x - l1->x) / span);
+    if ((float_bits(&off) & 0x7fffffff) < 0x3a800000) /* under 1/1024: one band */
+        return 1;
     n = (int)(fabsf(off) * (16384.0f / 4.0f) / TWIST_STEP) + 1;
     most = (int)h < 16 ? (int)h : 16;
     return n < most ? n : most;
@@ -1779,180 +1787,249 @@ static int expand5(int c)
     return c ? c * 2 + 1 : 0;
 }
 
-/* The vertices of a list's polygons, a run of polygons drawn alike in one batch: into verts (fans, bands,
- * lines) and qverts/qindex (the quad program), the batches into batches[]. CPU only, no GL, nothing shared
- * but `t` (a thread of its own may do it). 0 when `t` has no room (lent memory). */
-static int build_vertices(struct KhrGl3dBuilt *t, const KhrG3dList *list, int textures_on, int cols)
+int khr_gl3d_hash_places;
+
+/* What a build of a list's vertices goes by, the same for all its polygons. */
+typedef struct Build {
+    struct KhrGl3dBuilt *t;
+    int textures_on, cols, shadows;
+    float scale;
+} Build;
+
+/* A polygon's vertices, a run of polygons drawn alike in one batch: into verts (fans, bands, lines) and qverts/qindex (the
+ * quad program), the batches into batches[]. CPU only, no GL, nothing shared but `t` (a thread of its own may do it). 0 when
+ * `t` has no room (lent memory), -1 when there are too many batches (the rest of the list is left out). */
+static inline int build_polygon(const Build *how, const KhrG3dPolygon *p, const KhrG3dVertex *v)
 {
-    int nb = 0, nv = 0, nq = 0, nqi = 0, i, k;
+    struct KhrGl3dBuilt *t = how->t;
+    const int textures_on = how->textures_on, cols = how->cols, shadows = how->shadows;
+    const float scale = how->scale;
     Ow ow[16], work[2][16];
     KhrG3dVertex fixed[16];
     uint8_t row_at[17];
-    int shadows;
-    const float scale = row_scale;
+    int k;
+    const unsigned alpha = (p->attr >> 16) & 31;
+    const int wire = alpha == 0;
+    const int textured = textures_on && ((p->tex >> 26) & 7) != 0;
+    int rows = 0, banded, need, quad = 0, hud;
+    uint32_t attr_bits;
+    Batch *b;
+    if (khr_gl3d_hash_places)
+        for (k = 0; k < p->count; k++)
+            t->places = ((t->places ^ (uint32_t)float_bits(&v[k].x)) * 16777619u ^ (uint32_t)float_bits(&v[k].y)) * 16777619u;
+    if (p->flags & KHR_G3D_BEYOND_DS)
+        return 1; /* the DS's RAM would not have held it */
+    if (p->count < 3 && !wire)
+        return 1; /* lines and dots: not drawn (approximated) */
+    attr_bits = batch_attr(p, shadows);
+    if (p->count <= 16) {
+        if ((like_ds & DS_ROWS) && !wire && fix_rows(p, v, fixed, scale))
+            v = fixed;
+        if ((like_ds & DS_FRONT_WINS) && (alpha == 31 || wire) && (p->attr & 0x30) != 0x30 && khr_g3d_back_facing(p, v)) {
+            if (v != fixed)
+                memcpy(fixed, v, sizeof *v * (size_t)p->count);
+            for (k = 0; k < p->count; k++)
+                fixed[k].z += BACK_FARTHER;
+            v = fixed;
+        }
+    }
+    banded = wire ? 0 : band_count(v, p->count, &rows);
+    if (!wire && banding == 2 && p->count >= 4 && p->count <= 16) {
+        for (k = 0; k < p->count; k++)
+            to_ow(&v[k], &ow[k]);
+        if (!affine_ow(ow, p->count)) {
+            rows = vertex_rows(ow, p->count, row_at);
+            for (k = 0; k < p->count && edge_ends; k++)
+                ow[k].pw = 1.0f / ow[k].iw;
+            quad = rows >= 2;
+        }
+    }
+    need = wire ? 2 * p->count : quad ? 6 * (rows - 1) : banded ? banded : 3 * (p->count - 2);
+    if (need <= 0)
+        return 1;
+    if (!(quad ? reserve_quads(t, t->nq + 2 * rows, t->nqi + need) : reserve(t, t->nv + need))) {
+        if (t->lent) { /* larger ones are lent next (at least twice these) */
+            t->small = 1;
+            t->nv = 2 * t->vert_capacity;
+            t->nq = 2 * t->qvert_capacity;
+            t->nqi = 2 * t->qindex_capacity;
+            return 0;
+        }
+        return 1;
+    }
+    b = t->nb > 0 ? &t->batches[t->nb - 1] : NULL;
+    if (!b || b->quad != quad || b->wire != wire || b->textured != textured || b->translucent != p->translucent ||
+        b->attr_bits != attr_bits || (textured && (b->tex != p->tex || b->pltt != p->pltt))) {
+        if (t->nb == MAX_BATCHES || (t->nb >= t->batch_capacity && !grow((void **)&t->batches, &t->batch_capacity, t->nb + 1,
+                                                                   sizeof(Batch), 0)))
+            return -1;
+        b = &t->batches[t->nb++];
+        b->tex = p->tex;
+        b->pltt = p->pltt;
+        b->attr_bits = attr_bits;
+        b->full = b->partial = 0;
+        b->translucent = p->translucent;
+        b->wire = wire;
+        b->textured = textured;
+        b->quad = quad;
+        b->first = quad ? t->nqi : t->nv;
+        b->count = 0;
+    }
+    b->full |= wire || alpha == 31;
+    b->partial |= !wire && alpha != 31;
+    /* widescreen: a polygon drawn with an orthographic projection (the same w at every vertex, 1.0 or
+     * the 1024.0 the game's HUD uses: its screen-space 3D, e.g. the command deck's backings) stays at
+     * its DS place in the middle, unstretched */
+    {
+        const int32_t w = float_bits(&v[0].w);
+        hud = w == 0x45800000 || w == 0x4a800000 ? cols : 0; /* 4096.0f, 4194304.0f */
+        for (k = 1; k < p->count && hud; k++)
+            if (float_bits(&v[k].w) != w)
+                hud = 0;
+    }
+    if (quad) {
+        const Ow *l, *r, *above_l = NULL, *above_r = NULL;
+        for (k = 0; k < 6; k++)
+            __builtin_prefetch((const char *)&t->qverts[t->nq + 2 * rows] + 32 * k, 1);
+        for (k = 0; k < rows; k++) {
+            int bands = 1, j;
+            section_ow(ow, p->count, &ow[row_at[k]], work[k & 1], &l, &r);
+            if (k > 0 && (like_ds & DS_TWISTED)) {
+                bands = twist_bands(above_l, above_r, l, r);
+                if (bands > 1 && !reserve_quads(t, t->nq + 2 * (rows - k + bands), t->nqi + 6 * (rows - k + bands)))
+                    bands = 1;
+            }
+            for (j = 1; j <= bands; j++) {
+                if (j < bands) {
+                    Ow bl, br;
+                    ow_between(above_l, l, (float)j / (float)bands, &bl);
+                    ow_between(above_r, r, (float)j / (float)bands, &br);
+                    quad_row(&t->qverts[t->nq], &bl, &br, (float)alpha, hud);
+                } else {
+                    quad_row(&t->qverts[t->nq], l, r, (float)alpha, hud);
+                }
+                t->nq += 2;
+                if (k > 0) { /* the section above this row: top left, top right, bottom right, bottom left */
+                    const uint16_t tl = (uint16_t)(t->nq - 4), tr = (uint16_t)(t->nq - 3), bl = (uint16_t)(t->nq - 2),
+                                   br = (uint16_t)(t->nq - 1);
+                    t->qindex[t->nqi++] = tl;
+                    t->qindex[t->nqi++] = tr;
+                    t->qindex[t->nqi++] = br;
+                    t->qindex[t->nqi++] = tl;
+                    t->qindex[t->nqi++] = br;
+                    t->qindex[t->nqi++] = bl;
+                }
+            }
+            above_l = l;
+            above_r = r;
+        }
+    } else if (wire) {
+        for (k = 0; k < p->count; k++) {
+            add_vertex(&t->verts[t->nv++], &v[k], 31.0f, hud);
+            add_vertex(&t->verts[t->nv++], &v[(k + 1) % p->count], 31.0f, hud);
+        }
+    } else if (banded) {
+        KhrG3dVertex l0, r0, l1, r1;
+        section(v, p->count, band_ys[0], &l0, &r0);
+        for (k = 1; k < rows; k++) {
+            section(v, p->count, band_ys[k], &l1, &r1);
+            add_vertex(&t->verts[t->nv++], &l0, (float)alpha, hud);
+            add_vertex(&t->verts[t->nv++], &r0, (float)alpha, hud);
+            add_vertex(&t->verts[t->nv++], &r1, (float)alpha, hud);
+            add_vertex(&t->verts[t->nv++], &l0, (float)alpha, hud);
+            add_vertex(&t->verts[t->nv++], &r1, (float)alpha, hud);
+            add_vertex(&t->verts[t->nv++], &l1, (float)alpha, hud);
+            l0 = l1;
+            r0 = r1;
+        }
+    } else {
+        for (k = 1; k + 1 < p->count; k++) {
+            add_vertex(&t->verts[t->nv++], &v[0], (float)alpha, hud);
+            add_vertex(&t->verts[t->nv++], &v[k], (float)alpha, hud);
+            add_vertex(&t->verts[t->nv++], &v[k + 1], (float)alpha, hud);
+        }
+    }
+    b->count = (quad ? t->nqi : t->nv) - b->first;
+    if (banded || quad)
+        khr_prof_count(KHR_COUNT_BANDED, 1);
+    return 1;
+}
+
+static void build_begin(Build *how, struct KhrGl3dBuilt *t, const KhrG3dList *list, int textures_on, int cols)
+{
     band_mode();
     ds_mode();
-    shadows = (like_ds & DS_OWN_SHADOW) && has_shadows(list);
+    how->t = t;
+    how->textures_on = textures_on;
+    how->cols = cols;
+    how->shadows = (like_ds & DS_OWN_SHADOW) && has_shadows(list);
+    how->scale = row_scale;
+    t->nb = t->nv = t->nq = t->nqi = 0;
+    t->places = 2166136261u;
+}
+
+static int build_end(const Build *how, uint32_t serial)
+{
+    struct KhrGl3dBuilt *t = how->t;
+    t->serial = serial;
+    t->textures_on = how->textures_on;
+    t->cols = how->cols;
+    t->row_scale = how->scale;
+    return 1;
+}
+
+static int build_vertices(struct KhrGl3dBuilt *t, const KhrG3dList *list, int textures_on, int cols)
+{
+    Build how;
+    int i, k;
+    build_begin(&how, t, list, textures_on, cols);
     for (i = 0; i < list->npolys; i++) {
         const KhrG3dPolygon *p = &list->polys[i];
-        const KhrG3dVertex *v = &list->verts[p->first];
-        const unsigned alpha = (p->attr >> 16) & 31;
-        const int wire = alpha == 0;
-        const int textured = textures_on && ((p->tex >> 26) & 7) != 0;
-        int rows = 0, banded, need, quad = 0, hud;
-        uint32_t attr_bits;
-        Batch *b;
+        int ok;
         if (i + 3 < list->npolys) { /* the lists are not in the cache: asked for early */
             const char *ahead = (const char *)&list->verts[list->polys[i + 3].first];
             __builtin_prefetch(&list->polys[i + 6]);
             for (k = 0; k < 5; k++)
                 __builtin_prefetch(ahead + 32 * k);
         }
-        if (p->flags & KHR_G3D_BEYOND_DS)
-            continue; /* the DS's RAM would not have held it */
-        if (p->count < 3 && !wire)
-            continue; /* lines and dots: not drawn (approximated) */
-        attr_bits = batch_attr(p, shadows);
-        if (p->count <= 16) {
-            if ((like_ds & DS_ROWS) && !wire && fix_rows(p, v, fixed, scale))
-                v = fixed;
-            if ((like_ds & DS_FRONT_WINS) && (alpha == 31 || wire) && (p->attr & 0x30) != 0x30 && khr_g3d_back_facing(p, v)) {
-                if (v != fixed)
-                    memcpy(fixed, v, sizeof *v * (size_t)p->count);
-                for (k = 0; k < p->count; k++)
-                    fixed[k].z += BACK_FARTHER;
-                v = fixed;
-            }
-        }
-        banded = wire ? 0 : band_count(v, p->count, &rows);
-        if (!wire && banding == 2 && p->count >= 4 && p->count <= 16) {
-            for (k = 0; k < p->count; k++)
-                to_ow(&v[k], &ow[k]);
-            if (!affine_ow(ow, p->count)) {
-                rows = vertex_rows(ow, p->count, row_at);
-                for (k = 0; k < p->count && edge_ends; k++)
-                    ow[k].pw = 1.0f / ow[k].iw;
-                quad = rows >= 2;
-            }
-        }
-        need = wire ? 2 * p->count : quad ? 6 * (rows - 1) : banded ? banded : 3 * (p->count - 2);
-        if (need <= 0)
-            continue;
-        if (!(quad ? reserve_quads(t, nq + 2 * rows, nqi + need) : reserve(t, nv + need))) {
-            if (t->lent) { /* larger ones are lent next (at least twice these) */
-                t->small = 1;
-                t->nv = 2 * t->vert_capacity;
-                t->nq = 2 * t->qvert_capacity;
-                t->nqi = 2 * t->qindex_capacity;
-                return 0;
-            }
-            continue;
-        }
-        b = nb > 0 ? &t->batches[nb - 1] : NULL;
-        if (!b || b->quad != quad || b->wire != wire || b->textured != textured || b->translucent != p->translucent ||
-            b->attr_bits != attr_bits || (textured && (b->tex != p->tex || b->pltt != p->pltt))) {
-            if (nb == MAX_BATCHES || (nb >= t->batch_capacity && !grow((void **)&t->batches, &t->batch_capacity, nb + 1,
-                                                                       sizeof(Batch), 0)))
-                break;
-            b = &t->batches[nb++];
-            b->tex = p->tex;
-            b->pltt = p->pltt;
-            b->attr_bits = attr_bits;
-            b->full = b->partial = 0;
-            b->translucent = p->translucent;
-            b->wire = wire;
-            b->textured = textured;
-            b->quad = quad;
-            b->first = quad ? nqi : nv;
-            b->count = 0;
-        }
-        b->full |= wire || alpha == 31;
-        b->partial |= !wire && alpha != 31;
-        /* widescreen: a polygon drawn with an orthographic projection (the same w at every vertex, 1.0 or
-         * the 1024.0 the game's HUD uses: its screen-space 3D, e.g. the command deck's backings) stays at
-         * its DS place in the middle, unstretched */
-        {
-            const int32_t w = float_bits(&v[0].w);
-            hud = w == 0x45800000 || w == 0x4a800000 ? cols : 0; /* 4096.0f, 4194304.0f */
-            for (k = 1; k < p->count && hud; k++)
-                if (float_bits(&v[k].w) != w)
-                    hud = 0;
-        }
-        if (quad) {
-            const Ow *l, *r, *above_l = NULL, *above_r = NULL;
-            for (k = 0; k < 6; k++)
-                __builtin_prefetch((const char *)&t->qverts[nq + 2 * rows] + 32 * k, 1);
-            for (k = 0; k < rows; k++) {
-                int bands = 1, j;
-                section_ow(ow, p->count, &ow[row_at[k]], work[k & 1], &l, &r);
-                if (k > 0 && (like_ds & DS_TWISTED)) {
-                    bands = twist_bands(above_l, above_r, l, r);
-                    if (bands > 1 && !reserve_quads(t, nq + 2 * (rows - k + bands), nqi + 6 * (rows - k + bands)))
-                        bands = 1;
-                }
-                for (j = 1; j <= bands; j++) {
-                    if (j < bands) {
-                        Ow bl, br;
-                        ow_between(above_l, l, (float)j / (float)bands, &bl);
-                        ow_between(above_r, r, (float)j / (float)bands, &br);
-                        quad_row(&t->qverts[nq], &bl, &br, (float)alpha, hud);
-                    } else {
-                        quad_row(&t->qverts[nq], l, r, (float)alpha, hud);
-                    }
-                    nq += 2;
-                    if (k > 0) { /* the section above this row: top left, top right, bottom right, bottom left */
-                        const uint16_t tl = (uint16_t)(nq - 4), tr = (uint16_t)(nq - 3), bl = (uint16_t)(nq - 2),
-                                       br = (uint16_t)(nq - 1);
-                        t->qindex[nqi++] = tl;
-                        t->qindex[nqi++] = tr;
-                        t->qindex[nqi++] = br;
-                        t->qindex[nqi++] = tl;
-                        t->qindex[nqi++] = br;
-                        t->qindex[nqi++] = bl;
-                    }
-                }
-                above_l = l;
-                above_r = r;
-            }
-        } else if (wire) {
-            for (k = 0; k < p->count; k++) {
-                add_vertex(&t->verts[nv++], &v[k], 31.0f, hud);
-                add_vertex(&t->verts[nv++], &v[(k + 1) % p->count], 31.0f, hud);
-            }
-        } else if (banded) {
-            KhrG3dVertex l0, r0, l1, r1;
-            section(v, p->count, band_ys[0], &l0, &r0);
-            for (k = 1; k < rows; k++) {
-                section(v, p->count, band_ys[k], &l1, &r1);
-                add_vertex(&t->verts[nv++], &l0, (float)alpha, hud);
-                add_vertex(&t->verts[nv++], &r0, (float)alpha, hud);
-                add_vertex(&t->verts[nv++], &r1, (float)alpha, hud);
-                add_vertex(&t->verts[nv++], &l0, (float)alpha, hud);
-                add_vertex(&t->verts[nv++], &r1, (float)alpha, hud);
-                add_vertex(&t->verts[nv++], &l1, (float)alpha, hud);
-                l0 = l1;
-                r0 = r1;
-            }
-        } else {
-            for (k = 1; k + 1 < p->count; k++) {
-                add_vertex(&t->verts[nv++], &v[0], (float)alpha, hud);
-                add_vertex(&t->verts[nv++], &v[k], (float)alpha, hud);
-                add_vertex(&t->verts[nv++], &v[k + 1], (float)alpha, hud);
-            }
-        }
-        b->count = (quad ? nqi : nv) - b->first;
-        if (banded || quad)
-            khr_prof_count(KHR_COUNT_BANDED, 1);
+        ok = build_polygon(&how, p, &list->verts[p->first]);
+        if (ok == 0)
+            return 0;
+        if (ok < 0)
+            break;
     }
-    t->nb = nb;
-    t->nv = nv;
-    t->nq = nq;
-    t->nqi = nqi;
-    t->serial = list->serial;
-    t->textures_on = textures_on;
-    t->cols = cols;
-    t->row_scale = scale;
-    return 1;
+    return build_end(&how, list->serial);
+}
+
+/* The picture halfway between two lists, built as it is made, polygon by polygon: what khr_g3d_interpolate's list would give,
+ * without that list. 1: built; 0: no memory, or no polygon in it. */
+typedef struct BuildBetween {
+    Build how;
+    int ok, polygons;
+} BuildBetween;
+
+static void build_one(const KhrG3dPolygon *p, const KhrG3dVertex *v, void *arg)
+{
+    BuildBetween *b = (BuildBetween *)arg;
+    if (b->ok > 0)
+        b->ok = build_polygon(&b->how, p, v);
+    b->polygons++;
+}
+
+int khr_gl3d_build_between(struct KhrGl3dBuilt *t, KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer,
+                           KhrG3dList *spare, uint32_t serial, int textures_on, int cols)
+{
+    BuildBetween b;
+    t->serial = 0;
+    if (t->lent && (!t->verts || !t->qverts || !t->qindex))
+        return 0;
+    build_begin(&b.how, t, newer, textures_on, cols);
+    b.ok = 1;
+    b.polygons = 0;
+    if (!khr_g3d_interpolate_each(work, older, newer, 0.5f, spare, build_one, &b) || b.polygons == 0)
+        return 0;
+    spare->npolys = b.polygons;
+    return b.ok == 0 ? 0 : build_end(&b.how, serial);
 }
 
 /* One of the host's buffers for the next build (the thread that draws): `*at` as it is when nothing took it, else
@@ -2023,7 +2100,17 @@ void khr_gl3d_use_built(struct KhrGl3dBuilt *t)
 /* The renderer's CPU work on a list, timed without drawing (the Vita's KHR_G3D_BENCH: host/vita/main.c):
  * the vertices built as a widescreen field draws them (KHR_BENCH_COLS columns each side, default 41). */
 static double bench_ms_total[2], bench_ms_lent;
+static double bench_ms_between[2];
+static unsigned long bench_betweens, bench_between_differ;
 static unsigned long bench_lists, bench_verts, bench_batches, bench_polys, bench_differ;
+
+int khr_gl3d_places(const KhrG3dList *list, uint32_t *hash)
+{
+    if (!built || built->serial == 0 || built->serial != list->serial)
+        return 0;
+    *hash = built->places;
+    return 1;
+}
 
 static uint32_t bench_hash(const void *data, size_t n)
 {
@@ -2039,6 +2126,7 @@ void khr_gl3d_bench_list(const KhrG3dList *list, void *arg)
 {
     const int neon = khr_g3d_neon, cols = getenv("KHR_BENCH_COLS") ? atoi(getenv("KHR_BENCH_COLS")) : 41;
     static struct KhrGl3dBuilt *lent;
+    static KhrG3dList older;
     int m;
     uint32_t h[2];
     (void)arg;
@@ -2053,6 +2141,26 @@ void khr_gl3d_bench_list(const KhrG3dList *list, void *arg)
                bench_hash(own.qindex, sizeof(uint16_t) * (size_t)own.nqi) * 7;
     }
     khr_g3d_neon = neon;
+    if (older.serial != 0 && older.serial + 1 == list->serial) { /* the picture between the two: by way of a list, and at once */
+        static struct KhrGl3dBuilt fused;
+        static KhrG3dInterp work;
+        static KhrG3dList between;
+        const unsigned long long t0 = khr_host_counter();
+        unsigned long long t1, t2;
+        khr_g3d_interpolate(&work, &older, list, 0.5f, &between);
+        build_vertices(&own, &between, 1, cols);
+        t1 = khr_host_counter();
+        khr_gl3d_build_between(&fused, &work, &older, list, &between, list->serial, 1, cols);
+        t2 = khr_host_counter();
+        bench_ms_between[0] += (double)(t1 - t0) * 1000.0 / (double)khr_host_counter_hz();
+        bench_ms_between[1] += (double)(t2 - t1) * 1000.0 / (double)khr_host_counter_hz();
+        bench_betweens++;
+        bench_between_differ += own.nv != fused.nv || own.nq != fused.nq || own.nqi != fused.nqi || own.nb != fused.nb ||
+                                memcmp(own.batches, fused.batches, sizeof(Batch) * (size_t)own.nb) != 0 ||
+                                memcmp(own.verts, fused.verts, sizeof(GlVertex) * (size_t)own.nv) != 0 ||
+                                memcmp(own.qverts, fused.qverts, sizeof(QuadVertex) * (size_t)own.nq) != 0;
+    }
+    khr_g3d_list_copy(&older, list);
     if (!lent)
         lent = khr_gl3d_built_new();
     if (lent && lent->lent) {
@@ -2075,6 +2183,9 @@ void khr_gl3d_bench_report(FILE *out)
                 bench_lists, bench_ms_total[0] / (double)bench_lists, bench_ms_total[1] / (double)bench_lists,
                 bench_ms_lent / (double)bench_lists, bench_differ,
                 bench_polys / bench_lists, bench_verts / bench_lists, bench_batches / bench_lists);
+    if (bench_betweens)
+        fprintf(out, "gl3d bench: %lu pictures between: %.3f ms each made and built, %.3f in one go, %lu differ\n", bench_betweens,
+                bench_ms_between[0] / (double)bench_betweens, bench_ms_between[1] / (double)bench_betweens, bench_between_differ);
 }
 
 /* Whether the picture has the size and columns wanted. */

@@ -107,6 +107,19 @@ static int view_place(const KhrG3dPreVertex *v, double *x, double *y)
 static int moved_far(const KhrG3dPreVertex *a, const KhrG3dPreVertex *b)
 {
     double ax, ay, bx, by;
+#if defined(__ARM_NEON)
+    if (a->word[3] > 0 && b->word[3] > 0) {
+        /* the test below in one look (the A9 waits ~20 cycles for each comparison): 1/w to some 16 bits, enough to tell */
+        const float32x4_t pa = vcvtq_f32_s32(vld1q_s32(a->word)), pb = vcvtq_f32_s32(vld1q_s32(b->word));
+        const float32x2_t w = vzip_f32(vget_high_f32(pb), vget_high_f32(pa)).val[1]; /* b's, a's */
+        const float32x2_t e = vrecpe_f32(w), r = vmul_f32(e, vrecps_f32(e, w)), far = vdup_n_f32(64.0f);
+        const float32x2_t at = vmul_lane_f32(vget_low_f32(pa), r, 1), from = vmul_lane_f32(vget_low_f32(pb), r, 0);
+        const float32x2_t d = vsub_f32(at, from), d2 = vmul_f32(d, d);
+        const uint32x2_t near = vand_u32(vcalt_f32(at, far), vclt_f32(vpadd_f32(d2, d2), vdup_n_f32(0.06f)));
+        if (vget_lane_u32(vpmin_u32(near, near), 0))
+            return 0;
+    }
+#endif
     if (a->word[3] > 0 && b->word[3] > 0) {
         /* clearly near (most): single precision is enough to tell */
         const float ia = 1.0f / (float)a->word[3], ib = 1.0f / (float)b->word[3];
@@ -159,16 +172,37 @@ static void between_vertex(const KhrG3dPreVertex *a, const KhrG3dPreVertex *b, d
         out->word[w] = w == 7 || w == 8 ? b->word[w] : between_fixed(a->word[w], b->word[w], t);
 }
 
-int khr_g3d_interpolate(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, float alpha,
-                        KhrG3dList *out)
+typedef struct Each {
+    void (*each)(const KhrG3dPolygon *p, const KhrG3dVertex *v, void *arg);
+    void *arg;
+} Each;
+
+/* A finished polygon given on at once where nothing drawn before it can still come: an opaque one. */
+static inline void give(KhrG3dList *out, int32_t *kept, int32_t *kept_verts, const Each *to)
 {
+    if (out->npolys == *kept)
+        return; /* culled */
+    if (!out->polys[*kept].translucent) {
+        to->each(&out->polys[*kept], &out->verts[out->polys[*kept].first], to->arg);
+        out->npolys = *kept;
+        out->nverts = *kept_verts;
+        return;
+    }
+    *kept = out->npolys;
+    *kept_verts = out->nverts;
+}
+
+static inline int interpolate(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, float alpha,
+                              KhrG3dList *out, const Each *to)
+{
+    int32_t kept = 0, kept_verts = 0;
     int32_t size = 0, next = 0;
     const double t = alpha < 0.0f ? 0.0 : alpha > 1.0f ? 1.0 : (double)alpha;
     KhrG3dFinish f;
     work->matched = 0;
     work->jumped = 0;
     work->polygons = newer->npre;
-    if (older == NULL || t >= 1.0 || older->npre == 0)
+    if (!to && (older == NULL || t >= 1.0 || older->npre == 0))
         return khr_g3d_finish(newer, NULL, out);
     khr_g3d_finish_begin(&f, newer, out);
     for (int32_t i = 0; i < newer->npre; ++i) {
@@ -180,6 +214,8 @@ int khr_g3d_interpolate(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3
         int32_t k;
         if (j < 0 || older->pre[j].count != p->count || p->count > 4) {
             khr_g3d_finish_polygon(&f, v, p, info);
+            if (to)
+                give(out, &kept, &kept_verts, to);
             continue;
         }
         from = &older->pre_verts[older->pre[j].first];
@@ -190,14 +226,36 @@ int khr_g3d_interpolate(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3
         if (moved_far(from, v)) {
             ++work->jumped;
             khr_g3d_finish_polygon(&f, v, p, info);
+            if (to)
+                give(out, &kept, &kept_verts, to);
             continue;
         }
         ++work->matched;
         for (k = 0; k < p->count; ++k)
             between_vertex(&from[k], &v[k], t, &mid[k]);
         khr_g3d_finish_polygon(&f, mid, p, info);
+        if (to)
+            give(out, &kept, &kept_verts, to);
     }
-    return khr_g3d_finish_end(&f) && size >= 0;
+    if (!khr_g3d_finish_end(&f))
+        return 0;
+    for (int32_t i = 0; to && i < out->npolys; ++i)
+        to->each(&out->polys[i], &out->verts[out->polys[i].first], to->arg);
+    return size >= 0;
+}
+
+int khr_g3d_interpolate(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, float alpha,
+                        KhrG3dList *out)
+{
+    return interpolate(work, older, newer, alpha, out, NULL);
+}
+
+int khr_g3d_interpolate_each(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, float alpha,
+                             KhrG3dList *spare, void (*each)(const KhrG3dPolygon *p, const KhrG3dVertex *v, void *arg),
+                             void *arg)
+{
+    const Each to = {each, arg};
+    return interpolate(work, older, newer, alpha, spare, &to);
 }
 
 void khr_g3d_interp_free(KhrG3dInterp *work)

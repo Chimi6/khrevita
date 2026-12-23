@@ -24,6 +24,12 @@ typedef struct KhrG3dInterp {
 int khr_g3d_interpolate(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, float alpha,
                         KhrG3dList *out);
 
+/* The same picture given polygon by polygon in drawing order, not as a list: `each` gets a polygon and its vertices (its
+ * `first` means nothing), good until it returns. `spare` holds what must wait (the translucent ones). 0: no memory. */
+int khr_g3d_interpolate_each(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, float alpha,
+                             KhrG3dList *spare, void (*each)(const KhrG3dPolygon *p, const KhrG3dVertex *v, void *arg),
+                             void *arg);
+
 void khr_g3d_interp_free(KhrG3dInterp *work);
 
 #endif

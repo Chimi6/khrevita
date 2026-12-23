@@ -447,6 +447,7 @@ add_executable(g3d_test
   port/tests/g3d_test.c
   port/tests/mods_none.c
   port/gfx/g3d_geometry.c
+  port/gfx/g3d_interp.c
   port/gfx/g3d_queue.c
   port/gpu/gpu3d.c
   port/gpu/texdecode.c
@@ -473,6 +474,7 @@ add_executable(draw_replay
   port/tests/mods_none.c
   port/tests/threads_none.c
   port/gfx/g3d_geometry.c
+  port/gfx/g3d_interp.c
   port/gfx/g3d_queue.c
   port/gpu/gpu2d.c
   port/gpu/gpu3d.c
