@@ -697,9 +697,13 @@ slow allocation and wait of every thread, kept in memory and written to `ux0:dat
 | system sector battle | 53 / 83 / 91 | 45 / 55 / 56 |
 
 So 30 should hold at 222 with a quarter of each core to spare; 60 should not in fields and large fights (the drawing's helper and the geometry engine together need more than two cores have). At 166
-Battery saver's busiest core would be at 85 to 95 % in the fights: too close to count on. Memory and the GPU do not follow the CPU's clock, and what a lower clock saves in watts is not known either: the battery test has not been run.
+Battery saver's busiest core would be at 85 to 95 % in the fights: too close to count on. Memory and the GPU do not follow the CPU's clock, and what a lower clock saves in watts is not known.
 
-**What going below 333 would take (the owner's decision; nothing was installed or changed):**
+**222 MHz is dropped (the owner, 2026-12-23).** A PSVshell profile for KHRV00001 with the CPU at 222 (written as a file) took the whole console down at the game's start, 2 of 2; without it
+the game starts. Whether 222 itself or the profile did it is not known, and 222 was never measured. Do not write such a profile again. What it could have won is small: the screen and
+the system alone take 0.80 W of Battery Saver's 1.00 ("Battery" below).
+
+**What going below 333 would have taken:**
 1. *A PSVshell profile* for KHRV00001 with the CPU at 222: PSVshell is on the console already, nothing new runs in the kernel, and it is undone in its menu. But it holds one clock for everything: loads, movies
    (which fall short at 333 already) and the 60 modes too, and the port's Auto could no longer raise the CPU. It suits a player who always uses Battery saver.
 2. *A small kernel module of our own*, through which the port asks for 222 in Battery saver only and for more when a load or a fight needs it. The better result for a mode of the menu, but it is code in the kernel: it
@@ -971,10 +975,23 @@ twice the DS's size for a while only when the GPU is behind at its top. The cloc
 
 ### Battery
 
+**Measured (night of 2026-12-23, build 5f9739d):** the scripted walk in the First District, brightness about 75 % set by hand, each mode 15 minutes on the way up and 15 on the way back, from 89 to 52 %:
+
+| Mode | 3D | Pictures a second | Watts (up, back) | Hours a charge |
+|---|---|---|---|---|
+| 444 / 222 locked, the old Performance (to compare) | 960x544 | 59.8 | 1.36 (1.33, 1.39) | 6.4 |
+| Sharp Auto | 960x544 | 59.8 | 1.26 (1.24, 1.27) | 6.9 |
+| Auto | 676x384 | 59.8 | 1.14 (1.13, 1.14) | 7.7 |
+| Sharp Battery Saver | 676x384 | 29.9 | 1.02 (1.01, 1.02) | 8.6 |
+| Battery Saver | 338x192 | 29.9 | 1.00 (1.00, 1.00) | 8.7 |
+| the settings menu, still (10 minutes, once) | | | 0.80 | 10.9 |
+
+Hours are worked out from the drain and the battery's full charge, not from running it flat: good to about 5 % (the menu 16 %). The two savers are the same within that. A fight has not been measured yet (`--scene fight`).
+
 The profile's report (every 5 s) has a line of the cores' load, the clocks and the battery: percent, mAh left and full, millivolts,
 temperature, charger. The system gives no current; it is the fall of the mAh over the time.
 
-**Battery test (for the owner; off the charger, 24 to 84 minutes; not run yet).** The same scripted walk runs under each of the four modes, and a table
+**Battery test (off the charger, 24 to 84 minutes).** The same scripted walk runs under each of the four modes, and a table
 comes out. Charge to 80 % or more, set the brightness you play at and leave it, then on the PC:
 
     python3 tools/battery_test.py start
