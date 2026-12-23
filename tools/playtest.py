@@ -58,6 +58,7 @@ CHAIN = {
     "fair1": "traverse10",
     "fair2": "fair1",
     "fair3": "fair2",
+    "fair4": "fair3",
     "traverse12": "traverse11",
     "traverse13": "traverse12",
     "traverse14": "traverse13",

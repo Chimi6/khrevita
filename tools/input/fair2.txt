@@ -807,10 +807,8 @@
 24398-24401 UP
 24428-24881/30*4 A
 # shot 4157 The Hedge Maze
-# shot 4676 The strange portal
-# shot 5495 System sector, floor 1
+# shot 5495 The Hedge Maze's sector, floor 1
 # shot 15000 The Core Blox
-# shot 17258 System sector, floor 1
 # shot 18063 Rewards
 # shot 22400 Past the Card Soldiers
 # shot 22904 The Lotus Forest

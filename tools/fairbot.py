@@ -824,7 +824,10 @@ def main():
     if a.export:
         j = json.loads((d / "steps.json").read_text())
         f = SimpleNamespace(env={"KHR_TRACE_PLAYER": "10"}, warps=[], steps=j["steps"],
-                            shots=sorted([(int(x.split()[0]), x.split(" ", 1)[1]) for x in a.shots] + [tuple(x) for x in j["shots"]]))
+                            shots=[])
+        mine = [(int(x.split()[0]), x.split(" ", 1)[1]) for x in a.shots]
+        auto = [tuple(x) for x in j["shots"]]
+        f.shots = sorted(mine + auto[-1:] + auto[:-1][:max(0, 7 - len(mine))])       # eight at most, the save's among them
         storybot.S.write(f, a.name, a.export.replace("\\n", "\n"), work=R / "tools" / "input")
         return
     src = Path(a.code).read_text() if a.code else a.line or ""
