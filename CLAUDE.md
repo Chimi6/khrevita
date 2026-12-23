@@ -367,7 +367,10 @@ then ask the user what to start.
 - The side content to its end (branch `side4`, `docs/port/boot_log.md`): `olympus5.txt` to `olympus9.txt`, `score5.txt`, `quest3.txt` to `quest16.txt`, `avatar7.txt` to `avatar10.txt`: Olympus's 30 layers with the
   Behemoth and the Ice Titan, the Score Attacks of Castle Oblivion and Hollow Bastion Part II, all 15 quests to their rewards (hidden backdoors, Riku's data replayed), the 13-floor sector with the Ultima Weapon, the
   Avatar Sector's floors 25 and 59, its clock challenges, a virus, a 91st letter. Cheats (new `KHR_CHEAT=sp`), warps and, for the quests, Scan chips put in a save; made with the new `tools/storyside.py`. No port bug found.
-- Next: a play-through without cheats and warps from Agrabah's stopped time (`fair13.txt`'s save) on.
+- Agrabah played fairly as far as the genie (branch `fair-agrabah`, `docs/port/boot_log.md`): `fair15.txt` to `fair20.txt`: the hunt for Iago, the Cave of Wonders' two system sectors, the Gauntlet, the lift, Jafar, the Keyhole and
+  the genie's first stage; his second was not won (no save after `fair19.txt`). `fair21.txt` walks Hollow Bastion to the Waterway's first switches, from `traverse28.txt`'s cheated save. These run on the DS's clock (`KHR_FAST=2`). No port bug found.
+- A player's README, one battery saver instead of two, and a start that says on the screen what is missing (branch `release`): the package installs and starts on the console without shaders beside it (18 s once).
+- Next: the owner's own play-through on the console; whether to offer a ready package. Fair play from the genie's second stage (`fair20.txt`) and Hollow Bastion's Waterway (`fair21.txt`) on.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the OpenFieldSubScreenLayer overlay name among them).

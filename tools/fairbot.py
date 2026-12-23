@@ -11,8 +11,11 @@ kept: alive, `s.goal` set, then the most HP. build/fair/NAME/last.png is the las
 Moves: s.go(x, z[, y]) walks over levels, gaps and ledges (tools/floorbot.py's search) and fights what comes near; s.fight(r) fights
 until nobody is left within r: strikes in reach, rolls away from hits, goes round to the back of a guarded enemy, uses the deck
 command; s.door(room) walks into a door; s.press("A DOWN*3 B") taps; s.talkto(x, z); s.title(), s.settle(), s.shot(), s.savehere()
-as in storybot. The game's state is read (KHR_TRACE_ACTORS), never written."""
+as in storybot. s.far(x, z, mid, box) crosses a room longer than one look; s.fly(x, z, b) steers a jump; s.mage = True lets the fights
+use the deck by what the screen shows of it (Cure, potions, Thunder); s.wants names the rewards to redeem after a system sector;
+s.back() leaves the menus. The game's state is read (KHR_TRACE_ACTORS), never written."""
 import argparse
+import heapq
 import json
 import math
 import random
@@ -65,6 +68,25 @@ def slanted(mesh):
     return out
 
 
+def straight(mesh):
+    """{(cell, next cell's direction): [(bottom, top)]}: the steep faces along x or z that stand between two cells"""
+    out, wr = {}, 0.4
+    for l in mesh.splitlines():
+        p = l.split()
+        if abs(float(p[8])) > 0.5:
+            continue
+        v = list(map(float, p[11:]))
+        x0, x1, z0, z1 = min(v[0::3]), max(v[0::3]), min(v[2::3]), max(v[2::3])
+        if x1 - x0 >= 0.3 and z1 - z0 >= 0.3:
+            continue
+        w = min(v[1::3]), max(v[1::3])
+        for i in range(math.ceil((x0 - wr) * 4), math.floor((x1 + wr) * 4) + 1):       # the middles of two cells: quarters
+            for j in range(math.ceil((z0 - wr) * 4), math.floor((z1 + wr) * 4) + 1):
+                if (i + j) % 2:
+                    out.setdefault((i, j), []).append(w)
+    return out
+
+
 def off(x, z, w):
     """the distance of a point from a wall's line"""
     x0, z0, x1, z1 = w[:4]
@@ -75,10 +97,40 @@ def off(x, z, w):
 
 class Room(floorbot.Room):
     slant = {}
+    upright = {}
+
+    def moves(self, c):
+        """floorbot's, and jumps over a gap to a floor further down or a little higher"""
+        out = super().moves(c)
+        h = self.h.get(c, -1)
+        for d in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            if self.h.get((c[0] + d[0], c[1] + d[1]), -1) > h - 1.2:
+                continue
+            for k in range(2, 9):
+                far = (c[0] + d[0] * k, c[1] + d[1] * k)
+                hf = self.h.get(far, -1)
+                if hf < 0:
+                    continue
+                inner = (far[0] + d[0], far[1] + d[1])
+                if (h - 5 < hf < h - 0.6 or h + 1.0 < hf <= h + 1.7 and k <= 4) and abs(self.h.get(inner, -1) - hf) < 0.4 and self.bad[c, inner] < 2:
+                    out.append((500 + 100 * k, inner, (d, "gap", k + 1)))
+                if hf > h - 5:
+                    break
+        return out
 
     def step(self, a, b):
+        """Levels.step, but under a lintel there is a way (its walls have a bottom)"""
         new = (a, b) not in self._step
-        r = super().step(a, b)
+        if new:
+            ha, hb = self.h.get(a, -1), self.h.get(b, -1)
+            r = None
+            if ha >= 0 and hb >= 0:
+                r = "walk" if hb - ha <= 0.4 else "jump" if hb - ha <= self.jump else None
+                top = max(ha, hb)
+                if r and any(w[1] > top + 0.6 and w[0] < top + 2.5 for w in self.upright.get((a[0] + b[0], a[1] + b[1]), ())):
+                    r = None
+            self._step[a, b] = r
+        r = self._step[a, b]
         if new and r:
             x, z = (a[0] + b[0]) / 4, (a[1] + b[1]) / 4
             top = max(self.h.get(a, -1), self.h.get(b, -1))
@@ -169,11 +221,17 @@ class Walker(floorbot.Bot):
         return now
 
     def levels(self):
+        if self.s.wide and self.now.pos:
+            self.args.mid = tuple(round(self.now.pos[i]) for i in (0, 2))
         r = super().levels()
         r.__class__ = Room
         if self.s.slant is None:
-            self.s.slant = slanted(self.s.mesh)
-        r.slant = self.s.slant
+            # an entry's faces stand in nobody's way while its kinds are 0
+            off = {i for i, v in self.s.doors.names.items() if v[0].startswith("col_wall") and not any(v[1])}
+            mesh = "\n".join(l for l in self.s.mesh.splitlines() if not off & {int(i, 16) for i in l.split()[2:6]})
+            self.s.slant = slanted(mesh)
+            self.s.upright = straight(mesh)
+        r.slant, r.upright = self.s.slant, self.s.upright
         return r
 
     def goto(self, target, near=0.6, stop=None, limit=60):
@@ -218,7 +276,8 @@ class Fair(storybot.S):
         s.reach = s.rng.choice([1.6, 1.9, 2.2])
         s.shy = s.rng.choice([0, 0.3, 0.6, 0.9])       # how often a combo ends in a roll away
         s.deck = s.rng.choice([0, 0.1, 0.3])
-        env = {"KHR_CHEAT": "", "KHR_TRACE_PLAYER": "10", "KHR_TRACE_HP": "1", "KHR_TRACE_HITS": "1", "KHR_TRACE_FOBJ": "1"}
+        s.more = json.loads((save.parent / "env.json").read_text()) if (save.parent / "env.json").exists() else {}
+        env = {**s.more, "KHR_CHEAT": "", "KHR_TRACE_PLAYER": "10", "KHR_TRACE_HP": "1", "KHR_TRACE_HITS": "1", "KHR_TRACE_FOBJ": "1"}
         pre = prefix or {}
         if pre.get("steps"):
             work.mkdir(parents=True, exist_ok=True)
@@ -237,13 +296,18 @@ class Fair(storybot.S):
             s.state(True)
 
     licenses = {}       # {turns gone: how many licenses to use then} of the next turn battle
+    mage = False        # is the deck used by what the screen shows of it: Cure, potions, Thunder among several enemies
     spell = False       # does the deck stand on a spell (X), with the items below it?
     topup = False       # heal at a battle's end too: another follows
     heals, healat = 0, 40       # turn battles: how many healing items lead the deck, and under which HP to use one
     answerno = 0        # which answer battle() gives to a question (pick)
     quietly = climbing = choice = False
-    gwas = slant = None
+    gwas = slant = upright = None
     flip = 1
+    drunk = 0           # healing items used in this plan
+    cap = 0             # the frame a plan gives up at
+    wide = False        # a room longer than the walker's box: look round Sora, not round the middle
+    bolt = 2            # Thunder from how many enemies near
     every = 5
 
     def say(s, *a):
@@ -317,6 +381,8 @@ class Fair(storybot.S):
         r = super().hold(int(n), k)
         if s.dead:
             raise Dead("game over at %d" % s.frame)
+        if s.cap and s.frame > s.cap:
+            raise Stop("no end by %d" % s.cap)
         return r
 
     def press(s, keys, wait=26):
@@ -328,6 +394,15 @@ class Fair(storybot.S):
                 else:
                     s.hold(4, k)
                     s.hold(wait)
+
+    def back(s, n=14):
+        """B out of the menus until the field runs"""
+        for _ in range(n):
+            s.state()
+            if s.fld == 4:
+                return True
+            s.press("B", 80)
+        raise Stop("no way out of the menu")
 
     def enemies(s, o=None):
         """[(distance, x, y, z, hp, max hp, facing or None)] of the live, unlocked targets"""
@@ -359,8 +434,38 @@ class Fair(storybot.S):
                         out.append((math.dist((s.pos[0], s.pos[2]), (x, z)), x, y, z, 1, 1, None))
         return sorted(out, key=lambda e: (abs(e[2] - s.pos[1]) > 2.5, e[0]))
 
+    HEALS, ITEMS, BOLTS = (160, 161, 162), (182, 183, 184, 185), (148, 149, 150, 151, 152, 153)      # commands: Cure and its kin, potions, Thunder and its kin
+
+    def places(s):
+        """(the chosen place, [(command, ready)]) of the command deck, as the screen shows it"""
+        for l in s.state():
+            if l.startswith("DCK"):
+                p = l.split()
+                c = [list(map(int, q.split(":")[1].split("/"))) + [int(q.split(":")[0]), int(q.split(":")[3], 16)] for q in p[2:]]
+                return int(p[1]), [(i, a >= b and f & 1 == 1) for a, b, i, f in c]
+        return 0, []
+
+    def cast(s, kinds, wait=24):
+        """a ready command of these kinds: L to its place, X"""
+        at, d = s.places()
+        for k in range(len(d)):
+            i, ready = d[(at + k) % len(d)]
+            if ready and i in kinds:
+                for _ in range(8):
+                    if s.places()[0] == (at + k) % len(d):
+                        break
+                    s.hold(3, "L")
+                    s.hold(9)
+                s.hold(3, "X")
+                s.hold(wait)
+                s.drunk += i in s.ITEMS
+                return True
+        return False
+
     def drink(s):
         """a healing item of the deck, when HP is low and s.heals are left"""
+        if s.mage:
+            return bool(s.hp and s.hp < s.healat and (s.cast(s.HEALS) or s.hp < s.healat * 0.8 and s.cast(s.ITEMS)))
         if not s.hp or s.hp >= s.healat or s.heals < 1:
             return
         def turn():
@@ -458,7 +563,10 @@ class Fair(storybot.S):
                 s.hold(10)
                 continue
             calm, met = 0, True
-            s.drink()
+            if s.drink():
+                continue
+            if s.mage and sum(q[0] < 3.2 for q in e) >= s.bolt and s.cast(s.BOLTS, 30):
+                continue
             d, x, y, z, h, m, face = e[0]
             px, py, pz = s.pos
             dx, dz = x - px, z - pz
@@ -519,6 +627,59 @@ class Fair(storybot.S):
             s.say("no way to", (x, y, z), "from", s.pos)
         return ok
 
+    def way(s, x, z, mid=None, box=50):
+        """[(x, z, y)] every few steps of the way to (x, z) through a long room, over one look at all of it (mid, box); None"""
+        s.state(True)
+        w = Walker(s, box)
+        w.args.mid = mid or (round((s.pos[0] + x) / 2), round((s.pos[2] + z) / 2))
+        wide, s.wide = s.wide, False
+        w.look(True)
+        lv = w.levels()
+        s.wide = wide
+        a, b = (round(s.pos[0] * 2), round(s.pos[2] * 2)), (round(x * 2), round(z * 2))
+        best, prev, q = {a: 0}, {}, [(0, a)]
+        while q:
+            k, c = heapq.heappop(q)
+            if c == b:
+                break
+            if best[c] < k:
+                continue
+            for n, d, _ in lv.moves(c):
+                if k + n < best.get(d, 1e18):
+                    best[d], prev[d] = k + n, c
+                    heapq.heappush(q, (k + n, d))
+        if b not in best:
+            return None
+        p = [b]
+        while p[-1] != a:
+            p.append(prev[p[-1]])
+        p = p[::-1]
+        keep, last = [], 0
+        for i in range(1, len(p) - 1):
+            turn = (p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]) != (p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1])
+            if i - last >= (6 if turn else 14):
+                keep.append(p[i])
+                last = i
+        return [(c[0] / 2, c[1] / 2, lv.h[c]) for c in keep + [b]]
+
+    def far(s, x, z, mid=None, box=50, near=1.0, stop=None, tries=6):
+        """walk to (x, z) through a long room, by way()'s stops; the way is looked for again when one cannot be reached"""
+        s.wide = True
+        for _ in range(tries):
+            w = s.way(x, z, mid, box)
+            if not w:
+                s.say("no way at all to", (x, z), "from", s.pos)
+                return False
+            s.verbose and s.say("way", w)
+            for a, b, y in w:
+                if not s.go(a, b, y=y, near=near, stop=stop, once=True):
+                    break
+                if s.fld != 4 or stop and stop():
+                    return True
+            else:
+                return True
+        return False
+
     def door(s, room, wait=1500, nth=0):
         """Walk to the door to a room (the lowest of several, or the nth) and through it."""
         s.state(True)
@@ -577,6 +738,31 @@ class Fair(storybot.S):
                 s.state()
         raise Stop("no portal here")
 
+    wants = ()          # the rows of the next rewards list to redeem first
+
+    def rewards(s):
+        """redeem s.wants, then the last entry (what is left of the points for munny), until the field is back"""
+        s.press("A", 196)
+        at = 0
+        for r in s.wants:
+            s.press("DOWN*%d" % (r - at), 50) if r > at else None
+            at = r
+            s.press("A", 76)
+            s.press("LEFT", 36)
+            s.press("A", 116)
+        s.shot("Rewards")
+        s.press("DOWN*9", 50)
+        for _ in range(8):
+            s.press("A", 76)
+            s.press("LEFT", 36)
+            s.press("A", 200)
+            s.state()
+            if s.fld != 5:
+                break
+            s.press("B", 100)
+            s.press("DOWN*9", 50)
+        s.say("rewards done", s.fld, s.pos)
+
     def newfloor(s, rewards=False):
         """on to the next floor; False: the rewards were redeemed instead"""
         for _ in range(80):
@@ -616,7 +802,7 @@ class Fair(storybot.S):
         s.go(x + nx * 1.2, z + nz * 1.2, y=lo)
         s.at(x + nx * 0.8, z + nz * 0.8)
         s.hold(12, s.key(-nx, -nz))
-        for _ in range(40):
+        for _ in range(int((hi - lo) * 6) + 20):
             s.state()
             if s.pos[1] > hi - 0.3:
                 break
@@ -798,6 +984,20 @@ class Fair(storybot.S):
                 old, dt = now, n * 5
             else:
                 dt += n * 5
+
+    def fly(s, x, z, b=0, n=30, top=None):
+        """through the air towards (x, z), B held for the first b frames; True on a floor of height top"""
+        for i in range(n * 2):
+            s.state()
+            if not s.pos:
+                return False
+            dx, dz = x - s.pos[0], z - s.pos[2]
+            s.verbose > 1 and print(s.pos, end=" ")
+            if top is not None and i > 8 and abs(s.pos[1] - top) < 0.05:
+                return True
+            k = "" if math.hypot(dx, dz) < 0.35 else s.key(dx if abs(dx) > 0.2 else 0, dz if abs(dz) > 0.2 else 0)
+            s.hold(2, "+".join(q for q in (k, "B" if i * 2 < b else "") if q) or "-")
+        return False
 
     def leap(s, x, z, top, run=6, air=24):
         """a running jump to a ledge at (x, z), steered all the way; a hang from its edge is climbed (UP)"""
@@ -1188,6 +1388,8 @@ class Fair(storybot.S):
     def map(s, x0=-22, x1=22, z0=-22, z1=22):
         """print the floor heights, a cell a unit: 0-9 A (10) B..., . for none, + a half more, @ Sora"""
         w = Walker(s, 26)
+        w.args.mid = 0 if min(x0, z0) > -27 and max(x1, z1) < 27 else 1
+        w.args.mid = (round((x0 + x1) / 2), round((z0 + z1) / 2)) if w.args.mid else (0, 0)
         w.look(True)
         h = w.levels().h
         print("x from %d" % x0)
@@ -1266,11 +1468,13 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("name")
     ap.add_argument("--save")
+    ap.add_argument("--env", action="append", metavar="NAME=VALUE", help="with --save: a switch of the port for the whole script (KHR_FAST=2)")
     ap.add_argument("--code")
     ap.add_argument("-c", dest="line")
     ap.add_argument("--try", dest="trial", action="store_true")
     ap.add_argument("--seeds")
     ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--seed", type=int, default=1, help="the one seed when --seeds is not given")
     ap.add_argument("--take", metavar="SEED[:FRAME]", help="first keep a seed's play of the last call, up to a frame")
     ap.add_argument("--export", metavar="HEAD", help="write tools/input/NAME.txt with this comment")
     ap.add_argument("--shots", action="append", default=[], metavar="'FRAME LABEL'", help="with --export: more pictures")
@@ -1280,6 +1484,7 @@ def main():
     if a.save:
         shutil.copyfile(a.save, d / "start.sav")
         (d / "steps.json").unlink(missing_ok=True)
+        (d / "env.json").write_text(json.dumps(dict(e.split("=", 1) for e in a.env or [])))
     if a.take:
         i, _, cut = a.take.partition(":")
         j = json.loads((d / ("seed" + i) / "steps.json").read_text())
@@ -1288,7 +1493,8 @@ def main():
         (d / "steps.json").write_text(json.dumps(j))
     if a.export:
         j = json.loads((d / "steps.json").read_text())
-        f = SimpleNamespace(env={"KHR_TRACE_PLAYER": "10"}, warps=[], steps=j["steps"],
+        more = json.loads((d / "env.json").read_text()) if (d / "env.json").exists() else {}
+        f = SimpleNamespace(env={**more, "KHR_TRACE_PLAYER": "10"}, warps=[], steps=j["steps"],
                             shots=[])
         mine = [(int(x.split()[0]), x.split(" ", 1)[1]) for x in a.shots]
         auto = [tuple(x) for x in j["shots"]]
@@ -1309,8 +1515,8 @@ def main():
         w = d / ("seed%d" % best["seed"])
         print((w / "out.txt").read_text()[-1500:])
     else:
-        best = job((a.name, src, 1, False))
-        w = d / "seed1"
+        best = job((a.name, src, a.seed, False))
+        w = d / ("seed%d" % a.seed)
     shutil.copyfile(w / "last.png", d / "last.png")
     if (w / "rounds.json").exists():
         shutil.move(w / "rounds.json", d / "rounds.json")

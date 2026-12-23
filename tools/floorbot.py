@@ -272,9 +272,10 @@ class Bot:
     def levels(self):
         """The floors now (blox move): the highest under y 20 in each cell of the room. A ray looks 14 down."""
         b = self.args.box
+        x, z = getattr(self.args, "mid", (0, 0))        # a room too long for one look: the part round here
         h = {}
         for y in (13.9, 20):
-            for line in self.s.ask("probe %g %g %g %g %g %g" % (-b, b, -b, b, y, G)):
+            for line in self.s.ask("probe %g %g %g %g %g %g" % (x - b, x + b, z - b, z + b, y, G)):
                 if line.startswith("FLR "):
                     p = line.split()
                     c = (round(float(p[1]) / G), round(float(p[2]) / G))
