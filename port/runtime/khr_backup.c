@@ -73,14 +73,31 @@ static void identify(uint32_t type)
     }
 }
 
-static void commit(void)
+static int write_file(void)
 {
     char tmp[530];
     FILE *f;
+    int good;
     snprintf(tmp, sizeof tmp, "%s.tmp", save_path());
-    if (!(f = fopen(tmp, "wb")) || fwrite(chip, 1, chip_size, f) != chip_size || fclose(f) != 0
-        || rename(tmp, path) != 0)
-        fprintf(stderr, "khrevita: the save %s could not be written (%s)\n", path, strerror(errno));
+    if (!(f = fopen(tmp, "wb")))
+        return 0;
+    good = fwrite(chip, 1, chip_size, f) == chip_size;
+    good &= fclose(f) == 0;
+    return good && rename(tmp, path) == 0;
+}
+
+/* Tried for two seconds: the console may just be awake again and its card not ready. */
+static void commit(void)
+{
+    int i;
+    for (i = 0; i < 40; i++) {
+        if (write_file())
+            return;
+        if (i == 0)
+            fprintf(stderr, "khrevita: the save %s could not be written (%s); trying again\n", path, strerror(errno));
+        khr_host_sleep_ms(50);
+    }
+    fprintf(stderr, "khrevita: the save %s could not be written (%s)\n", path, strerror(errno));
 }
 
 static unsigned long written_at; /* the frame of the last write, + 1 */

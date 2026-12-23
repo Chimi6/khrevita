@@ -67,12 +67,6 @@ static void game_entry(void *arg)
 }
 
 /* No render thread here: SDL's GL context belongs to this thread (render/khr_display.c draws inline). */
-int khr_host_render_thread(void (*fn)(void))
-{
-    (void)fn;
-    return 0;
-}
-
 int khr_host_set_clocks(int cpu, int bus, int gpu, int xbar)
 {
     (void)cpu;
@@ -104,27 +98,69 @@ void *khr_host_card_memory(unsigned int bytes)
     return malloc(bytes);
 }
 
-int khr_host_card_thread(void (*fn)(void))
+/* KHR_TEST_THREADS=<seed> (tests, docs/port/threads.md): the threads that only the Vita has (the drawing's, the 3D's helper, the card's reading
+ * ahead) run here too, in a window (SDL_VIDEODRIVER=offscreen needs no screen), and whoever posts or takes a semaphore is held up at random: one time in eight for up to 3 ms, one in
+ * 4,000 for up to a second. */
+static unsigned int test_threads(void)
 {
-    (void)fn;
-    return 0;
+    static int seed = -1;
+    if (seed < 0)
+        seed = getenv("KHR_TEST_THREADS") ? atoi(getenv("KHR_TEST_THREADS")) : 0;
+    return (unsigned int)seed;
 }
 
-int khr_host_helper_thread(void (*fn)(void))
+static void test_delay(void)
 {
-    (void)fn;
-    return 0;
+    static unsigned int turn;
+    unsigned int r;
+    if (!test_threads())
+        return;
+    r = (__sync_add_and_fetch(&turn, 1) + test_threads() * 7919u) * 2654435761u;
+    r ^= r >> 15;
+    r *= 2246822519u;
+    r ^= r >> 13;
+    if (r % 4000 == 0)
+        khr_host_sleep_ms((r >> 12) % 1000);
+    else if (r % 8 == 0)
+        khr_host_sleep_us((r >> 12) % 3000);
 }
 
-static int geometry_entry(void *fn)
+static int plain_entry(void *fn)
 {
     ((void (*)(void))fn)();
     return 0;
 }
 
+int khr_video_gl_give(void); /* video.c */
+void khr_video_gl_take(void);
+
+static int render_entry(void *fn)
+{
+    khr_video_gl_take();
+    ((void (*)(void))fn)();
+    return 0;
+}
+
+int khr_host_render_thread(void (*fn)(void))
+{
+    return test_threads() && khr_video_gl_give() && SDL_CreateThread(render_entry, "render", (void *)fn) != NULL;
+}
+
+int khr_host_card_thread(void (*fn)(void))
+{
+    if (!test_threads())
+        return 0;
+    return !fn || SDL_CreateThread(plain_entry, "card", (void *)fn) != NULL;
+}
+
+int khr_host_helper_thread(void (*fn)(void))
+{
+    return test_threads() && SDL_CreateThread(plain_entry, "helper", (void *)fn) != NULL;
+}
+
 int khr_host_geometry_thread(void (*fn)(void))
 {
-    return SDL_CreateThread(geometry_entry, "geometry", (void *)fn) != NULL;
+    return SDL_CreateThread(plain_entry, "geometry", (void *)fn) != NULL;
 }
 
 void *khr_host_sem(int initial)
@@ -134,11 +170,15 @@ void *khr_host_sem(int initial)
 
 void khr_host_sem_post(void *sem)
 {
-    SDL_SemPost((SDL_sem *)sem);
+    test_delay();
+    /* (at most 1, as the Vita's: a second post before the wait is no second wake) */
+    if (SDL_SemValue((SDL_sem *)sem) == 0)
+        SDL_SemPost((SDL_sem *)sem);
 }
 
 int khr_host_sem_wait(void *sem, unsigned int timeout_us)
 {
+    test_delay();
     if (!timeout_us)
         return SDL_SemWait((SDL_sem *)sem) == 0 ? 0 : -1;
     return SDL_SemWaitTimeout((SDL_sem *)sem, (timeout_us + 999) / 1000) == 0 ? 0 : -1;

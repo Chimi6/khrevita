@@ -201,8 +201,25 @@ unsigned int khr_host_poll(void)
     return keys;
 }
 
+/* The window's context handed to a render thread (KHR_TEST_THREADS: khr_host_render_thread): from the thread that has it, then
+ * by the one that takes it. */
+static SDL_threadID gl_thread; /* 0: whoever asks */
+
+int khr_video_gl_give(void)
+{
+    return gl && SDL_GL_MakeCurrent(window, NULL) == 0;
+}
+
+void khr_video_gl_take(void)
+{
+    gl_thread = SDL_ThreadID();
+    SDL_GL_MakeCurrent(window, gl);
+}
+
 int khr_host_gl_current(void)
 {
+    if (gl_thread && SDL_ThreadID() != gl_thread)
+        return 1; /* (as on the Vita: there is one, and the thread that draws uses it) */
     if (gl)
         return SDL_GL_MakeCurrent(window, gl) == 0;
     return khr_gl_offscreen_current();
