@@ -236,6 +236,7 @@ class Fair(storybot.S):
             s.room = None if s.room in s.hubs else s.room
             s.state(True)
 
+    answerno = 0        # which answer battle() gives to a question (pick)
     quietly = climbing = choice = False
     gwas = slant = None
     flip = 1
@@ -838,10 +839,12 @@ class Fair(storybot.S):
     def roam(s, x, z, y=None, near=0.6, tries=8, n=30000):
         """walk to (x, z) where each meeting is a turn battle (Olympus Coliseum's Labyrinth) or a talk: A through those,
         blox in the way broken"""
-        s.brave = False
+        s.brave, room = False, s.room
         for _ in range(tries):
             s.go(x, z, y, near=near, stop=lambda: s.fld != 4, limit=25)
             s.battle(n)
+            if s.room != room and room is not None:
+                return False
             if math.hypot(s.pos[0] - x, s.pos[2] - z) <= near + 0.3:
                 return True
             s.hold(3, s.key(x - s.pos[0], z - s.pos[2]) or "UP")
@@ -879,6 +882,14 @@ class Fair(storybot.S):
                 continue
             b = [l.split() for l in o if l.startswith("TB")]
             if s.fld != 41 or not b or b[0][0] != "TBT":
+                if s.choice:
+                    s.pick(s.answerno)
+                    s.hold(90)
+                    if s.answerno < 0:
+                        s.press("UP*%d" % -s.answerno, 26)      # a page of talk may still have hidden the answers
+                    continue
+                if s.q:
+                    s.answer()
                 s.hold(4, "A")
                 s.hold(26)
                 continue
