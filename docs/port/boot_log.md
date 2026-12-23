@@ -3,6 +3,47 @@
 How far the native build gets, newest first. Build and run as in
 `docs/port/link.md`.
 
+## 2026-12-23: Olympus's Layers 16 to 30, the last Score Attacks, every quest, the 13-floor sector (branch side4, decomp us-port-fixes 153233a04)
+
+Run: `olympus5.txt` (from the save of `olympus4.txt`) to `olympus9.txt`, `score5.txt`, `quest3.txt` to `quest16.txt`, one after the other; `avatar7.txt` to `avatar10.txt`. No
+`KHR_GOTO`, no `KHR_SETBITS`; cheats and warps inside rooms. `quest3.txt` starts from an edited save (four Scan chips linked in the Stat Matrix), and SP prizes are worth a
+thousand there (`KHR_CHEAT=sp`), as the rewards cost up to 310,000 SP.
+
+- `olympus5` to `olympus9`: after the 15 layers Phil offers 30. All of them, with Cloud, Cerberus, Hades, the Rock Titan, the Behemoth (Layer 25) and the Ice Titan (Layer 30),
+  "Obtained Leather Gloves", the film and Castle Oblivion (0xbf8 is 3 then). A layer's way out lies under one of up to ten blox, drawn at random as the room is made (room script command
+  07:06; 0x3791 holds the blox's number); it breaks when the room's bug level is under the mark;
+- `score5`: Castle Oblivion's Score Attack (Roxas, 29,766), Hollow Bastion Part II's A (the escape against the clock and the Dragon, 72,246, the star rank, a Blizzaga) and B (the Data
+  Tunnel and Sora's Heartless, 58,662). With `score1` to `score4` every world's Score Attack has now run;
+- `quest3` to `quest15`: all 15 quests of the five worlds that have any, each to its reward, but for Wonderland's first (`quest1`). Their items come from system sectors behind hidden
+  backdoors (sectors 2, 3, 8, 9, 13, 14, 18, 19: Scan 2 to 4), from Riku's data in Hollow Bastion Part II, which only Replay Episode opens again (sectors 22 to 25), and from
+  Olympus's Layers 15 and 30. Also Tidus's friendly fight, floor challenges of some twenty kinds met and failed, wagers;
+- `quest16`: Hollow Bastion Part I's hidden backdoor: sector 21's 13 floors, 99 enemies on the 11th, "???" on the last, the Ultima Weapon for 1,500,000 SP;
+- `avatar7` to `avatar10`: the two floors the earlier bot had left (25 and 59), the challenges that look at the clock, a virus, a reward bought, a 91st letter, a floor removed
+  (`docs/port/avatar_sector.md` "What was checked").
+
+**Random buttons.** `tools/mashbot.py` over `traverse43` to `traverse50` with new seeds, then these and seven of the new saves: 406 runs, 13.9 million frames, about 16 minutes. None crashed
+or hung. Those that ended where Sora does not walk were in a save menu, a turn battle, a sector's rewards, a film or the credits (seen in pictures, but for eight of the first runs). Two went astray through the bot's
+own warps: one put Sora over the pit of Castle Oblivion's room 7 in the frame its opening event began, and the event waits for him to stand (a black screen); one put him 0.4 behind the west
+wall of its Agrabah room, where he walked on outside until the time was up, and that event waits too. On foot he gets to neither place.
+
+**No port bug found.** Nothing stopped, hung or stayed blank, and every script leaves the same save when it is played again.
+
+**The ROM's own, seen on the way.** An item bought in the Avatar Sector's rewards costs twice as much the next time (an Elixir: 10,000 SP, then 20,000). After a fall out of a room without a pit's event Sora falls for ever (only a warp
+gets him there: the Central Corruption, `KHR_TELEPORT`'s `fight` behind Sora's Heartless). A world's hidden
+backdoors are announced on Select a World once a Scan chip more is linked ("Your sensor level has increased").
+
+**Checks.** A full run: 1,579 shots, the 1,171 older ones unchanged (then two more shots in `avatar9` and one moved in `quest16`, comments only: 1,581); 171 tool tests. The new scripts under AddressSanitizer and UBSan: the same saves, and two reads not seen
+before that are the ROM's own (`tools/sansweep.supp`): Olympus's bug level bar is freed in the frame that queued its picture (`UpdateGaugeFrame_020bc0ec`, 0x020bc0c4; `olympus3` has it too),
+and each layer's record in the ROM's `rpg.z` says a size that runs on into the next one, past the file's end for the last three (`LoadMovieClipHeader_020baa28` only copies them). On
+armhf (each new script from x86's save): 24 of 24 saves the same, 407 of 408 shots the same, the last one 5 dots apart; in `olympus5`, `olympus8` and `olympus9` the camera parts in the
+traced state, as in `olympus3`. The pattern and zero builds were not run.
+
+**Compared with the emulated DS** (`tools/oracle.py follow`, up to these places): at the portal of the second door of Riku's data (Traverse Town's First District) the camera stands inside a
+grey blox, and the upper screen shows only its side behind "Enter the system sector?" (`quest6.txt`, 7,258): the DS shows the same. The black upper screen behind Phil's question about the
+layers, open since `olympus3`, is the DS's too.
+
+**Not reached:** these places without cheats and warps; the Scan chips put in by hand in the matrix; every row of the rewards.
+
 ## 2026-12-23: Olympus Coliseum played fairly, Agrabah as far as Iago (branch fair-olympus, decomp us-abi2 6ef5a07b5)
 
 Run: `fair7.txt` (from the save of `fair6.txt`) to `fair14.txt`, one after the other; no `KHR_CHEAT`, `KHR_TELEPORT`, `KHR_GOTO`, `KHR_SETBITS` or `KHR_HIT`.

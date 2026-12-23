@@ -121,7 +121,7 @@ input. For a full sector:
 
 `tools/floorbot.py` (`docs/port/input_scripts.md` "Live sessions") played all 100 floors one at a time with `KHR_CHEAT=god,strong`,
 floor codes and challenges in turn, warping Sora where it found no way. 98 were cleared, among them every tenth floor and many of
-each code; on 25 and 59 the bot got stuck (no crash; the game went on). That shows that floors load, fight, end and count, not that
+each code; on 25 and 59 the bot got stuck (no crash; the game went on): `avatar8.txt` and `avatar9.txt` clear both, so all 100 have been cleared. That shows that floors load, fight, end and count, not that
 every path can be walked, nor that fights are fair.
 
 Without warps, as ordinary scripts in the play-test chain (`avatar1` to `avatar6`): a letter from Tag Mode with its scratch card;
@@ -129,4 +129,12 @@ floors 1-3, the rewards and a save; that save resumed for floors 4-6 (so each co
 
 On the Vita the same six scripts leave the same saves, byte for byte, and floor 70 (99 Shadows) holds 60 on the real clock (`docs/port/vita.md` "The story on the console").
 
-Not checked: challenges 12-14 by time of day, viruses, deleting floors, a 91st letter, the shop's items, how it sounds.
+`avatar7.txt` to `avatar10.txt` (from edited copies of the `awakening.txt` save):
+
+- the challenges that look at the clock (kinds 12 to 14, records 30, 20 and 21): on a Saturday at noon "on the weekend" and "during the daytime" are met and "at night" is not; at ten in the
+  evening "at night" is;
+- a virus (bit 26 of the state word, `savedit.py edit --bits 0x13be5:1=1`): "VIRUS DETECTED" over the list, the floor plays and counts, and the virus is gone after it;
+- the rewards after a floor: what is not open yet shows as "???", an Elixir for 10,000 SP (20,000 for the next one), the rest redeemed for EXP;
+- a 91st letter: the oldest goes, the new one is floor 99, still 100 floors; "Remove this friend and floor?" leaves 98, and the save has them.
+
+Not checked: what else a virus does on a floor, how a virus comes by itself, the sector's other rewards, how it sounds.
