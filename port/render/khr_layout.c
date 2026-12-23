@@ -78,6 +78,23 @@ static char dir[256];
 /* the game's camera aspect (fx32), which LoadDefaultProjectionValues_0202a7b4 takes (a port patch):
  * the DS's 4:3 unless the display widens the 3D (render/khr_display.c) */
 unsigned int khr_projection_aspect = 0x1555;
+static unsigned int wide_aspect; /* the wider one cameras may have been made with */
+
+void khr_projection_set_columns(int cols)
+{
+    khr_projection_aspect = (unsigned int)(0x1555 * (DS_W + 2 * cols) / DS_W);
+    if (cols)
+        wide_aspect = khr_projection_aspect;
+}
+
+/* A camera takes its aspect as it is made; the field view may change after that (a shortcut, the menu), and its picture
+ * would be squeezed until the next room. So each camera follows as it is used (the port patch of
+ * camera_commit_projection_0202a814); one with an aspect of its own keeps it. */
+void khr_projection_follow(int *aspect)
+{
+    if (*aspect == 0x1555 || (unsigned int)*aspect == wide_aspect)
+        *aspect = (int)khr_projection_aspect;
+}
 
 /* Widescreen: the effect drawn at the DS screen's left and right edges over a field (the falling letters and blue squares; a flat model
  * under an orthographic projection of its own) belongs at the edges of the wider picture. Its w is made 4097 for 4096 here, with all

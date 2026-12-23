@@ -139,8 +139,9 @@ a port patch (`port/patches/arm9/LoadDefaultProjectionValues_0202a7b4.patch`) re
 `khr_projection_aspect`. While the active layout has a `wide` upper shape the display (`render/khr_display.c`)
 sets it to 0x1555 x (256 + 2c) / 256, c the extra DS columns each side the rectangle's aspect asks for (41
 for 960x544), draws the 3D into a framebuffer that much wider (`khr_gl3d_set_columns`) and composes engine A
-over (256 + 2c) columns with the 2D only in the middle 256 (`khr_gl2d_frame`'s `columns`). The aspect takes
-effect at the next camera reset (a room or event change). Orthographic polygons (the same w, 1.0 or 1024.0,
+over (256 + 2c) columns with the 2D only in the middle 256 (`khr_gl2d_frame`'s `columns`). A camera takes the aspect
+as it is made (a room or event change), and follows a later change of the view as it is used (`khr_projection_follow`,
+called by the port patch of `camera_commit_projection_0202a814`). Orthographic polygons (the same w, 1.0 or 1024.0,
 at every vertex: the HUD's screen-space 3D such as the command deck's backings) are kept at their DS place.
 **Talk scenes** (the story's scenes with balloons) are 2D: a 256-dot background with the people laid over it as flat 3D, so nothing exists
 beyond the DS's columns, and the 2D's backdrop colour (a bright blue in every one) showed there. Such a picture is shown at the DS's 4:3 with

@@ -52,7 +52,6 @@
 #include "khr_gl3d.h"
 #include <GLES2/gl2.h>
 
-extern unsigned int khr_projection_aspect; /* render/khr_layout.c */
 #include "khr_hw.h"
 #include "../runtime/khr_prof.h"
 
@@ -843,7 +842,7 @@ static void gpu_vblank(int last_dump)
     /* widescreen (a layout's `wide` shape): with a window only, so that headless runs stay the DS's */
     if (khr_layout_can_widen && top_is_a && render2d != R2D_CHECK)
         cols = khr_layout_wide_columns(); /* KHR_WIDE=2 forces it headless too (pictures to look at; the run differs) */
-    khr_projection_aspect = (unsigned int)(0x1555 * (KHR_SCREEN_W + 2 * cols) / KHR_SCREEN_W);
+    khr_projection_set_columns(cols);
     /* whether this VBlank shows a new list, two VBlanks after the one before (then drawn in between) */
     /* (khr_g3d_take_shown leaves an older list behind once the render thread has taken the new one) */
     if (shown && shown->serial > last_serial) {
