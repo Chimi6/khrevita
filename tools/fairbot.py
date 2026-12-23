@@ -946,6 +946,9 @@ class Fair(storybot.S):
             if s.fld == 4 and s.blox().get(q, (0,))[0] < b[q][0] - 1:
                 hard[q], broke = 0, True
                 s.say("broke", q)
+                if q not in s.blox():
+                    s.hold(30)
+                    s.at(x, z, near=0.4, n=8)       # what lay in it
 
     def hunt(s, x0, x1, z0, z1, n=3000):
         """strike the Labyrinth's enemies of a part and fight them"""
