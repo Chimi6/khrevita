@@ -97,6 +97,25 @@ class Room(floorbot.Room):
     slant = {}
     upright = {}
 
+    def moves(self, c):
+        """floorbot's, and jumps over a gap to a floor further down or a little higher"""
+        out = super().moves(c)
+        h = self.h.get(c, -1)
+        for d in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            if self.h.get((c[0] + d[0], c[1] + d[1]), -1) > h - 1.2:
+                continue
+            for k in range(2, 9):
+                far = (c[0] + d[0] * k, c[1] + d[1] * k)
+                hf = self.h.get(far, -1)
+                if hf < 0:
+                    continue
+                inner = (far[0] + d[0], far[1] + d[1])
+                if (h - 5 < hf < h - 0.6 or h + 1.0 < hf <= h + 1.7 and k <= 4) and abs(self.h.get(inner, -1) - hf) < 0.4 and self.bad[c, inner] < 2:
+                    out.append((500 + 100 * k, inner, (d, "gap", k + 1)))
+                if hf > h - 5:
+                    break
+        return out
+
     def step(self, a, b):
         """Levels.step, but under a lintel there is a way (its walls have a bottom)"""
         new = (a, b) not in self._step
@@ -280,6 +299,8 @@ class Fair(storybot.S):
     quietly = climbing = choice = False
     gwas = slant = upright = None
     flip = 1
+    drunk = 0           # healing items used in this plan
+    cap = 0             # the frame a plan gives up at
     wide = False        # a room longer than the walker's box: look round Sora, not round the middle
     bolt = 2            # Thunder from how many enemies near
     every = 5
@@ -355,6 +376,8 @@ class Fair(storybot.S):
         r = super().hold(int(n), k)
         if s.dead:
             raise Dead("game over at %d" % s.frame)
+        if s.cap and s.frame > s.cap:
+            raise Stop("no end by %d" % s.cap)
         return r
 
     def press(s, keys, wait=26):
@@ -430,6 +453,7 @@ class Fair(storybot.S):
                     s.hold(9)
                 s.hold(3, "X")
                 s.hold(wait)
+                s.drunk += i in s.ITEMS
                 return True
         return False
 
@@ -722,7 +746,7 @@ class Fair(storybot.S):
             s.press("LEFT", 36)
             s.press("A", 116)
         s.shot("Rewards")
-        s.press("UP*%d" % (at + 1), 50)
+        s.press("DOWN*9", 50)
         for _ in range(8):
             s.press("A", 76)
             s.press("LEFT", 36)
@@ -731,7 +755,7 @@ class Fair(storybot.S):
             if s.fld != 5:
                 break
             s.press("B", 100)
-            s.press("UP", 50)
+            s.press("DOWN*9", 50)
         s.say("rewards done", s.fld, s.pos)
 
     def newfloor(s, rewards=False):
@@ -773,7 +797,7 @@ class Fair(storybot.S):
         s.go(x + nx * 1.2, z + nz * 1.2, y=lo)
         s.at(x + nx * 0.8, z + nz * 0.8)
         s.hold(12, s.key(-nx, -nz))
-        for _ in range(40):
+        for _ in range(int((hi - lo) * 6) + 20):
             s.state()
             if s.pos[1] > hi - 0.3:
                 break
@@ -955,6 +979,20 @@ class Fair(storybot.S):
                 old, dt = now, n * 5
             else:
                 dt += n * 5
+
+    def fly(s, x, z, b=0, n=30, top=None):
+        """through the air towards (x, z), B held for the first b frames; True on a floor of height top"""
+        for i in range(n * 2):
+            s.state()
+            if not s.pos:
+                return False
+            dx, dz = x - s.pos[0], z - s.pos[2]
+            s.verbose > 1 and print(s.pos, end=" ")
+            if top is not None and i > 8 and abs(s.pos[1] - top) < 0.05:
+                return True
+            k = "" if math.hypot(dx, dz) < 0.35 else s.key(dx if abs(dx) > 0.2 else 0, dz if abs(dz) > 0.2 else 0)
+            s.hold(2, "+".join(q for q in (k, "B" if i * 2 < b else "") if q) or "-")
+        return False
 
     def leap(s, x, z, top, run=6, air=24):
         """a running jump to a ledge at (x, z), steered all the way; a hang from its edge is climbed (UP)"""
