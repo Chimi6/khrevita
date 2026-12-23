@@ -295,7 +295,7 @@ static void item_text(int item, const char **label, const char **value, const ch
     case IT_OVERLAYS: *label = "Overlays"; *desc = "The minimap box over the field: show, hide or move it."; break;
     case IT_SOUND: *label = "Sound"; *desc = "The volume of everything, of the music and of the effects."; break;
     case IT_PERF: *label = "Performance"; *desc = "Battery use, smoother motion and the frame counter."; break;
-    case IT_MODS: *label = "Mods"; *desc = "Turn each mod on or off."; break;
+    case IT_MODS: *label = "Mods"; *desc = "Tick the mods you want."; break;
     case IT_NO_MODS: *label = "No mods found"; *desc = "Each mod is a folder in the mods folder."; *greyed = 1; break;
     case IT_RESTART: *label = "Restart now"; *desc = "Starts khReVita again. Progress since your last save is lost."; break;
     case IT_STAY: *label = "No, keep playing"; *desc = "The change counts the next time you start khReVita."; break;
@@ -734,7 +734,14 @@ static void render_menu(void)
             label = name;
         }
         text(&khr_font_item, x, y + 8, label, greyed ? GREY : chosen ? WHITE : SOFT, 255);
-        if (value) {
+        if (it >= IT_MOD) { /* a box, ticked or not */
+            const int bx = px + PANEL_W - 60, by = y + ROW_H / 2 - 11;
+            panel(bx, by, 22, 22, 4, 0x0a1440, 0x0a1440, 255, chosen ? WHITE : SOFT, 255);
+            if (khr_mods_on(it - IT_MOD)) {
+                line_aa((float)bx + 5, (float)by + 11, (float)bx + 9, (float)by + 16, 3.0f, GOLD);
+                line_aa((float)bx + 9, (float)by + 16, (float)bx + 17, (float)by + 6, 3.0f, GOLD);
+            }
+        } else if (value) {
             const int vw = text_width(&khr_font_item, value);
             const int vx = px + PANEL_W - 54 - vw;
             text(&khr_font_item, vx, y + 8, value, greyed ? GREY : chosen ? GOLD : 0xe6ecff, 255);
@@ -758,10 +765,10 @@ static void render_menu(void)
     y += 62;
     x = px + 24;
     x += button(x, y + 4, 'o') + 6;
-    x += text(&khr_font_small, x, y + 4, page == PAGE_MAIN ? "Select" : "Select / change", SOFT, 255) + 18;
+    x += text(&khr_font_small, x, y + 4, page == PAGE_MAIN ? "Select" : page == PAGE_MODS ? "On / off" : "Select / change", SOFT, 255) + 18;
     x += button(x, y + 4, 'x') + 6;
     x += text(&khr_font_small, x, y + 4, page == PAGE_MAIN ? "Resume" : "Back", SOFT, 255) + 18;
-    if (page != PAGE_MAIN && !question) {
+    if (page != PAGE_MAIN && page != PAGE_MODS && !question) {
         x += button(x, y + 4, '<') + 6;
         text(&khr_font_small, x, y + 4, "Change", SOFT, 255);
     }

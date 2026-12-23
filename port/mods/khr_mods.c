@@ -76,6 +76,8 @@ int mods_by_load(const ModFile *a, const ModFile *b)
 const char *mods_in(const ModFile *f, const char *folder)
 {
     const size_t n = strlen(folder);
+    if (!strcmp(folder, "files") && strncasecmp(f->path, "root/", 5) == 0)
+        return f->path + 5; /* a mod of the Kingdom Hearts DS Project Editor, unpacked (project_manifest) */
     return strncasecmp(f->path, folder, n) == 0 && f->path[n] == '/' ? f->path + n + 1 : NULL;
 }
 
@@ -125,6 +127,43 @@ static void trim(char *s)
     memmove(s, s + skip, strlen(s + skip) + 1);
 }
 
+/* mod.yml of a `.recoded` mod (a zip made by the Kingdom Hearts DS Project Editor; whole files of the game under root/), unpacked into a
+ * folder: title, author, description, and which game it is for. 1: there is one. */
+static int project_manifest(Mod *m)
+{
+    char path[sizeof root + 96], line[512];
+    FILE *f;
+    int n = 0;
+    snprintf(path, sizeof path, "%s/%s/mod.yml", root, m->folder);
+    if (!(f = fopen(path, "r")))
+        return 0;
+    while (n++ < 200 && fgets(line, sizeof line, f)) {
+        char *value = strchr(line, ':'), *to, *c;
+        size_t size, len;
+        if (!value || isspace((unsigned char)line[0]) || line[0] == '#')
+            continue; /* (the list of its files is indented) */
+        *value++ = 0;
+        trim(value);
+        len = strlen(value);
+        if (len >= 2 && (value[0] == '"' || value[0] == '\'') && value[len - 1] == value[0]) {
+            value[len - 1] = 0;
+            value++;
+        }
+        if (!strcasecmp(line, "game") && strncasecmp(value, "BK9", 3) != 0)
+            fprintf(stderr, "khrevita: mods: [%s] is made for another game (%.16s)\n", m->folder, value);
+        to = !strcasecmp(line, "title") ? m->name : !strcasecmp(line, "author") ? m->author : !strcasecmp(line, "description") ? m->description : NULL;
+        size = to == m->name ? sizeof m->name : to == m->author ? sizeof m->author : sizeof m->description;
+        if (!to || !*value)
+            continue;
+        snprintf(to, size, "%.*s", (int)size - 1, value);
+        for (c = to; *c; c++)
+            if ((unsigned char)*c < 0x20)
+                *c = ' ';
+    }
+    fclose(f);
+    return 1;
+}
+
 /* mod.ini: `key = value` lines, '#' or ';' comments. A line that says nothing we know is passed over; a wrong
  * one is told. Without the file the mod goes by its folder's name. */
 static void manifest(Mod *m)
@@ -135,6 +174,8 @@ static void manifest(Mod *m)
     snprintf(m->name, sizeof m->name, "%s", m->folder);
     snprintf(path, sizeof path, "%s/%s/mod.ini", root, m->folder);
     if (!(f = fopen(path, "r"))) {
+        if (project_manifest(m))
+            return;
         fprintf(stderr, "khrevita: mods: [%s] has no mod.ini; its folder's name is used\n", m->folder);
         return;
     }
@@ -488,9 +529,9 @@ static int when(Mod *m)
 const char *khr_mods_when(int i)
 {
     switch (when(mods_list[i])) {
-    case MODS_NOW: return "Counts now.";
-    case MODS_ROOM: return "Counts from the next room.";
-    case MODS_RESTART: return "Counts after a restart.";
+    case MODS_NOW: return "Works as soon as you close this menu.";
+    case MODS_ROOM: return "Works from the next room on.";
+    case MODS_RESTART: return "Works after a restart.";
     default: return NULL;
     }
 }

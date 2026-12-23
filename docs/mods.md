@@ -13,8 +13,12 @@ Each mod is **one folder** inside the `mods` folder:
 
 A mod you got as a `.zip` must be unpacked first, so that you have `mods/<the mod>/mod.ini`.
 
-Open the settings menu (Start and Select together on the Vita, F2 on Linux), choose **Mods**, and turn each mod on or
-off. The line below the list says when the change counts:
+**Mods from [GameBanana](https://gamebanana.com/games/25058)** made with the Kingdom Hearts DS Project Editor (`.recoded` files) work too. A
+`.recoded` file is a zip: rename it to `.zip` and unpack it into a folder of its own, so that you have `mods/<the mod>/mod.yml` and
+`mods/<the mod>/root/`. Two mods that change the same thing (two looks for Sora) do not mix: tick one.
+
+Open the settings menu (Start and Select together on the Vita, F2 on Linux), choose **Mods**, and tick the ones you
+want. The line below the list says when the change counts:
 
 | What the mod has | The change counts |
 |---|---|
