@@ -415,8 +415,8 @@ class Fair(storybot.S):
                 s.hold(16)
         return met
 
-    def go(s, x, z, y=None, near=0.6, stop=None, box=30, limit=80):
-        """Walk to (x, z); y picks the level (default: the highest)."""
+    def go(s, x, z, y=None, near=0.6, stop=None, box=30, limit=80, once=False):
+        """Walk to (x, z), or near it unless once; y picks the level (default: the highest)."""
         w = Walker(s, box)
         w.look(True)
         if y is None:
@@ -425,7 +425,7 @@ class Fair(storybot.S):
         for a, b in ((0, 0), (.5, 0), (-.5, 0), (0, .5), (0, -.5), (1, 0), (-1, 0), (0, 1), (0, -1)):
             f = s.frame
             ok = w.goto((x + a, y, z + b), near, stop, limit)
-            if ok or s.frame > f + 300:
+            if ok or once or s.frame > f + 300:
                 break
         s.state(True)
         if not ok:
@@ -833,7 +833,7 @@ class Fair(storybot.S):
             s.hold(3, k[1:] or "-")
         return False
 
-    def roam(s, x, z, y=0, near=0.6, tries=14, n=9000):
+    def roam(s, x, z, y=None, near=0.6, tries=8, n=9000):
         """walk to (x, z) where each meeting is a turn battle (Olympus Coliseum's Labyrinth) or a talk: A through those,
         blox in the way broken"""
         s.brave = False
@@ -857,7 +857,7 @@ class Fair(storybot.S):
         return False
 
     def blox(s):
-        """{(x, z): height} of the Labyrinth's columns of blox (a broken one's actor stays, so the floor heights decide)"""
+        """{(x, z): (height, the lowest one's)} of the Labyrinth's columns of blox (a broken one's actor stays, so the floor heights decide)"""
         o = s.state()
         who = [tuple(map(float, l.split()[2:5])) for l in o if l[:3] in ("STG", "TGT")] + [s.pos]
         w = Walker(s, 30)
@@ -867,9 +867,9 @@ class Fair(storybot.S):
             p = l.split()
             if l.startswith("LNK"):
                 x, y, z = map(float, p[1:4])
-                lv, top = (y - 0.2) / 1.5, h.get((round(x * 2), round(z * 2)), 0)
-                if abs(lv - round(lv)) < 0.08 and top > 1 and all(math.dist((x, y, z), q) > 0.3 for q in who):
-                    out[x, z] = top
+                top = h.get((round(x * 2), round(z * 2)), 0)
+                if top > y + 1 and all(math.dist((x, y, z), q) > 0.3 for q in who):
+                    out[x, z] = top, min(y, out.get((x, z), (0, 99))[1])
         return out
 
     def battle(s, n=30000):
@@ -915,7 +915,7 @@ class Fair(storybot.S):
                 continue
             b = s.blox()
             mine = [q for q in b if x0 <= q[0] <= x1 and z0 <= q[1] <= z1 and (only is None or q in only)]
-            c = [q for q in mine if hard.get(q, 0) < tries]
+            c = [q for q in mine if hard.get(q, 0) < tries and b[q][1] < s.pos[1] + 1.6]
             if not c:
                 if broke:       # a lower bug level turns metal blox into ones that break
                     broke = False
@@ -928,7 +928,7 @@ class Fair(storybot.S):
             sides.sort(key=lambda d: math.dist((x + d[0], z + d[1]), (s.pos[0], s.pos[2])))
             ok = False
             for d in sides:
-                ok = s.go(x + d[0], z + d[1], near=0.45, stop=lambda: s.fld != 4, limit=12)
+                ok = s.go(x + d[0], z + d[1], y=b[q][1], near=0.45, stop=lambda: s.fld != 4, limit=12, once=True)
                 if s.fld != 4 or ok:
                     break
             if s.fld != 4:
@@ -943,11 +943,11 @@ class Fair(storybot.S):
                 s.state()
                 if s.fld != 4:
                     break
-            if s.fld == 4 and s.blox().get(q, 0) < b[q] - 1:
+            if s.fld == 4 and s.blox().get(q, (0,))[0] < b[q][0] - 1:
                 hard[q], broke = 0, True
                 s.say("broke", q)
 
-    def hunt(s, x0, x1, z0, z1, n=6000):
+    def hunt(s, x0, x1, z0, z1, n=3000):
         """strike the Labyrinth's enemies of a part and fight them"""
         s.brave = False
         e, k = s.frame + n, 0
