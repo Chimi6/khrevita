@@ -237,6 +237,7 @@ class Fair(storybot.S):
             s.state(True)
 
     licenses = {}       # {turns gone: how many licenses to use then} of the next turn battle
+    spell = False       # does the deck stand on a spell (X), with the items below it?
     topup = False       # heal at a battle's end too: another follows
     heals, healat = 0, 40       # turn battles: how many healing items lead the deck, and under which HP to use one
     answerno = 0        # which answer battle() gives to a question (pick)
@@ -362,18 +363,55 @@ class Fair(storybot.S):
         """a healing item of the deck, when HP is low and s.heals are left"""
         if not s.hp or s.hp >= s.healat or s.heals < 1:
             return
-        for _ in range(4):
+        def turn():
+            s.hold(4, "L")          # the deck's next place
+            s.hold(8)
+        base = s.spell          # the deck stands on a spell: down to the items below it, and back
+        for i in range(4):
+            if base or i:
+                turn()
             was = s.hp
             s.hold(3, "X")
             s.hold(24)
             if s.hp > was + 10:
                 s.heals -= 1
                 s.say("drank, HP", s.hp, "left", s.heals)
+                break
+            if s.fld != 4:
                 return
-            s.hold(3, "L")
-            s.hold(3, "L+DOWN")
-            s.hold(6)
-        s.heals = max(0, s.heals - 1) if s.fld == 4 else s.heals
+        else:
+            s.heals -= 1
+        if base:
+            for _ in range(3 - (i + 1) % 3):    # a deck of three
+                turn()
+
+    def duel(s, end, n=20000):
+        """a boss that moves from ledge to ledge: after it, strikes in reach, the deck's spell when it is near"""
+        e, s.brave, cast = s.frame + n, False, 0
+        while s.frame < e and not end():
+            f = s.enemies()
+            if s.fld != 4 or not f:
+                s.hold(4, "A" if s.fld != 4 else "-")
+                s.hold(12)
+                continue
+            s.drink()
+            d, x, y, z = f[0][:4]
+            up = y - s.pos[1]
+            if s.spell and d < 5 and s.frame > cast + 240:
+                cast = s.frame
+                s.hold(3, "X")
+                s.hold(20)
+            elif abs(up) > 2 or d > 5:
+                def gone():
+                    g = s.enemies()
+                    return s.fld != 4 or not g or math.dist(g[0][1:4], (x, y, z)) > 1.5
+                if not s.go(x, z, y=y, near=1.6, stop=gone, limit=14, once=True):
+                    a = s.rng.random() * 6.3
+                    s.hold(4, "Y+" + (s.key(math.cos(a), math.sin(a)) or "UP"))     # no way up: keep moving
+                    s.hold(20)
+            else:
+                s.fight(r=6, dy=2.6, ticks=4)
+        return end()
 
     def fight(s, r=9.0, dy=4.0, ticks=600, until=None, quiet=3):
         """Fight until nobody is within r. True: somebody was. Stops early when until()."""
@@ -427,7 +465,7 @@ class Fair(storybot.S):
                 s.hold(s.rng.choice([3, 4, 6]))
                 if len(s.hits) > was:
                     break
-            if s.rng.random() < s.deck and not s.heals:
+            if s.rng.random() < s.deck and not s.heals and not s.spell:
                 s.hold(3, "X")
                 s.hold(10)
             if s.rng.random() < s.shy or len(s.hits) > was:
