@@ -8241,6 +8241,13 @@
 84993-85446/30*4 A
 85680-85789 UP
 86154-86169 DOWN
+86173-86212 UP
+86213-86242 LEFT
+86243-86284 UP
+86289-86544/84*4 A
+86625-86628 LEFT
+86669-86672 A
+86875-87046/84*4 B
 # shot 15400 Alice's list
 # shot 23770 The birdcage lower
 # shot 26760 The Keyhole
@@ -8248,3 +8255,4 @@
 # shot 54000 The Trickmaster again
 # shot 61000 Stage 3: the view upside down
 # shot 72500 The Trickmaster's last round
+# shot 86813 Save complete
