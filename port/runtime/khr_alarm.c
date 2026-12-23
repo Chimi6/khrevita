@@ -8,6 +8,8 @@
  * frame timer is such an alarm. */
 #include "khr_runtime.h"
 
+#include <stdio.h>
+
 #include "khr_hw.h"
 #define IO16(off) (*(volatile unsigned short *)(khr_hw_io + (off)))
 
@@ -65,4 +67,11 @@ long long khr_alarm_cycles_left(void)
         return -1;
     left = (long long)(due - OS_GetTick_raw());
     return left > 0 ? left * 64 : 0;
+}
+
+/* for a hang report (khr_movie_watch.c) */
+void khr_alarm_report(void)
+{
+    fprintf(stderr, "khrevita:   alarm timer: armed %d, control %04x, due %llu, now %llu\n", armed, IO16(TM1CNT_H),
+            (unsigned long long)due, (unsigned long long)OS_GetTick_raw());
 }

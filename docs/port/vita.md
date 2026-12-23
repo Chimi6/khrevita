@@ -868,6 +868,38 @@ No leak: the heap stands still over 16 minutes (its one step in floor 70 is one 
   matter to the CPU. The verdict is the older table's. The scenes move while the clocks step (the Hall's fight most: core 2 at 63 to 86 % at 333), so a figure is good to some 10 points.
 - At 333 no picture was missed at 30, and at 60 only in the Hall (up to 2 in 6.5 s) and one in the field; at 444 none after the scene had loaded.
 
+### A film that stood still (2026-12-22, branch `movie-freeze`)
+
+Seen once on the console: the ending's first film stopped on one picture and never went on, while the game ran on and waited for its end.
+
+- **The cause** is in the DS's own code (the ROM's instructions checked). An alarm (`movie_frame_alarm_callback_020a7f3c`) uses up one decoded film frame each time one
+  is due; after a stop it does so one after another until it is back with the clock. With the queue of ten empty it went on counting when a picture had just been shown, so "used" passed
+  "decoded". The player's step (`runMovieSlotState_020a8730`) takes the difference as unsigned (`bhs`), finds the queue full, and never decodes again. No alarm is lost and no flag
+  is stuck. It takes a stop of the game and then decoding slower than the pictures are used up (up to 60 a second): the dumps stopped that run for seconds, and without a render thread the
+  drawing took the decoder's time. On Linux decoding is too fast, so stops alone never showed it.
+- **The fix** (`port/patches/ov022/movie_frame_alarm_callback_020a7f3c.patch`): while the film has frames to come, an empty queue waits for the decoder. The one case that changes is the one that froze.
+- **Two more that came to light with it.** Films' scripts (subtitles, what follows) wait for a number of pictures *shown*. Pictures dropped to catch up were not counted, so the subtitles stayed behind to the end; now they
+  count. And after each caption a script waits until the film's VBlank has drawn it: with captions left at the film's end that VBlank was gone, and the ending stood on "And so ended our journey ..." for ever. Now nothing is
+  waited for once the film is over (`IsMoviePlaybackIdle_020a78fc.patch`, and `MovieScene_IsFlag8b9Clear_02064724.patch` for the films with credits).
+- **Sleep**: more than a second in which neither the game's thread nor the sound's looked at the clock is no time of the game's (`host_elapsed`, `runtime/khr_irq.c`); else a film would drop every picture of the time
+  slept. Tried on Linux as a stopped process (`KHR_SLEEP`), not on the console.
+- **The report**: a film without a new picture for 5 s writes `film stands still` with the player's fields, the alarm queue, the interrupt registers and the threads (`runtime/khr_movie_watch.c`); each film's start and
+  end are logged too. The test switches are in `docs/port/input_scripts.md` ("A slow or stopped machine").
+
+| Checked | before | after |
+|---|---|---|
+| Linux, one film, stops of 0.7 to 5 s, slow decoding and jitter, 80 runs | 44 stand still | 0 |
+| Linux, each of the 15 films with a stop of 3 s every 1,100 frames | 15 stand still | all 15 play to their end |
+| Linux, the ending with stops of 4 to 5 s and slow decoding, to the credits | 4 of 4 stand on a caption after the film | 0 of 4 |
+| Console, the frozen run's settings (dumps, no render thread) with stops of 4 s every 1,500 frames | stands still: 199 decoded, 322 used | |
+| Console, the same with stops of 4 s every 4,000 frames, to the end | | battle report, clear save, title, the save loaded again |
+| Console, the frozen run itself | stood still (once) | to the title |
+
+The clear save on the real clock is Linux's (`traverse49.sav`) but for its digest, the play time and the date. As a player has it (Auto, no dumps, no stops) the ending shows every picture. Loading the
+Lotus Forest's fight takes what it did (longest stops 162 / 88 / 76 ms before, 164 / 89 / 77 after).
+
+START twice (the skip) before, in and after a stop, the settings menu opened in the film, and a sleep of 30 and 60 s: the film goes on, or the game does.
+
 ### The first start
 
 The 39 shader programs took 19.4 s to compile with a black screen. The package carries them compiled (`app0:shaders`, 78 KiB) if they are in `port/host/vita/shaders` when it is
