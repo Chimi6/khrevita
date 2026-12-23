@@ -18,6 +18,12 @@ What you get
 - Mods: textures, music, text. [How to use and make them](docs/mods.md).
 - The 100-floor Avatar Sector, no DS friends required.
 
+The menu
+--------
+
+**Press Start + Select together** at any time. That's where the power modes, screen layout, minimap, sound, mods and the fps
+counter live. The game pauses while it's open, and your choices are kept.
+
 Speed vs battery
 ----------------
 
@@ -45,7 +51,7 @@ You need a Vita with HENkaku or Ensō, and VitaShell.
    [build it](#building-it-yourself).
 4. Dump your own US copy of the game and put the `.nds` file in `ux0:data/khrevita/`. Any filename works, but it has to be
    the US version (`BK9E`).
-5. Start khReVita.
+5. Start khReVita. Press **Start + Select** in the game to set it up the way you like.
 
 The first start takes about 20 seconds longer, because your Vita is building its shaders. It happens once. It is what it is.
 
@@ -58,7 +64,7 @@ Controls
 | D-pad or left stick | Move |
 | L / R | Command shortcuts / camera behind Sora |
 | Touch screen | The DS's touch screen |
-| **Start + Select** | Settings: modes, screen layout, sound, mods, fps counter |
+| **Start + Select** | The khReVita menu |
 
 Your save is `ux0:data/khrevita/recoded.sav`. Back it up now and then, like a responsible adult.
 
