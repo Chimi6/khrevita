@@ -278,6 +278,14 @@ class Fair(storybot.S):
         s.room = None
 
     def scr(s, p):
+        if p[3] == "02:01":
+            was = s.trig, s.names, s.on     # an event may name the room again: its triggers stay
+            s.scr2(p)
+            s.trig, s.names, s.on = was
+        else:
+            s.scr2(p)
+
+    def scr2(s, p):
         if s.quietly:
             import contextlib
             import io
@@ -687,6 +695,33 @@ class Fair(storybot.S):
                 old, dt = now, n * 5
             else:
                 dt += n * 5
+
+    def leap(s, x, z, top, run=6, air=24):
+        """a running jump to a ledge at (x, z), steered all the way; a hang from its edge is climbed (UP)"""
+        def k():
+            s.state()
+            return s.key(x - s.pos[0], z - s.pos[2]) or "UP"
+        s.hold(run, k())
+        for _ in range(air // 4):
+            s.hold(4, k() + "+B")
+        last = None
+        for _ in range(25):
+            q = k()
+            if s.pos == last and s.pos[1] > top - 2.5:
+                if s.pos[1] >= top - 0.2:
+                    break
+                s.hold(8)
+                s.hold(40, "UP")
+                s.hold(8)
+                break
+            if math.hypot(x - s.pos[0], z - s.pos[2]) < 0.3 or s.pos[1] < top - 3.5:
+                break
+            last = s.pos
+            s.hold(4, q)
+        s.hold(10)
+        s.state()
+        s.say("leapt to", s.pos)
+        return s.pos[1] > top - 0.4
 
     def face(s, x, z, n=4):
         s.state()
