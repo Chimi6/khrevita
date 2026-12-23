@@ -362,14 +362,15 @@ then ask the user what to start.
   a save after each, made with the new `tools/fairbot.py` (walks with jumps, ladders and guards, fights, talks, system sectors; it only reads the game's state). No port bug found.
 - Olympus Coliseum played fairly (branch `fair-olympus`, `docs/port/boot_log.md`): `fair7.txt` to `fair14.txt`: Layers 01 to 05, Cloud, Cerberus, Hades, then Agrabah: Jafar in the Alley and the first
   catch of Iago (no save after `fair13.txt`). `tools/fairbot.py` now fights turn battles by their prompts and breaks the blox that raise a room's bug level. No port bug found.
+- The battery test and the owner's notes (branch `owner-notes`; `docs/port/vita.md` "Battery"): Auto 7.7 hours a charge, Sharp Auto 6.9, the savers 8.6 and 8.7 (field, ~75 % brightness); 222 MHz dropped by the owner (its
+  PSVshell profile took the console down at the start). The settings menu draws six times faster and selects with the console's own button; the falling letters stand at the edges of the wide picture.
 - Next: Olympus's Layers 16 to 30, the other worlds' quests (Scan chips and SP), the Score Attacks of Hollow Bastion Part II and Castle Oblivion, and a play-through without cheats and warps from Agrabah's stopped time (`fair13.txt`'s save) on.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the OpenFieldSubScreenLayer overlay name among them).
   The Avatar Sector: a menu item for `tag_letters`, the unchecked parts listed in its document.
   Also: overlay `.sinit`; sound on the device: listen to movie audio and sync.
-  Vita: the owner's battery test, and dimming and sleep after five idle minutes; a boss scene's load; the geometry engine on another core
-  (needed for a 222 MHz CPU, which an app cannot get by itself).
+  Vita: the battery test in a fight (`--scene fight`), dimming and sleep after five idle minutes; a boss scene's load.
 
 ## Hard rules
 - **Never commit, copy out or upload game data.** The ROM, anything extracted from
