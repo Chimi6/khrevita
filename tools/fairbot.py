@@ -358,6 +358,23 @@ class Fair(storybot.S):
                         out.append((math.dist((s.pos[0], s.pos[2]), (x, z)), x, y, z, 1, 1, None))
         return sorted(out, key=lambda e: (abs(e[2] - s.pos[1]) > 2.5, e[0]))
 
+    def drink(s):
+        """a healing item of the deck, when HP is low and s.heals are left"""
+        if not s.hp or s.hp >= s.healat or s.heals < 1:
+            return
+        for _ in range(4):
+            was = s.hp
+            s.hold(3, "X")
+            s.hold(24)
+            if s.hp > was + 10:
+                s.heals -= 1
+                s.say("drank, HP", s.hp, "left", s.heals)
+                return
+            s.hold(3, "L")
+            s.hold(3, "L+DOWN")
+            s.hold(6)
+        s.heals = max(0, s.heals - 1) if s.fld == 4 else s.heals
+
     def fight(s, r=9.0, dy=4.0, ticks=600, until=None, quiet=3):
         """Fight until nobody is within r. True: somebody was. Stops early when until()."""
         met, calm, n = False, 0, 0
@@ -376,6 +393,7 @@ class Fair(storybot.S):
                 s.hold(10)
                 continue
             calm, met = 0, True
+            s.drink()
             d, x, y, z, h, m, face = e[0]
             px, py, pz = s.pos
             dx, dz = x - px, z - pz
@@ -409,7 +427,7 @@ class Fair(storybot.S):
                 s.hold(s.rng.choice([3, 4, 6]))
                 if len(s.hits) > was:
                     break
-            if s.rng.random() < s.deck:
+            if s.rng.random() < s.deck and not s.heals:
                 s.hold(3, "X")
                 s.hold(10)
             if s.rng.random() < s.shy or len(s.hits) > was:
@@ -436,14 +454,17 @@ class Fair(storybot.S):
             s.say("no way to", (x, y, z), "from", s.pos)
         return ok
 
-    def door(s, room, wait=1500):
-        """Walk to the door to a room and through it."""
+    def door(s, room, wait=1500, nth=0):
+        """Walk to the door to a room (the lowest of several, or the nth) and through it."""
         s.state(True)
-        op = s.doors.open()
-        if room not in op:
-            raise Stop("no door to %s: %s" % (room, op))
-        c, m = op[room]
-        s.go(c[0] + m[0] * 1.2, c[2] + m[1] * 1.2, stop=lambda: s.fld != 4)
+        n = s.doors.names
+        op = [(c, m) for ids, c, m in s.doors.faces if ids[0] in n and n[ids[0]][2] and 1 in n[ids[0]][1] and n[ids[0]][2][3] == room]
+        if not op:
+            raise Stop("no door to %s: %s" % (room, s.doors.open()))
+        c, m = sorted(op, key=lambda f: (round(f[0][1]), math.dist(f[0], s.pos)))[nth]
+        for d in (1.2, 2.6, 4, 5.4):        # from further off where a roof or an arch hides the floor
+            if s.go(c[0] + m[0] * d, c[2] + m[1] * d, stop=lambda: s.fld != 4, once=d > 1.2):
+                break
         s.free()
         s.room, s.trig, s.names, s.on = None, {}, {}, {}
         for _ in range(12):
