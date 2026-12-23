@@ -9,6 +9,9 @@ int khr_menu_active(void);
 void khr_menu_open(void);
 /* DS buttons newly pressed (KHR_KEY_*) while the menu is open */
 void khr_menu_keys(unsigned int pressed);
+/* Cross confirms and circle goes back in the menu (its glyphs follow); else the other way round */
+int khr_menu_confirm_is_cross(void);
+int khr_host_confirm_is_cross(void); /* the console's setting */
 /* "Quit game" was chosen and confirmed: 1; "Restart now" (mods): 2 */
 int khr_menu_quit_chosen(void);
 /* The panel over the picture with the layout program (render/khr_layout.c), when open. */

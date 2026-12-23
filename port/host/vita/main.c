@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 
 #include <psp2/appmgr.h>
+#include <psp2/apputil.h>
 #include <psp2/audioout.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
@@ -19,6 +20,7 @@
 #include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/power.h>
+#include <psp2/system_param.h>
 #include <vitaGL.h>
 
 #include "khr_context.h"
@@ -146,6 +148,20 @@ void khr_host_get_clocks(int mhz[4])
     mhz[1] = scePowerGetBusClockFrequency();
     mhz[2] = scePowerGetGpuClockFrequency();
     mhz[3] = scePowerGetGpuXbarClockFrequency();
+}
+
+/* The system's own choice, by the console's region: the button that opens an app on its home screen. */
+int khr_host_confirm_is_cross(void)
+{
+    SceAppUtilInitParam init;
+    SceAppUtilBootParam boot;
+    int button = SCE_SYSTEM_PARAM_ENTER_BUTTON_CROSS;
+    memset(&init, 0, sizeof init);
+    memset(&boot, 0, sizeof boot);
+    sceAppUtilInit(&init, &boot); /* (fails when it was done already: no harm) */
+    if (sceAppUtilSystemParamGetInt(SCE_SYSTEM_PARAM_ID_ENTER_BUTTON, &button) < 0)
+        button = SCE_SYSTEM_PARAM_ENTER_BUTTON_CROSS;
+    return button == SCE_SYSTEM_PARAM_ENTER_BUTTON_CROSS;
 }
 
 int khr_host_battery(KhrBattery *b)

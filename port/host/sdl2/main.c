@@ -81,6 +81,11 @@ void khr_host_get_clocks(int mhz[4])
     mhz[0] = mhz[1] = mhz[2] = mhz[3] = 0;
 }
 
+int khr_host_confirm_is_cross(void)
+{
+    return 0;
+}
+
 int khr_host_battery(KhrBattery *b)
 {
     (void)b;

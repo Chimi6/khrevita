@@ -1048,7 +1048,12 @@ static void menu_loop(void)
     khr_power_idle(1);
     while (khr_menu_active() && !khr_menu_quit_chosen()) {
         keys = host_poll();
-        khr_menu_keys(keys & ~held);
+        {
+            unsigned int pressed = keys & ~held; /* (KHR_KEY_A is circle, KHR_KEY_B cross) */
+            if (khr_menu_confirm_is_cross() && !(pressed & KHR_KEY_A) != !(pressed & KHR_KEY_B))
+                pressed ^= KHR_KEY_A | KHR_KEY_B;
+            khr_menu_keys(pressed);
+        }
         held = keys;
         if (khr_battery_menu(khr_power_pictures()))
             khr_menu_keys(KHR_KEY_START); /* the battery test goes on with its next step */

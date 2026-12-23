@@ -94,6 +94,17 @@ int khr_menu_interp(void)
     return interp_setting();
 }
 
+/* Which button confirms: the console's own choice (cross in America and Europe, circle in Japan), or KHR_CONFIRM=cross|circle. */
+int khr_menu_confirm_is_cross(void)
+{
+    static int cross = -1;
+    if (cross < 0) {
+        const char *env = getenv("KHR_CONFIRM");
+        cross = env ? !strcmp(env, "cross") : khr_host_confirm_is_cross();
+    }
+    return cross;
+}
+
 int khr_menu_active(void)
 {
     return active;
@@ -382,7 +393,7 @@ static void item_text(int item, const char **label, const char **value, const ch
 
 /* --- Drawing into the menu's picture (straight RGBA) ----------------------------------------------- */
 
-static uint8_t pic[CW * CH * 4];
+static uint8_t pic[CW * CH * 4] __attribute__((aligned(4)));
 static int pic_x0 = CW, pic_y0 = CH, pic_x1, pic_y1; /* what is not clear */
 
 static void mark(int x0, int y0, int x1, int y1)
@@ -393,9 +404,14 @@ static void mark(int x0, int y0, int x1, int y1)
     pic_y1 = y1 > pic_y1 ? y1 : pic_y1;
 }
 
+static uint32_t inverse[256]; /* 2^24 / d, rounded up */
+
 static void clear_pic(void)
 {
     int y;
+    if (!inverse[1])
+        for (y = 1; y < 256; y++)
+            inverse[y] = ((1u << 24) + (uint32_t)y - 1) / (uint32_t)y;
     if (pic_x1 > pic_x0)
         for (y = pic_y0; y < pic_y1; y++)
             memset(&pic[(y * CW + pic_x0) * 4], 0, (size_t)(pic_x1 - pic_x0) * 4);
@@ -404,22 +420,56 @@ static void clear_pic(void)
     pic_x1 = pic_y1 = 0;
 }
 
+/* n / 255 for n up to 65,025, and n / d for n up to 65,025 and d 1 to 255, without a division: the Vita's CPU has none, and the menu's
+ * picture took several hundred thousand (compared with the division for every n and d). */
+#define BY_255(n) (((n) + 1 + ((n) >> 8)) >> 8)
+
+static inline int divided(int n, int d)
+{
+    return (int)(((uint64_t)(uint32_t)n * inverse[d]) >> 24);
+}
+
 /* `rgb` at coverage `a` (0-255) over the pixel (source over, straight alpha) */
-static void blend(int x, int y, uint32_t rgb, int a)
+static inline void blend(int x, int y, uint32_t rgb, int a)
 {
     uint8_t *p;
-    int da, oa;
+    int da, oa, r, g, b;
     if (x < 0 || y < 0 || x >= CW || y >= CH || a <= 0)
         return;
     p = &pic[(y * CW + x) * 4];
     da = p[3];
-    oa = a + da * (255 - a) / 255;
-    if (oa <= 0)
+    r = (rgb >> 16) & 255;
+    g = (rgb >> 8) & 255;
+    b = rgb & 255;
+    if (da == 0 || a == 255) { /* nothing under it, or nothing of it shows */
+        p[0] = (uint8_t)r;
+        p[1] = (uint8_t)g;
+        p[2] = (uint8_t)b;
+        p[3] = (uint8_t)a;
         return;
-    p[0] = (uint8_t)((((rgb >> 16) & 255) * a + p[0] * da * (255 - a) / 255) / oa);
-    p[1] = (uint8_t)((((rgb >> 8) & 255) * a + p[1] * da * (255 - a) / 255) / oa);
-    p[2] = (uint8_t)(((rgb & 255) * a + p[2] * da * (255 - a) / 255) / oa);
-    p[3] = (uint8_t)oa;
+    }
+    if (da == 255) {
+        const int under = 255 - a;
+        r = r * a + p[0] * under;
+        g = g * a + p[1] * under;
+        b = b * a + p[2] * under;
+        p[0] = (uint8_t)BY_255(r);
+        p[1] = (uint8_t)BY_255(g);
+        p[2] = (uint8_t)BY_255(b);
+        return;
+    }
+    {
+        const int under = da * (255 - a);
+        oa = a + BY_255(under);
+        /* (p * da * (255 - a) is over 65,025: its division by 255 in two steps would round otherwise) */
+        r = r * a + (int)(((uint64_t)(uint32_t)(p[0] * under) * 0x80808081u) >> 39);
+        g = g * a + (int)(((uint64_t)(uint32_t)(p[1] * under) * 0x80808081u) >> 39);
+        b = b * a + (int)(((uint64_t)(uint32_t)(p[2] * under) * 0x80808081u) >> 39);
+        p[0] = (uint8_t)divided(r, oa);
+        p[1] = (uint8_t)divided(g, oa);
+        p[2] = (uint8_t)divided(b, oa);
+        p[3] = (uint8_t)oa;
+    }
 }
 
 static uint32_t mix(uint32_t a, uint32_t b, int t) /* t 0-256 */
@@ -431,15 +481,42 @@ static uint32_t mix(uint32_t a, uint32_t b, int t) /* t 0-256 */
     return r;
 }
 
+/* blend() along a row, x0 to x1: what lies under it is mostly one colour too, so each result is worked out once and kept for as long as the
+ * pixel under it stays the same (the panels are 200,000 pixels: one by one they took the Vita 0.18 s at each press) */
+static void blend_row(int x0, int x1, int y, uint32_t rgb, int a)
+{
+    uint32_t *p, *end, under, over;
+    x0 = x0 < 0 ? 0 : x0;
+    x1 = x1 > CW ? CW : x1;
+    if (x0 >= x1 || y < 0 || y >= CH || a <= 0)
+        return;
+    p = (uint32_t *)(void *)&pic[(y * CW + x0) * 4];
+    end = p + (x1 - x0);
+    while (p < end) {
+        under = *p;
+        blend(x1 - (int)(end - p), y, rgb, a);
+        over = *p++;
+        while (p < end && *p == under)
+            *p++ = over;
+    }
+}
+
 /* a rounded rectangle: vertical gradient top->bottom, `alpha`, an outline of `edge` (0: none) */
 static void panel(int x, int y, int w, int h, int r, uint32_t top, uint32_t bottom, int alpha, uint32_t edge,
                   int edge_alpha)
 {
+    const int inner = r > 2 ? r : 2;
     int px, py;
     mark(x, y, x + w, y + h);
     for (py = 0; py < h; py++) {
         const uint32_t c = mix(top, bottom, py * 256 / (h > 1 ? h - 1 : 1));
         for (px = 0; px < w; px++) {
+            if (px == inner && w - inner > px) { /* between the corners and inside the outline's sides: one colour */
+                const int outline = edge_alpha && (py < 2 || py >= h - 2);
+                blend_row(x + px, x + w - inner, y + py, outline ? edge : c, outline ? edge_alpha : alpha);
+                px = w - inner - 1;
+                continue;
+            }
             /* distance outside the rounded corner, for a soft edge */
             int dx = px < r ? r - px : px >= w - r ? px - (w - r - 1) : 0;
             int dy = py < r ? r - py : py >= h - r ? py - (h - r - 1) : 0;
@@ -573,9 +650,12 @@ static void arrow(int cx, int cy, int dir, uint32_t rgb)
         }
 }
 
-/* the Vita's button glyphs: circle (red ring), cross (blue), D-pad left/right arrows */
+/* the Vita's button glyphs: circle (red ring), cross (blue), D-pad left/right arrows. `which`: 'o' the button that confirms, 'x' the one
+ * that goes back, as circle and cross are in Japan; elsewhere the two change places */
 static int button(int x, int y, char which)
 {
+    if (khr_menu_confirm_is_cross() && which != '<')
+        which = which == 'o' ? 'x' : 'o';
     if (which == 'o') {
         circle(x + 10, y + 10, 10, 0, 0x1a1f3a);
         circle(x + 10, y + 10, 10, 2, 0xd0d8f0);
@@ -875,7 +955,12 @@ void khr_menu_draw_gl(unsigned int prog, int u_opacity, int u_tex, const int u_k
         drawn_fps = fps_version;
         y0 = pic_y0;
         y1 = pic_y1;
-        render();
+        {
+            const unsigned long long t0 = khr_host_counter();
+            render();
+            if (getenv("KHR_TRACE_MENU"))
+                fprintf(stderr, "khrevita: menu drawn in %.1f ms\n", (double)(khr_host_counter() - t0) * 1000.0 / (double)khr_host_counter_hz());
+        }
         /* only the rows that were or are now drawn */
         y0 = pic_y0 < y0 ? pic_y0 : y0;
         y1 = pic_y1 > y1 ? pic_y1 : y1;
