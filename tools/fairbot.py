@@ -212,6 +212,7 @@ class Fair(storybot.S):
         if old.exists():
             s.every, r = json.loads(old.read_text())
             s.rounds = [[tuple(p) for p in q] for q in r]
+        s.rng_seed = seed
         s.rng = random.Random(seed)
         s.combo = s.rng.choice([2, 3, 4, 6])
         s.reach = s.rng.choice([1.6, 1.9, 2.2])
@@ -237,6 +238,7 @@ class Fair(storybot.S):
 
     quietly = climbing = choice = False
     gwas = slant = None
+    flip = 1
     every = 5
 
     def say(s, *a):
@@ -431,8 +433,9 @@ class Fair(storybot.S):
         if room not in op:
             raise Stop("no door to %s: %s" % (room, op))
         c, m = op[room]
-        s.go(c[0] + m[0] * 1.2, c[2] + m[1] * 1.2)
-        s.room = None
+        s.go(c[0] + m[0] * 1.2, c[2] + m[1] * 1.2, stop=lambda: s.fld != 4)
+        s.free()
+        s.room, s.trig, s.names, s.on = None, {}, {}, {}
         for _ in range(12):
             s.state()
             if s.fld != 4:
@@ -767,14 +770,13 @@ class Fair(storybot.S):
         return False
 
     def shooter(s, n=45000, until=None):
-        """the Keyhole's shooter stages: under the nearest enemy ahead with A held for a lock and let go to fire, out of the
-        way of its shots (the locked targets)"""
+        """the Keyhole's shooter stages: under the nearest enemy ahead, tapping A, out of the way of its shots (the locked
+        targets) and of the pits"""
         e, side, roll = s.frame + n, 1, s.rng.choice([1.0, 1.4, 1.8])
-        charge = s.rng.choice([1, 2, 3, 5])
-        i = pit = 0
+        wide = s.rng.choice([0.3, 0.5, 0.8])
+        pit, stuck, was, going = 0, 0, None, 0
         while s.frame < e:
             o = s.state()
-            i += 1
             if until and until():
                 return True
             if s.fld != 4 or not s.pos:
@@ -786,11 +788,17 @@ class Fair(storybot.S):
                 if l.startswith("TGT"):
                     (foes if p[10] == "0" else shots).append(tuple(map(float, p[2:5])))
             x, y = s.pos[:2]
+            if going and was is not None:       # stage 3 turns the view over, and with it what LEFT and RIGHT do
+                stuck = stuck + 1 if (x - was) * going < 0.02 else 0
+                if (x - was) * going < -0.08 or stuck > 12:
+                    s.flip, stuck = -s.flip, 0
+            was, going = x, 0
             if y < -0.5 or y > 3.5:             # a pit in the middle of the way: off to a side and stay there a while
                 pit = s.frame + 500
                 side = 1 if x > 0 else -1
             if s.frame < pit and x * side < 2.6:
-                s.hold(8, "A+" + ("RIGHT" if side > 0 else "LEFT"))
+                going = side
+                s.hold(8, "A+" + ("RIGHT" if side * s.flip > 0 else "LEFT"))
                 continue
             near = [q for q in shots + foes if -3.5 < q[2] < 0.6 and abs(q[0] - x) < roll and abs(q[1] - y - 0.6) < 1.8]
             if near:
@@ -798,7 +806,8 @@ class Fair(storybot.S):
                 side = -1 if q[0] > x else 1
                 if x * side > 3.6:
                     side = -side
-                k = "RIGHT" if side > 0 else "LEFT"
+                going = side
+                k = "RIGHT" if side * s.flip > 0 else "LEFT"
                 s.hold(4, k + "+Y" if s.rng.random() < 0.4 else k + "+A")
                 s.hold(5, k)
                 continue
@@ -806,14 +815,16 @@ class Fair(storybot.S):
             k = ""
             if aim:
                 q = max(aim, key=lambda q: q[2] - abs(q[0] - x) * 0.5)
-                k = "+RIGHT" if q[0] > x + 0.4 else "+LEFT" if q[0] < x - 0.4 else ""
-                if q[1] - 0.6 > y + 0.7:
-                    k += "+UP"
-                elif q[1] - 0.6 < y - 0.7:
-                    k += "+DOWN"
+                going = 1 if q[0] > x + wide else -1 if q[0] < x - wide else 0
+                k = "+UP" if q[1] - 0.6 > y + 0.7 else "+DOWN" if q[1] - 0.6 < y - 0.7 else ""
             elif abs(x) > 1:
-                k = "+LEFT" if x > 0 else "+RIGHT"
-            s.hold(5, ("A" if i % (charge + 1) else "") + k if i % (charge + 1) else k[1:] or "-")
+                going = -1 if x > 0 else 1
+            if going:
+                k += "+RIGHT" if going * s.flip > 0 else "+LEFT"
+            if s.rng.random() < 0.04:
+                s.hold(3, "X" + k)              # the command found on the way (Thunder Spear)
+            s.hold(3, "A" + k)                  # quick taps do twice the damage of a held lock
+            s.hold(3, k[1:] or "-")
         return False
 
     def face(s, x, z, n=4):
@@ -907,7 +918,7 @@ def play(name, src, seed, work):
         s.dead = False
         s.ask("dump")
         s.ask("hold 1 -")
-    res = {"how": how, "hp": s.hp or 0, "goal": bool(s.goal), "frame": s.frame, "seed": seed}
+    res = {"how": how, "hp": s.hp or 0, "goal": float(s.goal or 0), "frame": s.frame, "seed": seed}
     (work / "steps.json").write_text(json.dumps({"steps": s.steps, "shots": s.shots, "frame": s.frame}))
     s.quit()
     picture(work)
