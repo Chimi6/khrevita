@@ -827,6 +827,29 @@ class Fair(storybot.S):
             s.hold(3, k[1:] or "-")
         return False
 
+    def roam(s, x, z, y=0, near=0.6, tries=14, n=9000):
+        """walk to (x, z) where each meeting is a turn battle (Olympus Coliseum's Labyrinth) or a talk: A through those,
+        blox in the way broken"""
+        s.brave = False
+        for _ in range(tries):
+            s.go(x, z, y, near=near, stop=lambda: s.fld != 4, limit=25)
+            e = s.frame + n
+            while s.frame < e:
+                s.state()
+                if s.fld == 4 and s.room not in s.hubs:
+                    s.hold(30)
+                    s.state()
+                    if s.fld == 4 and s.room not in s.hubs:
+                        break
+                s.press("A", 26)
+            if math.hypot(s.pos[0] - x, s.pos[2] - z) <= near + 0.3:
+                return True
+            s.hold(3, s.key(x - s.pos[0], z - s.pos[2]) or "UP")
+            for _ in range(5):
+                s.press("A", 10)
+        s.say("roamed no further than", s.pos)
+        return False
+
     def face(s, x, z, n=4):
         s.state()
         s.hold(n, s.key(x - s.pos[0], z - s.pos[2]) or "UP")

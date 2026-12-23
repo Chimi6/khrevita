@@ -358,9 +358,9 @@ then ask the user what to start.
 - A film that stood still (branch `movie-freeze`; `docs/port/vita.md` "A film that stood still"): the ending's first film froze once on the console: the DS's own player counts past its empty
   queue after a stop and never decodes again; with it, a film's script that waited for captions after the film's end. Patched for every film; a sleep of the console no longer counts as the game's time; a film without a new picture for 5 s is reported in the log. The clear save is
   proven on the real clock. New: `KHR_STALL`, `KHR_SLEEP`, `KHR_JITTER`, `KHR_MOVIE_SLOW`.
-- Wonderland played fairly (branch `fair`, `docs/port/boot_log.md`): `fair1.txt` to `fair6.txt`, from the save of `traverse10.txt` without cheats or warps, to the Keyhole's Trickmaster (no save
-  after `fair5.txt`), made with the new `tools/fairbot.py` (walks with jumps, ladders and guards, fights, talks, system sectors; it only reads the game's state). No port bug found.
-- Next: Olympus's Layers 16 to 30, the other worlds' quests (Scan chips and SP), the Score Attacks of Hollow Bastion Part II and Castle Oblivion, and a play-through without cheats and warps from the Trickmaster (`fair6.txt`) and Olympus Coliseum on.
+- Wonderland played fairly (branch `fair`, `docs/port/boot_log.md`): `fair1.txt` to `fair6.txt`, from the save of `traverse10.txt` without cheats or warps, to the world's end and Olympus Coliseum's Vestibule,
+  a save after each, made with the new `tools/fairbot.py` (walks with jumps, ladders and guards, fights, talks, system sectors; it only reads the game's state). No port bug found.
+- Next: Olympus's Layers 16 to 30, the other worlds' quests (Scan chips and SP), the Score Attacks of Hollow Bastion Part II and Castle Oblivion, and a play-through without cheats and warps from Olympus Coliseum's Layer 01 (`fair6.txt`'s save) on.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the OpenFieldSubScreenLayer overlay name among them).
