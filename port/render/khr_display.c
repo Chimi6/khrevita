@@ -131,9 +131,13 @@ int khr_headless(void)
 }
 
 /* The live session's "dump" (khr_live.c): this frame's picture too. */
+static int threaded = -1;
+
 void khr_display_dump_now(void)
 {
     static int slot;
+    if (threaded > 0) /* (pictures are written by the thread that has the game's memory to itself) */
+        return;
     dump_frames[slot++ % DUMP_MAX] = frame_no;
     if (dump_count < slot)
         dump_count = slot < DUMP_MAX ? slot : DUMP_MAX;
@@ -383,7 +387,6 @@ typedef struct Frame {
 static Frame fr;
 static KhrG3dList rlists[2]; /* the drawing's copies of the last two lists shown: rlists[rcur] the newer */
 static int rcur;
-static int threaded = -1;
 static void *sem_go, *sem_taken, *sem_free;
 static unsigned int render_wait_us = 8000;
 static int render_sync;
@@ -464,13 +467,12 @@ static void helper_thread(void)
             continue;
         khr_prof_begin(KHR_PROF_AHEAD);
         a->between.serial = 0;
-        if (a->want_between && khr_g3d_interpolate(&work, &a->older, &a->newer, 0.5f, &a->between) &&
-            a->between.npolys > 0) {
-            a->between.serial = a->newer.serial | BETWEEN_SERIAL;
-            khr_gl3d_build(a->built[0], &a->between, a->textures_on, a->cols);
-        } else {
+        if (a->want_between &&
+            khr_gl3d_build_between(a->built[0], &work, &a->older, &a->newer, &a->between, a->newer.serial | BETWEEN_SERIAL,
+                                   a->textures_on, a->cols))
+            a->between.serial = a->newer.serial | BETWEEN_SERIAL; /* (its polygons are there only where built[0] had no room) */
+        else
             a->between.serial = 0;
-        }
         __sync_synchronize();
         a->stage = 1;
         khr_host_sem_post(sem_stage);
@@ -525,8 +527,9 @@ static const KhrG3dList *ahead_list(const Frame *f)
     if (f->between && !between && rlists[rcur ^ 1].serial + 1 == newer->serial)
         return NULL; /* a between picture nobody asked for: made here */
     ahead_wait(a, between ? 1 : 2);
-    if (between && a->between.serial == 0)
-        return NULL;
+    if (between && (a->between.serial == 0 ||
+                    (a->between.npolys == 0 && !khr_gl3d_built_fits(a->built[0], f->io, gl_scale))))
+        return NULL; /* (built for another size or view, just changed in the menu: made here) */
     khr_gl3d_use_built(a->built[between ? 0 : 1]);
     if (between)
         khr_prof_count(KHR_COUNT_BETWEEN, 1);
@@ -615,12 +618,12 @@ static void frame_draw(Frame *f)
     if (rd32_io(f->io) & 8) { /* DISPCNT: BG0 is the 3D */
         const KhrG3dList *list = list_to_draw(f);
         if (trace_motion < 0)
-            trace_motion = getenv("KHR_TRACE_MOTION") && atoi(getenv("KHR_TRACE_MOTION"));
+            khr_gl3d_hash_places = trace_motion = getenv("KHR_TRACE_MOTION") && atoi(getenv("KHR_TRACE_MOTION"));
         if (trace_motion && list) { /* how many of the pictures shown one after the other differ (places only) */
             static uint32_t before;
             uint32_t h = 2166136261u;
             int v;
-            for (v = 0; v < list->nverts; v++) {
+            for (v = 0; !khr_gl3d_places(list, &h) && v < list->nverts; v++) {
                 uint32_t w[2];
                 memcpy(w, &list->verts[v].x, sizeof w);
                 h = ((h ^ w[0]) * 16777619u ^ w[1]) * 16777619u;

@@ -93,10 +93,22 @@ static void unlock_driver(void)
     __sync_lock_release(&lock_word);
 }
 
+void khr_sound_lock(void)
+{
+    lock_driver();
+}
+
+void khr_sound_unlock(void)
+{
+    unlock_driver();
+}
+
 /* the bus clock, never going back (khr_clock_hold takes the held time back on the host clock) */
 static uint64_t now(void)
 {
-    uint64_t bus = khr_bus_cycles();
+    unsigned long long bus;
+    if (!khr_bus_cycles_sound(&bus)) /* the console slept: no time has passed */
+        return last_bus;
     if (bus + bus_offset < last_bus)
         bus_offset = last_bus - bus;
     last_bus = bus + bus_offset;
@@ -612,6 +624,10 @@ static void catch_up(void)
     for (;;) {
         uint64_t at;
         lock_driver();
+        if (held) { /* the menu opened meanwhile: the clock is about to be held where it is */
+            unlock_driver();
+            break;
+        }
         if (!target)
             target = now();
         set_mixing();
@@ -657,8 +673,11 @@ static void trace_players(void)
 
 int khr_sound_word(uint32_t data)
 {
-    if (state == 0)
-        state = start();
+    if (state == 0) {
+        const int started = start();
+        __sync_synchronize(); /* the audio thread goes by it */
+        state = started;
+    }
     if (state < 0)
         return 0;
     const unsigned long long t0 = khr_host_counter();
@@ -716,9 +735,13 @@ void khr_sound_poll(void)
     khr_sound_sync();
 }
 
+/* Under the lock: once it is held no step of the audio thread is under way or begins, so that its time does not run ahead of
+ * the game's by a little with each opening of the menu (a stream's ring is refilled by the game's time, played by this one's). */
 void khr_sound_hold(int on)
 {
+    lock_driver();
     held = on;
+    unlock_driver();
 }
 
 /* The host's audio thread: `frames` stereo frames for the device. */
@@ -736,7 +759,7 @@ void khr_sound_fill(int16_t *out, unsigned int frames)
     t0 = khr_host_counter();
     if (!primed && getenv("KHR_TRACE_AUDIO"))
         fprintf(stderr, "khrevita: sound fill starts (driver at %llu, bus %llu)\n", (unsigned long long)hw_cycle,
-                (unsigned long long)khr_bus_cycles());
+                (unsigned long long)last_bus);
     lock_driver();
     if (!primed) {
         ring_read = ring_write; /* what was made before is old */
@@ -748,6 +771,7 @@ void khr_sound_fill(int16_t *out, unsigned int frames)
             ring[(ring_write + i) & (RING - 1)][0] = 0;
             ring[(ring_write + i) & (RING - 1)][1] = 0;
         }
+        __sync_synchronize();
         ring_write += i;
     }
     unlock_driver();
@@ -770,6 +794,7 @@ void khr_sound_fill(int16_t *out, unsigned int frames)
         avail = frames * 3u;
     }
     n = avail < frames ? avail : frames;
+    __sync_synchronize(); /* the samples after ring_write: the game's thread makes some too (khr_sound_sync) */
     r = ring_read;
     for (i = 0; i < n; i++) {
         out[2 * i] = ring[(r + i) & (RING - 1)][0];

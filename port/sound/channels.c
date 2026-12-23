@@ -9,6 +9,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 enum { PCM8, PCM16, ADPCM, PSG };
 enum { MANUAL, LOOP, ONE_SHOT };
@@ -461,9 +464,9 @@ void khr_sound_hw_render_channel(KhrSoundHw *hw, int n, const uint32_t *counts, 
 }
 
 #if defined(__ARM_NEON)
-/* adpcm_step's difference and next index for each index and nibble. */
-static int32_t adpcm_diff[89][16];
-static uint8_t adpcm_next[89][16];
+/* adpcm_step's difference (the upper 21 bits) and next index (times 16, the lower 11) for each index and nibble: one
+ * read a sample. */
+static int32_t adpcm_both[89 * 16];
 
 static void adpcm_tables(void)
 {
@@ -473,23 +476,64 @@ static void adpcm_tables(void)
             const int32_t diff = (step >> 3) + (nibble & 1 ? step >> 2 : 0) + (nibble & 2 ? step >> 1 : 0) +
                                  (nibble & 4 ? step : 0);
             const int next = i + adpcm_index_table[nibble & 7];
-            adpcm_diff[i][nibble] = nibble & 8 ? -diff : diff;
-            adpcm_next[i][nibble] = (uint8_t)(next < 0 ? 0 : next > 88 ? 88 : next);
+            adpcm_both[i * 16 + nibble] = (nibble & 8 ? -diff : diff) * 2048 + (next < 0 ? 0 : next > 88 ? 88 : next) * 16;
         }
 }
 
-/* khr_sound_hw_render_channel for PCM and ADPCM with the linear reading (smooth 2), in integers and with the
- * channel's state in registers between the samples advance() must take: 16-bit samples out, within a few steps
- * of the float version's. */
+/* The `count` samples from `position` on, none of them one of advance()'s special ones. */
+static void decode_plain(KhrSoundChannel *c, uint32_t format, const uint8_t *data, int32_t position, int32_t count, int16_t *to)
+{
+    int32_t i = 0;
+    if (format == PCM16) {
+        memcpy(to, data + 2 * position, (size_t)count * 2);
+    } else if (format == PCM8) {
+        for (; i + 8 <= count; i += 8)
+            vst1q_s16(to + i, vshll_n_s8(vld1_s8((const int8_t *)data + position + i), 8));
+        for (; i < count; ++i)
+            to[i] = (int16_t)((int8_t)data[position + i] * 256);
+    } else {
+        int32_t pcm = c->pcm;
+        uint32_t index = (uint32_t)c->index * 16;
+        const uint8_t *from = data + (position >> 1);
+#define NIBBLE(nibble)                                                                                                 \
+    do {                                                                                                               \
+        const int32_t both = adpcm_both[index + (nibble)];                                                             \
+        pcm += both >> 11;                                                                                             \
+        index = (uint32_t)both & 0x7ff;                                                                                \
+        if (__builtin_expect((uint32_t)(pcm + 0x7fff) > 0xfffe, 0))                                                    \
+            pcm = pcm > 0 ? 0x7fff : -0x7fff;                                                                          \
+        to[i++] = (int16_t)pcm;                                                                                        \
+    } while (0)
+        if ((position & 1) && count > 0)
+            NIBBLE((uint32_t)*from++ >> 4);
+        while (i + 2 <= count) {
+            const uint32_t two = *from++;
+            NIBBLE(two & 15);
+            NIBBLE(two >> 4);
+        }
+        if (i < count)
+            NIBBLE(*from & 15u);
+#undef NIBBLE
+        c->pcm = pcm;
+        c->index = (int32_t)(index >> 4);
+    }
+}
+
+/* khr_sound_hw_render_channel for PCM and ADPCM with the linear reading (smooth 2), in integers: 16-bit samples out,
+ * within a few steps of the float version's. The samples a stretch of the output needs are decoded in one go, then read
+ * between two of them, without a branch where the channel's rate is not above the output's. */
 void khr_sound_hw_render_linear(KhrSoundHw *hw, int n, const uint32_t *counts, int samples, int16_t *out)
 {
+    enum { ROOM = 1024 };
     KhrSoundChannel *c = khr_sound_hw_channel(hw, n);
     const uint32_t reload = REG16(BASE(n) + 8), period = 0x10000u - reload;
     const uint32_t inv = 0x40000000u / period; /* the place between two samples: 14 bits */
     const uint32_t format = (control(hw, n) >> 29) & 3;
+    const int32_t first = format == ADPCM ? 7 : -1;
     const uint8_t *data = NULL;
     int32_t total = 0, loop_start = 0, k = 0;
-    if (!adpcm_diff[1][1])
+    int16_t s[4 + ROOM]; /* the three samples before, the one now, then those to come */
+    if (!adpcm_both[1])
         adpcm_tables();
     if (c->source < 0 && c->pnt + c->len >= 4) {
         const uint32_t per_word = format == PCM8 ? 4u : format == PCM16 ? 2u : 8u;
@@ -499,63 +543,90 @@ void khr_sound_hw_render_linear(KhrSoundHw *hw, int n, const uint32_t *counts, i
     }
     while (k < samples && c->playing) {
         /* up to the next sample that is not a plain one: the start delay, the sound's end, a loop start */
-        const int32_t first = format == ADPCM ? 7 : -1;
         const int32_t stop = data == NULL || c->position < first ? c->position
                              : format == ADPCM && !c->loop_saved && c->position < loop_start && loop_start < total
                                  ? loop_start - 1
                                  : total - 2;
-        uint32_t counter = c->counter;
-        int32_t position = c->position, sample = c->sample, h0 = c->history[0], h1 = c->history[1], h2 = c->history[2];
-        int32_t pcm = c->pcm, step = h0 - h1, special = 0;
-        uint32_t index = (uint32_t)c->index;
-        unsigned long taken = 0;
-        while (k < samples) {
-            counter += counts[k];
-            while (counter >= 0x10000u) {
-                if (position >= stop) {
-                    special = 1;
-                    break;
-                }
-                counter -= period;
-                ++taken;
-                ++position;
-                h2 = h1;
-                h1 = h0;
-                h0 = sample;
-                if (format == ADPCM) {
-                    const uint32_t nibble = (data[(uint32_t)position >> 1] >> ((position & 1) * 4)) & 0xf;
-                    pcm += adpcm_diff[index][nibble];
-                    index = adpcm_next[index][nibble];
-                    if (pcm > 0x7fff)
-                        pcm = 0x7fff;
-                    if (pcm < -0x7fff)
-                        pcm = -0x7fff;
-                    sample = pcm;
-                } else {
-                    sample = format == PCM8 ? (int32_t)(int8_t)data[position] * 256
-                                            : (int32_t)((const int16_t *)(const void *)data)[position];
-                }
-                step = h0 - h1;
+        const int32_t plain = stop > c->position ? stop - c->position : 0;
+        uint32_t counter = c->counter, sum, most;
+        int32_t end = samples, need, ready, i = 0, special = 0;
+        for (;;) { /* how many samples the output up to `end` takes */
+            int32_t j = k;
+            uint32x4_t sums = vdupq_n_u32(0), mosts = sums;
+            uint32x2_t sum2, most2;
+            for (; j + 4 <= end; j += 4) {
+                const uint32x4_t four = vld1q_u32(counts + j);
+                sums = vaddq_u32(sums, four);
+                mosts = vmaxq_u32(mosts, four);
             }
-            if (special)
+            sum2 = vadd_u32(vget_low_u32(sums), vget_high_u32(sums));
+            most2 = vmax_u32(vget_low_u32(mosts), vget_high_u32(mosts));
+            sum = vget_lane_u32(vpadd_u32(sum2, sum2), 0);
+            most = vget_lane_u32(vpmax_u32(most2, most2), 0);
+            for (; j < end; ++j) {
+                sum += counts[j];
+                most = counts[j] > most ? counts[j] : most;
+            }
+            need = counter + sum < 0x10000u ? 0 : (int32_t)((counter + sum - 0x10000u) / period) + 1;
+            if (need <= ROOM || end == k + 1)
                 break;
-            {
-                const uint32_t past = counter > reload ? counter - reload : 0;
-                const uint32_t t = past >= period ? 0x4000u : (past * inv) >> 16;
-                out[k++] = (int16_t)(h1 + ((step * (int32_t)t) >> 14));
+            end = k + (end - k) / 2;
+        }
+        ready = need < plain ? need : plain;
+        if (ready > ROOM)
+            ready = ROOM; /* (one output sample over more than that: cannot be with the DS's timers) */
+        s[0] = (int16_t)c->history[2];
+        s[1] = (int16_t)c->history[1];
+        s[2] = (int16_t)c->history[0];
+        s[3] = (int16_t)c->sample;
+        if (ready > 0)
+            decode_plain(c, format, data, c->position + 1, ready, s + 4);
+        if (ready == need && most <= period && counter >= reload) {
+            /* at most one sample a step, and the place stays within the period */
+            const int16_t *at = s + 1;
+            uint32_t past = counter - reload;
+            for (; k < end; ++k) {
+                int32_t next, t;
+                past += counts[k];
+                next = (int32_t)(past - period); /* negative: still between the same two */
+                at += next >= 0;
+                past = next >= 0 ? (uint32_t)next : past;
+                t = (int32_t)((past * inv) >> 16);
+                out[k] = (int16_t)(at[0] + (((at[1] - at[0]) * t) >> 14));
+            }
+            counter = past + reload;
+            i = (int32_t)(at - (s + 1));
+        } else {
+            for (; k < end; ++k) {
+                counter += counts[k];
+                while (counter >= 0x10000u) {
+                    if (i == ready) {
+                        special = 1;
+                        break;
+                    }
+                    counter -= period;
+                    ++i;
+                }
+                if (special)
+                    break;
+                {
+                    const uint32_t past = counter > reload ? counter - reload : 0;
+                    const int32_t t = past >= period ? 0x4000 : (int32_t)((past * inv) >> 16);
+                    out[k] = (int16_t)(s[i + 1] + (((s[i + 2] - s[i + 1]) * t) >> 14));
+                }
             }
         }
         c->counter = counter;
-        c->position = position;
-        c->sample = sample;
-        c->history[0] = h0;
-        c->history[1] = h1;
-        c->history[2] = h2;
-        c->pcm = pcm;
-        c->index = (int32_t)index;
-        khr_sound_hw_advances += taken;
+        c->position += i;
+        if (i > 0) {
+            c->history[2] = s[i];
+            c->history[1] = s[i + 1];
+            c->history[0] = s[i + 2];
+            c->sample = s[i + 3];
+        }
+        khr_sound_hw_advances += (unsigned long)i;
         if (!special)
-            break;
+            continue;
         /* output sample k: its counts are in, and at least one of the timer's samples is advance()'s */
         while (c->counter >= 0x10000u && c->playing) {
             c->counter = c->counter - 0x10000u + reload;

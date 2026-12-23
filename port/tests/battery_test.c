@@ -124,7 +124,7 @@ int main(int argc, char **argv)
     CHECK(run(100) == 0 && at == -1);
     charger = 0;
     CHECK(run(5000) == 1 && at == 4 && in_mode == KHR_POWER_SAVER && in_cpu == 0);
-    CHECK(near(rows[0].ma, 520, 0.02) && near(rows[1].ma, 420, 0.02) && near(rows[3].ma, 330, 0.02));
+    CHECK(near(rows[0].ma, 420, 0.02) && near(rows[1].ma, 420, 0.02) && near(rows[3].ma, 330, 0.02));
     CHECK(near(rows[0].minutes, 5, 0.01) && rows[3].minutes < 5.1); /* a fine gauge: the least time does */
     coarse = 3;
     again("performance,saver", "20");

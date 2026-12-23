@@ -1,0 +1,10 @@
+# caption-after-film: as port/patches/ov022/IsMoviePlaybackIdle_020a78fc.patch, for the films with credits (MovieScene_Run): once the film is over (streamActive 3) no VBlank of it clears the flag.
+--- a/src/ov003/video_playback/MovieScene_IsFlag8b9Clear_02064724.c
++++ b/src/ov003/video_playback/MovieScene_IsFlag8b9Clear_02064724.c
+@@ -4,5 +4,5 @@
+ 
+ BOOL MovieScene_IsFlag8b9Clear_02064724(void)
+ {
+-    return data_ov003_020658c0[0x8b9] == 0;
++    return data_ov003_020658c0[0x8b9] == 0 || *(s32 *)(data_ov003_020658c0 + 0x8b4) == 3; /* port */
+ }

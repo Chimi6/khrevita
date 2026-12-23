@@ -10,6 +10,7 @@
  * header, a size or an open file that the game still holds fits whatever it reads by it, whenever that is. Only the
  * file table changes, the game's copy of it with ours, in mods_rom_switch. Our own code. */
 #include "mods_int.h"
+#include "khr_runtime.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -134,9 +135,10 @@ static void file_read(const ModFile *file, uint32_t at, uint8_t *dst, uint32_t s
 {
     static unsigned long turn;
     static int told;
-    int i, slot = 0;
+    int i, slot = 0, tries = told ? 0 : 50;
     size_t got = 0;
-    for (i = 0; i < OPEN && open_files[i].file != file; i++)
+again:
+    for (i = slot = 0; i < OPEN && open_files[i].file != file; i++)
         if (open_files[i].used < open_files[slot].used)
             slot = i;
     if (i == OPEN) {
@@ -154,13 +156,18 @@ static void file_read(const ModFile *file, uint32_t at, uint8_t *dst, uint32_t s
         got = fread(dst, 1, size, open_files[i].f);
     open_files[i].at = at + (uint32_t)got;
     if (got < size) {
-        memset(dst + got, 0, size - got);
-        if (!told++)
-            mods_log(file, "could not be read while the game runs (was it changed or deleted?)");
         if (open_files[i].f)
             fclose(open_files[i].f);
         open_files[i].f = NULL;
         open_files[i].file = NULL;
+        if (tries-- > 0) { /* its handle may be gone, or the card not ready, since the console slept: opened anew, for a second */
+            got = 0;
+            khr_host_sleep_ms(20);
+            goto again;
+        }
+        memset(dst + got, 0, size - got);
+        if (!told++)
+            mods_log(file, "could not be read while the game runs (was it changed or deleted?)");
     }
 }
 

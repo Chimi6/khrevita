@@ -19,6 +19,9 @@ void khr_irq_wait(void);
 /* Where the DS would take a due interrupt by itself (a loop that waits for one, a read of the OS tick): on
  * the host clock a delivery point when one is due; nothing on the fast clock (khr_irq.c). */
 void khr_irq_async(void);
+void khr_movie_step(const void *timer); /* khr_movie_watch.c */
+void khr_alarm_report(void);
+void khr_threads_report(void (*describe)(const char *what, void *address));
 /* Raises interrupt request bits (IF) from the runtime (timers, PXI replies). */
 void khr_irq_raise(unsigned int bits);
 /* Clears IF bits (the write-one-to-clear the game's acknowledgements mean). */
@@ -28,6 +31,7 @@ unsigned int khr_vblank_ticks(void);
 /* Seconds on the host clock since khr_time_start; the same as ARM9 bus cycles (33.513982 MHz), in integers. */
 double khr_seconds(void);
 unsigned long long khr_bus_cycles(void);
+int khr_bus_cycles_sound(unsigned long long *cycles); /* for the sound's side, its lock held; 0: the clock is not to be read now */
 /* Sound alarms that fell due go to the ARM9 (khr_pxi.c); called at delivery points. */
 void khr_sound_alarms(void);
 void khr_alarm_poll(void); /* khr_alarm.c: OS alarms (timer 1) */
@@ -107,6 +111,9 @@ void khr_sound_sync(void);
 void khr_sound_poll(void);
 /* The game held (the settings menu): the sound stops advancing. */
 void khr_sound_hold(int on);
+/* The driver's lock (a short spin): what the sound's thread reads of the clock changes under it. */
+void khr_sound_lock(void);
+void khr_sound_unlock(void);
 /* The host's audio thread asks for `frames` stereo 16-bit frames. */
 void khr_sound_fill(short *out, unsigned int frames);
 /* The volume settings (volume, volume_music, volume_sfx, 0-100) read again. */

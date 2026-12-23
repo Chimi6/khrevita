@@ -868,6 +868,84 @@ No leak: the heap stands still over 16 minutes (its one step in floor 70 is one 
   matter to the CPU. The verdict is the older table's. The scenes move while the clocks step (the Hall's fight most: core 2 at 63 to 86 % at 333), so a figure is good to some 10 points.
 - At 333 no picture was missed at 30, and at 60 only in the Hall (up to 2 in 6.5 s) and one in the field; at 444 none after the scene had loaded.
 
+### A lighter frame (2026-12-22, branch `lean`)
+
+**Measured on the console** (2026-12-23; steps of 6.5 s at a GPU of 222, 3D at the DS's size; pictures missed: 0 or 1 in both builds):
+
+| Scene | busiest core at 333, before > after | at 444 | 222 predicted (load at 333 + 2 x the rise from 444) |
+|---|---|---|---|
+| First District, walking | 75 > 68 % | 57 > 52 | 109 > 100 |
+| Lotus Forest fight | 64 > 57 | 49 > 44 | 95 > 84 |
+| turn battle, three fighters | 77 > 69 | 58 > 52 | 115 > 104 |
+| Hollow Bastion, Entrance Hall | 64 > 56 | 35 > 30 | 121 > 108 |
+
+So 60 at 222 is still not to be expected (a prediction; nothing below 333 has been run).
+
+Aim: 60 pictures at a CPU of 222, for which the busiest core must fall from 50 to 62 % at 444 to about 42. The older logs say where the third core's time goes (Lotus Forest at 444): the sound
+160 ms a second (16 % of the core, 135 of it reading and decoding channels), the helper 6.9 ms a VBlank (41 %). The second core: the drawing about 4 ms a VBlank, the geometry engine up to 3.9 more.
+
+What was changed, with instructions counted under qemu (they leave out what the changes save in waiting for floats and memory, so the console's gain is still to be seen):
+
+| Step | before | after | the same? |
+|---|---|---|---|
+| a sound channel (`khr_sound_hw_render_linear`): decoded in one go, read between without branches; ADPCM at 0.7 samples an output sample | 74 an output sample | 44 | samples and states of 6,000 sounds the same |
+| the 3D's vertices, both pictures (field / forest / turn battle / Hall), M a list | 2.17 / 1.41 / 2.20 / 1.65 | 1.82 / 1.18 / 1.82 / 1.41 | vertices the same, bit for bit |
+| geometry engine, with the in-between picture's finish | 4.39 / 2.78 / 3.35 / 3.18 | 4.15 / 2.66 / 3.18 / 3.09 | lists the same, NEON and C, 4:3 and widescreen |
+
+- **The in-between picture is built as it is made** (`khr_gl3d_build_between`), polygon by polygon: its list is no longer written to memory and read back.
+- **Restored matrices stay in the stack** (`Places`, `g3d_geometry.c`), each with its clip matrix: a list restores 450 to 1,450 times, mostly one of a handful. The game's thread's shadow gains by it too.
+- **Quads**: the ends of the rows are found from the corners, not by a search of all edges for each row. **Clipping**: widescreen had only the 64-bit C test, for each polygon; now NEON, one look for all planes.
+- **Floats told apart as integers** in the vertices' work (the A9 waits some 20 cycles for a comparison).
+- **The 2D's memory compare**: NEON, asked for ahead.
+- `KHR_TRACE_MOTION=1` now hashes the places as the vertices are built; `KHR_G3D_BENCH` also times and compares the in-between picture made both ways.
+
+**The first build missed pictures** (two rounds on the console, 333 / 222, sharpness 0, the base missing 0 or 1): the busiest core fell (field 75 to 68 %, forest 64 to 57, turn battle 77 to 70, Hall 64 to 55),
+but the forest missed 139 and 150, the turn battle 8 and 8, the Hall 413 and 572. A fault, not lateness by design: the memory lent for the vertices starts small and is enlarged as a picture is drawn from it. Where
+the in-between picture did not fit, the new code gave no picture to draw, so the memory was never enlarged, and from then on the thread that draws made each such picture again by itself (`3d vertices` and `interp`,
+0 before, up to 3.7 and 7.2 ms a frame in the Hall). The loads above belong to that build. Repaired: what does not fit is given as a list, drawn, and larger memory lent (`g3d_test`, "lent memory"). Found beside it: vertices
+built for another size or view, just changed in the menu, were rebuilt from a list without its polygons; now looked at first (`khr_gl3d_built_fits`).
+
+The pictures' order is as before, the in-between one first. Instructions from SwapBuffers' hand-over to each, M a list (field, turn battle and Hall in widescreen, forest 4:3):
+
+| | field | forest | turn battle | Hall |
+|---|---|---|---|---|
+| first picture, before / now | 2.82 / 2.51 | 1.80 / 1.59 | 2.31 / 2.06 | 2.01 / 1.81 |
+| the second after it | 1.37 / 1.18 | 0.90 / 0.77 | 1.39 / 1.17 | 1.07 / 0.93 |
+
+To measure: cores and missed pictures before and after in the four scenes, 444 and 333; then `KHR_GEOMETRY_CORE=-1` (the engine on any core), as the third core should now have room.
+
+### A film that stood still (2026-12-22, branch `movie-freeze`)
+
+Seen once on the console: the ending's first film stopped on one picture and never went on, while the game ran on and waited for its end.
+
+- **The cause** is in the DS's own code (the ROM's instructions checked). An alarm (`movie_frame_alarm_callback_020a7f3c`) uses up one decoded film frame each time one
+  is due; after a stop it does so one after another until it is back with the clock. With the queue of ten empty it went on counting when a picture had just been shown, so "used" passed
+  "decoded". The player's step (`runMovieSlotState_020a8730`) takes the difference as unsigned (`bhs`), finds the queue full, and never decodes again. No alarm is lost and no flag
+  is stuck. It takes a stop of the game and then decoding slower than the pictures are used up (up to 60 a second): the dumps stopped that run for seconds, and without a render thread the
+  drawing took the decoder's time. On Linux decoding is too fast, so stops alone never showed it.
+- **The fix** (`port/patches/ov022/movie_frame_alarm_callback_020a7f3c.patch`): while the film has frames to come, an empty queue waits for the decoder. The one case that changes is the one that froze.
+- **Two more that came to light with it.** Films' scripts (subtitles, what follows) wait for a number of pictures *shown*. Pictures dropped to catch up were not counted, so the subtitles stayed behind to the end; now they
+  count. And after each caption a script waits until the film's VBlank has drawn it: with captions left at the film's end that VBlank was gone, and the ending stood on "And so ended our journey ..." for ever. Now nothing is
+  waited for once the film is over (`IsMoviePlaybackIdle_020a78fc.patch`, and `MovieScene_IsFlag8b9Clear_02064724.patch` for the films with credits).
+- **Sleep**: more than two seconds in which neither the game's thread nor the sound's looked at the clock are no time of the game's (`host_now`, docs/port/threads.md; `runtime/khr_irq.c`); else a film would drop every picture of the time
+  slept. Tried on Linux as a stopped process (`KHR_SLEEP`), not on the console.
+- **The report**: a film without a new picture for 5 s writes `film stands still` with the player's fields, the alarm queue, the interrupt registers and the threads (`runtime/khr_movie_watch.c`); each film's start and
+  end are logged too. The test switches are in `docs/port/input_scripts.md` ("A slow or stopped machine").
+
+| Checked | before | after |
+|---|---|---|
+| Linux, one film, stops of 0.7 to 5 s, slow decoding and jitter, 80 runs | 44 stand still | 0 |
+| Linux, each of the 15 films with a stop of 3 s every 1,100 frames | 15 stand still | all 15 play to their end |
+| Linux, the ending with stops of 4 to 5 s and slow decoding, to the credits | 4 of 4 stand on a caption after the film | 0 of 4 |
+| Console, the frozen run's settings (dumps, no render thread) with stops of 4 s every 1,500 frames | stands still: 199 decoded, 322 used | |
+| Console, the same with stops of 4 s every 4,000 frames, to the end | | battle report, clear save, title, the save loaded again |
+| Console, the frozen run itself | stood still (once) | to the title |
+
+The clear save on the real clock is Linux's (`traverse49.sav`) but for its digest, the play time and the date. As a player has it (Auto, no dumps, no stops) the ending shows every picture. Loading the
+Lotus Forest's fight takes what it did (longest stops 162 / 88 / 76 ms before, 164 / 89 / 77 after).
+
+START twice (the skip) before, in and after a stop, the settings menu opened in the film, and a sleep of 30 and 60 s: the film goes on, or the game does.
+
 ### The first start
 
 The 39 shader programs took 19.4 s to compile with a black screen. The package carries them compiled (`app0:shaders`, 78 KiB) if they are in `port/host/vita/shaders` when it is
@@ -875,6 +953,21 @@ built; they are not in the repository. None is then compiled on a first start. `
 another program), and `put` sends them to an installed copy: replacing `eboot.bin` alone does not. A program that is missing is compiled and kept in `ux0:data/khrevita/shaders`
 as before, now with "Preparing the graphics" and a bar on the screen (drawn by the CPU and given to the display directly). The picture was looked at on Linux; on the device the
 display took it without an error, but nobody has seen it there yet.
+
+### Four modes (2026-12-22, branch `modes`)
+
+The owner's choice: two modes at 60 pictures a second and two at 30, each with a 3D sharpness of its own; no separate sharpness setting. They take the place
+of Auto, Performance, Balanced and Battery saver of the sections above (`power=performance` in an old settings file is Sharp Auto now, `balanced` Auto).
+
+| Mode (`power=`) | Pictures | 3D | Clocks (CPU / GPU) |
+|---|---|---|---|
+| Sharp Auto (`sharp`) | 60 | the screen's size, 960x544 | follow the work: 333, 444 when needed / up to 222 |
+| Auto (`auto`, the default) | 60 | twice the DS's | the same |
+| Sharp Battery Saver (`sharp-saver`) | 30 | twice the DS's | the same |
+| Battery Saver (`saver`) | 30 | the DS's own | the same |
+
+Why Performance went: the screen's size held 60 at 333 / 222 in all six scenes mapped ("Sharper 3D"), so a CPU locked at 444 bought room and no picture. Sharp Auto draws
+twice the DS's size for a while only when the GPU is behind at its top. The clocks locked at 444 / 222 are still there for measuring (`KHR_POWER=performance`, a step of the battery test).
 
 ### Battery
 

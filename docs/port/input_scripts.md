@@ -204,6 +204,15 @@ the lower ones a start inside a solid found), with the mesh's walls when the sam
 ceilings: a level "under" another is the inside of a solid, not a tunnel. That is how floor 2 of the stair lane's sector was
 mapped (boot log, traverse8).
 
+## A slow or stopped machine (host clock only)
+
+- `KHR_STALL=<frame>:<ms>[:<every>]`: the game's thread stops that long in that frame's VBlank (and again every so many frames), the sound going on.
+- `KHR_SLEEP=<frame>:<ms>`: everything stops, as when the console sleeps.
+- `KHR_JITTER=<us>[:<seed>]`: one delivery of interrupts in eight takes up to that much longer, at random.
+- `KHR_MOVIE_SLOW=<us>`: each film frame takes that much longer to decode, with delivery points in it.
+
+A film's freeze, before its fix: `theater1.txt` with `KHR_FAST_UNTIL=2100 KHR_STALL=2500:3000 KHR_MOVIE_SLOW=20000`.
+
 ## Collision mesh, teleport and free camera (debugging)
 
 - `KHR_DUMP_MESH=<frame>` (with `KHR_TRACE_ACTORS`): once, every face of the stage collision mesh as

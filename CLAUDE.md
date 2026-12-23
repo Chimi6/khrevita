@@ -355,6 +355,9 @@ then ask the user what to start.
   without cheats. No port bug found.
 - The whole route on the console (branch `vita-route`, `docs/port/vita.md` "The story on the console"): `tools/vita_playtest.py` plays the chain on the Vita: all 89 scripts leave Linux's save, byte for byte. On the real
   clock no underrun and no leak in 16 minutes. Fixed: a story movie kept a core at 96 %; Performance fell short on the Avatar Sector's floor of 99 Shadows (Sharp takes over there for a while).
+- A film that stood still (branch `movie-freeze`; `docs/port/vita.md` "A film that stood still"): the ending's first film froze once on the console: the DS's own player counts past its empty
+  queue after a stop and never decodes again; with it, a film's script that waited for captions after the film's end. Patched for every film; a sleep of the console no longer counts as the game's time; a film without a new picture for 5 s is reported in the log. The clear save is
+  proven on the real clock. New: `KHR_STALL`, `KHR_SLEEP`, `KHR_JITTER`, `KHR_MOVIE_SLOW`.
 - Wonderland played fairly (branch `fair`, `docs/port/boot_log.md`): `fair1.txt` to `fair6.txt`, from the save of `traverse10.txt` without cheats or warps, to the Keyhole's Trickmaster (no save
   after `fair5.txt`), made with the new `tools/fairbot.py` (walks with jumps, ladders and guards, fights, talks, system sectors; it only reads the game's state). No port bug found.
 - Next: Olympus's Layers 16 to 30, the other worlds' quests (Scan chips and SP), the Score Attacks of Hollow Bastion Part II and Castle Oblivion, and a play-through without cheats and warps from the Trickmaster (`fair6.txt`) and Olympus Coliseum on.
