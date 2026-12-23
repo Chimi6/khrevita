@@ -800,6 +800,24 @@ static int clip_volume(Clip *a, int n, int32_t widen)
     Clip b[10];
     int count = n, i, axis, side;
     unsigned beyond = 63;
+#if HAVE_NEON
+    if (khr_g3d_neon) { /* the same test, all planes at once and one look at the end (most that come here end here) */
+        uint32x4_t above = vdupq_n_u32(~0u), under = above;
+        uint32x2_t any;
+        for (i = 0; i < n; ++i) {
+            const int32x4_t q = vld1q_s32(&a[i].x);
+            const int32x2_t w = vdup_lane_s32(vget_high_s32(q), 1), wx = vqshrn_n_s64(vmull_n_s32(w, widen), 12);
+            const int32x4_t to = vqaddq_s32(vcombine_s32(vtrn_s32(wx, w).val[0], w), vdupq_n_s32(ROUNDING));
+            above = vandq_u32(above, vcgtq_s32(q, to));
+            under = vandq_u32(under, vcgtq_s32(vqnegq_s32(q), to));
+        }
+        above = vsetq_lane_u32(0, vorrq_u32(above, under), 3); /* (w itself is no plane) */
+        any = vorr_u32(vget_low_u32(above), vget_high_u32(above));
+        if (vget_lane_u32(vpmax_u32(any, any), 0))
+            return 0;
+        beyond = 0;
+    }
+#endif
     for (i = 0; i < n && beyond; ++i) {
         const int32_t *p = &a[i].x;
         for (axis = 0; axis < 3; ++axis) {

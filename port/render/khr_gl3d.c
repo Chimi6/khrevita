@@ -1462,6 +1462,32 @@ static inline void section_ow(const Ow *v, int n, const Ow *at, Ow *work, const 
     *right = r;
 }
 
+/* section_ow for all four rows of a quad whose vertices lie on rows of their own (`row` its vertices from the top; most
+ * are): the top and the bottom are one vertex, and at each row between, the other end is on the one edge that passes it.
+ * 0: a quad that turns back on itself (or with KHR_BAND_EXACT), nothing done. */
+static inline int quad_sections(const Ow *v, const uint8_t *row, Ow *work, const Ow **left, const Ow **right)
+{
+    const int top = row[0], bottom = row[3];
+    int j;
+    if (edge_ends || ((row[1] - top) & 3) == 2 || ((bottom - row[2]) & 3) == 2)
+        return 0;
+    left[0] = right[0] = &v[top];
+    left[3] = right[3] = &v[bottom];
+    for (j = 1; j < 3; j++) {
+        const int end = j == 1 ? top : bottom, at = row[j], other = (2 * end - at) & 3;
+        const int from = other == ((end + 1) & 3) ? end : other; /* the edge, the way round the quad goes */
+        const Ow *a = &v[from], *b = &v[(from + 1) & 3], *p = &v[at], *q = work++;
+        ow_between(a, b, (p->py - a->py) / (b->py - a->py), (Ow *)q);
+        if (p->kx == q->kx)
+            left[j] = right[j] = at < from ? p : q;
+        else if (p->kx < q->kx)
+            left[j] = p, right[j] = q;
+        else
+            left[j] = q, right[j] = p;
+    }
+    return 1;
+}
+
 /* How many bands a section (between rows l0-r0 and l1-r1) is cut into for its depth. The quad program finds the
  * colours by edge and row, but GL's depth test takes the depth from the section's two triangles: where its four
  * corners are not on one plane (Sora's clothes), that is off by up to a quarter of the fourth corner's distance from
@@ -1891,9 +1917,16 @@ static inline int build_polygon(const Build *how, const KhrG3dPolygon *p, const 
         const Ow *l, *r, *above_l = NULL, *above_r = NULL;
         for (k = 0; k < 6; k++)
             __builtin_prefetch((const char *)&t->qverts[t->nq + 2 * rows] + 32 * k, 1);
+        const Ow *lefts[4], *rights[4];
+        const int known = rows == 4 && p->count == 4 && quad_sections(ow, row_at, work[0], lefts, rights);
         for (k = 0; k < rows; k++) {
             int bands = 1, j;
-            section_ow(ow, p->count, &ow[row_at[k]], work[k & 1], &l, &r);
+            if (known) {
+                l = lefts[k];
+                r = rights[k];
+            } else {
+                section_ow(ow, p->count, &ow[row_at[k]], work[k & 1], &l, &r);
+            }
             if (k > 0 && (like_ds & DS_TWISTED)) {
                 bands = twist_bands(above_l, above_r, l, r);
                 if (bands > 1 && !reserve_quads(t, t->nq + 2 * (rows - k + bands), t->nqi + 6 * (rows - k + bands)))
@@ -2101,6 +2134,7 @@ void khr_gl3d_use_built(struct KhrGl3dBuilt *t)
  * the vertices built as a widescreen field draws them (KHR_BENCH_COLS columns each side, default 41). */
 static double bench_ms_total[2], bench_ms_lent;
 static double bench_ms_between[2];
+static uint32_t bench_all = 2166136261u;
 static unsigned long bench_betweens, bench_between_differ;
 static unsigned long bench_lists, bench_verts, bench_batches, bench_polys, bench_differ;
 
@@ -2140,6 +2174,7 @@ void khr_gl3d_bench_list(const KhrG3dList *list, void *arg)
                bench_hash(own.qverts, sizeof(QuadVertex) * (size_t)own.nq) * 31 ^
                bench_hash(own.qindex, sizeof(uint16_t) * (size_t)own.nqi) * 7;
     }
+    bench_all = (bench_all ^ h[1]) * 16777619u;
     khr_g3d_neon = neon;
     if (older.serial != 0 && older.serial + 1 == list->serial) { /* the picture between the two: by way of a list, and at once */
         static struct KhrGl3dBuilt fused;
@@ -2178,10 +2213,10 @@ void khr_gl3d_bench_list(const KhrG3dList *list, void *arg)
 void khr_gl3d_bench_report(FILE *out)
 {
     if (bench_lists)
-        fprintf(out, "gl3d bench: %lu lists: vertices built in %.3f ms a list in C, %.3f with NEON, %.3f into the GPU's memory, %lu lists differ "
+        fprintf(out, "gl3d bench: %lu lists: vertices built in %.3f ms a list in C, %.3f with NEON, %.3f into the GPU's memory, %lu lists differ, all vertices' hash %08x "
                      "(%lu polygons, %lu vertices, %lu batches)\n",
                 bench_lists, bench_ms_total[0] / (double)bench_lists, bench_ms_total[1] / (double)bench_lists,
-                bench_ms_lent / (double)bench_lists, bench_differ,
+                bench_ms_lent / (double)bench_lists, bench_differ, bench_all,
                 bench_polys / bench_lists, bench_verts / bench_lists, bench_batches / bench_lists);
     if (bench_betweens)
         fprintf(out, "gl3d bench: %lu pictures between: %.3f ms each made and built, %.3f in one go, %lu differ\n", bench_betweens,
