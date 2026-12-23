@@ -31,8 +31,7 @@ could. This is where it landed:
 | Battery Saver | 676x384 | 30 | ~8.6 h | ~7.6 h |
 
 That's hours per charge on my Vita at about 75% brightness, worked out from the drain. Exploring is Traverse Town, fighting is
-one Sora against 99 Shadows. All three hold their fps in
-both. They run the CPU at the Vita's normal 333 MHz and only go to 444 when a scene needs it. No overclocking plugin needed.
+one Sora against 99 Shadows. All three hold their fps in both. They run the CPU at the Vita's normal 333 MHz and only go to 444 when a scene needs it. No overclocking plugin needed.
 
 Install
 -------
