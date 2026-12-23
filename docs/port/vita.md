@@ -3,7 +3,7 @@
 ## How to play
 
 Install `build/vita/khrevita.vpk` (or the eboot over an installed copy, below), put your own dump of the US
-cartridge at `ux0:data/khrevita/rom.nds` and start khReVita from the LiveArea. No `env.txt` is needed: the
+cartridge in `ux0:data/khrevita/` (`rom.nds`, or any name ending in `.nds`) and start khReVita from the LiveArea. No `env.txt` is needed: the
 default start goes straight to the game, on the real clock, with the render thread, widescreen fields and 60 fps
 interpolation where the frame rate allows, and sound (music, effects, voices, movie audio; docs/port/sound.md;
 volumes in the settings menu's Sound page). The save is `ux0:data/khrevita/recoded.sav`

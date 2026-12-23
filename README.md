@@ -43,7 +43,8 @@ You need a Vita with HENkaku or Ensō, and VitaShell.
    [this guide](https://cimmerian.gitbook.io/vita-troubleshooting-guide/shader-compiler/extract-libshacccg.suprx) shows how.
 3. Install `khrevita.vpk` with VitaShell. The ready-made download isn't up yet. Until it is, you'll have to
    [build it](#building-it-yourself).
-4. Dump your own US copy of the game, name it `rom.nds` and put it in `ux0:data/khrevita/`. It has to be the US version (`BK9E`).
+4. Dump your own US copy of the game and put the `.nds` file in `ux0:data/khrevita/`. Any filename works, but it has to be
+   the US version (`BK9E`).
 5. Start khReVita.
 
 The first start takes about 20 seconds longer, because your Vita is building its shaders. It happens once. It is what it is.

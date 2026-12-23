@@ -8,11 +8,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 
 #include <psp2/appmgr.h>
 #include <psp2/apputil.h>
 #include <psp2/audioout.h>
+#include <psp2/io/dirent.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
 #include <psp2/kernel/cpu.h>
@@ -723,21 +725,64 @@ static int there(const char *path)
     return sceIoGetstat(path, &st) >= 0;
 }
 
-/* What a new player can have wrong, said on the screen: the ROM missing or another one, or no shader compiler on the console (needed as long
- * as the package has no compiled shaders; vitaShaRK looks for it in these two places). */
-static void check_files(const char *rom)
+/* The game's code and revision in the ROM's header: 1 the US Re:coded, 0 another file, -1 no file */
+static int right_rom(const char *path)
 {
     unsigned char head[0x20] = {0};
-    const SceUID f = sceIoOpen(rom, SCE_O_RDONLY, 0);
+    const SceUID f = sceIoOpen(path, SCE_O_RDONLY, 0);
     int n;
     if (f < 0)
-        khr_vita_cannot_start("No game found", "Put your own dump of the US game at ux0:data/khrevita/rom.nds, then start again.");
+        return -1;
     n = sceIoRead(f, head, sizeof head);
     sceIoClose(f);
-    if (n != (int)sizeof head || memcmp(head + 0x0c, "BK9E", 4) != 0 || head[0x1e] != 0)
-        khr_vita_cannot_start("This is another game", "rom.nds has to be the US version of Re:coded (BK9E, revision 0).");
+    return n == (int)sizeof head && memcmp(head + 0x0c, "BK9E", 4) == 0 && head[0x1e] == 0;
+}
+
+/* The ROM: rom.nds, else any .nds file in the folder that is the game. `*other`: there was one, but of another game. */
+static const char *find_rom(int *other)
+{
+    static char path[sizeof DIR + 1 + sizeof((SceIoDirent *)0)->d_name];
+    SceIoDirent e;
+    const int first = right_rom(DIR "/rom.nds");
+    SceUID d;
+    *other = first == 0;
+    if (first == 1)
+        return DIR "/rom.nds";
+    if ((d = sceIoDopen(DIR)) < 0)
+        return NULL;
+    for (memset(&e, 0, sizeof e); sceIoDread(d, &e) > 0; memset(&e, 0, sizeof e)) {
+        const size_t n = strlen(e.d_name);
+        if (n < 5 || strcasecmp(e.d_name + n - 4, ".nds") != 0)
+            continue;
+        snprintf(path, sizeof path, "%s/%s", DIR, e.d_name);
+        if (right_rom(path) == 1) {
+            sceIoDclose(d);
+            return path;
+        }
+        *other = 1;
+    }
+    sceIoDclose(d);
+    return NULL;
+}
+
+/* What a new player can have wrong, said on the screen: the ROM missing or another one, or no shader compiler on the console (needed as long
+ * as the package has no compiled shaders; vitaShaRK looks for it in these two places). The ROM to play. */
+static const char *check_files(void)
+{
+    const char *rom = getenv("KHR_ROM");
+    int other = 0;
+    if (!rom)
+        rom = find_rom(&other);
+    else if (right_rom(rom) != 1)
+        other = right_rom(rom) == 0, rom = NULL;
+    if (!rom && other)
+        khr_vita_cannot_start("This is another game", "The .nds file has to be the US version of Re:coded (BK9E, revision 0).");
+    if (!rom)
+        khr_vita_cannot_start("No game found", "Put your own dump of the US game (.nds) in ux0:data/khrevita/, then start again.");
+    fprintf(stderr, "khrevita: ROM %s\n", rom);
     if (!there("app0:shaders") && !there("ur0:data/libshacccg.suprx") && !there("ur0:data/external/libshacccg.suprx"))
         khr_vita_cannot_start("The shader compiler is missing", "libshacccg.suprx has to be in ur0:data/. The README says how to get it.");
+    return rom;
 }
 
 static int runtime_thread(SceSize len, void *argp)
@@ -773,8 +818,7 @@ static int runtime_thread(SceSize len, void *argp)
     khr_host_set_clocks(444, 222, 222, 166);
     fprintf(stderr, "khrevita: Vita build, CPU %d MHz, bus %d MHz, GPU %d MHz\n", scePowerGetArmClockFrequency(),
             scePowerGetBusClockFrequency(), scePowerGetGpuClockFrequency());
-    rom = getenv("KHR_ROM") ? getenv("KHR_ROM") : DIR "/rom.nds";
-    check_files(rom);
+    rom = check_files();
     khr_prof_report_hook(memory_report);
     report_thread_start();
     memory_report();
