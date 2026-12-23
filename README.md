@@ -24,14 +24,15 @@ Speed vs battery
 I had it working, and then I did a few more optimization runs anyway, to push the battery and CPU use down as far as I
 could. This is where it landed:
 
-| Mode | 3D | fps | Hours per charge |
-|---|---|---|---|
-| Sharp Auto | 960x544 | 60 | ~6.9 |
-| **Auto** (default) | 676x384 | 60 | ~7.7 |
-| Sharp Battery Saver | 676x384 | 30 | ~8.6 |
-| Battery Saver | 338x192 | 30 | ~8.7 |
+| Mode | 3D | fps | Exploring | Nonstop fighting |
+|---|---|---|---|---|
+| Sharp Auto | 960x544 | 60 | ~6.9 h | ~5.4 h |
+| **Auto** (default) | 676x384 | 60 | ~7.7 h | ~6.6 h |
+| Sharp Battery Saver | 676x384 | 30 | ~8.6 h | ~7.6 h |
+| Battery Saver | 338x192 | 30 | ~8.7 h | ~8.0 h |
 
-Measured on my Vita, running around Traverse Town at about 75% brightness, and worked out from the drain. All four run the
+That's hours per charge on my Vita at about 75% brightness, worked out from the drain. Exploring is Traverse Town, fighting is
+one Sora against 99 Shadows. All four modes hold their fps in both. They run the
 CPU at the Vita's normal 333 MHz and only go to 444 when a scene needs it. No overclocking plugin needed.
 
 Install

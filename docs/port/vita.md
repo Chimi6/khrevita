@@ -986,7 +986,20 @@ twice the DS's size for a while only when the GPU is behind at its top. The cloc
 | Battery Saver | 338x192 | 29.9 | 1.00 (1.00, 1.00) | 8.7 |
 | the settings menu, still (10 minutes, once) | | | 0.80 | 10.9 |
 
-Hours are worked out from the drain and the battery's full charge, not from running it flat: good to about 5 % (the menu 16 %). The two savers are the same within that. A fight has not been measured yet (`--scene fight`).
+Hours are worked out from the drain and the battery's full charge, not from running it flat: good to about 5 % (the menu 16 %). The two savers are the same within that.
+
+**In a fight (2026-12-23, build bfabd03):** 99 Shadows on the Avatar Sector's floor 70 (`--scene fight`), each mode 10 minutes on the way up and 10 on the way back, from 88 to 67 %, brightness as before:
+
+| Mode | Pictures a second | Watts (up, back) | Hours a charge |
+|---|---|---|---|
+| Sharp Auto | 59.7 | 1.63 (1.61, 1.65) | 5.4 |
+| Auto | 59.8 | 1.34 (1.33, 1.35) | 6.6 |
+| Sharp Battery Saver | 29.9 | 1.16 (1.17, 1.15) | 7.6 |
+| Battery Saver | 29.9 | 1.10 (1.11, 1.08) | 8.0 |
+
+A single step is good to 9 to 14 % only, but both ways agree to 3 % in watts.
+
+**A package without compiled shaders (2026-12-23):** installed afresh on the console, the first start made its 39 programs in 18.4 s and went on at 60.
 
 The profile's report (every 5 s) has a line of the cores' load, the clocks and the battery: percent, mAh left and full, millivolts,
 temperature, charger. The system gives no current; it is the fall of the mAh over the time.
