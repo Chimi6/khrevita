@@ -1,26 +1,85 @@
 khReVita
 ========
 
-A native port of Kingdom Hearts Re:coded (Nintendo DS) built from its matching
-decompilation: the game's C compiled for the host, with a new platform layer in
-place of the DS hardware. No emulator. Linux first, PS Vita next.
+Kingdom Hearts Re:coded, running natively on the PS Vita. 60 fps, widescreen, sharper 3D, no emulator.
 
-This repository does **not** contain any game data, assets, ROM or binaries. You
-need your own legally obtained copy of the game (US `BK9E`, revision 0).
+I wanted to play Re:coded on my Vita. The normal answer is an emulator. The abnormal answer is to take the
+[matching decompilation](https://github.com/kh-recoded-decomp/kh-recoded-decomp), compile the actual game for the
+Vita and rewrite everything the DS hardware used to do. So here we are.
 
-Status: in development, no release yet. The game runs natively on 32-bit Linux and on the PS Vita. It has been played by scripts from
-the opening through Wonderland into Olympus Coliseum, partly with cheats; every later world has been started, not played through.
-`CLAUDE.md` has the detailed state, `docs/port/` the technical documents.
+You bring your own copy of the game. There is no ROM, no art and no music in here, and I can't give you any.
 
-What comes from outside the repository
---------------------------------------
+What you get
+------------
 
-- Your US ROM of the game (kept outside the repository).
-- The decompilation, as a submodule: `git submodule update --init`.
-- Linux build tools: a 32-bit GCC toolchain, SDL2 and GL development files
-  (set-up notes are in `docs/port/build.md`).
+- 60 fps (the DS ran at 30). The game's speed is the same, it's just smooth now.
+- Real widescreen, with the bottom screen as a small map you can move or hide.
+- 3D at up to the Vita's full 960x544.
+- Mods: textures, music, text. [How to use and make them](docs/mods.md).
+- The 100-floor Avatar Sector, no DS friends required.
 
-Reports on the decomp (no ROM needed): `python3 -m tools.gen inventory|gaps|summary|units|survey|hwaddr`,
-summarised in `docs/port/`.
+Speed vs battery
+----------------
 
-Mods (textures, text, sounds and files replaced without a rebuild): `docs/mods.md`.
+I had it working, and then I did a few more optimization runs anyway, to push the battery and CPU use down as far as I
+could. This is where it landed:
+
+| Mode | 3D | fps | Hours per charge |
+|---|---|---|---|
+| Sharp Auto | 960x544 | 60 | ~6.9 |
+| **Auto** (default) | 676x384 | 60 | ~7.7 |
+| Sharp Battery Saver | 676x384 | 30 | ~8.6 |
+| Battery Saver | 338x192 | 30 | ~8.7 |
+
+Measured on my Vita, running around Traverse Town at about 75% brightness, and worked out from the drain. All four run the
+CPU at the Vita's normal 333 MHz and only go to 444 when a scene needs it. No overclocking plugin needed.
+
+Install
+-------
+
+You need a Vita with HENkaku or Ensō, and VitaShell.
+
+1. In HENkaku Settings, turn on **Enable Unsafe Homebrew**.
+2. Get `libshacccg.suprx` into `ur0:data/`. If you run other homebrew ports you probably have it already. If not,
+   [this guide](https://cimmerian.gitbook.io/vita-troubleshooting-guide/shader-compiler/extract-libshacccg.suprx) shows how.
+3. Install `khrevita.vpk` with VitaShell.
+4. Dump your own US copy of the game, name it `rom.nds` and put it in `ux0:data/khrevita/`. It has to be the US version (`BK9E`).
+5. Start khReVita.
+
+The first start takes about 20 seconds longer, because your Vita is building its shaders. It happens once. It is what it is.
+
+Controls
+--------
+
+| Vita | Does |
+|---|---|
+| Circle, Cross, Triangle, Square | A, B, X, Y, in the same spots as on the DS |
+| D-pad or left stick | Move |
+| L / R | Command shortcuts / camera behind Sora |
+| Touch screen | The DS's touch screen |
+| **Start + Select** | Settings: modes, screen layout, sound, mods, fps counter |
+
+Your save is `ux0:data/khrevita/recoded.sav`. Back it up now and then, like a responsible adult.
+
+Does it actually work?
+----------------------
+
+The story runs from New Game to the credits on a real Vita. Most of that was test scripts, some of them cheating, so a normal
+play-through can still find something they didn't. If it does,
+[open an issue](https://github.com/Chimi6/khrevita/issues) with what you were doing and `ux0:data/khrevita/log.txt`.
+
+Building it yourself
+--------------------
+
+`git submodule update --init` gets the decompilation, `tools/vita.sh build` makes the Vita package, and there's a 32-bit Linux
+build for development. Start with [docs/port/build.md](docs/port/build.md) and [docs/port/vita.md](docs/port/vita.md); the rest of `docs/port/`
+is every rabbit hole I fell into on the way.
+
+Thanks
+------
+
+The [Re:coded decompilation](https://github.com/kh-recoded-decomp/kh-recoded-decomp) team, without whom none of this exists, and
+[khdays-port](https://github.com/Yokimitsuro/khdays-port), which did this for 358/2 Days and whose graphics and sound code this builds on.
+Details in [THIRD_PARTY.md](THIRD_PARTY.md). My code is MIT.
+
+Kingdom Hearts belongs to Square Enix and Disney. This is a fan project and isn't connected to either of them :)
