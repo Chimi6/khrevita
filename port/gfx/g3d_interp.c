@@ -130,6 +130,13 @@ static int moved_far(const KhrG3dPreVertex *a, const KhrG3dPreVertex *b)
     }
     if (!view_place(a, &ax, &ay) || !view_place(b, &bx, &by))
         return 0;
+    if (ax > 1.0 || ax < -1.0 || ay > 1.0 || ay < -1.0 || bx > 1.0 || bx < -1.0 || by > 1.0 || by < -1.0) {
+        /* Beside the view, places on its plane run away: a corner of the floor under the camera crosses many views' widths in a step, and
+         * its polygon, not placed between while its neighbours were, left a black crack. So the angle between the two as the eye sees them. */
+        const double la = sqrt(ax * ax + ay * ay + 1.0), lb = sqrt(bx * bx + by * by + 1.0);
+        const double dx = ax / la - bx / lb, dy = ay / la - by / lb, dz = 1.0 / la - 1.0 / lb;
+        return dx * dx + dy * dy + dz * dz > FAR;
+    }
     return (ax - bx) * (ax - bx) + (ay - by) * (ay - by) > FAR;
 }
 
