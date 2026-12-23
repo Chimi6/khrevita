@@ -235,7 +235,7 @@ class Fair(storybot.S):
             s.room = None if s.room in s.hubs else s.room
             s.state(True)
 
-    quietly = climbing = False
+    quietly = climbing = choice = False
     gwas = slant = None
     every = 5
 
@@ -278,6 +278,8 @@ class Fair(storybot.S):
         s.room = None
 
     def scr(s, p):
+        if p[3] in ("05:11", "05:14"):
+            s.choice = True         # a talk scene's list of answers
         if p[3] == "02:01":
             was = s.trig, s.names, s.on     # an event may name the room again: its triggers stay
             s.scr2(p)
@@ -722,6 +724,47 @@ class Fair(storybot.S):
         s.state()
         s.say("leapt to", s.pos)
         return s.pos[1] > top - 0.4
+
+    def pick(s, n, n_a=60):
+        """A until a question is up, then its answer n (0: the first; the cursor starts there or, on a Yes and No, at the last)"""
+        for _ in range(n_a):
+            if s.choice:
+                break
+            s.press("A", 40)
+        else:
+            raise Stop("no question")
+        s.hold(280)
+        s.choice = s.q = 0
+        if n < 0:
+            s.press("UP*%d" % -n, 26)
+        elif n:
+            s.press("DOWN*%d" % n, 26)
+        s.pic()
+        s.press("A", 60)
+
+    def go_on(s, answers=(), n=20000, until=None, rest=12):
+        """A through a story, its fights fought and its questions answered (pick's numbers; the first when they run out),
+        until until(), another room's field or a quiet field with nobody to fight"""
+        answers, e, calm, was = list(answers), s.frame + n, 0, s.fld
+        while s.frame < e:
+            s.state()
+            if until and until():
+                return True
+            if s.choice:
+                s.pick(answers.pop(0) if answers else 0)
+                calm = 0
+            elif s.room not in s.hubs and s.fld == 4 and s.enemies():
+                s.fight(20, dy=8, ticks=60, until=lambda: s.choice)
+                calm = 0
+            elif s.room not in s.hubs and s.fld == 4:
+                calm += 1
+                s.hold(20)
+                if calm > rest:
+                    return True
+            else:
+                calm = 0
+                s.press("A", 26)
+        return False
 
     def face(s, x, z, n=4):
         s.state()
