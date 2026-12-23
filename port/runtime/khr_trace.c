@@ -225,6 +225,18 @@ void khr_trace_now(int mesh)
     mesh_wanted = 0;
     if (data_ov001_020a0460)
         fprintf(stderr, "FLD %d\n", *(const int *)(data_ov001_020a0460 + 0x1c));    /* the field session's state: 4 runs */
+    if (data_ov001_020a0460 && *(const int *)(data_ov001_020a0460 + 0x1c) == 4) {
+        /* the command deck as the screen shows it (InitFieldCommandMenu_0207723c): DCK <the chosen place> then for each place <command>:<reloaded>/<reload time>:<items left> */
+        extern unsigned char *data_ov001_020a04b0[2];
+        const unsigned char *menu = data_ov001_020a04b0[1], *e;
+        int i, n = menu ? *(const int *)(menu + 0xd0) : 0;
+        if (n > 0 && n <= 16 && (e = *(unsigned char *const *)(menu + 0xac))) {
+            fprintf(stderr, "DCK %d", *(const int *)(menu + 0xec));
+            for (i = 0; i < n; i++, e += 0x3c)
+                fprintf(stderr, " %d:%u/%u:%d:%x", *(const int *)(e + 0xc), *(const unsigned int *)e, *(const unsigned int *)(e + 4), *(const unsigned short *)(e + 0x2a), *(const unsigned short *)(e + 0x28));
+            fprintf(stderr, "\n");
+        }
+    }
     {
         /* a turn battle (ov041), as a player sees it: TBT state <s> entry <whose turn> prompt <0 none, 1 strike (A), 2 guard (Y): on the screen, not yet answered>, then
          * TBE <i> flags <f: 1 an enemy> hp <hp>/<max> for each fighter */
