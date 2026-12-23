@@ -360,7 +360,9 @@ then ask the user what to start.
   proven on the real clock. New: `KHR_STALL`, `KHR_SLEEP`, `KHR_JITTER`, `KHR_MOVIE_SLOW`.
 - Wonderland played fairly (branch `fair`, `docs/port/boot_log.md`): `fair1.txt` to `fair6.txt`, from the save of `traverse10.txt` without cheats or warps, to the world's end and Olympus Coliseum's Vestibule,
   a save after each, made with the new `tools/fairbot.py` (walks with jumps, ladders and guards, fights, talks, system sectors; it only reads the game's state). No port bug found.
-- Next: Olympus's Layers 16 to 30, the other worlds' quests (Scan chips and SP), the Score Attacks of Hollow Bastion Part II and Castle Oblivion, and a play-through without cheats and warps from Olympus Coliseum's Layer 01 (`fair6.txt`'s save) on.
+- Olympus Coliseum played fairly (branch `fair-olympus`, `docs/port/boot_log.md`): `fair7.txt` to `fair14.txt`: Layers 01 to 05, Cloud, Cerberus, Hades, then Agrabah: Jafar in the Alley and the first
+  catch of Iago (no save after `fair13.txt`). `tools/fairbot.py` now fights turn battles by their prompts and breaks the blox that raise a room's bug level. No port bug found.
+- Next: Olympus's Layers 16 to 30, the other worlds' quests (Scan chips and SP), the Score Attacks of Hollow Bastion Part II and Castle Oblivion, and a play-through without cheats and warps from Agrabah's stopped time (`fair13.txt`'s save) on.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
   the OpenFieldSubScreenLayer overlay name among them).

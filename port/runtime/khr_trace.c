@@ -205,6 +205,16 @@ void khr_trace_player(void)
     trace_state(getenv("KHR_TRACE_ACTORS") != NULL);
 }
 
+/* The turn battle's A or Y prompt is shown in this frame (UpdateTimedPressPanel_020c4474, patch). */
+static unsigned long prompt_at;
+static int prompt_kind;
+
+void khr_trace_prompt(int guard)
+{
+    prompt_at = khr_frame_number();
+    prompt_kind = guard ? 2 : 1;
+}
+
 void khr_trace_now(int mesh)
 {
     extern unsigned char *data_ov001_020a0460;
@@ -215,6 +225,22 @@ void khr_trace_now(int mesh)
     mesh_wanted = 0;
     if (data_ov001_020a0460)
         fprintf(stderr, "FLD %d\n", *(const int *)(data_ov001_020a0460 + 0x1c));    /* the field session's state: 4 runs */
+    {
+        /* a turn battle (ov041), as a player sees it: TBT state <s> entry <whose turn> prompt <0 none, 1 strike (A), 2 guard (Y): on the screen, not yet answered>, then
+         * TBE <i> flags <f: 1 an enemy> hp <hp>/<max> for each fighter */
+        extern unsigned char *gMovieContextState_020bc4e0, *g_manager_020a049c;
+        const unsigned char *w, *e, *m = g_manager_020a049c;
+        int i;
+        if (data_ov001_020a0460 && gMovieContextState_020bc4e0 &&
+            (!m || *(const int *)(m + 0x7c) < 1 || !*(unsigned char *const *)(m + 8)) &&
+            (w = *(unsigned char *const *)(gMovieContextState_020bc4e0 + 0xb8)) && (e = *(unsigned char *const *)(w + 0x14)) &&
+            w[0x18] <= 16) {
+            fprintf(stderr, "TBT state %d entry %d prompt %d\n", w[6], w[0x1b], khr_frame_number() - prompt_at < 4 ? prompt_kind : 0);
+            for (i = 0; i < w[0x18]; i++, e += 0x4b4)
+                fprintf(stderr, "TBE %d flags %x hp %d/%d\n", i, *(const unsigned int *)(e + 8), *(const short *)(e + 0xdc),
+                        *(const short *)(e + 0xde));
+        }
+    }
 }
 
 void khr_trace_probe(double x0, double x1, double z0, double z1, double y, double step)
@@ -534,6 +560,12 @@ static void trace_state(int actors)
     }
     if (!(reg = g_actorRegistry_0206083c))
         return;
+    /* a live session also gets every actor now in the world, LNK <x> <y> <z> (a labyrinth has more than 96) */
+    for (i = 0xc; looking && i <= 0x14; i += 8)
+    for (slot = *(unsigned char *const *)(reg + i); slot; slot = *(unsigned char *const *)slot) {
+        pos = (const int *)(slot + 0x10 + 0xa8);
+        fprintf(stderr, "LNK %.1f %.1f %.1f\n", pos[0] / 4096.0, pos[1] / 4096.0, pos[2] / 4096.0);
+    }
     for (i = 0; i < 96; i++) {
         if (!(slot = *(unsigned char *const *)(reg + 0x20 + i * 4)))
             continue;
