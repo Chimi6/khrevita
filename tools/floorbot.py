@@ -247,6 +247,8 @@ class Doors:
 
 
 class Bot:
+    out = None
+
     def __init__(self, s, args):
         self.s, self.args = s, args
         self.doors = Doors()
@@ -257,7 +259,7 @@ class Bot:
         self.look()
 
     def say(self, *what):
-        print("%6d" % self.s.frame, *what, file=sys.stderr, flush=True)
+        print("%6d" % self.s.frame, *what, file=self.out or sys.stderr, flush=True)
 
     def look(self, mesh=False):
         lines = self.s.ask("state mesh" if mesh else "state")

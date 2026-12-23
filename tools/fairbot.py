@@ -1,0 +1,536 @@
+#!/usr/bin/env python3
+"""Play on fairly from a save, stretch by stretch: no cheats, no warps, only buttons (tools/storybot.py's live session).
+
+    tools/container.sh run python3 tools/fairbot.py NAME [--save SAVE] [--code PLAN.py | -c CODE] [--try] [--seeds 1-8] [--jobs 4]
+
+NAME's play so far is kept in build/fair/NAME/ (steps.json: the buttons held, the pictures named; start.sav). Each call plays
+it again (some 4,000 frames a second), then runs the plan with `s` (class Fair) in scope and keeps the longer play, unless it
+ended in a game over or --try was given. With --seeds the plan runs once per seed (s.rng, the fight's habits) and the best run is
+kept: alive, `s.goal` set, then the most HP. build/fair/NAME/last.png is the last picture. --export writes tools/input/NAME.txt.
+
+Moves: s.go(x, z[, y]) walks over levels, gaps and ledges (tools/floorbot.py's search) and fights what comes near; s.fight(r) fights
+until nobody is left within r: strikes in reach, rolls away from hits, goes round to the back of a guarded enemy, uses the deck
+command; s.door(room) walks into a door; s.press("A DOWN*3 B") taps; s.talkto(x, z); s.title(), s.settle(), s.shot(), s.savehere()
+as in storybot. The game's state is read (KHR_TRACE_ACTORS), never written."""
+import argparse
+import json
+import math
+import random
+import shutil
+import sys
+import traceback
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import floorbot  # noqa: E402
+import playtest  # noqa: E402
+import storybot  # noqa: E402
+from storybot import Stop  # noqa: E402
+
+R = storybot.R
+WORK = R / "build" / "fair"
+
+
+floorbot.JUMP = 3.1       # with a ledge grab
+
+
+class Dead(Exception):
+    pass
+
+
+class Walker(floorbot.Bot):
+    """floorbot's walk with this bot's fights in between."""
+    out = property(lambda self: sys.stdout)
+
+    def __init__(self, s, box):
+        super().__init__(s, SimpleNamespace(box=box, warp=False, dump_dir=None))
+
+    def look(self, mesh=False):
+        """the mesh is only printed when it has changed: the session keeps the last one"""
+        now = super().look(mesh)
+        self.doors, self.walls = self.s.doors, self.s.walls
+        return now
+
+    def goto(self, target, near=0.6, stop=None, limit=60):
+        """walk(), then by a ladder that ends at or under the target's level"""
+        if super().goto(target, near, stop, limit):
+            return True
+        s = self.s
+        if self.now.pos and not s.climbing and target[1] > self.now.pos[1] + 2:
+            for i, f in enumerate(sorted(s.ladders, key=lambda f: math.dist((f[0], f[3]), (s.pos[0], s.pos[2])))):
+                if f[2] <= target[1] + 0.5 and f[2] > self.now.pos[1] + 1:
+                    s.climbing = True
+                    try:
+                        up = s.climb(i)
+                    finally:
+                        s.climbing = False
+                    self.look()
+                    return up and super().goto(target, near, stop, limit)
+        return False
+
+    def fight(self, limit=60, r=9.0, dy=3.0):
+        return self.s.fight(r=r, dy=dy, ticks=limit * 3) if self.s.brave else False
+
+
+class Fair(storybot.S):
+    def __init__(s, save, work, seed=1, prefix=None):
+        s.hp = s.maxhp = None
+        s.dead = False
+        s.goal = False
+        s.brave = True
+        s.strikes, s.hits, s.walls = [], [], []
+        s.doors = floorbot.Doors()
+        s.ladders = set()     # (x, bottom, top, z, normal x, normal z) of the ladders' faces
+        s.guards = set()       # maximum HPs of enemies that have blocked a hit
+        s.rng = random.Random(seed)
+        s.combo = s.rng.choice([2, 3, 4, 6])
+        s.reach = s.rng.choice([1.6, 1.9, 2.2])
+        s.shy = s.rng.choice([0, 0.3, 0.6, 0.9])       # how often a combo ends in a roll away
+        s.deck = s.rng.choice([0, 0.1, 0.3])
+        env = {"KHR_CHEAT": "", "KHR_TRACE_PLAYER": "10", "KHR_TRACE_HP": "1", "KHR_TRACE_HITS": "1", "KHR_TRACE_FOBJ": "1"}
+        pre = prefix or {}
+        if pre.get("steps"):
+            work.mkdir(parents=True, exist_ok=True)
+            f = work / "prefix.txt"
+            f.write_text("\n".join("%d-%d %s" % (a, a + n - 1, k) for a, n, k in pre["steps"]) + "\n")
+            env["KHR_INPUT"] = "@" + str(f)
+        super().__init__(save, env, work=work)
+        s.env = {"KHR_TRACE_PLAYER": "10"}
+        if pre:
+            s.steps, s.shots = [tuple(x) for x in pre["steps"]], [tuple(x) for x in pre["shots"]]
+            s.quietly = True
+            s.ask("hold %d -" % (pre["frame"] - s.frame))
+            s.ev = []
+            s.quietly = False
+            s.state(True)
+
+    quietly = climbing = False
+
+    def say(s, *a):
+        if not s.quietly:
+            print("%6d" % s.frame, *a, flush=True)
+
+    def wait(s):
+        out = super().wait()
+        s.doors.read(out)
+        if any(l.startswith("MFC") for l in out):
+            s.walls = floorbot.read_walls("\n".join(out))
+            lad = {i for i, v in s.doors.names.items() if v[0] == "ladder"}
+            s.ladders = set()
+            for l in out:
+                if l.startswith("MFC"):
+                    p = l.split()
+                    if any(int(i, 16) in lad for i in p[2:6]):
+                        v = list(map(float, p[11:]))
+                        s.ladders.add((sum(v[0::3]) / (len(v) // 3), min(v[1::3]), max(v[1::3]),
+                                       sum(v[2::3]) / (len(v) // 3), float(p[7]), float(p[9])))
+        for l in out:
+            if l.startswith("HPC"):
+                s.hp, s.maxhp = map(int, l.split()[2].split("/"))
+                if s.hp == 0:
+                    s.dead = True
+            elif l.startswith("STRIKE"):
+                p = l.split()
+                s.strikes.append((int(p[1]), p[5], float(p[7]), int(p[9]), p[13]))
+                if p[9] == "1":
+                    s.guards.add(p[13].split("/")[1])
+            elif l.startswith("HIT "):
+                s.hits.append(int(l.split()[1]))
+        return out
+
+    def scr(s, p):
+        if s.quietly:
+            import contextlib
+            import io
+            with contextlib.redirect_stdout(io.StringIO()):
+                return super().scr(p)
+        super().scr(p)
+
+    def warp(s, *a, **k):
+        raise Stop("no warps in fair play")
+
+    spec = warp
+
+    def hold(s, n, k="-"):
+        r = super().hold(int(n), k)
+        if s.dead:
+            raise Dead("game over at %d" % s.frame)
+        return r
+
+    def press(s, keys, wait=26):
+        for w in keys.split():
+            k, _, n = w.partition("*")
+            for _ in range(int(n or 1)):
+                if k.isdigit():
+                    s.hold(int(k))
+                else:
+                    s.hold(4, k)
+                    s.hold(wait)
+
+    def enemies(s, o=None):
+        """[(distance, x, y, z, hp, max hp, facing or None)] of the live, unlocked targets"""
+        o = o or s.state()
+        if not s.pos:
+            return []
+        stg = []
+        for l in o:
+            if l.startswith("STG"):
+                p = l.split()
+                if int(p[5], 16):
+                    stg.append(tuple(map(float, p[2:5])) + (float(p[8]), float(p[9])))
+        out = []
+        for l in o:
+            p = l.split()
+            if l.startswith("TGT") and p[10] == "0":
+                x, y, z = map(float, p[2:5])
+                h, m = map(int, p[6].split("/"))
+                near = min(stg, key=lambda e: math.dist(e[:3], (x, y, z)), default=None)
+                f = near[3:] if near and math.dist((near[0], near[2]), (x, z)) < 1.0 else None
+                out.append((math.dist((s.pos[0], s.pos[2]), (x, z)), x, y, z, h, m, f))
+        return sorted(out, key=lambda e: e[0])
+
+    def fight(s, r=9.0, dy=4.0, ticks=600, until=None, quiet=3):
+        """Fight until nobody is within r. True: somebody was. Stops early when until()."""
+        met, calm, n = False, 0, 0
+        while ticks > 0:
+            ticks -= 1
+            o = s.state()
+            if until and until():
+                return True
+            if s.fld != 4 or not s.pos:
+                return met
+            e = [e for e in s.enemies(o) if e[0] < r and abs(e[2] - s.pos[1]) < dy]
+            if not e:
+                calm += 1
+                if calm >= quiet:
+                    return met
+                s.hold(10)
+                continue
+            calm, met = 0, True
+            d, x, y, z, h, m, face = e[0]
+            px, py, pz = s.pos
+            dx, dz = x - px, z - pz
+            key = s.key(dx, dz) or "UP"
+            n += 1
+            behind = True
+            if str(m) in s.guards and face:
+                f = (face[0] * -dx + face[1] * -dz) / (math.hypot(*face) * math.hypot(dx, dz) or 1)
+                behind = f < 0.25
+            if not behind and d < 5:
+                # round its side to its back
+                fx, fz = face
+                side = 1 if (-dx) * fz - (-dz) * fx > 0 else -1
+                bx, bz = x - fx * 1.8 + side * fz * 1.8, z - fz * 1.8 - side * fx * 1.8
+                k = s.key(bx - px, bz - pz) or key
+                if d < 2.6 and s.rng.random() < 0.35:
+                    s.hold(4, "Y+" + k)
+                    s.hold(12, k)
+                else:
+                    s.hold(8, k)
+                continue
+            if d > s.reach:
+                s.hold(min(16, max(4, int((d - s.reach) * 8))), key)
+                continue
+            s.hold(2, key)
+            if y - py > 1.2:
+                s.hold(8, "B")
+            was = len(s.hits)
+            for i in range(s.combo):
+                s.hold(3, "A")
+                s.hold(s.rng.choice([3, 4, 6]))
+                if len(s.hits) > was:
+                    break
+            if s.rng.random() < s.deck:
+                s.hold(3, "X")
+                s.hold(10)
+            if s.rng.random() < s.shy or len(s.hits) > was:
+                a = s.rng.choice([-1, 1]) * s.rng.choice([1.2, 1.6, 2.4])
+                rx, rz = dx * math.cos(a) - dz * math.sin(a), dx * math.sin(a) + dz * math.cos(a)
+                s.hold(4, "Y+" + (s.key(rx, rz) or "DOWN"))
+                s.hold(16)
+        return met
+
+    def go(s, x, z, y=None, near=0.6, stop=None, box=30, limit=80):
+        """Walk to (x, z); y picks the level (default: the highest)."""
+        w = Walker(s, box)
+        w.look(True)
+        if y is None:
+            y = w.levels().h.get((round(x * 2), round(z * 2)), s.pos[1])
+        ok = w.walk((x, y, z), near, stop, limit)
+        s.state(True)
+        if not ok:
+            s.say("no way to", (x, y, z), "from", s.pos)
+        return ok
+
+    def door(s, room, wait=1500):
+        """Walk to the door to a room and through it."""
+        s.state(True)
+        op = s.doors.open()
+        if room not in op:
+            raise Stop("no door to %s: %s" % (room, op))
+        c, m = op[room]
+        s.go(c[0] + m[0] * 1.2, c[2] + m[1] * 1.2)
+        s.room = None
+        for _ in range(12):
+            s.state()
+            if s.fld != 4:
+                break
+            s.hold(10, s.key(-m[0], -m[1]))
+        else:
+            raise Stop("the door to %s does not open: at %s" % (room, s.pos))
+        s.arrive(wait)
+        s.say("door to", room, "at", s.pos, "fld", s.fld)
+
+    def at(s, x, z, near=0.15, n=40):
+        """straight to (x, z) in small steps, without a map"""
+        for _ in range(n):
+            s.state()
+            dx, dz = x - s.pos[0], z - s.pos[2]
+            if s.fld != 4 or math.hypot(dx, dz) <= near:
+                break
+            s.hold(max(2, min(20, int(math.hypot(dx, dz) * 8))), s.key(dx, dz) or "UP")
+        s.hold(4)
+        s.state()
+        return math.hypot(x - s.pos[0], z - s.pos[2]) <= max(near, 0.4)
+
+    def jump(s, dx, dz, run=8, air=20, on=8, wait=14):
+        """a running jump along (dx, dz): run frames, then B held for air frames, then on frames on"""
+        s.state()
+        k = s.key(dx, dz)
+        run and s.hold(run, k)
+        s.hold(air, k + "+B")
+        on and s.hold(on, k)
+        s.hold(wait)
+        s.state()
+        s.say("jumped to", s.pos)
+
+    def clear(s, floors=9):
+        """a system sector on foot: every floor's bug baddies and its terminal (tools/floorbot.py), then the rewards"""
+        for f in range(floors):
+            for _ in range(80):
+                o = s.lk()
+                if o.total and s.fld == 4:
+                    break
+                if s.fld == 5 and f and last:
+                    s.rewards()
+                    return True
+                s.hold(4, "A")
+                s.hold(36)
+            else:
+                raise Stop("no floor")
+            s.hold(40)
+            s.shot("System sector, floor %d" % (f + 1))
+            w = Walker(s, 26)
+            try:
+                if not w.floor():
+                    raise Stop("no way to the terminal")
+            except floorbot.GameOver as x:
+                raise Stop("floor %d: %s" % (f + 1, x))
+            last = s.last
+            s.say("floor", f + 1, "done, HP", s.hp)
+            s.hold(200)
+            s.state()
+        return False
+
+    def climb(s, i=0):
+        """up a ladder (of s.ladders, by distance)"""
+        x, lo, hi, z, nx, nz = sorted(s.ladders, key=lambda f: math.dist((f[0], f[3]), (s.pos[0], s.pos[2])))[i]
+        s.go(x + nx * 1.2, z + nz * 1.2, y=lo)
+        s.at(x + nx * 0.8, z + nz * 0.8)
+        s.hold(12, s.key(-nx, -nz))
+        for _ in range(40):
+            s.state()
+            if s.pos[1] > hi - 0.3:
+                break
+            s.hold(10, "UP")
+        s.hold(20, "UP")
+        s.state()
+        s.say("climbed to", s.pos)
+        return s.pos[1] > hi - 0.5
+
+    def free(s, n=6000):
+        """A through talks until the field runs with no event, three looks in a row"""
+        e, ok = s.frame + n, 0
+        while s.frame < e:
+            if s.q:
+                s.answer()
+            s.state()
+            ok = ok + 1 if s.fld == 4 and s.room not in s.hubs else 0
+            if ok > 2 and s.can():
+                return True
+            s.hold(4, "A" if ok == 0 else "-")
+            s.hold(26)
+        return False
+
+    def savehere(s, *_):
+        """walk to the save point and save in slot 1"""
+        x, y, z = min((o[1] for o in floorbot.Look(s.state()).objects if o[0] == 2), key=lambda o: math.dist(o, s.pos))
+        for dx, dz in ((0, 1), (1, 0), (-1, 0), (0, -1)):
+            if s.go(x + dx * 1.3, z + dz * 1.3, y=y, near=0.4):
+                break
+        s.at(x + dx * 1.1, z + dz * 1.1)
+        s.face(x, z, 6)
+        s.hold(30)
+        n = s.saved()
+        for _ in range(4):
+            s.press("A", 56)
+            s.state()
+            if s.fld != 4:
+                break
+        s.press("A A", 56)
+        s.press("LEFT", 36)
+        s.press("A", 116)
+        s.shot("Save complete")
+        s.hold(60)
+        if s.saved() == n:
+            raise Stop("not saved")
+        s.press("B*3", 80)
+        s.free(600)
+        s.say("SAVED")
+
+    def face(s, x, z, n=4):
+        s.state()
+        s.hold(n, s.key(x - s.pos[0], z - s.pos[2]) or "UP")
+        s.hold(8)
+
+    def talkto(s, x, z, d=1.3):
+        s.state()
+        a = math.atan2(s.pos[2] - z, s.pos[0] - x)
+        for t in (0, 1, -1, 2, -2, 3):
+            if s.go(x + d * math.cos(a + t * 0.8), z + d * math.sin(a + t * 0.8), y=s.pos[1]):
+                break
+        s.face(x, z)
+        s.hold(4, "A")
+        s.hold(30)
+
+    def pic(s):
+        """one more picture on the sheet"""
+        s.ask("dump")
+        s.hold(2)
+
+    def map(s, x0=-22, x1=22, z0=-22, z1=22):
+        """print the floor heights, a cell a unit: 0-9 A (10) B..., . for none, + a half more, @ Sora"""
+        w = Walker(s, 26)
+        w.look(True)
+        h = w.levels().h
+        print("x from %d" % x0)
+        for z in range(z0, z1 + 1):
+            row = ""
+            for x in range(x0, x1 + 1):
+                v = h.get((x * 2, z * 2), -1)
+                c = "." if v < 0 else "0123456789ABCDEFGHIJK"[int(v + 0.1)] + ("+" if v % 1 > 0.3 and v % 1 < 0.9 else " ")
+                row += "@ " if (round(s.pos[0]), round(s.pos[2])) == (x, z) else c.ljust(2)
+            print("%4d %s" % (z, row.rstrip()))
+
+    def status(s):
+        s.say("HP %s/%s" % (s.hp, s.maxhp), "at", s.pos, "strikes", len(s.strikes), "hits taken", len(s.hits))
+
+
+def picture(work):
+    """The dumps (both screens of the DS) as one sheet, last.png: the newest eight, four in a row."""
+    fs = sorted((work / "dump").glob("*.ppm"), key=lambda p: p.name)
+    pics = [playtest.read_ppm(f.read_bytes()) for f in fs if not f.name.endswith("_one.ppm")][-8:]
+    for p in fs:
+        p.unlink()
+    if not pics:
+        return
+    cols = min(4, len(pics))
+    w, h, _ = pics[0]
+    out = []
+    for r in range(0, len(pics), cols):
+        row = pics[r:r + cols]
+        for y in range(h):
+            line = b"".join(d[y * w * 3:(y + 1) * w * 3] for _, _, d in row)
+            out.append(line.ljust(w * 3 * cols, b"\0"))
+    (work / "last.png").write_bytes(playtest.write_png(w * cols, h * -(-len(pics) // cols), b"".join(out)))
+
+
+def play(name, src, seed, work):
+    d = WORK / name
+    pre = json.loads((d / "steps.json").read_text()) if (d / "steps.json").exists() else None
+    s = Fair(d / "start.sav", work, seed, pre)
+    how = "ok"
+    try:
+        exec(compile(src, "plan", "exec"), {"s": s, "math": math, "Stop": Stop, "Dead": Dead})
+    except Dead as x:
+        how = "dead"
+        s.say("DEAD", x)
+    except Stop as x:
+        how = "stop"
+        s.say("STOP", x)
+    except Exception:
+        how = "stop"
+        traceback.print_exc(limit=-3, file=sys.stdout)
+    s.status() if how != "stop" or s.p.poll() is None else None
+    if s.p.poll() is None:
+        s.dead = False
+        s.ask("dump")
+        s.ask("hold 1 -")
+    res = {"how": how, "hp": s.hp or 0, "goal": bool(s.goal), "frame": s.frame, "seed": seed}
+    (work / "steps.json").write_text(json.dumps({"steps": s.steps, "shots": s.shots, "frame": s.frame}))
+    s.quit()
+    picture(work)
+    shutil.copyfile(s.sav, work / "end.sav")
+    s.sav.unlink()
+    return res
+
+
+def job(a):
+    name, src, seed, quiet = a
+    work = WORK / name / ("seed%d" % seed)
+    work.mkdir(parents=True, exist_ok=True)
+    if quiet:
+        sys.stdout = open(work / "out.txt", "w")
+    return play(name, src, seed, work)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("name")
+    ap.add_argument("--save")
+    ap.add_argument("--code")
+    ap.add_argument("-c", dest="line")
+    ap.add_argument("--try", dest="trial", action="store_true")
+    ap.add_argument("--seeds")
+    ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--export", metavar="HEAD", help="write tools/input/NAME.txt with this comment")
+    ap.add_argument("--shots", action="append", default=[], metavar="'FRAME LABEL'", help="with --export: more pictures")
+    a = ap.parse_args()
+    d = WORK / a.name
+    d.mkdir(parents=True, exist_ok=True)
+    if a.save:
+        shutil.copyfile(a.save, d / "start.sav")
+        (d / "steps.json").unlink(missing_ok=True)
+    if a.export:
+        j = json.loads((d / "steps.json").read_text())
+        f = SimpleNamespace(env={"KHR_TRACE_PLAYER": "10"}, warps=[], steps=j["steps"],
+                            shots=sorted([(int(x.split()[0]), x.split(" ", 1)[1]) for x in a.shots] + [tuple(x) for x in j["shots"]]))
+        storybot.S.write(f, a.name, a.export.replace("\\n", "\n"), work=R / "tools" / "input")
+        return
+    src = Path(a.code).read_text() if a.code else a.line or ""
+    if a.seeds:
+        lo, _, hi = a.seeds.partition("-")
+        seeds = range(int(lo), int(hi or lo) + 1)
+        with ProcessPoolExecutor(a.jobs) as ex:
+            rs = list(ex.map(job, [(a.name, src, i, True) for i in seeds]))
+        rs.sort(key=lambda r: (r["how"] == "ok", r["goal"], r["hp"], -r["frame"]), reverse=True)
+        for r in rs[:6]:
+            print(r)
+        print("ok %d, dead %d, stopped %d of %d" % (*(sum(r["how"] == h for r in rs) for h in ("ok", "dead", "stop")), len(rs)))
+        best = rs[0]
+        w = d / ("seed%d" % best["seed"])
+        print((w / "out.txt").read_text()[-1500:])
+    else:
+        best = job((a.name, src, 1, False))
+        w = d / "seed1"
+    shutil.copyfile(w / "last.png", d / "last.png")
+    if best["how"] == "ok" and not a.trial:
+        shutil.copyfile(w / "steps.json", d / "steps.json")
+        shutil.copyfile(w / "end.sav", d / "end.sav")
+        print("kept to frame", best["frame"])
+
+
+if __name__ == "__main__":
+    main()

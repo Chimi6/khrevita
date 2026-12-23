@@ -36,7 +36,7 @@ class S:
         s.sav=s.d/('r%d.sav'%os.getpid()); shutil.copyfile(save,s.sav)
         s.log=open(work/'log.txt','w',buffering=1<<16)
         s.steps=[];s.warps=[];s.shots=[];s.env={"KHR_CHEAT":"god,strong","KHR_TRACE_PLAYER":"10"};s.env.update(env or {})
-        s.doors=floorbot.Doors();s.trig={};s.on={};s.step=None;s.room=None;s.names={};s.frame=0;s.pos=None;s.up=None;s.play=0;s.fld=None;s.ev=[]
+        s.doors=getattr(s,'doors',None) or floorbot.Doors();s.trig={};s.on={};s.step=None;s.room=None;s.names={};s.frame=0;s.pos=None;s.up=None;s.play=0;s.fld=None;s.ev=[]
         s.moved=0;s.patience=5;s.fightmax=2500;s.fkeys='A';s.verbose=0;s.q=0;s.hubs=(40,97,98,99,95,96);s.saves=0;s.tgt=[];s.obj=[]
         e=dict(os.environ,KHR_HEADLESS="1",KHR_LIVE="1",KHR_SAVE=str(s.sav),KHR_DUMP_DIR=str(s.dump),KHR_TRACE_TRIGGERS="1",KHR_TRACE_SCRIPT="1",**s.env)
         s.dump.mkdir(exist_ok=True)
