@@ -120,6 +120,10 @@ only when the menu changes.
 | Mods | Each mod found, by name: On / Off (`mod:<folder>` in `settings.txt`; docs/mods.md). Below: its description, or once something was changed "Start khReVita again to use the changes." Seven rows, scrolling, with the place in the list in the title band; "No mods found" when there is none |
 | Quit game | "Quit Kingdom Hearts Re:coded?": No, keep playing (first) / Yes, quit |
 
+**Which button selects** is the console's own setting (`SCE_SYSTEM_PARAM_ID_ENTER_BUTTON`): cross in America and Europe, circle in Japan; the legend
+shows it (below, circle selects). `KHR_CONFIRM=cross|circle` sets it for a run. **The menu's picture** takes the Vita 21-34 ms a press (was 125-185):
+a panel's row is one colour over mostly one colour, so each blend is worked out once and kept while the pixel under it stays the same. `KHR_TRACE_MENU=1` times it.
+
 Controls: up/down choose, left/right change the value, circle selects (enters a page, toggles, runs), cross goes
 back (on the main page: resume), Start closes the menu from any page.
 
@@ -144,6 +148,10 @@ black bars, its size unchanged. What tells them apart, frame by frame: the 3D's 
 the 838 `--wide` pictures of all worlds that holds for all 118 with the blue strips (and one black one), none of which has a perspective polygon, and
 for no field, battle or event acted out in 3D (529; those fill the width). The side-scrolling stages (a 2D background, an opaque
 black rear plane) have black sides as before.
+**The falling letters and blue squares** over a field with a backdoor to find are a flat model the game draws along the DS screen's edges
+(`FieldObject_DrawTargetView_02081cbc`). In the wider picture they go to its edges: the port patch `DrawNodeWithExplicitProjection_0202f1b0.patch`
+marks them while the picture is wide (w is 4097 for 4096, `khr_projection_to_edges`), and the 3D's drawing moves the DS's outer quarters out as
+they are and stretches what is between (`edge_x`, `render/khr_gl3d.c`). Other flat 3D (the deck, the side-scrolling stages) stays where it was.
 Known: a perspective HUD effect at the command deck's left (a green swoosh) is stretched to the far left.
 
 The game's view tests follow the projection (enemies are updated where they are in view), so widescreen

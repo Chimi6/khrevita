@@ -79,6 +79,18 @@ static char dir[256];
  * the DS's 4:3 unless the display widens the 3D (render/khr_display.c) */
 unsigned int khr_projection_aspect = 0x1555;
 
+/* Widescreen: the effect drawn at the DS screen's left and right edges over a field (the falling letters and blue squares; a flat model
+ * under an orthographic projection of its own) belongs at the edges of the wider picture. Its w is made 4097 for 4096 here, with all
+ * the rest in step, by which the 3D's drawing knows it (render/khr_gl3d.c, edge_x). */
+void khr_projection_to_edges(int m[16])
+{
+    int i;
+    if (khr_projection_aspect == 0x1555)
+        return;
+    for (i = 0; i < 16; i++)
+        m[i] = (int)(((long long)m[i] * 4097 + 2048) >> 12);
+}
+
 KhrTouch khr_touch;
 
 static void load(void);

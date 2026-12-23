@@ -1,0 +1,12 @@
+# widescreen: the effect at the screen's left and right edges (FieldObject_DrawTargetView_02081cbc, known by its projection) is marked for the 3D's drawing, which moves it to the edges of the wider picture (render/khr_layout.c); nothing changes at the DS's 4:3.
+--- a/src/arm9/graphics/DrawNodeWithExplicitProjection_0202f1b0.c
++++ b/src/arm9/graphics/DrawNodeWithExplicitProjection_0202f1b0.c
+@@ -20,2 +20,3 @@
+ extern void MIi_CpuCopyFast_01ff878c(const void *src, void *dst, u32 size);
++extern void khr_projection_to_edges(int m[16]); /* port */
+ 
+@@ -29,2 +30,4 @@
+     camera_commit_explicit_projection_0202a8c4(camera, top, bottom, left, right);
++    if (top == 0xf5c && right == 0x147b)
++        khr_projection_to_edges((int *)&g_projectionMtx_0205a92c);
+     Scene_DrawNode_01ffb12c(node);

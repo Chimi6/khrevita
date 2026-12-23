@@ -1008,9 +1008,21 @@ static int fix_rows(const KhrG3dPolygon *p, const KhrG3dVertex *v, KhrG3dVertex 
  * depth passes GL_LESS over it. */
 #define BACK_FARTHER (1.0f / 1048576.0f)
 
-/* Screen x of a polygon of the HUD in widescreen (`hud` the columns drawn on each side; 0: not of the HUD). */
+/* What lies along the DS screen's edges (khr_projection_to_edges) in the wider picture: the outer quarters moved out as they are, the
+ * half between stretched to meet them. `c`: the columns on each side. */
+static inline float edge_x(float x, float c)
+{
+    return x <= 64.0f ? x - c : x >= 192.0f ? x + c : x + (x - 128.0f) * c / 64.0f;
+}
+
+/* Screen x of a polygon of the HUD in widescreen (`hud` the columns drawn on each side; 0: not of the HUD; below 0: those of what
+ * belongs at the edges). */
 static inline float hud_x(float x, int hud)
 {
+    if (hud < 0) {
+        x = edge_x(x, (float)-hud);
+        hud = -hud;
+    }
     return hud ? (x + (float)hud) * (float)W / (float)(W + 2 * hud) : x;
 }
 
@@ -1909,7 +1921,7 @@ static inline int build_polygon(const Build *how, const KhrG3dPolygon *p, const 
      * its DS place in the middle, unstretched */
     {
         const int32_t w = float_bits(&v[0].w);
-        hud = w == 0x45800000 || w == 0x4a800000 ? cols : 0; /* 4096.0f, 4194304.0f */
+        hud = w == 0x45800000 || w == 0x4a800000 ? cols : w == 0x45800800 ? -cols : 0; /* 4096.0f, 4194304.0f; 4097.0f */
         for (k = 1; k < p->count && hud; k++)
             if (float_bits(&v[k].w) != w)
                 hud = 0;
