@@ -48,7 +48,7 @@ static double seconds(void)
 /* One step's text into `s`; 0: not one. */
 static int parse_step(char *text, Step *s)
 {
-    static const char *const names[KHR_POWER_COUNT] = {"auto", "performance", "balanced", "saver"};
+    static const char *const names[KHR_POWER_ALL] = {"sharp", "auto", "sharp-saver", "saver", "performance"};
     char *part, *rest = text;
     int i, first = 1;
     memset(s, 0, sizeof *s);
@@ -63,7 +63,7 @@ static int parse_step(char *text, Step *s)
         n = strtol(part, &end, 10);
         if (first) {
             first = 0;
-            for (i = 0; i < KHR_POWER_COUNT; i++)
+            for (i = 0; i < KHR_POWER_ALL; i++)
                 if (!strcmp(part, names[i]))
                     s->mode = i;
             s->menu = !strcmp(part, "menu");
@@ -109,7 +109,7 @@ static void read_steps(void)
     path = getenv("KHR_BATTERY_FILE") ? getenv("KHR_BATTERY_FILE") : "battery.txt";
     if (minutes <= 0)
         return;
-    snprintf(text, sizeof text, "%s", env && *env ? env : "performance,auto,balanced,saver");
+    snprintf(text, sizeof text, "%s", env && *env ? env : "sharp,auto,sharp-saver,saver");
     while (p && nsteps < MOST_STEPS) {
         char *comma = strchr(p, ',');
         if (comma)

@@ -230,6 +230,7 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_gxdump.c
   port/runtime/khr_hw.c
   port/runtime/khr_irq.c
+  port/runtime/khr_movie_watch.c
   port/runtime/khr_overlay.c
   port/runtime/khr_prof.c
   port/runtime/khr_pxi.c

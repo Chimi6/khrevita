@@ -3,7 +3,9 @@
 #ifndef KHR_POWER_H
 #define KHR_POWER_H
 
-enum { KHR_POWER_AUTO, KHR_POWER_PERFORMANCE, KHR_POWER_BALANCED, KHR_POWER_SAVER, KHR_POWER_COUNT };
+/* The four modes of the menu: two at 60 pictures a second and two at 30, each with its own 3D sharpness; all follow the work.
+ * KHR_POWER_PERFORMANCE, the top clocks locked, is for measuring only (KHR_POWER=performance, the battery test). */
+enum { KHR_POWER_SHARP, KHR_POWER_AUTO, KHR_POWER_SHARP_SAVER, KHR_POWER_SAVER, KHR_POWER_COUNT, KHR_POWER_PERFORMANCE = KHR_POWER_COUNT, KHR_POWER_ALL };
 
 int khr_power_mode(void); /* the `power` setting */
 void khr_power_set_mode(int mode);
@@ -12,19 +14,15 @@ void khr_power_use_clocks(int cpu, int gpu); /* these, whatever the mode; 0 0: t
 void khr_power_use_rate(int pictures);       /* 30: the game's own alone, 60; 0: the mode's again */
 const char *khr_power_title(int mode);
 
-/* The 3D's sharpness (docs/port/render.md "Sharper 3D"): 0 the DS's own size, 1 twice that, 2 the screen's. The
- * `sharpness` setting as it is chosen (khr_sharp_setting; KHR_SHARP_AUTO: what suits the power mode) and what is drawn (khr_sharp);
- * KHR_SHARP=<0-2> or <width>x<height> for a run (measuring). khr_sharp_use: without keeping it, -1 back to the setting. */
-enum { KHR_SHARP_ORIGINAL, KHR_SHARP_TWICE, KHR_SHARP_SCREEN, KHR_SHARP_AUTO, KHR_SHARP_COUNT };
+/* The 3D's sharpness (docs/port/render.md "Sharper 3D"): 0 the DS's own size, 1 twice that, 2 the screen's. It goes with the
+ * power mode; KHR_SHARP=<0-2> or <width>x<height> for a run (measuring). khr_sharp_use: another, -1 back to the mode's. */
+enum { KHR_SHARP_ORIGINAL, KHR_SHARP_TWICE, KHR_SHARP_SCREEN, KHR_SHARP_COUNT };
 int khr_sharp(void);
-int khr_sharp_setting(void);
-void khr_sharp_set(int level);
 void khr_sharp_use(int level);
-const char *khr_sharp_title(int level);
 /* The size of the 3D picture: 1 and it, or 0 for the DS's own. `lower`: the 3D is on the lower screen. */
 int khr_sharp_size(int level, int lower, int cols, int *w, int *h);
 
-/* 1: no pictures between the game's own, and only its own are shown (Battery saver). */
+/* 1: no pictures between the game's own, and only its own are shown (the two battery savers). */
 int khr_power_native_rate(void);
 
 /* The game's thread, at each VBlank. `lists`: the game's 3D frames so far; `missed`: VBlanks whose picture could
