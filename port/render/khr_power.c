@@ -87,6 +87,7 @@ static const char *const sharp_titles[KHR_SHARP_COUNT] = {"Original", "Sharp", "
 /* Auto's, by power mode: what holds 60 in every scene measured, at clocks the mode has (docs/port/vita.md "Sharper 3D") */
 static const int sharp_auto[KHR_POWER_COUNT] = {KHR_SHARP_TWICE, KHR_SHARP_SCREEN, KHR_SHARP_TWICE, KHR_SHARP_ORIGINAL};
 static int sharp = -1, sharp_forced = -1, sharp_w, sharp_h;
+static int sharp_eased; /* Performance, sharpness Auto: Sharp for a while, the GPU is behind (ease_sharpness) */
 
 int khr_sharp_setting(void)
 {
@@ -129,7 +130,11 @@ const char *khr_sharp_title(int level)
 int khr_sharp(void)
 {
     const int level = khr_sharp_setting();
-    return sharp_forced >= 0 ? sharp_forced : level == KHR_SHARP_AUTO ? sharp_auto[khr_power_mode()] : level;
+    if (sharp_forced >= 0)
+        return sharp_forced;
+    if (level != KHR_SHARP_AUTO)
+        return level;
+    return sharp_eased && sharp_auto[khr_power_mode()] == KHR_SHARP_SCREEN ? KHR_SHARP_TWICE : sharp_auto[khr_power_mode()];
 }
 
 int khr_sharp_size(int level, int lower, int cols, int *w, int *h)
@@ -380,6 +385,39 @@ static void failed(Governed *g, unsigned int look)
     g->until = look + g->hold;
 }
 
+/* Performance has the GPU at its top already; where its Sharpest 3D is still too much (the Avatar Sector's floor of 99
+ * Shadows: up to 46 pictures of 300 missed) and the sharpness is Auto, Sharp takes over for a while. A second with four
+ * pictures missed while swaps wait for the GPU is one too many (a room that loads misses pictures too, but not for the GPU).
+ * Sharpest is tried again after 10 s, then 20, up to 2 minutes; 30 s without such a second and the next wait is short again. */
+#define EASE_LOOK 60
+#define EASE_MISSED 4
+#define EASE_FIRST 10
+#define EASE_MOST 120
+static void ease_sharpness(unsigned int missed)
+{
+    static unsigned int vblanks, before, waits, seconds, hold;
+    if (sharp_forced >= 0 || khr_sharp_setting() != KHR_SHARP_AUTO || sharp_auto[khr_power_mode()] != KHR_SHARP_SCREEN) {
+        sharp_eased = 0;
+        vblanks = seconds = hold = waits = 0;
+        before = missed;
+        return;
+    }
+    waits += held_up >= 2;
+    if (++vblanks < EASE_LOOK)
+        return;
+    seconds++;
+    if (sharp_eased) {
+        if (seconds >= hold)
+            sharp_eased = 0, seconds = 0;
+    } else if (missed - before >= EASE_MISSED && waits >= EASE_MISSED) {
+        hold = !hold || seconds > 30 ? EASE_FIRST : hold * 2 < EASE_MOST ? hold * 2 : EASE_MOST;
+        sharp_eased = 1;
+        seconds = 0;
+    }
+    vblanks = waits = 0;
+    before = missed;
+}
+
 void khr_power_vblank(unsigned int lists, unsigned int missed)
 {
     static unsigned int count, missed_before, look, bad;
@@ -413,6 +451,7 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
         memset(gpu_failed, 0, sizeof gpu_failed);
         start_steps();
     }
+    ease_sharpness(missed);
     if (last_mode == KHR_POWER_PERFORMANCE || last_mode == KHR_POWER_BALANCED)
         return;
     if (trace < 0) {
