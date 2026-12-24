@@ -1238,6 +1238,7 @@ struct KhrGl3dBuilt {
     float row_scale;
     int polygons;            /* of its list */
     uint32_t places;         /* a hash of its polygons' places (khr_gl3d_hash_places) */
+    struct KhrGl3dBuilt *before; /* drawn just before it: the other half of its picture (khr_gl3d_between_end) */
 };
 static struct KhrGl3dBuilt own; /* what the draw builds for itself */
 
@@ -2006,6 +2007,7 @@ static void build_begin(Build *how, struct KhrGl3dBuilt *t, const KhrG3dList *li
     band_mode();
     ds_mode();
     how->t = t;
+    t->before = NULL;
     how->textures_on = textures_on;
     how->cols = cols;
     how->shadows = (like_ds & DS_OWN_SHADOW) && has_shadows(list);
@@ -2090,6 +2092,44 @@ int khr_gl3d_build_between(struct KhrGl3dBuilt *t, KhrG3dInterp *work, const Khr
     return 1;
 }
 
+/* The same in two halves, by two threads: khr_g3d_between_plan first, then each half (`second`) into a KhrGl3dBuilt and a list of its own, then _end,
+ * which adds the translucent polygons of both to the second. What _build_between gives, but for polygons at the same depth. */
+void khr_gl3d_between_half(struct KhrGl3dBuilt *t, KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, int second,
+                           KhrG3dList *spare, int textures_on, int cols, KhrGl3dHalf *half)
+{
+    BuildBetween *b = (BuildBetween *)(void *)half;
+    typedef char half_is_large_enough[sizeof(BuildBetween) <= sizeof(KhrGl3dHalf) ? 1 : -1];
+    t->serial = 0;
+    build_begin(&b->how, t, newer, textures_on, cols);
+    b->ok = !t->lent || (t->verts && t->qverts && t->qindex);
+    b->polygons = 0;
+    (void)sizeof(half_is_large_enough);
+    khr_g3d_between_part(work, older, newer, second, spare, build_one, b);
+}
+
+int khr_gl3d_between_end(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, KhrG3dList *spare, KhrG3dList *spare2,
+                         KhrGl3dHalf *half, KhrGl3dHalf *half2, uint32_t serial)
+{
+    BuildBetween *a = (BuildBetween *)(void *)half, *b = (BuildBetween *)(void *)half2;
+    if (a->ok > 0 && b->ok > 0 && khr_g3d_between_end(spare, spare2, build_one, b) && b->ok > 0) {
+        if (a->polygons + b->polygons == 0)
+            return 0;
+        spare->serial = serial;
+        spare->npolys = 0;
+        a->how.t->polygons = a->polygons;
+        b->how.t->polygons = b->polygons;
+        build_end(&a->how, serial);
+        b->how.t->before = a->how.t;
+        return build_end(&b->how, serial);
+    }
+    /* no room: as in khr_gl3d_build_between, the draw builds it for itself and lends more */
+    b->how.t->before = a->how.t;
+    if (!khr_g3d_interpolate(work, older, newer, 0.5f, spare) || spare->npolys == 0)
+        return 0;
+    spare->serial = serial;
+    return 1;
+}
+
 /* One of the host's buffers for the next build (the thread that draws): `*at` as it is when nothing took it, else
  * the resting one, `*at` NULL and a new one the first time; a larger one where `used` things did not fit. */
 static void lend_one(void **at, int *capacity, void **resting, int *resting_capacity, int drawn, int used, int least,
@@ -2165,6 +2205,7 @@ static unsigned long bench_lists, bench_verts, bench_batches, bench_polys, bench
 
 int khr_gl3d_built_fits(const struct KhrGl3dBuilt *t, const uint8_t *io, int scale)
 {
+    /* (its other half was built with it) */
     const int h = want_w ? want_h : H * (scale < 1 ? 1 : scale);
     return t->serial != 0 && t->textures_on == (io[0x60] & 1) && t->cols == want_cols && t->row_scale == (float)h / (float)H;
 }
@@ -2268,10 +2309,13 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
     const uint32_t cd = io16(io, 0x354) & 0x7fff;
     struct KhrGl3dBuilt *t = built;
     const Batch *batches;
+    struct KhrGl3dBuilt *last;
     int nb, nv, nq, nqi, i, k, from_host;
     built = NULL;
     if (t && t->small)
         lend(t, 0);
+    if (t && t->before && t->before->small)
+        lend(t->before, 0);
     if (scale < 1)
         scale = 1;
     if (state == 0)
@@ -2296,18 +2340,13 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
     if (!t || t->serial == 0 || t->serial != list->serial || t->textures_on != (int)(disp3dcnt & 1) || t->cols != fb_cols ||
         t->row_scale != row_scale) {
         t = &own;
+        t->before = NULL;
         build_vertices(t, list, disp3dcnt & 1, fb_cols);
     }
-    nb = t->nb;
-    nv = t->nv;
-    nq = t->nq;
-    nqi = t->nqi;
-    batches = t->batches;
-    from_host = t->lent;
-    khr_prof_count(KHR_COUNT_VERTS, (unsigned long)(nv + nq));
+    last = t;
+    if (t->before)
+        t = t->before;
     khr_prof_end(KHR_PROF_VERTICES);
-    khr_prof_count(KHR_COUNT_BATCHES, (unsigned long)nb);
-    khr_prof_count(KHR_COUNT_POLYS, (unsigned long)t->polygons);
     khr_prof_begin(KHR_PROF_SUBMIT);
 
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
@@ -2332,6 +2371,16 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | (has_stencil ? GL_STENCIL_BUFFER_BIT : 0));
     }
 
+half:
+    nb = t->nb;
+    nv = t->nv;
+    nq = t->nq;
+    nqi = t->nqi;
+    batches = t->batches;
+    from_host = t->lent;
+    khr_prof_count(KHR_COUNT_VERTS, (unsigned long)(nv + nq));
+    khr_prof_count(KHR_COUNT_BATCHES, (unsigned long)nb);
+    khr_prof_count(KHR_COUNT_POLYS, (unsigned long)t->polygons);
     if (nv > 0) {
         glBindBuffer(GL_ARRAY_BUFFER, vbo[from_host]);
         if (t->lent) {
@@ -2421,6 +2470,10 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
     if (cur)
         for (k = 0; k < cur->nattr; k++)
             glDisableVertexAttribArray((GLuint)cur->attr[k]);
+    if (t != last) {
+        t = last;
+        goto half;
+    }
     glDisable(GL_STENCIL_TEST);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);

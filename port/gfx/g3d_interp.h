@@ -44,6 +44,14 @@ int khr_g3d_interpolate_each(KhrG3dInterp *work, const KhrG3dList *older, const 
                              KhrG3dList *spare, void (*each)(const KhrG3dPolygon *p, const KhrG3dVertex *v, void *arg),
                              void *arg);
 
+/* The picture halfway in parts, for two threads: the plan by one; then each half of the list (`second`), with a `spare` and an `each` of its own,
+ * which gets the opaque polygons; then, both done, the translucent ones of both in drawing order. 0: no memory. */
+int khr_g3d_between_plan(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer);
+void khr_g3d_between_part(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, int second, KhrG3dList *spare,
+                          void (*each)(const KhrG3dPolygon *p, const KhrG3dVertex *v, void *arg), void *arg);
+int khr_g3d_between_end(KhrG3dList *first, const KhrG3dList *second, void (*each)(const KhrG3dPolygon *p, const KhrG3dVertex *v, void *arg),
+                        void *arg);
+
 void khr_g3d_interp_free(KhrG3dInterp *work);
 
 #endif

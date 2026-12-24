@@ -434,7 +434,10 @@ static void frame_textures(Frame *f)
 struct Ahead {
     KhrG3dList older, newer;     /* the lists' polygons and vertices are the engine's (khr_g3d_after_swap) */
     KhrG3dList between;          /* the helper's own */
-    KhrGl3dBuilt *built[2];      /* the between picture's vertices, the newer list's */
+    KhrGl3dBuilt *built[3];      /* the between picture's vertices, the newer list's, the between picture's first half */
+    KhrG3dList between2;         /* the second half's translucent polygons */
+    KhrGl3dHalf half[2];
+    volatile int half_taken, half_there; /* the first half: some thread has begun it; done */
     int want_between, textures_on, cols;
     volatile uint32_t serial;    /* the newer list's; 0: nothing */
     volatile int stage;          /* 1: the between picture is there (or was not wanted) */
@@ -472,6 +475,51 @@ static void ahead_wait(volatile int *there)
 static void *sem_newer;
 static int newer_apart;
 
+/* The picture between is made by two threads, a half each: by one it took 28 ms at that beach, and is due some 16 after the list is closed. */
+static KhrG3dInterp between_work;
+static void *sem_half, *sem_halves_done;
+static int in_halves;
+
+static void build_half(Ahead *a)
+{
+    khr_gl3d_between_half(a->built[2], &between_work, &a->older, &a->newer, 0, &a->between, a->textures_on, a->cols, &a->half[0]);
+    __sync_synchronize();
+    a->half_there = 1;
+    khr_host_sem_post(sem_halves_done);
+}
+
+static void half_thread(void)
+{
+    for (;;) {
+        Ahead *a;
+        khr_host_sem_wait(sem_half, 0);
+        a = ahead_job;
+        __sync_synchronize();
+        if (a && !a->half_there && __sync_bool_compare_and_swap(&a->half_taken, 0, 1))
+            build_half(a);
+    }
+}
+
+static int build_between(Ahead *a)
+{
+    if (!in_halves)
+        return khr_gl3d_build_between(a->built[0], &between_work, &a->older, &a->newer, &a->between, a->newer.serial | BETWEEN_SERIAL,
+                                      a->textures_on, a->cols);
+    if (!khr_g3d_between_plan(&between_work, &a->older, &a->newer))
+        return 0;
+    __sync_synchronize();
+    a->half_taken = 0; /* (1 till now: nothing to take) */
+    khr_host_sem_post(sem_half);
+    khr_gl3d_between_half(a->built[0], &between_work, &a->older, &a->newer, 1, &a->between2, a->textures_on, a->cols, &a->half[1]);
+    if (__sync_bool_compare_and_swap(&a->half_taken, 0, 1))
+        build_half(a); /* no core had time for it */
+    while (!a->half_there)
+        khr_host_sem_wait(sem_halves_done, 1000);
+    __sync_synchronize();
+    return khr_gl3d_between_end(&between_work, &a->older, &a->newer, &a->between, &a->between2, &a->half[0], &a->half[1],
+                                a->newer.serial | BETWEEN_SERIAL);
+}
+
 static void build_newer(Ahead *a)
 {
     khr_gl3d_build(a->built[1], &a->newer, a->textures_on, a->cols);
@@ -494,7 +542,6 @@ static void newer_thread(void)
 
 static void helper_thread(void)
 {
-    static KhrG3dInterp work;
     for (;;) {
         Ahead *a;
         khr_host_sem_wait(sem_ahead, 0);
@@ -504,9 +551,7 @@ static void helper_thread(void)
             continue;
         khr_prof_begin(KHR_PROF_AHEAD);
         a->between.serial = 0;
-        if (a->want_between &&
-            khr_gl3d_build_between(a->built[0], &work, &a->older, &a->newer, &a->between, a->newer.serial | BETWEEN_SERIAL,
-                                   a->textures_on, a->cols))
+        if (a->want_between && build_between(a))
             a->between.serial = a->newer.serial | BETWEEN_SERIAL; /* (its polygons are there only where built[0] had no room) */
         else
             a->between.serial = 0;
@@ -545,6 +590,8 @@ static void after_swap(const KhrG3dList *list)
     last_closed = *list;
     if (a->newer.npolys == 0)
         return;
+    a->half_taken = 1;
+    a->half_there = 0;
     a->stage = a->newer_there = 0;
     a->serial = list->serial;
     __sync_synchronize();
@@ -591,6 +638,26 @@ static const KhrG3dList *list_to_draw(const Frame *f)
     if (!f->between || older->serial == 0 || older->serial + 1 != newer->serial)
         return newer;
     khr_prof_begin(KHR_PROF_INTERP);
+    if (getenv("KHR_TEST_HALVES")) { /* the two threads' way, one half after the other (to compare the pictures) */
+        static KhrGl3dBuilt *b[2];
+        static KhrG3dList between2;
+        KhrGl3dHalf half[2];
+        const int on = f->io[0x60] & 1;
+        if (!b[0])
+            b[0] = khr_gl3d_built_new(), b[1] = khr_gl3d_built_new();
+        if (khr_g3d_between_plan(&work, older, newer)) {
+            khr_gl3d_between_half(b[0], &work, older, newer, 0, &between, on, f->cols, &half[0]);
+            khr_gl3d_between_half(b[1], &work, older, newer, 1, &between2, on, f->cols, &half[1]);
+            if (khr_gl3d_between_end(&work, older, newer, &between, &between2, &half[0], &half[1], newer->serial | BETWEEN_SERIAL)) {
+                static int said;
+                if (!said++)
+                    fprintf(stderr, "khrevita: pictures between made in halves\n");
+                khr_gl3d_use_built(b[1]);
+                khr_prof_end(KHR_PROF_INTERP);
+                return &between;
+            }
+        }
+    }
     if (!khr_g3d_interpolate(&work, older, newer, 0.5f, &between) || between.npolys == 0) {
         khr_prof_end(KHR_PROF_INTERP);
         return newer;
@@ -790,7 +857,8 @@ static void helper_start(void)
     for (i = 0; i < 2; i++) {
         ahead[i].built[0] = khr_gl3d_built_new();
         ahead[i].built[1] = khr_gl3d_built_new();
-        if (!ahead[i].built[0] || !ahead[i].built[1])
+        ahead[i].built[2] = khr_gl3d_built_new();
+        if (!ahead[i].built[0] || !ahead[i].built[1] || !ahead[i].built[2])
             return;
     }
     sem_ahead = khr_host_sem(0);
@@ -799,6 +867,10 @@ static void helper_start(void)
     if (!sem_ahead || !sem_stage || !khr_host_helper_thread(helper_thread, 0))
         return;
     newer_apart = sem_newer && !(getenv("KHR_3D_APART") && !atoi(getenv("KHR_3D_APART"))) && khr_host_helper_thread(newer_thread, 1);
+    sem_half = khr_host_sem(0);
+    sem_halves_done = khr_host_sem(0);
+    in_halves = newer_apart && sem_half && sem_halves_done && !(getenv("KHR_3D_HALVES") && !atoi(getenv("KHR_3D_HALVES"))) &&
+                khr_host_helper_thread(half_thread, 2);
     fprintf(stderr, "khrevita: 3D helper thread\n");
     khr_g3d_before_swap = before_swap;
     __sync_synchronize();

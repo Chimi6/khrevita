@@ -489,8 +489,16 @@ static int sort_out(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dLis
                 work->taken[j] = -1;
         } else {
             if (j >= 0) {
-                taken_back(work->back, v, was, room);
-                if (stood_at(older, j, was, room)) {
+                /* (its first corner tells: this is its own partner. Most polygons end here, so what comes is asked for early) */
+                const KhrG3dPreVertex *a = &older->pre_verts[older->pre[j].first];
+                float b[4], at[4], eye;
+                __builtin_prefetch(v + 16);
+                __builtin_prefetch(a + 16);
+                to_floats(v, b);
+                through(work->back, b, was[0]);
+                to_floats(a, at);
+                eye = was[0][0] * was[0][0] + was[0][1] * was[0][1] + was[0][3] * was[0][3];
+                if (way(at, was[0], &room[0]) <= STILL * STILL * eye + 1e-5f) {
                     work->taken[j] = -1;
                     continue;
                 }
@@ -787,20 +795,15 @@ static int room_for(KhrG3dInterp *work, int32_t older, int32_t newer)
     return 1;
 }
 
-static inline int interpolate(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, float alpha,
-                              KhrG3dList *out, const Each *to)
+/* What of the newer list goes how (work->match, ->how, ->back, ->lone); 0: no memory. */
+static int plan(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, double t)
 {
-    int32_t kept = 0, kept_verts = 0;
     int32_t size = 0, next = 0;
-    const double t = alpha < 0.0f ? 0.0 : alpha > 1.0f ? 1.0 : (double)alpha;
-    KhrG3dFinish f;
     work->matched = 0;
     work->jumped = 0;
     work->polygons = newer->npre;
-    if (!to && (older == NULL || t >= 1.0 || older->npre == 0))
-        return khr_g3d_finish(newer, NULL, out);
     if (!room_for(work, older->npre, newer->npre))
-        return khr_g3d_finish(newer, NULL, out) && 0;
+        return 0;
     if (trace_between < 0)
         trace_between = getenv("KHR_TRACE_BETWEEN") != NULL && (corners = malloc(CORNERS * sizeof *corners)) != NULL;
     if (trace_between) {
@@ -820,8 +823,16 @@ static inline int interpolate(KhrG3dInterp *work, const KhrG3dList *older, const
     work->lones = 0;
     if (work->camera > 0)
         find_lone(work, older, newer, t);
-    khr_g3d_finish_begin(&f, newer, out);
-    for (int32_t i = 0; i < newer->npre; ++i) {
+    return size >= 0;
+}
+
+/* The newer list's polygons from `first` to before `end` placed and finished into `f`; with `to` the opaque ones given on at once and only the
+ * translucent ones kept. Two threads may each do a part of one plan. */
+static inline void place(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, double t, int32_t first, int32_t end,
+                         KhrG3dFinish *f, const Each *to)
+{
+    int32_t kept = 0, kept_verts = 0, matched = 0, stood = 0, jumped = 0;
+    for (int32_t i = first; i < end; ++i) {
         const KhrG3dPolygon *p = &newer->pre[i];
         const KhrG3dPreInfo *info = &newer->pre_info[i];
         const KhrG3dPreVertex *v = &newer->pre_verts[p->first], *from;
@@ -833,16 +844,16 @@ static inline int interpolate(KhrG3dInterp *work, const KhrG3dList *older, const
         if (work->camera == 0 && p->count <= 4 && from != NULL && !moved_far(from, v))
             how = PARTNER;
         if (how == AS_IS) {
-            work->jumped += j >= 0;
+            jumped += j >= 0;
             for (k = 0; trace_between && k < p->count; ++k)
                 corner(&v[k], &v[k]);
-            khr_g3d_finish_polygon(&f, v, p, info);
+            khr_g3d_finish_polygon(f, v, p, info);
             if (to)
-                give(out, &kept, &kept_verts, to);
+                give(f->out, &kept, &kept_verts, to);
             continue;
         }
         if (how == STOOD) {
-            ++work->stood;
+            ++stood;
             const Lone *with = j < 0 && work->lones ? lone_of(work, i) : NULL;
             for (k = 0; k < p->count; ++k) {
                 int c;
@@ -855,16 +866,35 @@ static inline int interpolate(KhrG3dInterp *work, const KhrG3dList *older, const
                 __builtin_prefetch((const char *)(v + 8) + 32 * k);
                 __builtin_prefetch((const char *)(from + 8) + 32 * k);
             }
-            ++work->matched;
+            ++matched;
             for (k = 0; k < p->count; ++k)
                 between_vertex(&from[k], &v[k], t, &mid[k]);
         }
         for (k = 0; trace_between && k < p->count; ++k)
             corner(&v[k], &mid[k]);
-        khr_g3d_finish_polygon(&f, mid, p, info);
+        khr_g3d_finish_polygon(f, mid, p, info);
         if (to)
-            give(out, &kept, &kept_verts, to);
+            give(f->out, &kept, &kept_verts, to);
     }
+    __sync_fetch_and_add(&work->matched, matched);
+    __sync_fetch_and_add(&work->stood, stood);
+    __sync_fetch_and_add(&work->jumped, jumped);
+}
+
+static inline int interpolate(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, float alpha,
+                              KhrG3dList *out, const Each *to)
+{
+    const double t = alpha < 0.0f ? 0.0 : alpha > 1.0f ? 1.0 : (double)alpha;
+    KhrG3dFinish f;
+    if (!to && (older == NULL || t >= 1.0 || older->npre == 0)) {
+        work->matched = work->jumped = 0;
+        work->polygons = newer->npre;
+        return khr_g3d_finish(newer, NULL, out);
+    }
+    if (!plan(work, older, newer, t))
+        return khr_g3d_finish(newer, NULL, out) && 0;
+    khr_g3d_finish_begin(&f, newer, out);
+    place(work, older, newer, t, 0, newer->npre, &f, to);
     if (trace_between)
         fprintf(stderr, "between ms %.3f\n", (double)(clock() - trace_from) * 1000.0 / CLOCKS_PER_SEC);
     if (trace_between)
@@ -874,7 +904,45 @@ static inline int interpolate(KhrG3dInterp *work, const KhrG3dList *older, const
         return 0;
     for (int32_t i = 0; to && i < out->npolys; ++i)
         to->each(&out->polys[i], &out->verts[out->polys[i].first], to->arg);
-    return size >= 0;
+    return 1;
+}
+
+int khr_g3d_between_plan(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer)
+{
+    return plan(work, older, newer, 0.5);
+}
+
+void khr_g3d_between_part(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, int second, KhrG3dList *spare,
+                          void (*each)(const KhrG3dPolygon *p, const KhrG3dVertex *v, void *arg), void *arg)
+{
+    const Each to = {each, arg};
+    const int32_t middle = newer->npre / 2;
+    KhrG3dFinish f;
+    khr_g3d_finish_begin(&f, newer, spare);
+    place(work, older, newer, 0.5, second ? middle : 0, second ? newer->npre : middle, &f, &to);
+}
+
+int khr_g3d_between_end(KhrG3dList *first, const KhrG3dList *second, void (*each)(const KhrG3dPolygon *p, const KhrG3dVertex *v, void *arg),
+                        void *arg)
+{
+    KhrG3dFinish f = {first, {0, 0}};
+    int32_t i;
+    if (second->npolys > 0) {
+        if (!khr_g3d_list_reserve(first, first->npolys + second->npolys, first->nverts + second->nverts))
+            return 0;
+        memcpy(&first->verts[first->nverts], second->verts, sizeof(KhrG3dVertex) * (size_t)second->nverts);
+        for (i = 0; i < second->npolys; ++i) {
+            first->polys[first->npolys + i] = second->polys[i];
+            first->polys[first->npolys + i].first += first->nverts;
+        }
+        first->npolys += second->npolys;
+        first->nverts += second->nverts;
+    }
+    if (!khr_g3d_finish_end(&f))
+        return 0;
+    for (i = 0; i < first->npolys; ++i)
+        each(&first->polys[i], &first->verts[first->polys[i].first], arg);
+    return 1;
 }
 
 int khr_g3d_interpolate(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, float alpha,

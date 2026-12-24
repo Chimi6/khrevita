@@ -246,7 +246,7 @@ void khr_setting_set_int(const char *key, int value);
  * when taken, -1 when `timeout_us` (0: forever) went by. */
 int khr_host_render_thread(void (*fn)(void));
 /* A second one for work ahead of the drawing (no GL), below the sound's priority. 0: none. */
-int khr_host_helper_thread(void (*fn)(void), int second); /* `second`: another beside it, on any core, below the rest */
+int khr_host_helper_thread(void (*fn)(void), int second); /* `second` 1, 2: others beside it, on any core, below the rest */
 /* One for the geometry engine (gfx/g3d_queue.h). 0: none. */
 int khr_host_geometry_thread(void (*fn)(void));
 void *khr_host_sem(int initial);

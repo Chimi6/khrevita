@@ -37,6 +37,14 @@ int khr_gl3d_build_between(KhrGl3dBuilt *built, KhrG3dInterp *work, const KhrG3d
                            KhrG3dList *spare, uint32_t serial, int textures_on, int columns);
 /* Whether what was built is for the size, the columns and the texture switch of the draw to come (else a draw builds anew
  * from the list, which must then have its polygons). */
+/* The same by two threads, each a half (khr_g3d_between_plan before, _end when both are done; `second` is the one to use) */
+typedef struct KhrGl3dHalf {
+    void *room[12];
+} KhrGl3dHalf;
+void khr_gl3d_between_half(KhrGl3dBuilt *built, KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, int second,
+                           KhrG3dList *spare, int textures_on, int columns, KhrGl3dHalf *half);
+int khr_gl3d_between_end(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, KhrG3dList *spare, KhrG3dList *spare2,
+                         KhrGl3dHalf *half, KhrGl3dHalf *half2, uint32_t serial);
 int khr_gl3d_built_fits(const KhrGl3dBuilt *built, const uint8_t *io, int scale);
 /* For KHR_TRACE_MOTION: builds hash their polygons' places on the screen while it is set; khr_gl3d_places gives the hash of
  * the picture to be drawn next, 0 when `list` was not built ahead. */

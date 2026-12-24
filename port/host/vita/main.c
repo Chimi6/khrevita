@@ -125,7 +125,7 @@ int khr_host_render_thread(void (*fn)(void))
 }
 
 /* The 3D's helper (render/khr_display.c) on the third core, below the sound thread there. */
-static void (*helper_fn[2])(void);
+static void (*helper_fn[3])(void);
 
 static int helper_entry(SceSize len, void *argp)
 {
@@ -251,7 +251,7 @@ int khr_host_helper_thread(void (*fn)(void), int second)
 {
     SceUID t;
     helper_fn[second] = fn;
-    t = sceKernelCreateThread(second ? "khr 3d newer" : "khr 3d helper", helper_entry, second ? 0x10000100 + 12 : 0x10000100, 256 * 1024, 0,
+    t = sceKernelCreateThread(second == 2 ? "khr 3d half" : second ? "khr 3d newer" : "khr 3d helper", helper_entry, second ? 0x10000100 + 13 - second : 0x10000100, 256 * 1024, 0,
                               second ? SCE_KERNEL_CPU_MASK_USER_ALL : SCE_KERNEL_CPU_MASK_USER_2, NULL);
     return t >= 0 && sceKernelStartThread(t, sizeof second, &second) >= 0;
 }
