@@ -158,9 +158,9 @@ int khr_host_card_thread(void (*fn)(void))
     return !fn || SDL_CreateThread(plain_entry, "card", (void *)fn) != NULL;
 }
 
-int khr_host_helper_thread(void (*fn)(void))
+int khr_host_helper_thread(void (*fn)(void), int second)
 {
-    return test_threads() && SDL_CreateThread(plain_entry, "helper", (void *)fn) != NULL;
+    return test_threads() && SDL_CreateThread(plain_entry, second ? "newer" : "helper", (void *)fn) != NULL;
 }
 
 int khr_host_geometry_thread(void (*fn)(void))

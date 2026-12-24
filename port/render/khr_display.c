@@ -437,7 +437,8 @@ struct Ahead {
     KhrGl3dBuilt *built[2];      /* the between picture's vertices, the newer list's */
     int want_between, textures_on, cols;
     volatile uint32_t serial;    /* the newer list's; 0: nothing */
-    volatile int stage;          /* 1 the between picture is there (or was not wanted), 2 the newer's vertices too */
+    volatile int stage;          /* 1: the between picture is there (or was not wanted) */
+    volatile int newer_there;    /* 1: the newer's vertices are */
 };
 static Ahead ahead[2];
 static unsigned long list_gap; /* VBlanks between the last two lists shown */
@@ -458,11 +459,37 @@ static KhrG3dList last_closed; /* where the list closed last lies */
 static volatile unsigned long drawn_frame; /* the last frame the render thread finished */
 static int ahead_cols, ahead_textures = 1;
 
-static void ahead_wait(Ahead *a, int stage)
+static void ahead_wait(volatile int *there)
 {
-    while (a->stage < stage)
+    while (!*there)
         khr_host_sem_wait(sem_stage, 1000);
     __sync_synchronize();
+}
+
+/* The newer list's vertices: a thread of its own beside the helper, on whichever core has nothing better to do. One after the other on the third
+ * core they took 39 ms a list with a high-poly Sora on Destiny Islands' beach, of the 33 there are (30 pictures a second, the other two cores
+ * half idle). */
+static void *sem_newer;
+static int newer_apart;
+
+static void build_newer(Ahead *a)
+{
+    khr_gl3d_build(a->built[1], &a->newer, a->textures_on, a->cols);
+    __sync_synchronize();
+    a->newer_there = 1;
+    khr_host_sem_post(sem_stage);
+}
+
+static void newer_thread(void)
+{
+    for (;;) {
+        Ahead *a;
+        khr_host_sem_wait(sem_newer, 0);
+        a = ahead_job;
+        __sync_synchronize();
+        if (a && !a->newer_there)
+            build_newer(a);
+    }
 }
 
 static void helper_thread(void)
@@ -486,10 +513,8 @@ static void helper_thread(void)
         __sync_synchronize();
         a->stage = 1;
         khr_host_sem_post(sem_stage);
-        khr_gl3d_build(a->built[1], &a->newer, a->textures_on, a->cols);
-        __sync_synchronize();
-        a->stage = 2;
-        khr_host_sem_post(sem_stage);
+        if (!newer_apart)
+            build_newer(a);
         khr_prof_end(KHR_PROF_AHEAD);
     }
 }
@@ -497,8 +522,10 @@ static void helper_thread(void)
 /* the game's thread, at a SwapBuffers: the helper is done with the lists it reads before the engine reuses one */
 static void before_swap(void)
 {
-    if (ahead_job)
-        ahead_wait(ahead_job, 2);
+    if (ahead_job) {
+        ahead_wait(&ahead_job->stage);
+        ahead_wait(&ahead_job->newer_there);
+    }
 }
 
 static void after_swap(const KhrG3dList *list)
@@ -518,11 +545,13 @@ static void after_swap(const KhrG3dList *list)
     last_closed = *list;
     if (a->newer.npolys == 0)
         return;
-    a->stage = 0;
+    a->stage = a->newer_there = 0;
     a->serial = list->serial;
     __sync_synchronize();
     ahead_job = a;
     khr_host_sem_post(sem_ahead);
+    if (newer_apart)
+        khr_host_sem_post(sem_newer);
 }
 
 /* The helper's work for the picture of `f`, or NULL. */
@@ -536,7 +565,7 @@ static const KhrG3dList *ahead_list(const Frame *f)
     between = f->between && a->want_between && rlists[rcur ^ 1].serial + 1 == newer->serial;
     if (f->between && !between && rlists[rcur ^ 1].serial + 1 == newer->serial)
         return NULL; /* a between picture nobody asked for: made here */
-    ahead_wait(a, between ? 1 : 2);
+    ahead_wait(between ? &a->stage : &a->newer_there);
     if (between && (a->between.serial == 0 ||
                     (a->between.npolys == 0 && !khr_gl3d_built_fits(a->built[0], f->io, gl_scale))))
         return NULL; /* (built for another size or view, just changed in the menu: made here) */
@@ -766,8 +795,10 @@ static void helper_start(void)
     }
     sem_ahead = khr_host_sem(0);
     sem_stage = khr_host_sem(0);
-    if (!sem_ahead || !sem_stage || !khr_host_helper_thread(helper_thread))
+    sem_newer = khr_host_sem(0);
+    if (!sem_ahead || !sem_stage || !khr_host_helper_thread(helper_thread, 0))
         return;
+    newer_apart = sem_newer && !(getenv("KHR_3D_APART") && !atoi(getenv("KHR_3D_APART"))) && khr_host_helper_thread(newer_thread, 1);
     fprintf(stderr, "khrevita: 3D helper thread\n");
     khr_g3d_before_swap = before_swap;
     __sync_synchronize();

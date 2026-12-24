@@ -125,13 +125,12 @@ int khr_host_render_thread(void (*fn)(void))
 }
 
 /* The 3D's helper (render/khr_display.c) on the third core, below the sound thread there. */
-static void (*helper_fn)(void);
+static void (*helper_fn[2])(void);
 
 static int helper_entry(SceSize len, void *argp)
 {
     (void)len;
-    (void)argp;
-    helper_fn();
+    helper_fn[*(const int *)argp]();
     return 0;
 }
 
@@ -248,12 +247,13 @@ int khr_host_card_thread(void (*fn)(void))
     return t >= 0 && sceKernelStartThread(t, 0, NULL) >= 0;
 }
 
-int khr_host_helper_thread(void (*fn)(void))
+int khr_host_helper_thread(void (*fn)(void), int second)
 {
     SceUID t;
-    helper_fn = fn;
-    t = sceKernelCreateThread("khr 3d helper", helper_entry, 0x10000100, 256 * 1024, 0, SCE_KERNEL_CPU_MASK_USER_2, NULL);
-    return t >= 0 && sceKernelStartThread(t, 0, NULL) >= 0;
+    helper_fn[second] = fn;
+    t = sceKernelCreateThread(second ? "khr 3d newer" : "khr 3d helper", helper_entry, second ? 0x10000100 + 12 : 0x10000100, 256 * 1024, 0,
+                              second ? SCE_KERNEL_CPU_MASK_USER_ALL : SCE_KERNEL_CPU_MASK_USER_2, NULL);
+    return t >= 0 && sceKernelStartThread(t, sizeof second, &second) >= 0;
 }
 
 /* The geometry engine (gfx/g3d_queue.h): on the first or the second core, whichever has nothing better to do, below the

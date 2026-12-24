@@ -117,3 +117,9 @@ interrupt or another thread's state was read; the rest went by name and shape. N
 - `KHR_CARD_FAIL=<n>[,<m>]`: the ROM's reads from the n-th on fail, m of them, or (0) until the file is opened again.
 - Clang's thread sanitizer exists only for 64-bit programs: `mods_test` and `g3d_test` build and run under it, the game does not. It takes
   neither `volatile` nor bare barriers into account as ARM does: no substitute for the reasoning above. x86 does not reorder stores or reads either, so the ordering faults cannot show on the PC.
+
+## The newer list's vertices apart (2026-12-24)
+
+The helper made the picture between two lists and then the newer list's vertices, one after the other on the third core. With a high-poly Sora on Destiny Islands' beach (1,900 polygons a picture) that
+took 39 ms a list of the 33 there are: 27 to 30 pictures a second, the third core at 99 %, the others at 41 to 47. The vertices have a thread of their own now ("khr 3d newer"), on any core, below every other thread. Both read the
+two lists and write their own results; `Ahead.stage` says the picture between is there, `Ahead.newer_there` the vertices; the geometry engine waits for both before a list is used again (`before_swap`). `KHR_3D_APART=0`: as before.
