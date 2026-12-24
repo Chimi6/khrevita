@@ -407,8 +407,9 @@ static void item_text(int item, const char **label, const char **value, const ch
         const int m = khr_power_mode();
         *label = "Power";
         *value = khr_power_title(m);
-        *desc = m == KHR_POWER_SHARP  ? "60 fps with the sharpest 3D. Uses the most battery."
+        *desc = m == KHR_POWER_SHARP  ? "60 fps with the sharpest 3D."
                 : m == KHR_POWER_AUTO ? "60 fps with sharp 3D. Best for most."
+                : m == KHR_POWER_PERFORMANCE ? "Full speed all the time, for heavy mods. Uses the most battery."
                                       : "30 fps with sharp 3D. Saves battery.";
         break;
     }

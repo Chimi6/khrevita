@@ -23,8 +23,8 @@ static const int cpu_steps[] = {333, 444};
 static const int gpu_steps[] = {55, 83, 111, 166, 222};
 enum { CPU_TOP = 1, GPU_TOP = 4 };
 
-static const char *const names[KHR_POWER_ALL] = {"sharp", "auto", "sharp-saver", "saver", "performance"};
-static const char *const titles[KHR_POWER_ALL] = {"Sharp Auto", "Auto", "Battery Saver", "Battery Saver, 1x", "Locked at the top"};
+static const char *const names[KHR_POWER_ALL] = {"sharp", "auto", "sharp-saver", "performance", "saver"};
+static const char *const titles[KHR_POWER_ALL] = {"Sharp Auto", "Auto", "Battery Saver", "Max Performance", "Battery Saver, 1x"};
 
 #define WINDOW 15        /* VBlanks a look (a quarter of a second) */
 #define CALM 8           /* looks with room before a step down (2 s) */
@@ -49,8 +49,6 @@ int khr_power_mode(void)
         for (i = 0; i < KHR_POWER_ALL; i++)
             if (!strcmp(v, names[i]))
                 mode = i;
-        if (!env && mode == KHR_POWER_PERFORMANCE)
-            mode = KHR_POWER_SHARP; /* what took its place */
         if (!env && mode == KHR_POWER_SAVER)
             mode = KHR_POWER_SHARP_SAVER; /* the menu's one battery saver */
     }
@@ -87,7 +85,7 @@ void khr_power_use_clocks(int c, int g)
 }
 
 /* By power mode: what holds its pictures a second in every scene measured (docs/port/vita.md "Sharper 3D", "Four modes") */
-static const int sharp_of[KHR_POWER_ALL] = {KHR_SHARP_SCREEN, KHR_SHARP_TWICE, KHR_SHARP_TWICE, KHR_SHARP_ORIGINAL, KHR_SHARP_SCREEN};
+static const int sharp_of[KHR_POWER_ALL] = {KHR_SHARP_SCREEN, KHR_SHARP_TWICE, KHR_SHARP_TWICE, KHR_SHARP_SCREEN, KHR_SHARP_ORIGINAL};
 static int sharp_forced = -2, sharp_w, sharp_h; /* -2: KHR_SHARP not read yet */
 static int sharp_eased; /* the screen's size: twice the DS's for a while, the GPU is behind (ease_sharpness) */
 

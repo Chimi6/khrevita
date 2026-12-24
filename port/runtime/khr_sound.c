@@ -745,7 +745,49 @@ void khr_sound_hold(int on)
 }
 
 /* The host's audio thread: `frames` stereo frames for the device. */
+/* KHR_SOUND_TAP=<file>:<frame>:<seconds>: what the device is given from that frame on, kept in memory and written at the end of it (writing as it
+ * plays, as KHR_SOUND_WAV does, holds the sound's thread up on the Vita): raw 16-bit stereo. */
+static void tap(const int16_t *out, unsigned int frames)
+{
+    static int16_t *kept;
+    static size_t have, want;
+    static unsigned long from;
+    static char name[200];
+    if (!want) {
+        const char *env = getenv("KHR_SOUND_TAP"), *colon = env ? strchr(env + 5, ':') : NULL; /* (past ux0:) */
+        want = 1;
+        if (colon && (size_t)(colon - env) < sizeof name) {
+            snprintf(name, sizeof name, "%.*s", (int)(colon - env), env);
+            from = strtoul(colon + 1, NULL, 10);
+            want = (size_t)rate * (strchr(colon + 1, ':') ? strtoul(strchr(colon + 1, ':') + 1, NULL, 10) : 5);
+            kept = malloc(want * 4);
+        }
+    }
+    if (!kept || khr_frame_number() < from)
+        return;
+    frames = have + frames > want ? (unsigned int)(want - have) : frames;
+    memcpy(kept + 2 * have, out, (size_t)frames * 4u);
+    have += frames;
+    if (have == want) {
+        FILE *f = fopen(name, "wb");
+        if (f) {
+            fwrite(kept, 4, have, f);
+            fclose(f);
+        }
+        fprintf(stderr, "khrevita: sound tap written to %s\n", name);
+        free(kept);
+        kept = NULL;
+    }
+}
+
+static void fill(int16_t *out, unsigned int frames);
 void khr_sound_fill(int16_t *out, unsigned int frames)
+{
+    fill(out, frames);
+    tap(out, frames);
+}
+
+static void fill(int16_t *out, unsigned int frames)
 {
     static int primed;
     unsigned int avail, n, i, r;

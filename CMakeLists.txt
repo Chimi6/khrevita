@@ -397,6 +397,7 @@ if(VITA)
     VERSION 01.00
     NAME "khReVita"
     FILE ${KHR_ROOT}/port/host/vita/sce_sys/icon0.png sce_sys/icon0.png
+    FILE ${KHR_ROOT}/port/host/vita/sce_sys/livearea sce_sys/livearea
     FILE ${KHR_ROOT}/layouts layouts
     ${khr_shaders})
 else()

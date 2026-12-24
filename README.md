@@ -39,6 +39,9 @@ could. This is where it landed:
 That's hours per charge on my Vita at about 75% brightness, worked out from the drain. Exploring is Traverse Town, fighting is
 one Sora against 99 Shadows. All three hold their fps in both. They run the CPU at the Vita's normal 333 MHz and only go to 444 when a scene needs it. No overclocking plugin needed.
 
+There's also **Max Performance**, which keeps everything at full speed all the time. The normal game doesn't need it. It's
+there for heavy mods, and it eats the most battery (about 6.4 h exploring).
+
 Install
 -------
 
@@ -68,6 +71,22 @@ Controls
 | **Start + Select** | The khReVita menu |
 
 Your save is `ux0:data/khrevita/recoded.sav`. Back it up now and then, like a responsible adult.
+
+Seeing flickers?
+----------------
+
+The game itself draws 30 pictures a second. To get to 60, khReVita works out an extra one between every two, and if something
+flickers, tears or flashes, that's almost always the part to blame.
+
+- **Quick fix:** Start + Select > Performance > turn off **60 fps interpolation**. The flickers should be gone. You're back to
+  30 fps, same as the DS.
+- **Please [tell me](https://github.com/Chimi6/khrevita/issues) where it happened.** A screenshot (PS + Start) helps a lot. I'm
+  playing through the whole game myself and fixing the ones I find as I go, and I'll fix yours too.
+- **Running heavy mods?** High-poly models and the like cost extra for every picture drawn. If the game starts to slow down, try
+  **Max Performance** first. If that's not enough, turn interpolation off: that halves the drawing and keeps the game at full speed.
+
+A few flashes are supposed to be there. The game is about corrupted data, and that misty red square on Destiny Islands is the
+original's.
 
 Does it actually work?
 ----------------------

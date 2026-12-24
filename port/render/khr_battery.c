@@ -48,7 +48,7 @@ static double seconds(void)
 /* One step's text into `s`; 0: not one. */
 static int parse_step(char *text, Step *s)
 {
-    static const char *const names[KHR_POWER_ALL] = {"sharp", "auto", "sharp-saver", "saver", "performance"};
+    static const char *const names[KHR_POWER_ALL] = {"sharp", "auto", "sharp-saver", "performance", "saver"};
     char *part, *rest = text;
     int i, first = 1;
     memset(s, 0, sizeof *s);
