@@ -16,7 +16,7 @@ volumes in the settings menu's Sound page). The save is `ux0:data/khrevita/recod
 | D-pad or left stick | the D-pad (the stick in eight directions with a dead zone; the game has no analog movement) |
 | Start, Select | Start (the main menu, skipping movies), Select (the map zoom) |
 | Select + Start (hold Select, press Start; or both at once) | the port's settings menu (the game is paused while it is open) |
-| right stick up, down, left, right | hot keys: swap screens, minimap on/off, full screen, next field view; with Select held: 2x speed, FPS counter, nothing, power mode (settings menu > Controls to change them, and the buttons) |
+| right stick up, down, left, right | hot keys: swap screens, minimap on/off, full screen, next field view; with Select held: 2x speed, FPS counter, smooth or crisp, power mode (settings menu > Controls to change them, and the buttons) |
 | front touch | the DS's touch screen, through the layout (the bottom screen's box or side screen, the side-by-side view) |
 | rear touch, top right corner (tap) | the bottom screen's overlay box on or off |
 

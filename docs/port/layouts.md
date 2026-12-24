@@ -102,8 +102,8 @@ by the app when a setting changes; unknown keys are kept, so the format grows wi
 | `swap` | 0 (default) or 1: the menus' two screens change places |
 | `menus` | `big` (default) or `side` |
 | `movie` | `whole` (default) or `full` |
-| `stick_up`, `stick_down`, `stick_left`, `stick_right` | what a push of the right stick does ("Shortcuts" below): `none`, `swap`, `view`, `minimap`, `fps`, `power`, `full`, `speed`; missing or unknown: `swap`, `minimap`, `full`, `view` |
-| `select_up`, `select_down`, `select_left`, `select_right` | the same with Select held; missing or unknown: `speed`, `fps`, `none`, `power` |
+| `stick_up`, `stick_down`, `stick_left`, `stick_right` | what a push of the right stick does ("Shortcuts" below): `none`, `swap`, `view`, `minimap`, `fps`, `power`, `full`, `speed`, `filter`, `interp`, `layout`, `menus`, `mute`; missing or unknown: `swap`, `minimap`, `full`, `view` |
+| `select_up`, `select_down`, `select_left`, `select_right` | the same with Select held; missing or unknown: `speed`, `fps`, `filter`, `power` |
 | `button_circle`, `button_cross`, `button_triangle`, `button_square`, `button_l`, `button_r` | the DS button it presses: `a`, `b`, `x`, `y`, `l`, `r`, `start`, `select`, `none`; missing or unknown: `a`, `b`, `x`, `y`, `l`, `r` |
 | `interp` | 1 (default) or 0: 60 fps interpolation (`KHR_INTERP` overrides it) |
 | `fps` | 0 (default) or 1: the fps counter |
@@ -115,7 +115,7 @@ A tap in the rear touch pad's top right corner shows or hides the bottom screen 
 ## Shortcuts
 
 The Vita's right stick, which the game does not know, has an action for each of four directions
-(`render/khr_shortcuts.c`; Settings menu > Controls > Hot keys), and four more with Select held (2x speed, FPS counter, nothing, power mode):
+(`render/khr_shortcuts.c`; Settings menu > Controls > Hot keys), and four more with Select held (2x speed, FPS counter, smooth or crisp, power mode):
 
 | Right stick | Default | |
 |---|---|---|
@@ -171,7 +171,7 @@ only when the menu changes.
 | Display | Layout mode (Auto / Locked); Field view (Widescreen / 4:3 centred / 4:3 + side screen / Stretch); Minimap >; Game menus (Big and small / Side by side); Swap screens (Off / On); Filter (Crisp / Smooth) |
 | Extras | Avatar letters (Original / Faster / Fast: how often Tag Mode finds a letter with nobody near; `tag_letters`); Game speed (Normal / 2x); Save backups > (the last 8, the newest first; choosing one asks first) |
 | Controls | Hot keys >; Buttons > (circle, cross, triangle, square, L, R; Reset buttons) |
-| Hot keys (under Controls) | Right stick up, down, left, right, and the same with Select held: Nothing / Swap screens / Next view / Minimap on/off / FPS counter / Power mode / Full screen / Speed 2x |
+| Hot keys (under Controls) | Right stick up, down, left, right, and the same with Select held: Nothing / Swap screens / Next view / Minimap on/off / FPS counter / Power mode / Full screen / Speed 2x / Smooth or crisp / Interpolation / Layout mode / Game menus / Mute sound (not kept) |
 | Minimap (under Display) | Minimap (On / Off: `bottom` and `minimap` together); Move minimap (the D-pad moves the box 8 dots a press over the live picture, a gold frame round it and a small bar at the bottom; circle or cross when done); Reset position |
 | Sound | Master volume, Music, Effects and voices (0-100 %, steps of 10; `volume`, `volume_music`, `volume_sfx` in `settings.txt`; greyed with the sound off; heard when the menu closes: the game, and so its sound, is held while it is open; docs/port/sound.md "Volumes") |
 | Performance | Power (Sharp Auto / Auto / Battery Saver / Max Performance; `power`, docs/port/vita.md "Four modes"; the 3D's sharpness goes with it, seen at once behind the menu); 60 fps interpolation (On / Off; greyed in the Battery Saver modes); FPS counter (Off / Top right / Top left / Bottom right / Bottom left: drawn and game frames a second; it moves off the minimap's box) |

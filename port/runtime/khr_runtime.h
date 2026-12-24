@@ -121,6 +121,9 @@ void khr_sound_unlock(void);
 void khr_sound_fill(short *out, unsigned int frames);
 /* The volume settings (volume, volume_music, volume_sfx, 0-100) read again. */
 void khr_sound_volumes(void);
+/* Everything silent, whatever the volumes. */
+void khr_sound_mute(int on);
+int khr_sound_muted(void);
 int khr_sound_active(void);
 /* One line of counts: buffers, underruns, the mixer's cost. */
 void khr_sound_stats(char *line, unsigned int size);

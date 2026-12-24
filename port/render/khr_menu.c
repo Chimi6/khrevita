@@ -408,7 +408,12 @@ static void item_text(int item, const char **label, const char **value, const ch
             "Shows or hides the minimap box.", "Shows or hides the FPS counter.",
             "Goes round the power modes: Sharp Auto, Auto, Battery Saver, Max Performance.",
             "One screen alone, without what lies beside or over it.",
-            "The game at twice its speed, and back. Films keep theirs."};
+            "The game at twice its speed, and back. Films keep theirs.",
+            "The filter: softens the DS's pixels, or keeps them crisp.",
+            "60 fps interpolation on or off.",
+            "Auto shows both screens in menus, Locked keeps the field view everywhere.",
+            "The game's menus: side by side, or one big and one small.",
+            "All sound off, and on again. Never stays off for the next start."};
         const int a = khr_shortcuts_action(item - IT_STICK);
         *label = labels[item - IT_STICK];
         *value = khr_shortcuts_title(a);

@@ -858,9 +858,21 @@ static void fill(int16_t *out, unsigned int frames)
     }
 }
 
+static int muted; /* by a hot key; not kept */
+int khr_sound_muted(void)
+{
+    return muted;
+}
+
+void khr_sound_mute(int on)
+{
+    muted = on != 0;
+    khr_sound_volumes();
+}
+
 void khr_sound_volumes(void)
 {
-    gain_master = (float)khr_setting_int("volume", 100) / 100.0f;
+    gain_master = muted ? 0.0f : (float)khr_setting_int("volume", 100) / 100.0f;
     gain_music = (float)khr_setting_int("volume_music", 100) / 100.0f;
     gain_sfx = (float)khr_setting_int("volume_sfx", 100) / 100.0f;
 }

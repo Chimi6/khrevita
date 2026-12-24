@@ -43,6 +43,16 @@ int khr_layout_bottom(void) { return bottom; }
 void khr_layout_set_bottom(int on) { bottom = on; }
 void khr_menu_toggle_fps(void) { fps = !fps; }
 void khr_menu_note(const char *text) { snprintf(noted, sizeof noted, "%s", text); }
+static int smooth, automatic = 1, saver, muted, interp = 1;
+int khr_layout_smooth(void) { return smooth; }
+void khr_layout_set_smooth(int on) { smooth = on; }
+int khr_layout_auto(void) { return automatic; }
+void khr_layout_set_auto(int on) { automatic = on; }
+int khr_power_native_rate(void) { return saver; }
+int khr_menu_interp(void) { return interp; }
+void khr_setting_set_int(const char *key, int value) { CHECK(!strcmp(key, "interp")); interp = value; }
+void khr_sound_mute(int on) { muted = on; }
+int khr_sound_muted(void) { return muted; }
 int khr_power_mode(void) { return power; }
 void khr_power_set_mode(int m) { power = m; }
 const char *khr_power_title(int m) { return m == 1 ? "Auto" : "?"; }
@@ -128,8 +138,29 @@ int main(void)
     CHECK(khr_fast_play() && !strcmp(noted, "Speed 2x"));
     khr_shortcuts_do(KHR_ACT_SPEED);
     CHECK(!khr_fast_play() && !strcmp(noted, "Normal speed"));
-    for (i = 0; i < KHR_ACT_COUNT; i++)
+    for (i = 0; i < KHR_ACT_COUNT; i++) {
         CHECK(khr_shortcuts_title(i) != NULL);
+        khr_shortcuts_set_action(KHR_FLICK_UP, i); /* kept by its name */
+        CHECK(khr_shortcuts_action(KHR_FLICK_UP) == i);
+    }
+    khr_shortcuts_do(KHR_ACT_FILTER);
+    CHECK(smooth && !strcmp(noted, "Filter: Smooth"));
+    khr_shortcuts_do(KHR_ACT_FILTER);
+    CHECK(!smooth && !strcmp(noted, "Filter: Crisp"));
+    khr_shortcuts_do(KHR_ACT_INTERP);
+    CHECK(!interp && !strcmp(noted, "60 fps interpolation off"));
+    saver = 1;
+    khr_shortcuts_do(KHR_ACT_INTERP);
+    CHECK(!interp && !strcmp(noted, "30 fps in Battery Saver"));
+    khr_shortcuts_do(KHR_ACT_LAYOUT);
+    CHECK(!automatic && !strcmp(noted, "Layout: Locked"));
+    i = side;
+    khr_shortcuts_do(KHR_ACT_MENUS);
+    CHECK(side == !i);
+    khr_shortcuts_do(KHR_ACT_MUTE);
+    CHECK(muted && !strcmp(noted, "Sound off"));
+    khr_shortcuts_do(KHR_ACT_MUTE);
+    CHECK(!muted && !strcmp(noted, "Sound on"));
 
     /* the buttons: L from the file as Start, the others the DS's own */
     file_key = "button_l", file_value = "start";

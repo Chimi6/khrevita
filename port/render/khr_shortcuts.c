@@ -9,13 +9,15 @@
 #include "khr_power.h"
 #include "khr_runtime.h"
 
-static const char *const names[KHR_ACT_COUNT] = {"none", "swap", "view", "minimap", "fps", "power", "full", "speed"};
+static const char *const names[KHR_ACT_COUNT] = {"none", "swap", "view", "minimap", "fps", "power", "full", "speed",
+                                                "filter", "interp", "layout", "menus", "mute"};
 static const char *const titles[KHR_ACT_COUNT] = {"Nothing",        "Swap screens", "Next view",
-                                                  "Minimap on/off", "FPS counter",  "Power mode", "Full screen", "Speed 2x"};
+                                                  "Minimap on/off", "FPS counter",  "Power mode", "Full screen", "Speed 2x",
+                                                  "Smooth / crisp", "Interpolation", "Layout mode", "Game menus", "Mute sound"};
 static const char *const keys_of[KHR_FLICK_COUNT] = {"stick_up", "stick_down", "stick_left", "stick_right",
                                                    "select_up", "select_down", "select_left", "select_right"};
 static const int defaults[KHR_FLICK_COUNT] = {KHR_ACT_SWAP, KHR_ACT_MINIMAP, KHR_ACT_FULL, KHR_ACT_VIEW,
-                                              KHR_ACT_SPEED, KHR_ACT_FPS, KHR_ACT_NONE, KHR_ACT_POWER};
+                                              KHR_ACT_SPEED, KHR_ACT_FPS, KHR_ACT_FILTER, KHR_ACT_POWER};
 static const unsigned int bits[KHR_FLICK_SELECT] = {KHR_KEY_RS_UP, KHR_KEY_RS_DOWN, KHR_KEY_RS_LEFT, KHR_KEY_RS_RIGHT};
 
 unsigned int khr_stick_flick(int x, int y, unsigned int *held)
@@ -136,6 +138,30 @@ void khr_shortcuts_do(int action)
     case KHR_ACT_SPEED:
         khr_fast_play_set(!khr_fast_play());
         khr_menu_note(khr_fast_play() ? "Speed 2x" : "Normal speed");
+        break;
+    case KHR_ACT_FILTER:
+        khr_layout_set_smooth(!khr_layout_smooth());
+        khr_menu_note(khr_layout_smooth() ? "Filter: Smooth" : "Filter: Crisp");
+        break;
+    case KHR_ACT_INTERP:
+        if (khr_power_native_rate()) {
+            khr_menu_note("30 fps in Battery Saver");
+            break;
+        }
+        khr_setting_set_int("interp", !khr_menu_interp());
+        khr_menu_note(khr_menu_interp() ? "60 fps interpolation on" : "60 fps interpolation off");
+        break;
+    case KHR_ACT_LAYOUT:
+        khr_layout_set_auto(!khr_layout_auto());
+        khr_menu_note(khr_layout_auto() ? "Layout: Auto" : "Layout: Locked");
+        break;
+    case KHR_ACT_MENUS:
+        khr_layout_set_menus_side(!khr_layout_menus_side());
+        khr_menu_note(khr_layout_menus_side() ? "Menus: Side by side" : "Menus: Big and small");
+        break;
+    case KHR_ACT_MUTE:
+        khr_sound_mute(!khr_sound_muted());
+        khr_menu_note(khr_sound_muted() ? "Sound off" : "Sound on");
         break;
     default: break;
     }
