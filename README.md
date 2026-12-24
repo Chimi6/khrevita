@@ -63,14 +63,35 @@ Controls
 
 | Vita | Does |
 |---|---|
-| Circle, Cross, Triangle, Square | A, B, X, Y, in the same spots as on the DS |
+| Circle, Cross, Triangle, Square | A, B, X, Y, in the same spots as on the DS (you can change them) |
 | D-pad or left stick | Move |
 | L / R | Command shortcuts / camera behind Sora |
-| Right stick | Up swaps the two screens, right changes the view, left is full screen, down hides the minimap. Change them in the menu under Display |
+| Right stick | Hot keys, see below |
 | Touch screen | The DS's touch screen |
 | **Start + Select** | The khReVita menu |
 
-Your save is `ux0:data/khrevita/recoded.sav`. Back it up now and then, like a responsible adult.
+### Hot keys
+
+The game never used the right stick, so khReVita does. Flick it, or hold **Select** and flick it for four more:
+
+| Flick | Right stick | Select + right stick |
+|---|---|---|
+| Up | Swap the two screens | **2x speed**, on and off |
+| Down | Minimap on/off | FPS counter |
+| Left | Full screen | Nothing yet, it's yours |
+| Right | Next view (widescreen, 4:3, 4:3 + side screen, stretch) | Next power mode |
+
+Change any of them in **Start + Select > Controls > Hot keys**. Under **Controls > Buttons** you pick what each button does.
+
+**2x speed** is for grinding and for text you've read before. The sound speeds up too, cutscene movies don't, a small "2x" stays in
+the corner while it's on, and it eats more battery. You'll also find it under Extras.
+
+Your save
+---------
+
+It's `ux0:data/khrevita/recoded.sav`. Each time you save over it, khReVita keeps the one from before, the last 8 of them. Saved
+in the wrong spot? **Start + Select > Extras > Save backups**, pick one, and the game starts again from there. The save you had
+is kept too, so you can change your mind. (They're ordinary save files in `recoded_backups`, if you want to copy them off the Vita.)
 
 The Avatar Menu (floors without StreetPass)
 -------------------------------------------

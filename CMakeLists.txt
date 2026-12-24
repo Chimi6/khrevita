@@ -220,6 +220,7 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_alarm.c
   port/runtime/khr_arena.c
   port/runtime/khr_backup.c
+  port/runtime/khr_saves.c
   port/runtime/khr_card.c
   port/runtime/khr_cheat.c
   port/runtime/khr_codetables.c
@@ -384,7 +385,7 @@ if(VITA)
   endif()
   target_link_libraries(khrevita PRIVATE vitaGL vitashark SceShaccCgExt mathneon taihen_stub SceShaccCg_stub
     SceKernelDmacMgr_stub SceGxm_stub SceDisplay_stub SceCtrl_stub SceTouch_stub SceAppMgr_stub SceAppUtil_stub
-    SceCommonDialog_stub SceSysmodule_stub SceIme_stub ScePower_stub SceKernelThreadMgr_stub SceAudio_stub m c)
+    SceCommonDialog_stub SceSysmodule_stub SceIme_stub ScePower_stub SceRtc_stub SceKernelThreadMgr_stub SceAudio_stub m c)
   set(KHR_VITA_TITLEID KHRV00001 CACHE STRING "Vita title id")
   set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
   vita_create_self(eboot.bin khrevita UNSAFE)
@@ -531,6 +532,13 @@ target_compile_options(shortcuts_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
 target_include_directories(shortcuts_test PRIVATE port/include port/runtime)
 target_link_options(shortcuts_test PRIVATE ${KHR_ARCH_FLAGS})
 add_test(NAME shortcuts_test COMMAND shortcuts_test)
+
+# The save's backups (port/tests/saves_test.c), in a folder of its own.
+add_executable(saves_test port/tests/saves_test.c port/runtime/khr_saves.c)
+target_compile_options(saves_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
+target_include_directories(saves_test PRIVATE port/include port/runtime)
+target_link_options(saves_test PRIVATE ${KHR_ARCH_FLAGS})
+add_test(NAME saves_test COMMAND saves_test ${CMAKE_CURRENT_BINARY_DIR})
 
 # The battery test's steps and sums (port/tests/battery_test.c), on a made-up battery.
 add_executable(battery_test port/tests/battery_test.c)

@@ -16,20 +16,20 @@ volumes in the settings menu's Sound page). The save is `ux0:data/khrevita/recod
 | D-pad or left stick | the D-pad (the stick in eight directions with a dead zone; the game has no analog movement) |
 | Start, Select | Start (the main menu, skipping movies), Select (the map zoom) |
 | Select + Start (hold Select, press Start; or both at once) | the port's settings menu (the game is paused while it is open) |
-| right stick up, down, left, right | shortcuts: swap screens, minimap on/off, nothing, next field view (settings menu > Display > Shortcuts to change them) |
+| right stick up, down, left, right | hot keys: swap screens, minimap on/off, full screen, next field view; with Select held: 2x speed, FPS counter, nothing, power mode (settings menu > Controls to change them, and the buttons) |
 | front touch | the DS's touch screen, through the layout (the bottom screen's box or side screen, the side-by-side view) |
 | rear touch, top right corner (tap) | the bottom screen's overlay box on or off |
 
 The settings menu (docs/port/layouts.md "Settings menu"): up/down to choose, left/right to change, circle to select,
 cross to go back, Start to close. Pages: Display (layout mode Auto/Locked, field view Widescreen / 4:3 centred / 4:3 +
-side screen / Stretch, the minimap, the game menus' view, swap screens, filter Crisp/Smooth, the right stick's shortcuts), Extras (avatar letters), the minimap's page (on/off,
+side screen / Stretch, the minimap, the game menus' view, swap screens, filter Crisp/Smooth), Controls (hot keys, buttons), Extras (avatar letters, game speed, save backups), the minimap's page (on/off,
 moved with the D-pad over the live picture, reset), Sound, Performance (power mode, 60 fps interpolation, fps counter:
 "Power modes" below) and Quit game
 (asks again). Choices are kept in `ux0:data/khrevita/settings.txt`; the default is Auto, Widescreen, the overlay on.
 The right stick has the port's shortcuts (docs/port/layouts.md "Shortcuts") and no camera: the game has no free camera
 on its buttons (L is the shortcut modifier, R puts the camera behind Sora).
 
-Start reaches the game at once. Select reaches it three VBlanks (50 ms) late, so that Start joining it makes the
+Start reaches the game at once. Select reaches it 15 VBlanks (a quarter of a second) late, so that Start joining it makes the
 menu's chord (a short Select press keeps its length); Start pressed first and Select then also opens the menu, but
 the game has had that Start (its own pause or main menu is open behind). The buttons held as the menu closes reach
 the game only after they are released.

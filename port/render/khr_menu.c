@@ -1,9 +1,9 @@
 /* The port's own settings menu (khr_menu.h; the design in docs/port/layouts.md "Settings menu"). Start and
  * Select together open it on the Vita (F2 on Linux); the game waits, its picture behind the menu, which shows
  * display changes as they are made. Pages: the main one (Resume, Display, Overlays, Sound, Performance, Mods, Quit
- * game), Display with
- * Shortcuts (the right stick's), Overlays (with the minimap box moved over the picture), Sound (volumes), Performance, Mods
- * (each on or off; what a change waits for) and the questions before quitting and restarting. The
+ * game), Display with Overlays (with the minimap box moved over the picture), Controls (hot keys, buttons), Sound (volumes), Performance,
+ * Extras (with the save's backups), Mods (each on or off; what a change waits for) and the questions before quitting, restarting and going
+ * back to a backup. The
  * menu is drawn in software into a 960x544 picture of its own (fonts: render/khr_font.h, from Noto Sans),
  * sent to a texture when it changes and laid over the presented picture; the same picture goes over the
  * software one-screen view in dumps. Also the fps counter (khr_menu_set_fps) and
@@ -20,6 +20,7 @@
 #include "../mods/khr_mods.h"
 #include "khr_power.h"
 #include "khr_runtime.h"
+#include "../runtime/khr_saves.h"
 #include "khr_shortcuts.h"
 
 #define CW 960
@@ -28,13 +29,17 @@
 /* --- Pages and items ---------------------------------------------------------------------------------- */
 
 enum { PAGE_MAIN, PAGE_DISPLAY, PAGE_OVERLAYS, PAGE_PERF, PAGE_QUIT, PAGE_MOVE, PAGE_SOUND, PAGE_MODS, PAGE_RESTART,
-       PAGE_SHORTCUTS, PAGE_EXTRAS, PAGE_COUNT };
+       PAGE_SHORTCUTS, PAGE_EXTRAS, PAGE_CONTROLS, PAGE_BUTTONS, PAGE_SAVES, PAGE_GO_BACK, PAGE_COUNT };
 
 enum {
-    IT_RESUME, IT_DISPLAY, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_EXTRAS, IT_MODS, IT_QUIT, /* main */
-    IT_LETTERS,                                                           /* extras */
-    IT_MODE, IT_VIEW, IT_FILTER, IT_SWAP, IT_SHORTCUTS, IT_MENUS, /* display */
-    IT_STICK, IT_STICK_LAST = IT_STICK + KHR_FLICK_COUNT - 1,             /* shortcuts: a direction each */
+    IT_RESUME, IT_DISPLAY, IT_CONTROLS, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_EXTRAS, IT_MODS, IT_QUIT, /* main */
+    IT_LETTERS, IT_SPEED, IT_SAVES,                                       /* extras */
+    IT_SHORTCUTS, IT_BUTTONS,                                             /* controls */
+    IT_BUTTON, IT_BUTTON_LAST = IT_BUTTON + KHR_BUTTONS - 1, IT_BUTTONS_RESET, /* buttons */
+    IT_NO_SAVES, IT_SAVE, IT_SAVE_LAST = IT_SAVE + KHR_SAVES - 1,         /* save backups */
+    IT_KEEP, IT_GO_BACK,                                                  /* going back to one */
+    IT_MODE, IT_VIEW, IT_FILTER, IT_SWAP, IT_MENUS,                 /* display */
+    IT_STICK, IT_STICK_LAST = IT_STICK + KHR_FLICK_COUNT - 1,             /* hot keys: a direction each */
     IT_MINIMAP, IT_MOVE, IT_RESET,                                        /* overlays */
     IT_POWER, IT_INTERP, IT_FPS,                                                 /* performance */
     IT_NO, IT_YES,                                                        /* quit */
@@ -43,10 +48,10 @@ enum {
     IT_NO_MODS, IT_RESTART, IT_MOD,                                       /* mods: IT_MOD + n, the last */
 };
 
-#define ROWS 7 /* the most rows a page shows (the Mods page scrolls) */
+#define ROWS 8 /* the most rows a page shows (the Mods page scrolls, at seven) */
 static const int page_items[PAGE_COUNT][ROWS + 1] = {
-    {IT_RESUME, IT_DISPLAY, IT_SOUND, IT_PERF, IT_EXTRAS, IT_MODS, IT_QUIT, -1},
-    {IT_MODE, IT_VIEW, IT_OVERLAYS, IT_MENUS, IT_SWAP, IT_FILTER, IT_SHORTCUTS, -1},
+    {IT_RESUME, IT_DISPLAY, IT_CONTROLS, IT_SOUND, IT_PERF, IT_EXTRAS, IT_MODS, IT_QUIT, -1},
+    {IT_MODE, IT_VIEW, IT_OVERLAYS, IT_MENUS, IT_SWAP, IT_FILTER, -1},
     {IT_MINIMAP, IT_MOVE, IT_RESET, -1},
     {IT_POWER, IT_INTERP, IT_FPS, -1},
     {IT_NO, IT_YES, -1},
@@ -54,11 +59,18 @@ static const int page_items[PAGE_COUNT][ROWS + 1] = {
     {IT_VOLUME, IT_VOLUME_MUSIC, IT_VOLUME_SFX, -1},
     {IT_NO_MODS, -1}, /* or the mods there are, and the restart when one waits for it: item_at */
     {IT_STAY, IT_AGAIN, -1},
-    {IT_STICK + KHR_FLICK_UP, IT_STICK + KHR_FLICK_DOWN, IT_STICK + KHR_FLICK_LEFT, IT_STICK + KHR_FLICK_RIGHT, -1},
-    {IT_LETTERS, -1},
+    {IT_STICK + KHR_FLICK_UP, IT_STICK + KHR_FLICK_DOWN, IT_STICK + KHR_FLICK_LEFT, IT_STICK + KHR_FLICK_RIGHT,
+     IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_UP, IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_DOWN, IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_LEFT,
+     IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_RIGHT, -1},
+    {IT_LETTERS, IT_SPEED, IT_SAVES, -1},
+    {IT_SHORTCUTS, IT_BUTTONS, -1},
+    {IT_BUTTON, IT_BUTTON + 1, IT_BUTTON + 2, IT_BUTTON + 3, IT_BUTTON + 4, IT_BUTTON + 5, IT_BUTTONS_RESET, -1},
+    {IT_NO_SAVES, -1}, /* or the backups there are: item_at */
+    {IT_KEEP, IT_GO_BACK, -1},
 };
 static const char *const page_titles[PAGE_COUNT] = {"Settings", "Display", "Minimap", "Performance", "Quit game",
-                                                    "Move minimap", "Sound", "Mods", "Restart", "Shortcuts", "Extras"};
+                                                    "Move minimap", "Sound", "Mods", "Restart", "Hot keys", "Extras", "Controls", "Buttons",
+                                                    "Save backups", "Go back"};
 
 static volatile int active;
 static int page, sel[PAGE_COUNT], quit_now;
@@ -83,9 +95,16 @@ static int minimap_on(void)
     return khr_layout_minimap() && khr_layout_bottom();
 }
 
+static int is_question(int p)
+{
+    return p == PAGE_QUIT || p == PAGE_RESTART || p == PAGE_GO_BACK;
+}
+
 static int item_count(int p)
 {
     int n = 0;
+    if (p == PAGE_SAVES && khr_saves_count())
+        return khr_saves_count();
     if (p == PAGE_MODS && khr_mods_count())
         return khr_mods_count() + khr_mods_restart();
     while (page_items[p][n] >= 0)
@@ -95,6 +114,8 @@ static int item_count(int p)
 
 static int item_at(int p, int i)
 {
+    if (p == PAGE_SAVES && khr_saves_count())
+        return IT_SAVE + i;
     if (p == PAGE_MODS && khr_mods_count())
         return i < khr_mods_count() ? IT_MOD + i : IT_RESTART;
     return page_items[p][i];
@@ -174,9 +195,13 @@ static void go(int p)
 {
     if (p == PAGE_MODS && page == PAGE_MAIN)
         khr_mods_look();
+    if (p == PAGE_SAVES && page == PAGE_EXTRAS) {
+        khr_backup_look();
+        sel[p] = 0;
+    }
     page = p;
     khr_layout_preview_field(p == PAGE_MOVE || p == PAGE_OVERLAYS);
-    if (p == PAGE_QUIT || p == PAGE_RESTART)
+    if (is_question(p))
         sel[p] = 0; /* No first */
 }
 
@@ -198,7 +223,13 @@ static int change(int item, int dir)
         khr_shortcuts_set_action(i, (khr_shortcuts_action(i) + KHR_ACT_COUNT + dir) % KHR_ACT_COUNT);
         return 1;
     }
+    if (item >= IT_BUTTON && item <= IT_BUTTON_LAST) {
+        const int i = item - IT_BUTTON;
+        khr_buttons_set_press(i, (khr_buttons_press(i) + KHR_PRESSES + dir) % KHR_PRESSES);
+        return 1;
+    }
     switch (item) {
+    case IT_SPEED: khr_fast_play_set(!khr_fast_play()); return 1;
     case IT_MODE: khr_layout_set_auto(!khr_layout_auto()); return 1;
     case IT_VIEW: khr_layout_set_view((khr_layout_view() + KHR_VIEW_COUNT + dir) % KHR_VIEW_COUNT); return 1;
     case IT_LETTERS: {
@@ -240,7 +271,22 @@ static int change(int item, int dir)
 
 static void select_item(int item)
 {
+    if (item >= IT_SAVE && item <= IT_SAVE_LAST) {
+        go(PAGE_GO_BACK);
+        return;
+    }
     switch (item) {
+    case IT_CONTROLS: go(PAGE_CONTROLS); break;
+    case IT_BUTTONS: go(PAGE_BUTTONS); break;
+    case IT_BUTTONS_RESET: khr_buttons_reset(); break;
+    case IT_SAVES: go(PAGE_SAVES); break;
+    case IT_KEEP: go(PAGE_SAVES); break;
+    case IT_GO_BACK:
+        if (khr_backup_go_back(sel[PAGE_SAVES]))
+            quit_now = 2; /* the game reads its save at the start only */
+        else
+            go(PAGE_SAVES);
+        break;
     case IT_RESUME: close_menu(); break;
     case IT_DISPLAY: go(PAGE_DISPLAY); break;
     case IT_SHORTCUTS: go(PAGE_SHORTCUTS); break;
@@ -278,10 +324,17 @@ static void back(void)
         go(PAGE_OVERLAYS);
     else if (page == PAGE_RESTART)
         go(PAGE_MODS);
-    else if (page == PAGE_SHORTCUTS || page == PAGE_OVERLAYS)
+    else if (page == PAGE_OVERLAYS)
         go(PAGE_DISPLAY);
+    else if (page == PAGE_SHORTCUTS || page == PAGE_BUTTONS)
+        go(PAGE_CONTROLS);
+    else if (page == PAGE_SAVES)
+        go(PAGE_EXTRAS);
+    else if (page == PAGE_GO_BACK)
+        go(PAGE_SAVES);
     else {
-        static const int parent_item[PAGE_COUNT] = {[PAGE_DISPLAY] = 1, [PAGE_SOUND] = 2, [PAGE_PERF] = 3, [PAGE_EXTRAS] = 4, [PAGE_MODS] = 5, [PAGE_QUIT] = 6};
+        static const int parent_item[PAGE_COUNT] = {[PAGE_DISPLAY] = 1, [PAGE_CONTROLS] = 2, [PAGE_SOUND] = 3, [PAGE_PERF] = 4, [PAGE_EXTRAS] = 5,
+                                                    [PAGE_MODS] = 6, [PAGE_QUIT] = 7};
         sel[PAGE_MAIN] = parent_item[page];
         go(PAGE_MAIN);
     }
@@ -318,7 +371,7 @@ void khr_menu_keys(unsigned int pressed)
     if ((pressed & KHR_KEY_DOWN) && n)
         sel[page] = (sel[page] + 1) % n;
     if (n && (pressed & (KHR_KEY_LEFT | KHR_KEY_RIGHT))) {
-        if (page == PAGE_QUIT || page == PAGE_RESTART)
+        if (is_question(page))
             sel[page] = 1 - sel[page];
         else
             change(item_at(page, sel[page]), pressed & KHR_KEY_LEFT ? -1 : 1);
@@ -347,23 +400,39 @@ static void item_text(int item, const char **label, const char **value, const ch
     }
     if (item >= IT_STICK && item <= IT_STICK_LAST) {
         static const char *const labels[KHR_FLICK_COUNT] = {"Right stick up", "Right stick down", "Right stick left",
-                                                            "Right stick right"};
+                                                            "Right stick right", "Select + up", "Select + down",
+                                                            "Select + left", "Select + right"};
         static const char *const descs[KHR_ACT_COUNT] = {
             "Does nothing.", "Fields: the bottom screen instead of the top one, and back.",
             "Goes round the field views: Widescreen, 4:3 centred, 4:3 + side screen, Stretch.",
             "Shows or hides the minimap box.", "Shows or hides the FPS counter.",
-            "Goes round the power modes: Sharp Auto, Auto, Battery Saver."};
+            "Goes round the power modes: Sharp Auto, Auto, Battery Saver, Max Performance.",
+            "One screen alone, without what lies beside or over it.",
+            "The game at twice its speed, and back. Films keep theirs."};
         const int a = khr_shortcuts_action(item - IT_STICK);
         *label = labels[item - IT_STICK];
         *value = khr_shortcuts_title(a);
         *desc = descs[a];
         return;
     }
+    if (item >= IT_BUTTON && item <= IT_BUTTON_LAST) {
+        const char *missing = khr_buttons_missing();
+        *label = khr_buttons_title(item - IT_BUTTON);
+        *value = khr_buttons_press_title(khr_buttons_press(item - IT_BUTTON));
+        snprintf(buf, sizeof buf, missing ? "No button presses %s now." : "The DS button it presses in the game.", missing);
+        *desc = buf;
+        return;
+    }
+    if (item >= IT_SAVE && item <= IT_SAVE_LAST) {
+        *label = khr_saves_title(item - IT_SAVE);
+        *desc = "Your save as it was until then. Select to go back to it.";
+        return;
+    }
     switch (item) {
     case IT_RESUME: *label = "Resume"; *desc = "Back to the game."; break;
     case IT_DISPLAY: *label = "Display"; *desc = "How the two DS screens fill the Vita's screen."; break;
     case IT_OVERLAYS: *label = "Minimap"; *desc = "The map box over the field: show, hide or move it."; break;
-    case IT_EXTRAS: *label = "Extras"; *desc = "Help for what needed other DS players nearby."; break;
+    case IT_EXTRAS: *label = "Extras"; *desc = "Avatar letters, game speed and save backups."; break;
     case IT_LETTERS:
         *label = "Avatar letters";
         *value = letters_choice() == 0 ? "Original" : letters_choice() == 1 ? "Faster" : "Fast";
@@ -408,7 +477,19 @@ static void item_text(int item, const char **label, const char **value, const ch
         *value = khr_layout_menus_side() ? "Side by side" : "Big and small";
         *desc = khr_layout_menus_side() ? "Both screens at the same size." : "One screen large, the other beside it. Swap: right stick up.";
         break;
-    case IT_SHORTCUTS: *label = "Shortcuts"; *desc = "What the right stick does while you play."; break;
+    case IT_CONTROLS: *label = "Controls"; *desc = "Hot keys on the right stick, and what each button does."; break;
+    case IT_SHORTCUTS: *label = "Hot keys"; *desc = "The right stick, alone and with Select held."; break;
+    case IT_BUTTONS: *label = "Buttons"; *desc = "Which DS button each of the Vita's presses."; break;
+    case IT_BUTTONS_RESET: *label = "Reset buttons"; *desc = "Each button as it was at first. This menu's buttons never change."; break;
+    case IT_SPEED:
+        *label = "Game speed";
+        *value = khr_fast_play() ? "2x" : "Normal";
+        *desc = "Twice the speed, sound too. Also a hot key: hold Select, right stick up.";
+        break;
+    case IT_SAVES: *label = "Save backups"; *desc = "Go back to one of your last 8 saves."; break;
+    case IT_NO_SAVES: *label = "No backups yet"; *desc = "One is kept each time you save over an older save."; *greyed = 1; break;
+    case IT_KEEP: *label = "No, keep playing"; *desc = "Nothing changes."; break;
+    case IT_GO_BACK: *label = "Yes, go back"; *desc = "The save you have now is kept as a backup too."; break;
     case IT_MINIMAP:
         *label = "Minimap";
         *value = minimap_on() ? "On" : "Off";
@@ -758,12 +839,13 @@ static int button(int x, int y, char which)
 
 static void render_menu(void)
 {
-    const int n = item_count(page), question = page == PAGE_QUIT || page == PAGE_RESTART;
-    const int shown = n > ROWS ? ROWS : n;
-    const int first = sel[page] < ROWS ? 0 : sel[page] - ROWS + 1; /* the first row shown */
-    const int rows_h = shown * ROW_H;
+    const int n = item_count(page), question = is_question(page);
+    const int most = page == PAGE_MODS ? 7 : ROWS;
+    const int shown = n > most ? most : n;
+    const int first = sel[page] < most ? 0 : sel[page] - most + 1; /* the first row shown */
+    const int row_h = shown > 7 ? 40 : ROW_H, rows_h = shown * row_h;
     const int ph = 72 + (question ? 56 : 0) + rows_h + 14 + 62 + 44;
-    const int px = PANEL_X, py = PANEL_Y;
+    const int px = PANEL_X, py = shown > 7 ? 14 : PANEL_Y;
     const char *label, *value, *desc;
     int i, greyed, y, x;
     /* the page's panel */
@@ -772,25 +854,25 @@ static void render_menu(void)
     panel(px + 2, py + 2, PANEL_W - 4, 58, 12, 0x2c58b8, 0x15307a, 200, 0, 0); /* title band */
     text(&khr_font_small, px + 24, py + 4, page == PAGE_MAIN ? "khReVita" : "Settings", SOFT, 255);
     text(&khr_font_title, px + 22, py + 21, page_titles[page], WHITE, 255);
-    if (n > ROWS) { /* where in the list */
+    if (n > most) { /* where in the list */
         char at[32];
         snprintf(at, sizeof at, "%d / %d", sel[page] + 1, n);
         text(&khr_font_small, px + PANEL_W - 24 - text_width(&khr_font_small, at), py + 28, at, SOFT, 255);
     }
     y = py + 72;
     if (question) {
-        text(&khr_font_item, px + 28, y, page == PAGE_QUIT ? "Quit Kingdom Hearts Re:coded?" : "Restart khReVita now?", GOLD, 255);
-        text(&khr_font_small, px + 28, y + 28, "Progress since your last save will be lost.", SOFT, 255);
+        text(&khr_font_item, px + 28, y, page == PAGE_QUIT ? "Quit Kingdom Hearts Re:coded?" : page == PAGE_GO_BACK ? khr_saves_title(sel[PAGE_SAVES]) : "Restart khReVita now?", GOLD, 255);
+        text(&khr_font_small, px + 28, y + 28, page == PAGE_GO_BACK ? "Go back to this save? The game starts again." : "Progress since your last save will be lost.", SOFT, 255);
         y += 56;
     }
-    for (i = first; i < first + shown; i++, y += ROW_H) {
+    for (i = first; i < first + shown; i++, y += row_h) {
         const int it = item_at(page, i);
         const int chosen = i == sel[page];
         item_text(it, &label, &value, &desc, &greyed);
         if (chosen) {
             /* the command bar: bright at the left, fading out, with a light edge */
-            panel(px + 14, y + 2, PANEL_W - 28, ROW_H - 4, 8, 0x4f8cff, 0x2a5ad8, 230, 0xdfeaff, 255);
-            panel(px + 16, y + 4, PANEL_W - 32, (ROW_H - 8) / 2, 6, 0x8ab4ff, 0x4f8cff, 90, 0, 0);
+            panel(px + 14, y + 2, PANEL_W - 28, row_h - 4, 8, 0x4f8cff, 0x2a5ad8, 230, 0xdfeaff, 255);
+            panel(px + 16, y + 4, PANEL_W - 32, (row_h - 8) / 2, 6, 0x8ab4ff, 0x4f8cff, 90, 0, 0);
         }
         x = px + 32;
         if (it >= IT_MOD) { /* a mod's name may be long, and in letters the font has not */
@@ -806,9 +888,9 @@ static void render_menu(void)
             }
             label = name;
         }
-        text(&khr_font_item, x, y + 8, label, greyed ? GREY : chosen ? WHITE : SOFT, 255);
+        text(&khr_font_item, x, y + (row_h - 28) / 2, label, greyed ? (chosen ? 0xaebbdd : GREY) : chosen ? WHITE : SOFT, 255);
         if (it >= IT_MOD) { /* a box, ticked or not */
-            const int bx = px + PANEL_W - 60, by = y + ROW_H / 2 - 11;
+            const int bx = px + PANEL_W - 60, by = y + row_h / 2 - 11;
             panel(bx, by, 22, 22, 4, 0x0a1440, 0x0a1440, 255, chosen ? WHITE : SOFT, 255);
             if (khr_mods_on(it - IT_MOD)) {
                 line_aa((float)bx + 5, (float)by + 11, (float)bx + 9, (float)by + 16, 3.0f, GOLD);
@@ -817,13 +899,13 @@ static void render_menu(void)
         } else if (value) {
             const int vw = text_width(&khr_font_item, value);
             const int vx = px + PANEL_W - 54 - vw;
-            text(&khr_font_item, vx, y + 8, value, greyed ? GREY : chosen ? GOLD : 0xe6ecff, 255);
+            text(&khr_font_item, vx, y + (row_h - 28) / 2, value, greyed ? GREY : chosen ? GOLD : 0xe6ecff, 255);
             if (chosen && !greyed) {
-                arrow(vx - 14, y + ROW_H / 2, -1, GOLD);
-                arrow(px + PANEL_W - 38, y + ROW_H / 2, 1, GOLD);
+                arrow(vx - 14, y + row_h / 2, -1, GOLD);
+                arrow(px + PANEL_W - 38, y + row_h / 2, 1, GOLD);
             }
-        } else if (it == IT_RESTART || it == IT_SHORTCUTS || it == IT_OVERLAYS || (page == PAGE_MAIN && it != IT_RESUME && it != IT_QUIT)) {
-            arrow(px + PANEL_W - 38, y + ROW_H / 2, 1, chosen ? WHITE : SOFT);
+        } else if (it == IT_RESTART || it == IT_SHORTCUTS || it == IT_BUTTONS || it == IT_SAVES || it == IT_OVERLAYS || (page == PAGE_MAIN && it != IT_RESUME && it != IT_QUIT)) {
+            arrow(px + PANEL_W - 38, y + row_h / 2, 1, chosen ? WHITE : SOFT);
         }
     }
     /* the chosen item's description, then the button legend */
@@ -896,14 +978,21 @@ static int note_shown(void)
 void khr_menu_note(const char *text)
 {
     snprintf(note, sizeof note, "%s", text);
-    note_until = khr_frame_number() + 75; /* 1.25 s */
+    note_until = khr_frame_number() + 75 * (unsigned)khr_speed(); /* 1.25 s */
     note_version++;
     fprintf(stderr, "khrevita: frame %lu: note \"%s\"\n", khr_frame_number(), note);
 }
 
+/* "2x" in a corner for as long as the game is sped up */
+enum { SPEED_W = 48, SPEED_H = 28 };
+static int speed_shown(void)
+{
+    return !active && khr_speed() > 1;
+}
+
 unsigned int khr_menu_look(void)
 {
-    return (active || fps_shown() ? version * 65536u : 0) + (fps_shown() ? fps_version + 1u : 0) +
+    return (speed_shown() ? 0x8000u : 0) + (active || fps_shown() ? version * 65536u : 0) + (fps_shown() ? fps_version + 1u : 0) +
            (note_shown() ? 0x10000000u + note_version * 0x1000000u : 0);
 }
 
@@ -957,6 +1046,17 @@ static void render_note(int x, int y)
     text(&khr_font_item, x + 22, y + (NOTE_H - khr_font_item.height) / 2, note, WHITE, 255);
 }
 
+static void render_speed(int x, int y)
+{
+    panel(x, y, SPEED_W, SPEED_H, 8, 0x081544, 0x081544, 170, 0, 0);
+    text(&khr_font_small, x + (SPEED_W - text_width(&khr_font_small, "2x")) / 2, y + 4, "2x", GOLD, 255);
+}
+
+static int speed_y(void) /* at the left edge; the bottom, but for the counter */
+{
+    return fps_shown() == FPS_BOTTOM_LEFT ? FPS_EDGE : CH - FPS_EDGE - SPEED_H;
+}
+
 static void render(void)
 {
     clear_pic();
@@ -966,6 +1066,8 @@ static void render(void)
         render_menu();
     if (note_shown())
         render_note((CW - note_width()) / 2, CH - NOTE_H - 12);
+    if (speed_shown())
+        render_speed(FPS_EDGE, speed_y());
     if (fps_shown()) {
         char s[48];
         int x, y;
@@ -1054,6 +1156,16 @@ static void draw_note_gl(int u_opacity, int u_tex, const int u_key[4])
     small_quad((CW - w) / 2, CH - NOTE_H - 12, w, NOTE_W, NOTE_H, u_opacity, u_tex, u_key);
 }
 
+static void draw_speed_gl(int u_opacity, int u_tex, const int u_key[4])
+{
+    static GLuint tex;
+    glActiveTexture(GL_TEXTURE0);
+    if (!tex)
+        small_picture(&tex, SPEED_W, SPEED_H, render_speed);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    small_quad(FPS_EDGE, speed_y(), SPEED_W, SPEED_W, SPEED_H, u_opacity, u_tex, u_key);
+}
+
 /* --- To the screen ---------------------------------------------------------------------------------- */
 
 void khr_menu_draw_gl(unsigned int prog, int u_opacity, int u_tex, const int u_key[4])
@@ -1063,7 +1175,7 @@ void khr_menu_draw_gl(unsigned int prog, int u_opacity, int u_tex, const int u_k
     static int empty = 1;
     static const float v[16] = {-1, 1, 0, 0, 1, 1, 1, 0, -1, -1, 0, 1, 1, -1, 1, 1};
     int k;
-    if (!active && !fps_shown() && !note_shown())
+    if (!active && !fps_shown() && !note_shown() && !speed_shown())
         return;
     if (!active) {
         glUseProgram(prog);
@@ -1071,6 +1183,8 @@ void khr_menu_draw_gl(unsigned int prog, int u_opacity, int u_tex, const int u_k
             draw_fps_gl(u_opacity, u_tex, u_key);
         if (note_shown())
             draw_note_gl(u_opacity, u_tex, u_key);
+        if (speed_shown())
+            draw_speed_gl(u_opacity, u_tex, u_key);
         drawn = version - 1; /* the menu's picture shares the memory: made anew when it opens */
         return;
     }
@@ -1128,7 +1242,7 @@ void khr_menu_draw_gl(unsigned int prog, int u_opacity, int u_tex, const int u_k
 void khr_menu_render(uint32_t *out)
 {
     int i;
-    if (!active && !fps_shown() && !note_shown())
+    if (!active && !fps_shown() && !note_shown() && !speed_shown())
         return;
     render();
     for (i = 0; i < CW * CH; i++) {

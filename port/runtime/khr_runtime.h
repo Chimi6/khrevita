@@ -214,8 +214,14 @@ extern int khr_menu_request;
 void khr_host_quit(void);
 /* The game's soft reset: start the program again with that boot parameter (runtime/khr_reset.c). */
 void khr_host_restart(int param);
+/* How many times as fast as the DS the game runs (1; 2 while the player speeds it up; runtime/khr_irq.c). From the game's thread. */
+int khr_speed(void);
+void khr_speed_set(int times);
 /* The game wrote to its save within the last half second: more of the same save may follow (runtime/khr_backup.c). */
 int khr_backup_busy(void);
+/* What it wrote put in the file: each VBlank once the writes are through; now, before the program ends. */
+void khr_backup_vblank(void);
+void khr_backup_flush(void);
 void khr_reset_init(void);
 /* The host: handles pending events; returns the DS buttons held (KHR_KEY_*). */
 unsigned int khr_host_poll(void);

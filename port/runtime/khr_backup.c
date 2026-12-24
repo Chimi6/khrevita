@@ -4,7 +4,7 @@
  * Adapted from khdays-port port/runtime/core/arm7.c (card_service and
  * backup_identify), commit 2037f79a171524eafcf40a1d641b16da14667a64, MIT,
  * Copyright (c) 2026 Yokimitsuro and contributors. Simplified: no save slots
- * view; the file is rewritten after each write.
+ * view; the file is written once a save's writes are through (khr_backup_flush).
  *
  * Protocol: every request word carries the error bit. 0 INIT is followed by the
  * address of the shared CARDiCommandArg (a host pointer here: data words are
@@ -16,6 +16,7 @@
  * else $XDG_DATA_HOME/khrevita/recoded.sav (~/.local/share/khrevita/...). A
  * missing file is a blank chip (all ones). */
 #include "khr_runtime.h"
+#include "khr_saves.h"
 
 #include <errno.h>
 #include <stdint.h>
@@ -101,10 +102,52 @@ static void commit(void)
 }
 
 static unsigned long written_at; /* the frame of the last write, + 1 */
+static int unwritten;            /* the chip has what the file has not */
+
+/* The game saves in some 120 writes of 256 bytes, each verified. The whole file after each took the Vita 8 seconds of a standing picture, and left half a
+ * save on the card in between: it is written once no write has come for QUIET frames, and before the program ends or starts again. */
+enum { QUIET = 6 };
+void khr_backup_flush(void)
+{
+    if (!unwritten)
+        return;
+    unwritten = 0;
+    commit();
+    if (getenv("KHR_TRACE_PXI"))
+        fprintf(stderr, "khrevita: frame %lu: save written to %s\n", khr_frame_number(), path);
+}
+
+void khr_backup_vblank(void)
+{
+    if (unwritten && khr_frame_number() - (written_at - 1) >= QUIET)
+        khr_backup_flush();
+}
 
 int khr_backup_busy(void)
 {
     return written_at && khr_frame_number() - (written_at - 1) < 30;
+}
+
+/* Before the first write of a save (they come in several; ten seconds without one end it): the chip as it still is, kept (khr_saves.c). Headless runs
+ * only with KHR_SAVE_BACKUPS=1. */
+static void keep_before(void)
+{
+    const char *env = getenv("KHR_SAVE_BACKUPS");
+    if (env && *env ? !atoi(env) : khr_headless())
+        return;
+    if (chip && (!written_at || khr_frame_number() - (written_at - 1) > 600))
+        khr_saves_keep(save_path(), chip, chip_size);
+}
+
+int khr_backup_look(void)
+{
+    return khr_saves_look(save_path());
+}
+
+int khr_backup_go_back(int i)
+{
+    khr_backup_flush();
+    return chip && khr_saves_restore(save_path(), i, chip, chip_size);
 }
 
 static int in_chip(uint32_t offset, uint32_t length)
@@ -152,12 +195,18 @@ void khr_backup_request(uint32_t data, uint32_t err)
             result = 2;
             break;
         }
+        keep_before();
         for (i = 0; i < len; i++) {
             uint8_t v = ((const uint8_t *)(uintptr_t)src)[i];
             /* flash programs by clearing bits; an EEPROM just stores */
             chip[dst + i] = (data == 8 && chip_device == 2) ? (chip[dst + i] & v) : v;
         }
-        commit();
+        if (!unwritten) {
+            static int registered;
+            if (!registered++)
+                atexit(khr_backup_flush);
+        }
+        unwritten = 1;
         written_at = khr_frame_number() + 1;
         break;
     case 9:

@@ -119,6 +119,25 @@ static void clocks(unsigned long long from)
     CHECK(khr_bus_cycles() - before < 1000 && awake == 1);
     play(1000000, 1, 1);
     CHECK(awake == 1);
+
+    /* twice the speed: no jump as it starts and ends, twice the VBlanks between, the sound's clock the same; the menu holds it too */
+    before = khr_bus_cycles();
+    khr_speed_set(2);
+    CHECK(khr_bus_cycles() - before < 1000 && khr_speed() == 2);
+    n = counted();
+    play(10000000, 1, 1);
+    CHECK(counted() - n >= 1194 && counted() - n <= 1200);
+    before = khr_bus_cycles();
+    CHECK(khr_bus_cycles_sound(&c) && c == before);
+    khr_clock_hold(1);
+    counter += 60000000;
+    khr_clock_hold(0);
+    CHECK(khr_bus_cycles() - before < 1000);
+    khr_speed_set(1);
+    CHECK(khr_bus_cycles() - before < 1000 && awake == 1);
+    n = counted();
+    play(10000000, 1, 1);
+    CHECK(counted() - n >= 597 && counted() - n <= 600 && awake == 1);
 }
 
 typedef struct { void *next; uint32_t id, arg[4]; } Command;

@@ -14,7 +14,11 @@ static int failed;
 /* the display and its settings, as little of them as it asks for */
 static int swap, view, minimap = 1, bottom = 1, both, dark, fps, power;
 static char set_key[32], set_value[32], noted[64];
-const char *khr_setting(const char *key, const char *otherwise) { return !strcmp(key, set_key) ? set_value : otherwise; }
+static const char *file_key = "", *file_value; /* one more, as if from the file */
+const char *khr_setting(const char *key, const char *otherwise)
+{
+    return !strcmp(key, set_key) ? set_value : !strcmp(key, file_key) ? file_value : otherwise;
+}
 void khr_setting_set(const char *key, const char *value)
 {
     snprintf(set_key, sizeof set_key, "%s", key);
@@ -111,6 +115,37 @@ int main(void)
     khr_shortcuts_do(KHR_ACT_FPS);
     khr_shortcuts_do(KHR_ACT_POWER);
     CHECK(fps && power == 1 && !strcmp(noted, "Power: Auto"));
+    /* with Select held: four more */
+    khr_shortcuts_push(0);
+    CHECK(khr_shortcuts_push(KHR_KEY_SELECT) == KHR_ACT_NONE && khr_shortcuts_push(KHR_KEY_SELECT | KHR_KEY_RS_UP) == KHR_ACT_SPEED);
+    CHECK(khr_shortcuts_push(KHR_KEY_RS_UP) == KHR_ACT_NONE);
+    khr_shortcuts_push(0);
+    CHECK(khr_shortcuts_push(KHR_KEY_RS_UP) == KHR_ACT_SWAP);
+    khr_shortcuts_set_action(KHR_FLICK_SELECT + KHR_FLICK_LEFT, KHR_ACT_VIEW);
+    CHECK(!strcmp(set_key, "select_left") && khr_shortcuts_action(KHR_FLICK_SELECT + KHR_FLICK_LEFT) == KHR_ACT_VIEW);
+    CHECK(khr_shortcuts_action(KHR_FLICK_LEFT) == KHR_ACT_FULL);
+    khr_shortcuts_do(KHR_ACT_SPEED);
+    CHECK(khr_fast_play() && !strcmp(noted, "Speed 2x"));
+    khr_shortcuts_do(KHR_ACT_SPEED);
+    CHECK(!khr_fast_play() && !strcmp(noted, "Normal speed"));
+    for (i = 0; i < KHR_ACT_COUNT; i++)
+        CHECK(khr_shortcuts_title(i) != NULL);
+
+    /* the buttons: L from the file as Start, the others the DS's own */
+    file_key = "button_l", file_value = "start";
+    CHECK(khr_buttons_map(KHR_KEY_L) == KHR_KEY_START && khr_buttons_map(KHR_KEY_A | KHR_KEY_UP | KHR_KEY_R) == (KHR_KEY_A | KHR_KEY_UP | KHR_KEY_R));
+    CHECK(khr_buttons_missing() && !strcmp(khr_buttons_missing(), "L"));
+    khr_buttons_set_press(0, 1); /* circle and cross the other way round */
+    CHECK(!strcmp(set_key, "button_circle") && !strcmp(set_value, "b"));
+    khr_buttons_set_press(1, 0);
+    CHECK(khr_buttons_map(KHR_KEY_A) == KHR_KEY_B && khr_buttons_map(KHR_KEY_B) == KHR_KEY_A);
+    CHECK(khr_buttons_map(KHR_KEY_A | KHR_KEY_B) == (KHR_KEY_A | KHR_KEY_B));
+    khr_buttons_set_press(5, KHR_PRESSES - 1);
+    CHECK(khr_buttons_map(KHR_KEY_R | KHR_KEY_START | KHR_KEY_RS_UP) == (KHR_KEY_START | KHR_KEY_RS_UP));
+    khr_buttons_reset();
+    CHECK(khr_buttons_missing() == NULL && khr_buttons_map(0xffffu) == 0xffffu);
+    for (i = 0; i < KHR_BUTTONS; i++)
+        CHECK(khr_buttons_map(1u << i) == 1u << i && khr_buttons_press(i) == i);
     printf(failed ? "shortcuts_test: %d failed\n" : "shortcuts_test: ok\n", failed);
     return failed != 0;
 }

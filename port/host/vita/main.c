@@ -10,6 +10,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #include <psp2/appmgr.h>
 #include <psp2/apputil.h>
@@ -22,6 +23,7 @@
 #include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/power.h>
+#include <psp2/rtc.h>
 #include <psp2/system_param.h>
 #include <vitaGL.h>
 
@@ -416,6 +418,7 @@ static void stage_done(int n, const char *what)
 
 void khr_host_quit(void)
 {
+    khr_backup_flush();
     crumb("exit (menu)");
     fflush(stderr);
     sceKernelExitProcess(0);
@@ -428,6 +431,7 @@ void khr_host_restart(int param)
 {
     FILE *f = fopen(RESTART, "w");
     int r;
+    khr_backup_flush();
     if (f) {
         fprintf(f, "%d\n", param);
         fclose(f);
@@ -439,6 +443,21 @@ void khr_host_restart(int param)
     fprintf(stderr, "khrevita: the program cannot be started again (0x%08x): leaving\n", (unsigned int)r); /* it does not return when it works */
     remove(RESTART);
     khr_host_quit();
+}
+
+/* The console's time zone, which the C library does not know (its local time was UTC): the game's clock and the backups' names go by it. */
+static void time_zone(void)
+{
+    SceDateTime utc, local;
+    SceRtcTick a, b;
+    char zone[24];
+    int west;
+    if (sceRtcGetCurrentClockUtc(&utc) < 0 || sceRtcGetCurrentClockLocalTime(&local) < 0 || sceRtcGetTick(&utc, &a) < 0 || sceRtcGetTick(&local, &b) < 0)
+        return;
+    west = (int)(((long long)(a.tick - b.tick) + (a.tick >= b.tick ? 30000000 : -30000000)) / 60000000);
+    snprintf(zone, sizeof zone, "KHR%c%d:%02d", west < 0 ? '-' : '+', abs(west) / 60, abs(west) % 60);
+    setenv("TZ", zone, 0);
+    tzset();
 }
 
 static void restart_param(void)
@@ -809,6 +828,7 @@ static int runtime_thread(SceSize len, void *argp)
     setenv("KHR_SHADER_CACHE", DIR "/shaders", 0); /* compiled programs (render/khr_glcache.c) */
     setenv("KHR_SHADERS_SHIPPED", "app0:shaders", 0); /* the package's, made with tools/vita_shaders.py */
     load_env();
+    time_zone();
     restart_param();
     /* the watchdog guards test runs (a script given); a hand-played game never exits by itself */
     if (getenv("KHR_INPUT"))

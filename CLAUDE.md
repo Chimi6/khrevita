@@ -372,6 +372,8 @@ then ask the user what to start.
 - A player's README, one battery saver instead of two, and a start that says on the screen what is missing (branch `release`): the package installs and starts on the console without shaders beside it (18 s once).
 - Shortcuts on the right stick (branch `hotkeys`; `docs/port/layouts.md` "Shortcuts"): swap screens (either screen alone over the picture in fields), next field view, minimap, fps counter, power mode, each
   direction to be set in Display > Shortcuts. The 3D's width now follows a change of the view at once, not at the next room. Not yet tried on the console.
+- Controls and backups (branch `release`; `docs/port/layouts.md` "Shortcuts"): a Controls page (hot keys on the right stick, four more with Select held; what each button presses), the game at twice its speed,
+  the last 8 saves kept and gone back to from Extras. Fixed: choosing "Right stick left" in the shortcuts' page read a missing text. An even 30 where a scene is too much for 60 (`docs/port/vita.md`).
 - Next: the owner's own play-through on the console; whether to offer a ready package. Fair play from the genie's second stage (`fair20.txt`) and Hollow Bastion's Waterway (`fair21.txt`) on.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,

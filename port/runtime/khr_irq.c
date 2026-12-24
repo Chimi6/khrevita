@@ -56,6 +56,36 @@ static unsigned int seen; /* when either thread looked last */
 static unsigned int seen_shift;
 static int clock_held; /* khr_clock_hold */
 
+/* The host's counter as the game sees it: `speed` times as fast while the player speeds the game up (khr_speed_set). Everything in the game goes by
+ * this one clock, the sound's driver with it. The sound's thread reads it with its lock held, which a change of the speed takes too. */
+static int speed = 1;
+static unsigned long long sped_from, sped_extra; /* the host's when the speed was set; what the faster times before that added */
+
+static unsigned long long game_counter(void)
+{
+    const unsigned long long host = khr_host_counter();
+    return speed == 1 ? host + sped_extra : host + sped_extra + (host - sped_from) * (unsigned int)(speed - 1);
+}
+
+int khr_speed(void)
+{
+    return speed;
+}
+
+void khr_speed_set(int times)
+{
+    unsigned long long now;
+    if (times == speed || times < 1)
+        return;
+    khr_sound_lock();
+    now = khr_host_counter();
+    sped_extra += (now - sped_from) * (unsigned int)(speed - 1);
+    sped_from = now;
+    speed = times;
+    khr_sound_unlock();
+    fprintf(stderr, "khrevita: frame %lu: speed %d\n", khr_frame_number(), times);
+}
+
 static unsigned int not_seen_for(unsigned long long now)
 {
     const unsigned int gap = (unsigned int)(now >> seen_shift) - __atomic_load_n(&seen, __ATOMIC_RELAXED);
@@ -70,7 +100,7 @@ static void look(unsigned long long now)
 /* The host's counter, for the game's thread. */
 static unsigned long long host_now(void)
 {
-    const unsigned long long now = khr_host_counter();
+    const unsigned long long now = game_counter();
     if (!clock_held) {
         const unsigned int gap = not_seen_for(now);
         if (gap > STOPPED) {
@@ -97,7 +127,7 @@ void khr_time_start(void)
     if (fast_until)
         fast = 1;
     frequency = khr_host_counter_hz();
-    start_count = khr_host_counter();
+    start_count = game_counter();
     for (seen_shift = 0; frequency >> seen_shift > 1500; seen_shift++)
         ;
     look(start_count);
@@ -122,7 +152,7 @@ void khr_clock_hold(int on)
     if (on)
         khr_sound_hold(1);
     if (!fast) {
-        const unsigned long long now = on ? host_now() : khr_host_counter();
+        const unsigned long long now = on ? host_now() : game_counter();
         if (on)
             held_at = now;
         else if (held_at)
@@ -142,7 +172,7 @@ static void switch_clock(void)
     fast_until = 0;
     /* the VBlank count and the bus cycles go on from the fast clock's (which count VBlanks and cycles
      * in their own proportion) */
-    start_count = khr_host_counter();
+    start_count = game_counter();
     base_ticks = ticks_done;
     base_cycles = vcycles;
     look(start_count);
@@ -199,7 +229,7 @@ int khr_bus_cycles_sound(unsigned long long *cycles)
         *cycles = vcycles;
         return 1;
     }
-    now = khr_host_counter();
+    now = game_counter();
     if (!clock_held) {
         if (not_seen_for(now) > STOPPED)
             return 0;
@@ -267,7 +297,7 @@ static int look_due(int always)
         return 1;
     if (!always && ++passed & 7)
         return 0;
-    now = khr_host_counter();
+    now = game_counter();
     if (!always && now - looked_at < frequency / 10000)
         return 0;
     looked_at = now;
@@ -404,13 +434,13 @@ void khr_movie_wait(void)
     khr_irq_async();
     if (fast)
         return;
-    quick = (khr_host_counter() - last) * 1000000 / frequency < 100 ? quick + 1 : 0;
+    quick = (game_counter() - last) * 1000000 / frequency < 100 ? quick + 1 : 0;
     if (quick >= 8) {
         khr_prof_begin(KHR_PROF_WAIT);
         khr_host_sleep_us(200);
         khr_prof_end(KHR_PROF_WAIT);
     }
-    last = khr_host_counter();
+    last = game_counter();
 }
 
 void khr_irq_wait(void)
@@ -428,7 +458,7 @@ void khr_irq_wait(void)
         /* sleep to the next tick */
         unsigned long long next = start_count + (unsigned long long)((double)(ticks_done + 1 - base_ticks) / VBLANK_HZ *
                                              (double)frequency) + 1;
-        unsigned long long now = khr_host_counter();
+        unsigned long long now = game_counter();
         static unsigned long long woke; /* the end of the last sleep: the game has worked since */
         if (next > now) {
             if (woke)
@@ -439,8 +469,8 @@ void khr_irq_wait(void)
             khr_prof_begin(KHR_PROF_WAIT);
             /* asleep to the end: a spin of the last part of a millisecond cost 3 % of a core all the time */
             do {
-                khr_host_sleep_us((unsigned int)((next - now) * 1000000 / frequency) + 1);
-                now = khr_host_counter();
+                khr_host_sleep_us((unsigned int)((next - now) * 1000000 / frequency / (unsigned int)speed) + 1);
+                now = game_counter();
             } while (now < next);
             woke = now;
             khr_prof_end(KHR_PROF_WAIT);

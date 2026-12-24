@@ -522,14 +522,21 @@ static void reply(void *context, uint32_t tag, uint32_t data, uint32_t err)
 
 static const KhrSnd7Host host = {NULL, run, reply};
 
+static int step_speed = 1; /* the speed the steps between samples are for */
 static void set_mixing(void)
 {
     const int want = wav != NULL || (output_on && !khr_fast_clock());
     if (want && !mixing) { /* the first sample at the channels' time */
         out_next = hw_cycle;
+        step_speed = 1;
         out_step = (uint32_t)(BUS_HZ / rate);
         out_step_frac = (uint32_t)(BUS_HZ % rate);
         out_frac = 0;
+    }
+    if (want && step_speed != khr_speed()) { /* the game sped up: as many samples a second of the host's, further apart in the game's */
+        step_speed = khr_speed();
+        out_step = (uint32_t)(BUS_HZ * (uint64_t)step_speed / rate);
+        out_step_frac = (uint32_t)(BUS_HZ * (uint64_t)step_speed % rate);
     }
     mixing = want;
 }

@@ -1,4 +1,4 @@
-/* Shortcuts on the right stick (khr_shortcuts.h). Our own code. */
+/* The hot keys and the buttons (khr_shortcuts.h). Our own code. */
 #include "khr_shortcuts.h"
 
 #include <stdio.h>
@@ -9,12 +9,14 @@
 #include "khr_power.h"
 #include "khr_runtime.h"
 
-static const char *const names[KHR_ACT_COUNT] = {"none", "swap", "view", "minimap", "fps", "power", "full"};
+static const char *const names[KHR_ACT_COUNT] = {"none", "swap", "view", "minimap", "fps", "power", "full", "speed"};
 static const char *const titles[KHR_ACT_COUNT] = {"Nothing",        "Swap screens", "Next view",
-                                                  "Minimap on/off", "FPS counter",  "Power mode", "Full screen"};
-static const char *const keys_of[KHR_FLICK_COUNT] = {"stick_up", "stick_down", "stick_left", "stick_right"};
-static const int defaults[KHR_FLICK_COUNT] = {KHR_ACT_SWAP, KHR_ACT_MINIMAP, KHR_ACT_FULL, KHR_ACT_VIEW};
-static const unsigned int bits[KHR_FLICK_COUNT] = {KHR_KEY_RS_UP, KHR_KEY_RS_DOWN, KHR_KEY_RS_LEFT, KHR_KEY_RS_RIGHT};
+                                                  "Minimap on/off", "FPS counter",  "Power mode", "Full screen", "Speed 2x"};
+static const char *const keys_of[KHR_FLICK_COUNT] = {"stick_up", "stick_down", "stick_left", "stick_right",
+                                                   "select_up", "select_down", "select_left", "select_right"};
+static const int defaults[KHR_FLICK_COUNT] = {KHR_ACT_SWAP, KHR_ACT_MINIMAP, KHR_ACT_FULL, KHR_ACT_VIEW,
+                                              KHR_ACT_SPEED, KHR_ACT_FPS, KHR_ACT_NONE, KHR_ACT_POWER};
+static const unsigned int bits[KHR_FLICK_SELECT] = {KHR_KEY_RS_UP, KHR_KEY_RS_DOWN, KHR_KEY_RS_LEFT, KHR_KEY_RS_RIGHT};
 
 unsigned int khr_stick_flick(int x, int y, unsigned int *held)
 {
@@ -33,6 +35,7 @@ unsigned int khr_stick_flick(int x, int y, unsigned int *held)
 int khr_shortcuts_push(unsigned int keys)
 {
     static int out; /* pushed, not back in the centre yet */
+    const int more = keys & KHR_KEY_SELECT ? KHR_FLICK_SELECT : 0;
     int i;
     keys &= KHR_KEYS_RS;
     if (!keys || out) {
@@ -42,7 +45,7 @@ int khr_shortcuts_push(unsigned int keys)
     out = 1;
     for (i = 0; !(keys & bits[i]); i++)
         ;
-    return khr_shortcuts_action(i);
+    return khr_shortcuts_action(i + more);
 }
 
 int khr_shortcuts_action(int flick)
@@ -130,6 +133,99 @@ void khr_shortcuts_do(int action)
         snprintf(s, sizeof s, "Power: %s", khr_power_title(khr_power_mode()));
         khr_menu_note(s);
         break;
+    case KHR_ACT_SPEED:
+        khr_fast_play_set(!khr_fast_play());
+        khr_menu_note(khr_fast_play() ? "Speed 2x" : "Normal speed");
+        break;
     default: break;
     }
+}
+
+static int fast_play;
+int khr_fast_play(void)
+{
+    return fast_play;
+}
+
+void khr_fast_play_set(int on)
+{
+    fast_play = on != 0;
+}
+
+/* --- The buttons --- */
+static const unsigned int button_bit[KHR_BUTTONS] = {KHR_KEY_A, KHR_KEY_B, KHR_KEY_X, KHR_KEY_Y, KHR_KEY_L, KHR_KEY_R};
+static const char *const button_titles[KHR_BUTTONS] = {"Circle", "Cross", "Triangle", "Square", "L", "R"};
+static const char *const button_keys[KHR_BUTTONS] = {"button_circle", "button_cross", "button_triangle", "button_square", "button_l", "button_r"};
+static const unsigned int press_bit[KHR_PRESSES] = {KHR_KEY_A, KHR_KEY_B, KHR_KEY_X, KHR_KEY_Y, KHR_KEY_L, KHR_KEY_R, KHR_KEY_START, KHR_KEY_SELECT, 0};
+static const char *const press_names[KHR_PRESSES] = {"a", "b", "x", "y", "l", "r", "start", "select", "none"};
+static const char *const press_titles[KHR_PRESSES] = {"A", "B", "X", "Y", "L", "R", "Start", "Select", "Nothing"};
+static int press[KHR_BUTTONS] = {-1}; /* (-1: the settings not read yet) */
+
+static void read_buttons(void)
+{
+    int i, k;
+    for (i = KHR_BUTTONS - 1; i >= 0; i--) {
+        const char *v = khr_setting(button_keys[i], "");
+        press[i] = i; /* the DS's own */
+        for (k = 0; k < KHR_PRESSES; k++)
+            if (!strcmp(v, press_names[k]))
+                press[i] = k;
+    }
+}
+
+int khr_buttons_press(int button)
+{
+    if (press[0] < 0)
+        read_buttons();
+    return press[button];
+}
+
+void khr_buttons_set_press(int button, int to)
+{
+    if (press[0] < 0)
+        read_buttons();
+    press[button] = to;
+    khr_setting_set(button_keys[button], press_names[to]);
+}
+
+void khr_buttons_reset(void)
+{
+    int i;
+    for (i = 0; i < KHR_BUTTONS; i++)
+        if (khr_buttons_press(i) != i)
+            khr_buttons_set_press(i, i);
+}
+
+unsigned int khr_buttons_map(unsigned int keys)
+{
+    unsigned int out = keys;
+    int i;
+    for (i = 0; i < KHR_BUTTONS; i++)
+        out &= ~button_bit[i];
+    for (i = 0; i < KHR_BUTTONS; i++)
+        if (keys & button_bit[i])
+            out |= press_bit[khr_buttons_press(i)];
+    return out;
+}
+
+const char *khr_buttons_title(int button)
+{
+    return button_titles[button];
+}
+
+const char *khr_buttons_press_title(int p)
+{
+    return press_titles[p];
+}
+
+const char *khr_buttons_missing(void)
+{
+    int i, k;
+    for (k = 0; k < KHR_BUTTONS; k++) {
+        for (i = 0; i < KHR_BUTTONS && khr_buttons_press(i) != k; i++)
+            ;
+        if (i == KHR_BUTTONS)
+            return press_titles[k];
+    }
+    return NULL;
 }

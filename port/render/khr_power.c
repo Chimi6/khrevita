@@ -439,8 +439,8 @@ void khr_power_vblank(unsigned int lists, unsigned int missed)
     khr_battery_vblank(frames_drawn);
     if (use_cpu)
         return;
-    if (khr_power_mode() != last_mode) {
-        last_mode = khr_power_mode();
+    if ((khr_speed() > 1 ? KHR_POWER_PERFORMANCE : khr_power_mode()) != last_mode) { /* (sped up: all there is) */
+        last_mode = khr_speed() > 1 ? KHR_POWER_PERFORMANCE : khr_power_mode();
         memset(&on_cpu, 0, sizeof on_cpu);
         memset(&on_gpu, 0, sizeof on_gpu);
         count = bad = 0;

@@ -471,7 +471,7 @@ static void rest_count(int polys, unsigned int missed)
         resting = 0;
         return;
     }
-    if (khr_fast_clock()) { /* a scripted run's start */
+    if (khr_fast_clock() || khr_speed() > 1) { /* a scripted run's start; no pictures between at twice the speed */
         lists = heavy = sum = 0;
         missed0 = missed;
         return;
@@ -633,7 +633,7 @@ static void after_swap(const KhrG3dList *list)
     a->older = last_closed;
     a->newer = *list;
     a->rested = resting;
-    a->want_between = interp_on && !a->rested && follows && in_step();
+    a->want_between = interp_on && khr_speed() == 1 && !a->rested && follows && in_step();
     a->textures_on = ahead_textures;
     a->cols = ahead_cols;
     last_closed = *list;
@@ -1043,8 +1043,8 @@ static void gpu_vblank(int last_dump)
         khr_power_vblank(game_lists, missed_frames);
         if (changed)
             rest_count(shown->npolys, missed_frames);
-        if (khr_power_native_rate() && !changed && frame_no - last_drawn < 2) {
-            /* Battery saver: the game's own frames only (30 a second), not the same picture again between them */
+        if ((khr_power_native_rate() || khr_speed() > 1) && !changed && frame_no - last_drawn < 2) {
+            /* Battery saver, and twice the speed: the game's own frames only (30 a second; 60), not the same picture again between them */
             khr_gpu2d_skip_frame(&in, &state[0], 0);
             khr_gpu2d_skip_frame(&in, &state[1], 1);
             return;
@@ -1081,7 +1081,7 @@ static void gpu_vblank(int last_dump)
     f->cols = cols;
     f->sharp = render2d == R2D_GPU ? khr_sharp() : KHR_SHARP_ORIGINAL;
     f->ahead = helper && shown ? &ahead[last_serial & 1] : NULL;
-    f->between = interp_on && changed && in_step() && !resting && !(f->ahead && f->ahead->serial == last_serial && f->ahead->rested);
+    f->between = interp_on && khr_speed() == 1 && changed && in_step() && !resting && !(f->ahead && f->ahead->serial == last_serial && f->ahead->rested);
     ahead_cols = cols;
     ahead_textures = khr_hw_io[0x60] & 1;
     f->want_pixels = render2d == R2D_CHECK;
@@ -1146,13 +1146,13 @@ static unsigned int host_poll(void)
 
 /* Start and Select together open the settings menu, and the game never sees that chord. Start reaches the
  * game at once; Select is held back for its first SELECT_WAIT VBlanks (a press that ends sooner reaches the
- * game afterwards, as long as it was), so that Start joining it makes the chord. Start pressed first and
+ * game afterwards, as long as it was), so that Start joining it makes the chord, or the right stick a hot key. Start pressed first and
  * Select then opens the menu too, but the game has had that Start (docs/port/vita.md "How to play"). From a
  * chord until both are released neither reaches the game. */
-enum { SELECT_WAIT = 3 };
+enum { SELECT_WAIT = 15 };
 static unsigned int host_buttons(unsigned int raw)
 {
-    static int in_chord;
+    static int in_chord, select_used;
     static unsigned int select_for, select_owed;
     const unsigned int chord = KHR_KEY_START | KHR_KEY_SELECT;
     unsigned int out = raw;
@@ -1167,7 +1167,14 @@ static unsigned int host_buttons(unsigned int raw)
         in_chord = 0;
     if (in_chord)
         return out & ~chord;
-    if (out & KHR_KEY_SELECT) {
+    if (!(raw & KHR_KEY_SELECT))
+        select_used = 0;
+    else if (raw & KHR_KEYS_RS)
+        select_used = 1; /* held for a hot key: not the game's, till it is let go */
+    if (select_used) {
+        select_for = select_owed = 0;
+        out &= ~KHR_KEY_SELECT;
+    } else if (out & KHR_KEY_SELECT) {
         if (select_for < SELECT_WAIT) {
             select_for++;
             out &= ~KHR_KEY_SELECT;
@@ -1293,12 +1300,13 @@ static void picture_begin(int last_dump);
 
 void khr_display_vblank(void)
 {
-    unsigned int host_keys, keys;
+    unsigned int raw_keys, host_keys, keys;
     int i, last_dump = 1;
     if (headless < 0)
         setup();
     khr_display_loaded(); /* the last VBlank's, if the game has had its interrupts off all the while */
     frame_no++;
+    khr_backup_vblank();
     khr_trace_player();
     khr_trace_sync();
     khr_trace_triggers();
@@ -1346,16 +1354,21 @@ void khr_display_vblank(void)
     khr_prof_end(KHR_PROF_SYNC);
 
     /* input for the frame that starts now */
-    host_keys = host_buttons(host_poll());
+    raw_keys = host_poll();
+    host_keys = host_buttons(raw_keys);
     if (khr_menu_request && !khr_backup_busy()) { /* (a save under way ends first: one can quit from the menu) */
         menu_loop();
-        host_keys = host_buttons(host_poll()); /* what is held as it closes is kept from the game until released */
+        raw_keys = host_poll();
+        host_keys = host_buttons(raw_keys); /* what is held as it closes is kept from the game until released */
     }
     {
-        const int action = khr_shortcuts_push(host_keys);
+        const int action = khr_shortcuts_push((host_keys & KHR_KEYS_RS) | (raw_keys & KHR_KEY_SELECT));
         if (action != KHR_ACT_NONE)
             shortcut = action;
     }
+    host_keys = khr_buttons_map(host_keys);
+    /* twice the speed, but for a film: it comes from the card, and Start ends it */
+    khr_speed_set(khr_fast_play() && khr_layout_kind() != KHR_LAYOUT_MOVIE ? 2 : 1);
     khr_mods_shake(frame_no);
     {
         /* KHR_MENU_TEST=N: the settings menu shown over frame N only (dumps of it, headless) */

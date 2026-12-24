@@ -1,16 +1,18 @@
-/* Shortcuts on the right stick (docs/port/layouts.md "Shortcuts"): four directions, each with an action of the player's
- * choice (settings menu > Display > Shortcuts). Our own code. */
+/* The controls the player chooses (docs/port/layouts.md "Controls"; settings menu > Controls): the hot keys, four directions of the right stick
+ * and four more with Select held, each with an action; and which DS button each of the console's presses. Our own code. */
 #ifndef KHR_SHORTCUTS_H
 #define KHR_SHORTCUTS_H
 
-enum { KHR_ACT_NONE, KHR_ACT_SWAP, KHR_ACT_VIEW, KHR_ACT_MINIMAP, KHR_ACT_FPS, KHR_ACT_POWER, KHR_ACT_FULL, KHR_ACT_COUNT };
-enum { KHR_FLICK_UP, KHR_FLICK_DOWN, KHR_FLICK_LEFT, KHR_FLICK_RIGHT, KHR_FLICK_COUNT };
+enum { KHR_ACT_NONE, KHR_ACT_SWAP, KHR_ACT_VIEW, KHR_ACT_MINIMAP, KHR_ACT_FPS, KHR_ACT_POWER, KHR_ACT_FULL, KHR_ACT_SPEED,
+       KHR_ACT_COUNT };
+enum { KHR_FLICK_UP, KHR_FLICK_DOWN, KHR_FLICK_LEFT, KHR_FLICK_RIGHT, KHR_FLICK_SELECT, /* + the same four, Select held */
+       KHR_FLICK_COUNT = 2 * KHR_FLICK_SELECT };
 
 /* The hosts: a right stick at (x, y), -128 to 127 with y down, as one KHR_KEY_RS_* bit or 0. `held`: the last answer for
  * that stick. A direction starts well out of the centre and lasts until the stick is back near it. */
 unsigned int khr_stick_flick(int x, int y, unsigned int *held);
 
-/* Once per VBlank of the game (not with the settings menu open), the host's keys: the action (KHR_ACT_*) a new push asks for,
+/* Once per VBlank of the game (not with the settings menu open), the host's keys, Select as it is held: the action (KHR_ACT_*) a new push asks for,
  * or KHR_ACT_NONE. One a push, whatever the stick does until it is back in the centre. */
 int khr_shortcuts_push(unsigned int keys);
 /* The action done, with a note on the screen. While nothing is being drawn. */
@@ -20,5 +22,21 @@ void khr_shortcuts_do(int action);
 int khr_shortcuts_action(int flick);
 void khr_shortcuts_set_action(int flick, int action);
 const char *khr_shortcuts_title(int action);
+
+/* The game at twice its speed: on until asked for again (not kept in the settings). */
+int khr_fast_play(void);
+void khr_fast_play_set(int on);
+
+/* The console's buttons, named by the DS button in the same place (circle is KHR_KEY_A), and what each presses. */
+enum { KHR_BUTTONS = 6, KHR_PRESSES = 9 };
+/* The host's keys as the game gets them. */
+unsigned int khr_buttons_map(unsigned int keys);
+int khr_buttons_press(int button);                  /* 0 to KHR_PRESSES - 1 */
+void khr_buttons_set_press(int button, int press);
+void khr_buttons_reset(void);
+const char *khr_buttons_title(int button);          /* "Circle" */
+const char *khr_buttons_press_title(int press);     /* "A", the last "Nothing" */
+/* The first of the DS's A, B, X, Y, L and R that no button presses, or NULL. */
+const char *khr_buttons_missing(void);
 
 #endif
