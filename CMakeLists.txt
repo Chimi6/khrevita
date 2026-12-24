@@ -38,6 +38,10 @@ set(KHR_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 set(KHR_DECOMP ${KHR_ROOT}/external/kh-recoded-decomp CACHE PATH "decomp checkout")
 set(KHR_GEN ${CMAKE_BINARY_DIR}/gen)
 set(KHR_PATCHED ${CMAKE_BINARY_DIR}/patched)
+if(VITA)
+  # Where it was built is nobody's business: asserts in third-party code name their file.
+  add_compile_options(-ffile-prefix-map=${KHR_ROOT}/=)
+endif()
 set(KHR_LINK ${CMAKE_BINARY_DIR}/link)
 set(KHR_REDIRECT ${KHR_GEN}/redirect)
 

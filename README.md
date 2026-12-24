@@ -145,8 +145,14 @@ play-through can still find something they didn't. If it does,
 Building it yourself
 --------------------
 
-`git submodule update --init` gets the decompilation, `tools/vita.sh build` makes the Vita package, and there's a 32-bit Linux
-build for development. Start with [docs/port/build.md](docs/port/build.md) and [docs/port/vita.md](docs/port/vita.md); the rest of `docs/port/`
+You need Linux with `podman` and `distrobox`. Then:
+
+    git clone --recurse-submodules https://github.com/Chimi6/khrevita.git
+    cd khrevita
+    tools/vita.sh build
+
+The first time it also sets up its build containers, so give it a while. The package ends up in `build/vita/khrevita.vpk`.
+There's a 32-bit Linux build for development too. Start with [docs/port/build.md](docs/port/build.md) and [docs/port/vita.md](docs/port/vita.md); the rest of `docs/port/`
 is every rabbit hole I fell into on the way.
 
 Thanks

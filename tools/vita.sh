@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PS Vita build in VitaSDK's container image (podman, no sudo; docs/port/vita.md).
-#   tools/vita.sh build          configure and build build/vita/khrevita.vpk
+#   tools/vita.sh build          configure and build build/vita/khrevita.vpk (the first time also the compile survey, in tools/container.sh's container)
 #   tools/vita.sh run <cmd...>   one command in the container, from the repo root
 set -euo pipefail
 IMAGE=${KHR_VITASDK_IMAGE:-docker.io/vitasdk/vitasdk:latest}
@@ -13,6 +13,12 @@ run() {
 }
 case "${1:-}" in
 build)
+    # which of the decompilation's files need which flags: found once, with the native compiler
+    if [ ! -f "$ROOT/build/gen/compile_survey.json" ]; then
+        command -v distrobox >/dev/null || { echo "The first build needs distrobox (docs/port/build.md)." >&2; exit 1; }
+        distrobox list | grep -qw khrevita || "$ROOT/tools/container.sh" create
+        "$ROOT/tools/container.sh" run python3 -m tools.gen survey
+    fi
     run sh -c 'cmake -S . -B build/vita -G Ninja -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake >/dev/null && ninja -C build/vita'
     ;;
 run)
