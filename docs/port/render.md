@@ -303,3 +303,6 @@ cannot be found (flat scenes) the old way stays.
 `KHR_CHECK_PERIOD=1 KHR_INTERP=1 KHR_WIDE=2 KHR_RENDER2D=gpu` makes them for every frame of a script. Pictures with wide ones, before and after: Destiny Islands
 by the boxes, turning the camera 134 and 10 of 3,624; the backdoor's sector 359 and 20 of 3,719; the First District 27 and 0 of 1,325; the Lotus Forest 68 and 34 of 2,023 (a
 flat mark on the screen); the stained-glass platform 9 and 0 of 1,564. What is left: a few very fast body parts, water.
+
+Lists that come late (`khr_display.c`, `in_step`): on the console one in some thirty comes a VBlank late as the owner plays and the next at once (a sound read from the card).
+Such a list used to be shown as it is, so that the whole view went a full step and stood: seen as a flicker of the screen in jumps. It gets its picture between now too.

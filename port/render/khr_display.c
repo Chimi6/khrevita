@@ -441,6 +441,15 @@ struct Ahead {
 };
 static Ahead ahead[2];
 static unsigned long list_gap; /* VBlanks between the last two lists shown */
+static unsigned long gap_before; /* and between the two before */
+
+/* Whether a list that comes now gets a picture between it and the one before. Lists come two VBlanks apart; one a VBlank late (a sound read from
+ * the card as Sora jumps) and the next at once are no reason to drop it: the whole view would go a full step and stand, just when it moves
+ * fast. Not where lists come every VBlank for good (their 3D is at 60 itself), nor after a stop. */
+static int in_step(void)
+{
+    return list_gap <= 4 && !(list_gap == 1 && gap_before <= 1);
+}
 static volatile int want_helper;
 static volatile int helper; /* 1: there is a helper thread */
 static void *sem_ahead, *sem_stage;
@@ -503,7 +512,7 @@ static void after_swap(const KhrG3dList *list)
     a->serial = 0;
     a->older = last_closed;
     a->newer = *list;
-    a->want_between = interp_on && follows && list_gap == 2;
+    a->want_between = interp_on && follows && in_step();
     a->textures_on = ahead_textures;
     a->cols = ahead_cols;
     last_closed = *list;
@@ -539,8 +548,7 @@ static const KhrG3dList *ahead_list(const Frame *f)
 
 /* The 3D list to draw: on the VBlank a new list comes (every other one, 30 a second) the picture halfway
  * between it and the one before, on the next the new one itself: the 3D moves every VBlank, half a game
- * frame (17 ms) late (gfx/g3d_interp.h). When lists come every VBlank, or further apart, or not one
- * after the other, the list as it is. */
+ * frame (17 ms) late (gfx/g3d_interp.h). When lists come every VBlank for good, or not one after the other, the list as it is (in_step). */
 static const KhrG3dList *list_to_draw(const Frame *f)
 {
     static KhrG3dInterp work;
@@ -868,6 +876,7 @@ static void gpu_vblank(int last_dump)
     /* whether this VBlank shows a new list, two VBlanks after the one before (then drawn in between) */
     /* (khr_g3d_take_shown leaves an older list behind once the render thread has taken the new one) */
     if (shown && shown->serial > last_serial) {
+        gap_before = list_gap;
         list_gap = frame_no - last_change;
         last_change = frame_no;
         last_serial = shown->serial;
@@ -916,7 +925,7 @@ static void gpu_vblank(int last_dump)
     f->top_is_a = top_is_a;
     f->cols = cols;
     f->sharp = render2d == R2D_GPU ? khr_sharp() : KHR_SHARP_ORIGINAL;
-    f->between = interp_on && changed && list_gap == 2;
+    f->between = interp_on && changed && in_step();
     f->ahead = helper && shown ? &ahead[last_serial & 1] : NULL;
     ahead_cols = cols;
     ahead_textures = khr_hw_io[0x60] & 1;

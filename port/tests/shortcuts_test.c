@@ -23,6 +23,12 @@ void khr_setting_set(const char *key, const char *value)
 int khr_layout_swap(void) { return swap; }
 void khr_layout_set_swap(int on) { swap = on; }
 int khr_layout_shows_both(void) { return both; }
+static int kind, side, full;
+int khr_layout_kind(void) { return kind; }
+int khr_layout_menus_side(void) { return side; }
+void khr_layout_set_menus_side(int on) { side = on; }
+int khr_layout_full(void) { return full; }
+void khr_layout_set_full(int on) { full = on; }
 int khr_layout_lower_dark(void) { return dark; }
 int khr_layout_view(void) { return view; }
 void khr_layout_cycle(int dir) { view = (view + dir) % KHR_VIEW_COUNT; }

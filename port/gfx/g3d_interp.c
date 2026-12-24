@@ -463,6 +463,7 @@ static int sort_out(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dLis
     int32_t heads[CHAINS];
     int32_t i, k, left = 0, off = 0, miss = 0;
     uint32_t missed_key = 0;
+    ++work->round;
     memset(work->taken, 0, sizeof(int32_t) * (size_t)older->npre); /* -1: stood; else the next of its chain, + 1 */
     for (i = 0; i < newer->npre; ++i) {
         const KhrG3dPolygon *p = &newer->pre[i];
@@ -507,7 +508,7 @@ static int sort_out(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dLis
             continue;
         taken_back(work->back, v, was, room);
         j = i + off;
-        if (off != 0 && j >= 0 && j < older->npre && older->pre_info[j].occurrence == key && work->stood_by[j] != newer->serial &&
+        if (off != 0 && j >= 0 && j < older->npre && older->pre_info[j].occurrence == key && work->stood_by[j] != work->round &&
             stood_at(older, j, was, room)) {
             found = j;
         } else {
@@ -517,7 +518,7 @@ static int sort_out(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dLis
                 continue;
             }
             for (k = heads[key % CHAINS]; k > 0; k = work->taken[k - 1])
-                if (older->pre_info[k - 1].occurrence == key && work->stood_by[k - 1] != newer->serial && stood_at(older, k - 1, was, room) &&
+                if (older->pre_info[k - 1].occurrence == key && work->stood_by[k - 1] != work->round && stood_at(older, k - 1, was, room) &&
                     beside_too(work, older, newer, i, k - 1 - i)) {
                     found = k - 1;
                     break;
@@ -531,17 +532,17 @@ static int sort_out(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dLis
         }
         off = found - i;
         miss = 0;
-        work->stood_by[found] = newer->serial;
+        work->stood_by[found] = work->round;
         /* those just before it that were passed over */
         for (k = i - 1; k >= 0 && k > i - STRIDE && k + off >= 0; --k) {
             if (work->how[k] != PARTNER || newer->pre_info[k].occurrence != key || work->match[k] < 0 ||
                 older->pre_info[k + off].occurrence != key)
                 break;
             taken_back(work->back, &newer->pre_verts[newer->pre[k].first], was, room);
-            if (work->stood_by[k + off] == newer->serial || !stood_at(older, k + off, was, room))
+            if (work->stood_by[k + off] == work->round || !stood_at(older, k + off, was, room))
                 break;
             work->how[k] = STOOD;
-            work->stood_by[k + off] = newer->serial;
+            work->stood_by[k + off] = work->round;
         }
     }
     /* A partner that stood still elsewhere is none; nor is one across the room. A part of a body (a run of one material) goes whole: with its
@@ -555,7 +556,7 @@ static int sort_out(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dLis
             float d;
             if (work->how[end] != PARTNER || j < 0 || work->taken[j] == -1)
                 continue;
-            if (work->stood_by[j] == newer->serial) {
+            if (work->stood_by[j] == work->round) {
                 work->how[end] = STOOD;
                 continue;
             }

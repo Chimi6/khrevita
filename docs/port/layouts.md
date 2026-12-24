@@ -26,6 +26,8 @@ the layout. A new choice is taken once it has held 8 frames. Conditions (`!` neg
 
 | Condition | Holds when |
 |---|---|
+| `movie` | a film plays (`khr_movie_shown`) |
+| `title` | the title screen's overlay (0) is loaded |
 | `3d-upper`, `3d-lower` | engine A shows the 3D on BG0 and is on that screen (POWCNT1 bit 15) |
 | `playable` | the game's area state byte (0x0205a8c0 on the DS, KH Melon Mix's "is playable area") is 4: field and battles |
 | `menu` | that byte is 1 or 2 (menus, the title, movies) |
@@ -56,8 +58,14 @@ side at 2.5x (480x360 each), the upper on the left. Built in (no files found): b
 
 Rules (`rules.txt`), used in the Auto layout mode: fields and battles (`3d-upper playable !pause !cutscene`)
 get the field view; cutscenes over the field (`3d-upper cutscene`) the field view full screen (the rule option
-`hide-overlays`: no overlay box); everything else (menus, the Stat Matrix, shops, saves, the title, movies)
-both screens side by side. In the Locked mode the field view is shown everywhere. `KHR_LAYOUT=<name>` forces
+`hide-overlays`: no overlay box); films one screen, large; the title, whose picture spans both screens, side by side; everything else (menus,
+the Stat Matrix, shops, saves) one screen big and the other small beside it.
+
+| Layout | Files | Chosen by |
+|---|---|---|
+| menus | `menubig.txt` (725x544 and 235x176, the default), `menu.txt` (side by side), `menufull.txt` (one alone) | the setting `menus` = `big` or `side` (Display > Game menus; "Next view" there); "Full screen" for this run |
+| films | `movie.txt` (4:3, whole), `moviefull.txt` (the film's own 256x160 at 870x544: no black bars, "START Skip" cut off) | the setting `movie` = `whole` or `full` ("Full screen" or "Next view" while one plays) |
+ In the Locked mode the field view is shown everywhere. `KHR_LAYOUT=<name>` forces
 one layout (tests); F1 on Linux and the shortcut "Next view" step through the field views.
 
 The bottom screen in Widescreen, 4:3 centred and Stretch: the overlay box (`bottom=overlay`, the default; its
@@ -91,8 +99,10 @@ by the app when a setting changes; unknown keys are kept, so the format grows wi
 | `minimap` | 1 (default) or 0: the minimap overlay box |
 | `overlay_pos_<layout file>` | `x,y`: the box's place in that file's picture (empty or missing: the file's own, top right) |
 | `filter` | `sharp` (default) or `smooth` |
-| `swap` | 0 (default) or 1 |
-| `stick_up`, `stick_down`, `stick_left`, `stick_right` | what a push of the right stick does ("Shortcuts" below): `none`, `swap`, `view`, `minimap`, `fps`, `power`; missing or unknown: `swap`, `minimap`, `none`, `view` |
+| `swap` | 0 (default) or 1: the menus' two screens change places |
+| `menus` | `big` (default) or `side` |
+| `movie` | `whole` (default) or `full` |
+| `stick_up`, `stick_down`, `stick_left`, `stick_right` | what a push of the right stick does ("Shortcuts" below): `none`, `swap`, `view`, `minimap`, `fps`, `power`, `full`; missing or unknown: `swap`, `minimap`, `full`, `view` |
 | `interp` | 1 (default) or 0: 60 fps interpolation (`KHR_INTERP` overrides it) |
 | `fps` | 0 (default) or 1: the fps counter |
 | `tag_letters` | seconds a balloon letter takes on average in Tag Mode with nobody near (50 at least); missing or 0: the DS's odds, some 40 minutes (`docs/port/avatar_sector.md`; not in the menu yet) |
