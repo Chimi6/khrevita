@@ -22,7 +22,8 @@ typedef struct KhrG3dInterp {
     int32_t *match; /* for each of the newer list's polygons its place in the older list, -1 none */
     uint8_t *how; /* and how each is placed */
     int32_t match_capacity;
-    int32_t *taken; /* the older list's polygons: what stood still, and chains of the rest */
+    int32_t *taken; /* the older list's polygons: -1 what stood with its own partner */
+    void *spots;    /* where the rest of them are */
     uint32_t *stood_by, round; /* the picture (counted) that found it standing */
     void *lone; /* polygons without a partner that go with what they touch */
     int lones;

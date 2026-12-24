@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #if defined(__ARM_NEON)
 #include <arm_neon.h>
@@ -453,7 +454,15 @@ static void taken_back(const float *back, const KhrG3dPreVertex *v, float was[2]
 }
 
 #define CHAINS 256
-#define STRIDE 4 /* of a run of moving polygons only every so many is looked for among those that stood still */
+#define STRIDE 4 /* of a run of moving polygons only every so many is looked for among those that stood still, */
+#define STRIDE_MOST 32 /* and twice as many after each that was not found: a body of 600 polygons takes some twenty looks */
+
+/* The first corner of a polygon of the older list that did not stand with its own partner: small and side by side, as one look goes over all of its
+ * material's (with the polygons themselves a high-poly Sora took the Vita 30 ms a picture, a cache miss or two for each of 60,000). */
+typedef struct Spot {
+    float x, y, w;
+    int32_t j, next; /* the polygon; the next spot of its chain, + 1 */
+} Spot;
 
 /* Which polygons stood still, though the older list has another for their partner. Three looks: those that stand with their own partner; of
  * the rest, those that stand where some other polygon of their material was (their partner is shifted: a thing before them came or went);
@@ -461,7 +470,8 @@ static void taken_back(const float *back, const KhrG3dPreVertex *v, float was[2]
 static int sort_out(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer)
 {
     int32_t heads[CHAINS];
-    int32_t i, k, left = 0, off = 0, miss = 0;
+    int32_t i, k, left = 0, off = 0, miss = 0, stride = STRIDE, nspots = 0;
+    Spot *const spots = (Spot *)work->spots;
     uint32_t missed_key = 0;
     ++work->round;
     memset(work->taken, 0, sizeof(int32_t) * (size_t)older->npre); /* -1: stood; else the next of its chain, + 1 */
@@ -494,11 +504,18 @@ static int sort_out(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dLis
     memset(heads, 0, sizeof heads);
     for (i = older->npre - 1; i >= 0; --i)
         if (work->taken[i] == 0) {
+            const KhrG3dPreVertex *a = &older->pre_verts[older->pre[i].first];
             int32_t *head = &heads[older->pre_info[i].occurrence % CHAINS];
-            work->taken[i] = *head;
-            *head = i + 1;
+            Spot *spot = &spots[nspots++];
+            float at[4];
+            to_floats(a, at);
+            spot->x = at[0];
+            spot->y = at[1];
+            spot->w = at[3];
+            spot->j = i;
+            spot->next = *head;
+            *head = nspots;
         }
-    /* (taken[]: from here the chains; -1 stays for the taken ones, which are in none, or are passed over) */
     for (i = 0; i < newer->npre; ++i) {
         const KhrG3dPreVertex *v = &newer->pre_verts[newer->pre[i].first];
         const uint32_t key = newer->pre_info[i].occurrence;
@@ -517,24 +534,34 @@ static int sort_out(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dLis
                 work->how[i] = PARTNER;
                 continue;
             }
-            for (k = heads[key % CHAINS]; k > 0; k = work->taken[k - 1])
-                if (older->pre_info[k - 1].occurrence == key && work->stood_by[k - 1] != work->round && stood_at(older, k - 1, was, room) &&
-                    beside_too(work, older, newer, i, k - 1 - i)) {
-                    found = k - 1;
+            if (key != missed_key)
+                stride = STRIDE;
+            for (k = heads[key % CHAINS]; k > 0; k = spots[k - 1].next) {
+                const Spot *spot = &spots[k - 1];
+                const float dw = spot->w - was[0][3], dx = spot->x - was[0][0], dy = spot->y - was[0][1];
+                if (dx * dx + dy * dy + dw * dw > room[0])
+                    continue;
+                j = spot->j;
+                if (older->pre_info[j].occurrence == key && work->stood_by[j] != work->round && stood_at(older, j, was, room) &&
+                    beside_too(work, older, newer, i, j - i)) {
+                    found = j;
                     break;
                 }
+            }
         }
         if (found < 0) {
             missed_key = key;
-            miss = STRIDE - 1;
+            miss = stride - 1;
+            stride = stride * 2 < STRIDE_MOST ? stride * 2 : STRIDE_MOST;
             work->how[i] = PARTNER;
             continue;
         }
         off = found - i;
         miss = 0;
+        stride = STRIDE;
         work->stood_by[found] = work->round;
         /* those just before it that were passed over */
-        for (k = i - 1; k >= 0 && k > i - STRIDE && k + off >= 0; --k) {
+        for (k = i - 1; k >= 0 && k > i - STRIDE_MOST && k + off >= 0; --k) {
             if (work->how[k] != PARTNER || newer->pre_info[k].occurrence != key || work->match[k] < 0 ||
                 older->pre_info[k + off].occurrence != key)
                 break;
@@ -695,6 +722,7 @@ static inline void give(KhrG3dList *out, int32_t *kept, int32_t *kept_verts, con
 /* KHR_TRACE_BETWEEN=1 (checking): corners that meet in the newer list have to meet in the picture between. Counts those in the view that
  * lie more than a pixel of 960 apart there: cracks. */
 static int trace_between = -1;
+static clock_t trace_from;
 static struct Corner {
     int32_t b[4];
     float x, y;
@@ -747,9 +775,11 @@ static int room_for(KhrG3dInterp *work, int32_t older, int32_t newer)
         const int32_t n = older + older / 2;
         int32_t *taken = (int32_t *)realloc(work->taken, sizeof(int32_t) * (size_t)n);
         uint32_t *by = (uint32_t *)realloc(work->stood_by, sizeof(uint32_t) * (size_t)n);
+        void *spots = realloc(work->spots, sizeof(Spot) * (size_t)n);
         work->taken = taken != NULL ? taken : work->taken;
         work->stood_by = by != NULL ? by : work->stood_by;
-        if (taken == NULL || by == NULL)
+        work->spots = spots != NULL ? spots : work->spots;
+        if (taken == NULL || by == NULL || spots == NULL)
             return 0;
         work->taken_capacity = n;
         memset(work->stood_by, 0, sizeof(uint32_t) * (size_t)n);
@@ -774,6 +804,7 @@ static inline int interpolate(KhrG3dInterp *work, const KhrG3dList *older, const
     if (trace_between < 0)
         trace_between = getenv("KHR_TRACE_BETWEEN") != NULL && (corners = malloc(CORNERS * sizeof *corners)) != NULL;
     if (trace_between) {
+        trace_from = clock();
         memset(corners, 0, CORNERS * sizeof *corners);
         cracks = cracks_wide = 0;
     }
@@ -835,6 +866,8 @@ static inline int interpolate(KhrG3dInterp *work, const KhrG3dList *older, const
             give(out, &kept, &kept_verts, to);
     }
     if (trace_between)
+        fprintf(stderr, "between ms %.3f\n", (double)(clock() - trace_from) * 1000.0 / CLOCKS_PER_SEC);
+    if (trace_between)
         fprintf(stderr, "between: list %u camera %d polygons %d partners %d stood %d jumped %d cracks %d wide %d\n", (unsigned)newer->serial,
                 (int)work->camera, (int)work->polygons, (int)work->matched, (int)work->stood, (int)work->jumped, cracks, cracks_wide);
     if (!khr_g3d_finish_end(&f))
@@ -866,5 +899,6 @@ void khr_g3d_interp_free(KhrG3dInterp *work)
     free(work->lone);
     free(work->taken);
     free(work->stood_by);
+    free(work->spots);
     memset(work, 0, sizeof(*work));
 }
