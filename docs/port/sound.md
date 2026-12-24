@@ -146,3 +146,9 @@ nothing to do in goes straight to the ring: 25 % -> 15 % of core 2 at 444 MHz in
 - Capture units are not modelled (the game sets none up in the play tests); SOUNDCNT's output selectors neither.
 - On the fast clock the sound runs at bus time, which the fast clock counts at twice the VBlank rate; harmless for the
   WAV checks, noted for anyone timing sound against frames headless.
+
+## The title's button sound (2026-12-24)
+
+New Game and Continue start a harsh shimmer of 4 to 5 s. The owner heard it as broken. It is the DS's: loudness, pitch and spectrum of the emulated DS, the port on x86 and on armhf (the NEON
+path) agree, and what the console's audio port was given has the same shape. `KHR_SOUND_TAP=<file>:<frame>:<seconds>` keeps that in memory and writes it at the end (`KHR_SOUND_WAV` writes as it plays and holds the
+sound's thread up on the Vita).
