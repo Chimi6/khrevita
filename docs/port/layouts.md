@@ -56,8 +56,8 @@ Where the 3D cannot be widened (headless runs, `KHR_WIDE=0`) Widescreen shows as
 (the play tests' one-screen views among them) is ever stretched by accident. `menu.txt`: both screens side by
 side at 2.5x (480x360 each), the upper on the left. Built in (no files found): both screens stacked.
 
-Rules (`rules.txt`), used in the Auto layout mode: fields and battles (`3d-upper playable !pause !cutscene`)
-get the field view; cutscenes over the field (`3d-upper cutscene`) the field view full screen (the rule option
+Rules (`rules.txt`), used in the Auto layout mode: fields and battles (`3d-upper playable !cutscene`)
+get the field view, also while paused (the Pause box is on the upper screen); cutscenes over the field (`3d-upper cutscene`) the field view full screen (the rule option
 `hide-overlays`: no overlay box); films one screen, large; the title, whose picture spans both screens, side by side; everything else (menus,
 the Stat Matrix, shops, saves) one screen big and the other small beside it.
 
@@ -203,7 +203,7 @@ called by the port patch of `camera_commit_projection_0202a814`). Orthographic p
 at every vertex: the HUD's screen-space 3D such as the command deck's backings) are kept at their DS place.
 **Talk scenes** (the story's scenes with balloons) are 2D: a 256-dot background with the people laid over it as flat 3D, so nothing exists
 beyond the DS's columns, and the 2D's backdrop colour (a bright blue in every one) showed there. Such a picture is shown at the DS's 4:3 with
-black bars, its size unchanged. What tells them apart, frame by frame: the 3D's rear plane is see-through (CLEAR_COLOR's alpha 0) or the 3D is off. In
+black bars, its size unchanged, also under its Pause box (Continue / Skip). What tells them apart, frame by frame: the 3D's rear plane is see-through (CLEAR_COLOR's alpha 0) or the 3D is off. In
 the 838 `--wide` pictures of all worlds that holds for all 118 with the blue strips (and one black one), none of which has a perspective polygon, and
 for no field, battle or event acted out in 3D (529; those fill the width). The side-scrolling stages (a 2D background, an opaque
 black rear plane) have black sides as before.

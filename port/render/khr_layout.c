@@ -844,6 +844,11 @@ static uint32_t io32(uint32_t off)
     return *(volatile uint32_t *)(khr_hw_io + off);
 }
 
+int khr_layout_paused(void)
+{
+    return ((const unsigned char *)data_020569cc)[4] == 1;
+}
+
 static int cond_holds(int c)
 {
     const uint32_t a = io32(0);
@@ -856,7 +861,7 @@ static int cond_holds(int c)
     case C_MENU: return data_0205a8c0[0] == 1 || data_0205a8c0[0] == 2;
     case C_WORLD: return data_0205a8c0[0] == 3;
     case C_CUTSCENE: return data_02056e90[0] == 3;
-    case C_PAUSE: return ((const unsigned char *)data_020569cc)[4] == 1;
+    case C_PAUSE: return khr_layout_paused();
     case C_NEVER: return 0;
     case C_MOVIE: return khr_movie_shown();
     case C_TITLE: return khr_overlay_there(0);

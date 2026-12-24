@@ -382,6 +382,7 @@ typedef struct Frame {
     unsigned int parts; /* what the layout showed as it was drawn (parts_shown) */
     int view; /* only the parts of the screens the layout shows are drawn (with a window; not for dumps or checks) */
     struct Ahead *ahead; /* what the helper made for its 3D list (NULL: nothing) */
+    int paused; /* the game is paused (khr_layout_paused) */
     int half_2d; /* a 2D-only screen drawn at most every other frame (KHR_2D_HALF, on with the render thread) */
 } Frame;
 
@@ -753,7 +754,7 @@ static void frame_draw(Frame *f)
 {
     KhrGpuInput in;
     KhrGpu2dState st[2];
-    static int drew_last[2], skipped[2];
+    static int drew_last[2], skipped[2], middle;
     unsigned int tex3d = 0;
     int w3d = 0, h3d = 0, e, i, redrawn = 0;
     memset(&in, 0, sizeof in);
@@ -770,8 +771,12 @@ static void frame_draw(Frame *f)
     /* Widescreen has nothing beyond the DS's columns where the 2D makes the picture: no 3D, or one laid over the 2D
      * (its rear plane see-through: the story's talk scenes, 2D rooms with their people as flat 3D). Black bars there,
      * where the 2D's backdrop colour would show (a bright blue in every such scene). Fields, battles and 3D events have an
-     * opaque rear plane. */
-    khr_layout_set_middle_only(f->cols && (!(rd32_io(f->io) & 8) || !(rd32_io(f->io + 0x350) & 0x1f0000)));
+     * opaque rear plane. The game's Pause box over a talk scene has one too (it darkens the scene): there it stays as it was. */
+    if (!(rd32_io(f->io) & 8) || !(rd32_io(f->io + 0x350) & 0x1f0000))
+        middle = 1;
+    else if (!f->paused)
+        middle = 0;
+    khr_layout_set_middle_only(f->cols && middle);
     if (khr_sharp_size(f->sharp, !f->top_is_a, f->cols, &w3d, &h3d)) { /* a sharper 3D, the 2D laid over it (khr_gl2d_lay) */
         khr_gl3d_set_size(w3d, h3d);
         khr_gl2d_set_split(1);
@@ -1079,6 +1084,7 @@ static void gpu_vblank(int last_dump)
     khr_gpu2d_skip_frame(&in, &state[1], 1);
     f->top_is_a = top_is_a;
     f->cols = cols;
+    f->paused = khr_layout_paused();
     f->sharp = render2d == R2D_GPU ? khr_sharp() : KHR_SHARP_ORIGINAL;
     f->ahead = helper && shown ? &ahead[last_serial & 1] : NULL;
     f->between = interp_on && khr_speed() == 1 && changed && in_step() && !resting && !(f->ahead && f->ahead->serial == last_serial && f->ahead->rested);

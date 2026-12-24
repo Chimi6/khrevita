@@ -20,6 +20,8 @@ const char *khr_layout_name(void);
 /* Whether the active layout wants the upper screen's 3D wider than the DS's (`wide` in a shape): the
  * columns of DS dots each side of the DS's 256 (0 when not). */
 int khr_layout_wide_columns(void);
+/* The game is paused: its Pause box, or a scene's Continue / Skip */
+int khr_layout_paused(void);
 void khr_layout_set_middle_only(int on);
 /* The game's cameras drawn that much wider from now on (0: the DS's 4:3). */
 void khr_projection_set_columns(int cols);
