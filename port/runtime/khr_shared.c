@@ -37,10 +37,15 @@ static void owner_text(unsigned int at, unsigned int length_at, int max, const c
 
 /* TickConnectState_02072a9c (patch): in Tag Mode, about twice a second, the game rolls one in 5000 for an avatar that
  * no DS sent: some 40 minutes a letter. The setting tag_letters=<seconds> asks for one that often on average (50 at
- * least); without it the odds are the DS's. */
+ * least; 0: the DS's odds). Nobody comes by with a DS here, so it is 5 minutes unless chosen otherwise (menu > Extras); in headless runs the DS's. */
+int khr_tag_letters(void)
+{
+    return khr_setting_int("tag_letters", khr_headless() ? 0 : 300);
+}
+
 int khr_tag_letter_range(int range)
 {
-    int seconds = khr_setting_int("tag_letters", 0);
+    int seconds = khr_tag_letters();
     return seconds <= 0 ? range : seconds < 51 ? 101 : seconds * 2 < range ? seconds * 2 : range;
 }
 

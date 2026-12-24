@@ -28,11 +28,12 @@
 /* --- Pages and items ---------------------------------------------------------------------------------- */
 
 enum { PAGE_MAIN, PAGE_DISPLAY, PAGE_OVERLAYS, PAGE_PERF, PAGE_QUIT, PAGE_MOVE, PAGE_SOUND, PAGE_MODS, PAGE_RESTART,
-       PAGE_SHORTCUTS, PAGE_COUNT };
+       PAGE_SHORTCUTS, PAGE_EXTRAS, PAGE_COUNT };
 
 enum {
-    IT_RESUME, IT_DISPLAY, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_MODS, IT_QUIT, /* main */
-    IT_MODE, IT_VIEW, IT_BOTTOM, IT_FILTER, IT_SWAP, IT_SHORTCUTS, IT_MENUS, /* display */
+    IT_RESUME, IT_DISPLAY, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_EXTRAS, IT_MODS, IT_QUIT, /* main */
+    IT_LETTERS,                                                           /* extras */
+    IT_MODE, IT_VIEW, IT_FILTER, IT_SWAP, IT_SHORTCUTS, IT_MENUS, /* display */
     IT_STICK, IT_STICK_LAST = IT_STICK + KHR_FLICK_COUNT - 1,             /* shortcuts: a direction each */
     IT_MINIMAP, IT_MOVE, IT_RESET,                                        /* overlays */
     IT_POWER, IT_INTERP, IT_FPS,                                                 /* performance */
@@ -44,8 +45,8 @@ enum {
 
 #define ROWS 7 /* the most rows a page shows (the Mods page scrolls) */
 static const int page_items[PAGE_COUNT][ROWS + 1] = {
-    {IT_RESUME, IT_DISPLAY, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_MODS, IT_QUIT, -1},
-    {IT_MODE, IT_VIEW, IT_BOTTOM, IT_MENUS, IT_SWAP, IT_FILTER, IT_SHORTCUTS, -1},
+    {IT_RESUME, IT_DISPLAY, IT_SOUND, IT_PERF, IT_EXTRAS, IT_MODS, IT_QUIT, -1},
+    {IT_MODE, IT_VIEW, IT_OVERLAYS, IT_MENUS, IT_SWAP, IT_FILTER, IT_SHORTCUTS, -1},
     {IT_MINIMAP, IT_MOVE, IT_RESET, -1},
     {IT_POWER, IT_INTERP, IT_FPS, -1},
     {IT_NO, IT_YES, -1},
@@ -54,9 +55,10 @@ static const int page_items[PAGE_COUNT][ROWS + 1] = {
     {IT_NO_MODS, -1}, /* or the mods there are, and the restart when one waits for it: item_at */
     {IT_STAY, IT_AGAIN, -1},
     {IT_STICK + KHR_FLICK_UP, IT_STICK + KHR_FLICK_DOWN, IT_STICK + KHR_FLICK_LEFT, IT_STICK + KHR_FLICK_RIGHT, -1},
+    {IT_LETTERS, -1},
 };
-static const char *const page_titles[PAGE_COUNT] = {"Settings", "Display", "Overlays", "Performance", "Quit game",
-                                                    "Move minimap", "Sound", "Mods", "Restart", "Shortcuts"};
+static const char *const page_titles[PAGE_COUNT] = {"Settings", "Display", "Minimap", "Performance", "Quit game",
+                                                    "Move minimap", "Sound", "Mods", "Restart", "Shortcuts", "Extras"};
 
 static volatile int active;
 static int page, sel[PAGE_COUNT], quit_now;
@@ -66,6 +68,20 @@ static volatile unsigned int version = 1; /* moves on whenever what is shown cha
 static char note[40];
 static unsigned long note_until;
 static volatile unsigned int note_version;
+
+/* The Avatar Menu's Tag Mode with nobody near (runtime/khr_shared.c): seconds a letter, 0 the DS's own odds */
+enum { LETTERS = 3 };
+static const int letters_seconds[LETTERS] = {0, 300, 60};
+static int letters_choice(void)
+{
+    const int s = khr_tag_letters();
+    return s <= 0 ? 0 : s > 90 ? 1 : 2;
+}
+
+static int minimap_on(void)
+{
+    return khr_layout_minimap() && khr_layout_bottom();
+}
 
 static int item_count(int p)
 {
@@ -185,15 +201,23 @@ static int change(int item, int dir)
     switch (item) {
     case IT_MODE: khr_layout_set_auto(!khr_layout_auto()); return 1;
     case IT_VIEW: khr_layout_set_view((khr_layout_view() + KHR_VIEW_COUNT + dir) % KHR_VIEW_COUNT); return 1;
-    case IT_BOTTOM:
-        if (khr_layout_view() == KHR_VIEW_43SIDE)
-            return 0;
-        khr_layout_set_bottom(!khr_layout_bottom());
+    case IT_LETTERS: {
+        const int now = letters_choice();
+        khr_setting_set_int("tag_letters", letters_seconds[(now + LETTERS + dir) % LETTERS]);
         return 1;
+    }
     case IT_FILTER: khr_layout_set_smooth(!khr_layout_smooth()); return 1;
     case IT_SWAP: khr_layout_set_sides(!khr_layout_sides()); return 1;
     case IT_MENUS: khr_layout_set_menus_side(!khr_layout_menus_side()); return 1;
-    case IT_MINIMAP: khr_layout_set_minimap(!khr_layout_minimap()); return 1;
+    case IT_MINIMAP: {
+        const int on = !minimap_on();
+        if (khr_layout_view() == KHR_VIEW_43SIDE)
+            return 0;
+        khr_layout_set_minimap(on);
+        if (on)
+            khr_layout_set_bottom(1);
+        return 1;
+    }
     case IT_POWER: khr_power_set_mode((khr_power_mode() + KHR_POWER_COUNT + dir) % KHR_POWER_COUNT); return 1;
     case IT_INTERP:
         if (khr_power_native_rate())
@@ -223,6 +247,7 @@ static void select_item(int item)
     case IT_OVERLAYS: go(PAGE_OVERLAYS); break;
     case IT_SOUND: go(PAGE_SOUND); break;
     case IT_PERF: go(PAGE_PERF); break;
+    case IT_EXTRAS: go(PAGE_EXTRAS); break;
     case IT_MODS: go(PAGE_MODS); break;
     case IT_QUIT: go(PAGE_QUIT); break;
     case IT_MOVE:
@@ -253,10 +278,10 @@ static void back(void)
         go(PAGE_OVERLAYS);
     else if (page == PAGE_RESTART)
         go(PAGE_MODS);
-    else if (page == PAGE_SHORTCUTS)
+    else if (page == PAGE_SHORTCUTS || page == PAGE_OVERLAYS)
         go(PAGE_DISPLAY);
     else {
-        static const int parent_item[PAGE_COUNT] = {0, 1, 2, 4, 6, 0, 3, 5};
+        static const int parent_item[PAGE_COUNT] = {[PAGE_DISPLAY] = 1, [PAGE_SOUND] = 2, [PAGE_PERF] = 3, [PAGE_EXTRAS] = 4, [PAGE_MODS] = 5, [PAGE_QUIT] = 6};
         sel[PAGE_MAIN] = parent_item[page];
         go(PAGE_MAIN);
     }
@@ -337,7 +362,15 @@ static void item_text(int item, const char **label, const char **value, const ch
     switch (item) {
     case IT_RESUME: *label = "Resume"; *desc = "Back to the game."; break;
     case IT_DISPLAY: *label = "Display"; *desc = "How the two DS screens fill the Vita's screen."; break;
-    case IT_OVERLAYS: *label = "Overlays"; *desc = "The minimap box over the field: show, hide or move it."; break;
+    case IT_OVERLAYS: *label = "Minimap"; *desc = "The map box over the field: show, hide or move it."; break;
+    case IT_EXTRAS: *label = "Extras"; *desc = "Help for what needed other DS players nearby."; break;
+    case IT_LETTERS:
+        *label = "Avatar letters";
+        *value = letters_choice() == 0 ? "Original" : letters_choice() == 1 ? "Faster" : "Fast";
+        *desc = letters_choice() == 0 ? "Tag Mode alone: a letter about every 40 minutes, as on a DS."
+                : letters_choice() == 1 ? "Tag Mode finds a letter about every 5 minutes."
+                                        : "Tag Mode finds a letter about every minute.";
+        break;
     case IT_SOUND: *label = "Sound"; *desc = "The volume of everything, of the music and of the effects."; break;
     case IT_PERF: *label = "Performance"; *desc = "Battery use, smoother motion and the frame counter."; break;
     case IT_MODS: *label = "Mods"; *desc = "Tick the mods you want."; break;
@@ -349,7 +382,7 @@ static void item_text(int item, const char **label, const char **value, const ch
     case IT_MODE:
         *label = "Layout mode";
         *value = khr_layout_auto() ? "Auto" : "Locked";
-        *desc = khr_layout_auto() ? "Fields use the field view; menus show both screens side by side."
+        *desc = khr_layout_auto() ? "Fields use the field view; menus show both screens."
                                   : "The field view everywhere, menus and cutscenes too.";
         break;
     case IT_VIEW:
@@ -359,18 +392,6 @@ static void item_text(int item, const char **label, const char **value, const ch
                 : v == KHR_VIEW_43    ? "The DS's own shape in the middle, black bars at both sides."
                 : v == KHR_VIEW_43SIDE ? "The DS's shape at the left, the bottom screen small at the right."
                                        : "The DS's picture stretched over the whole screen.";
-        break;
-    case IT_BOTTOM:
-        *label = "Bottom screen";
-        if (v == KHR_VIEW_43SIDE) {
-            *value = "Side screen";
-            *greyed = 1;
-            *desc = "4:3 + side screen always shows the bottom screen at the right.";
-        } else {
-            *value = khr_layout_bottom() ? "Overlay" : "Hidden";
-            *desc = khr_layout_bottom() ? "The minimap box over the picture (Overlays to move it)."
-                                        : "No bottom screen in fields (menus still show both).";
-        }
         break;
     case IT_FILTER:
         *label = "Filter";
@@ -390,9 +411,9 @@ static void item_text(int item, const char **label, const char **value, const ch
     case IT_SHORTCUTS: *label = "Shortcuts"; *desc = "What the right stick does while you play."; break;
     case IT_MINIMAP:
         *label = "Minimap";
-        *value = khr_layout_minimap() ? "On" : "Off";
-        *greyed = !khr_layout_bottom() || v == KHR_VIEW_43SIDE;
-        *desc = *greyed ? "Shown only with Display > Bottom screen: Overlay." : "The bottom screen's map box over the field.";
+        *value = minimap_on() ? "On" : "Off";
+        *greyed = v == KHR_VIEW_43SIDE;
+        *desc = *greyed ? "4:3 + side screen shows the whole bottom screen already." : "The bottom screen's map box over the field.";
         break;
     case IT_MOVE:
         *label = "Move minimap";
@@ -801,7 +822,7 @@ static void render_menu(void)
                 arrow(vx - 14, y + ROW_H / 2, -1, GOLD);
                 arrow(px + PANEL_W - 38, y + ROW_H / 2, 1, GOLD);
             }
-        } else if (it == IT_RESTART || it == IT_SHORTCUTS || (page == PAGE_MAIN && it != IT_RESUME && it != IT_QUIT)) {
+        } else if (it == IT_RESTART || it == IT_SHORTCUTS || it == IT_OVERLAYS || (page == PAGE_MAIN && it != IT_RESUME && it != IT_QUIT)) {
             arrow(px + PANEL_W - 38, y + ROW_H / 2, 1, chosen ? WHITE : SOFT);
         }
     }

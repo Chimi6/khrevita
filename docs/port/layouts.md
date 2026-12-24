@@ -105,7 +105,7 @@ by the app when a setting changes; unknown keys are kept, so the format grows wi
 | `stick_up`, `stick_down`, `stick_left`, `stick_right` | what a push of the right stick does ("Shortcuts" below): `none`, `swap`, `view`, `minimap`, `fps`, `power`, `full`; missing or unknown: `swap`, `minimap`, `full`, `view` |
 | `interp` | 1 (default) or 0: 60 fps interpolation (`KHR_INTERP` overrides it) |
 | `fps` | 0 (default) or 1: the fps counter |
-| `tag_letters` | seconds a balloon letter takes on average in Tag Mode with nobody near (50 at least); missing or 0: the DS's odds, some 40 minutes (`docs/port/avatar_sector.md`; not in the menu yet) |
+| `tag_letters` | seconds a balloon letter takes on average in Tag Mode with nobody near (50 at least); 0: the DS's odds, some 40 minutes; missing: 300 (0 in headless runs). Extras > Avatar letters: Original 0, Faster 300, Fast 60 (`docs/port/avatar_sector.md`) |
 | `player_name`, `player_message` | the DS owner's nickname (10 characters, default Sora) and message (26) |
 
 A tap in the rear touch pad's top right corner shows or hides the bottom screen (`bottom`).
@@ -140,7 +140,7 @@ back for three VBlanks so that Start joining it makes the chord, which the game 
 `host_buttons`); pressing Start first and Select then opens the menu too, but the game has had that Start. The
 buttons held when the menu closes reach the game only after they are released. The game is paused while the menu
 is open (its clock held) and its last picture stays visible around the menu's panel, presented with the settings
-as they change: field view, bottom screen, filter and swap show at once over a field (the Overlays page and the
+as they change: field view, bottom screen, filter and swap show at once over a field (the Minimap page and the
 box mover show the field view whatever the scene).
 
 Design (`render/khr_menu.c`, fonts from Noto Sans in `render/khr_font.h`): Kingdom Hearts-like deep blue panels
@@ -152,12 +152,13 @@ only when the menu changes.
 
 | Page | Items (value, what the description line says) |
 |---|---|
-| Settings (main) | Resume; Display >; Overlays >; Sound >; Performance >; Mods >; Quit game |
-| Display | Layout mode (Auto / Locked); Field view (Widescreen / 4:3 centred / 4:3 + side screen / Stretch); Bottom screen (Overlay / Hidden; "Side screen", greyed, in 4:3 + side screen); Filter (Crisp / Smooth); Swap screens (Off / On); Shortcuts > |
+| Settings (main) | Resume; Display >; Sound >; Performance >; Extras >; Mods >; Quit game |
+| Display | Layout mode (Auto / Locked); Field view (Widescreen / 4:3 centred / 4:3 + side screen / Stretch); Minimap >; Game menus (Big and small / Side by side); Swap screens (Off / On); Filter (Crisp / Smooth); Shortcuts > |
+| Extras | Avatar letters (Original / Faster / Fast: how often Tag Mode finds a letter with nobody near; `tag_letters`) |
 | Shortcuts (under Display, as the main page is full at its seven rows and most of the actions are Display's) | Right stick up, down, left, right: Nothing / Swap screens / Next view / Minimap on/off / FPS counter / Power mode / Full screen |
-| Overlays | Minimap (On / Off); Move minimap (the D-pad moves the box 8 dots a press over the live picture, a gold frame round it and a small bar at the bottom; circle or cross when done); Reset position |
+| Minimap (under Display) | Minimap (On / Off: `bottom` and `minimap` together); Move minimap (the D-pad moves the box 8 dots a press over the live picture, a gold frame round it and a small bar at the bottom; circle or cross when done); Reset position |
 | Sound | Master volume, Music, Effects and voices (0-100 %, steps of 10; `volume`, `volume_music`, `volume_sfx` in `settings.txt`; greyed with the sound off; heard when the menu closes: the game, and so its sound, is held while it is open; docs/port/sound.md "Volumes") |
-| Performance | Power (Sharp Auto / Auto / Battery Saver; `power`, docs/port/vita.md "Four modes"; the 3D's sharpness goes with it, seen at once behind the menu); 60 fps interpolation (On / Off; greyed in the Battery Saver modes); FPS counter (Off / Top right / Top left / Bottom right / Bottom left: drawn and game frames a second; it moves off the minimap's box) |
+| Performance | Power (Sharp Auto / Auto / Battery Saver / Max Performance; `power`, docs/port/vita.md "Four modes"; the 3D's sharpness goes with it, seen at once behind the menu); 60 fps interpolation (On / Off; greyed in the Battery Saver modes); FPS counter (Off / Top right / Top left / Bottom right / Bottom left: drawn and game frames a second; it moves off the minimap's box) |
 | Mods | Each mod found, by name: On / Off (`mod:<folder>` in `settings.txt`; docs/mods.md). Below: its description, or once something was changed "Start khReVita again to use the changes." Seven rows, scrolling, with the place in the list in the title band; "No mods found" when there is none |
 | Quit game | "Quit Kingdom Hearts Re:coded?": No, keep playing (first) / Yes, quit |
 

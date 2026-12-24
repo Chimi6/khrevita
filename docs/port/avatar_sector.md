@@ -86,7 +86,7 @@ out of 200, `UpdatePlayerCounter_0206f5d8`).
 **In the port** the wireless manager is `port/runtime/khr_wm.c`: every request succeeds and nobody is ever found, so case 3 works
 as on a DS alone. Two settings (`docs/port/layouts.md` "Settings"), neither changing anything unless set:
 - `tag_letters=<seconds>`: a letter that often on average, 50 at least. The recommended stand-in for street passing: at 60, a
-  full sector takes about an hour and a half in Tag Mode instead of 60 hours. It is not in the settings menu yet;
+  full sector takes about an hour and a half in Tag Mode instead of 60 hours. In the settings menu since 2026-12-24: Extras > Avatar letters, Original (0), Faster (300, the default outside headless runs) and Fast (60);
 - `player_name=`, `player_message=`: the DS owner's nickname and message, which the avatar carries (default "Sora"; none in
   headless runs). The game censors words in them, also inside others ("Hello").
 

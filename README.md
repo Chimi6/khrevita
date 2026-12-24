@@ -16,7 +16,7 @@ What you get
 - Real widescreen, with the bottom screen as a small map you can move or hide.
 - 3D at up to the Vita's full 960x544.
 - Mods: textures, music, text. [How to use and make them](docs/mods.md).
-- The 100-floor Avatar Sector, no DS friends required.
+- The 100-floor Avatar Sector, [no DS friends required](#the-avatar-menu-floors-without-streetpass).
 
 The menu
 --------
@@ -71,6 +71,29 @@ Controls
 | **Start + Select** | The khReVita menu |
 
 Your save is `ux0:data/khrevita/recoded.sav`. Back it up now and then, like a responsible adult.
+
+The Avatar Menu (floors without StreetPass)
+-------------------------------------------
+
+Nobody told me how this works either, so: it's a side mode built on StreetPass. You make a little avatar, collect other people's,
+and every one you collect becomes a floor of a 100-floor dungeon.
+
+1. **Tag Mode** collects avatars. They show up as letters tied to a balloon. Open them with the touch screen for a scratch card
+   and a new floor.
+2. **Avatar Sector** is where you fight through those floors. It stays gray until you have your first letter. Every 10th floor is
+   a special challenge.
+3. **Customize Avatar** is dress-up. The outfits come from clearing floors.
+
+The catch: you needed other players walking past with a DS. If nobody's around, the original makes up a pretend avatar about every
+40 minutes, so all 100 floors would take around 60 hours of waiting. No.
+
+So khReVita speeds that up. Pick under **Start + Select > Extras > Avatar letters**:
+
+| Setting | A new letter about every | Time in Tag Mode for all 100 floors |
+|---|---|---|
+| Original | 40 minutes | ~60 hours |
+| **Faster** (default) | 5 minutes | ~7.5 hours |
+| Fast | 1 minute | ~1.5 hours |
 
 Seeing flickers?
 ----------------

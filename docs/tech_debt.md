@@ -85,7 +85,6 @@ Shortcuts taken and things left open, newest first.
     `layoutIndex`/`variant` are the letter's challenge and floor code.
   - Headless runs have no real-time clock unless `KHR_RTC` is set, to keep the older saves byte for byte; on the DS every save
     carries the date. Turning it on for all is one line in `khr_rtc.c` once those saves may change.
-  - `tag_letters` is only in `settings.txt`: the owner should decide whether it belongs in the settings menu, and its default.
   - `avatar2.txt` to `avatar6.txt` are long recordings of a bot's holds: after a change that moves a fight they must be made again.
 
 - Wonderland's end and Olympus Coliseum (branch wonderland2, decomp us-abi2 6ef5a07b5, `docs/port/boot_log.md` stops 99-103):
