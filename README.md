@@ -137,8 +137,8 @@ original's.
 Does it actually work?
 ----------------------
 
-This is a beta. The story runs from New Game to the credits on a real Vita. Most of that was test scripts, some of them cheating, so a normal
-play-through can still find something they didn't. If it does,
+The story runs from New Game to the credits on a real Vita. I've played Destiny Islands and Traverse Town by hand. The rest was test
+scripts, some of them cheating, so a normal play-through can still find something they didn't. If it does,
 [open an issue](https://github.com/Chimi6/khrevita/issues) with what you were doing and `ux0:data/khrevita/log.txt`.
 
 Building it yourself
