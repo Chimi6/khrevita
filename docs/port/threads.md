@@ -123,3 +123,6 @@ interrupt or another thread's state was read; the rest went by name and shape. N
 The helper made the picture between two lists and then the newer list's vertices, one after the other on the third core. With a high-poly Sora on Destiny Islands' beach (1,900 polygons a picture) that
 took 39 ms a list of the 33 there are: 27 to 30 pictures a second, the third core at 99 %, the others at 41 to 47. The vertices have a thread of their own now ("khr 3d newer"), on any core, below every other thread. Both read the
 two lists and write their own results; `Ahead.stage` says the picture between is there, `Ahead.newer_there` the vertices; the geometry engine waits for both before a list is used again (`before_swap`). `KHR_3D_APART=0`: as before.
+
+The picture between is made in halves since: the helper plans it (which polygon goes how), offers the first half of the list to a third thread ("khr 3d half"), does the second, takes the first itself if no core had time (`half_taken`,
+compare and swap), and adds the translucent polygons of both. Each half has vertices of its own, drawn one after the other (`KhrGl3dBuilt.before`). `KHR_3D_HALVES=0`: whole; `KHR_TEST_HALVES=1` draws it so without threads: 122 of 122 pictures the same.

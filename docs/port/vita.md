@@ -1072,3 +1072,15 @@ Maze beside it, and in many of those runs Sora never got to the forest's enemies
   finish, which clips the whole list again; matching only moved polygons, or the GPU, would help), the GPU's
   remaining 3D cost (a cheaper fog, fewer state changes), and moving rendering to a second core (the game's work
   is ~2 ms a frame with the real clock). Interpolation only engages at a steady 60 (lists two VBlanks apart).
+
+### The heaviest views (2026-12-24)
+
+The most polygons in the play tests' pictures: Castle Oblivion's Wonderland room (`oblivion1.txt`, 1,761), then `traverse44.txt`, `quest10.txt`, `shop1.txt`. On the console, Sharp Auto, widescreen, real clock (pictures of 300 in 5 s; cores 0 / 1 / 2 busy):
+
+| Scene | polygons | before | now |
+|---|---|---|---|
+| Destiny Islands' beach, High Poly Models | 1,500 to 1,900 | 128 to 141; 47 / 42 / 99 % | 298 to 300 (at 1,523); 55 / 82 / 52 % |
+| Castle Oblivion, no mods | 1,520 to 1,770 | not measured | 299 to 300; 58 / 82 / 56 % |
+| Castle Oblivion, High Poly Models | 1,850 to 2,320 | not measured | 186 to 244, the game at its full 30; 85 / 74 / 81 % |
+
+What did it: the stood-still look-up in a small table, the newer list's vertices and half of the picture between on threads of their own (docs/port/threads.md). `KHR_GRAB=<frame>:<count>` keeps what the display shows (`host/vita/video.c`).
