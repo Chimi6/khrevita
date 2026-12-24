@@ -68,12 +68,12 @@ int main(void)
     khr_shortcuts_push(0);
     CHECK(khr_shortcuts_push(KHR_KEY_RS_DOWN) == KHR_ACT_MINIMAP);
     khr_shortcuts_push(0);
-    CHECK(khr_shortcuts_push(KHR_KEY_RS_LEFT) == KHR_ACT_NONE);
+    CHECK(khr_shortcuts_push(KHR_KEY_RS_LEFT) == KHR_ACT_FULL);
     khr_shortcuts_push(0);
     khr_shortcuts_set_action(KHR_FLICK_LEFT, KHR_ACT_POWER);
     CHECK(!strcmp(set_key, "stick_left") && !strcmp(set_value, "power") && khr_shortcuts_push(KHR_KEY_RS_LEFT) == KHR_ACT_POWER);
     khr_setting_set("stick_left", "something newer");
-    CHECK(khr_shortcuts_action(KHR_FLICK_LEFT) == KHR_ACT_NONE);
+    CHECK(khr_shortcuts_action(KHR_FLICK_LEFT) == KHR_ACT_FULL);
 
     /* what they do and say */
     khr_shortcuts_do(KHR_ACT_SWAP);
@@ -93,6 +93,21 @@ int main(void)
     view = KHR_VIEW_43SIDE;
     khr_shortcuts_do(KHR_ACT_MINIMAP);
     CHECK(minimap && !strcmp(noted, "No minimap in this view"));
+    khr_shortcuts_do(KHR_ACT_FULL);
+    CHECK(minimap && !full && !strcmp(noted, "No full screen in this view"));
+    view = KHR_VIEW_43;
+    khr_shortcuts_do(KHR_ACT_FULL);
+    CHECK(!minimap && !full && !strcmp(noted, "Full screen"));
+    kind = KHR_LAYOUT_MENUS;
+    khr_shortcuts_do(KHR_ACT_FULL);
+    CHECK(full && !strcmp(noted, "Full screen"));
+    khr_shortcuts_do(KHR_ACT_VIEW);
+    CHECK(side && !full && view == KHR_VIEW_43 && !strcmp(noted, "Side by side"));
+    kind = KHR_LAYOUT_MOVIE;
+    khr_shortcuts_do(KHR_ACT_VIEW);
+    CHECK(full && !strcmp(noted, "Full screen"));
+    khr_shortcuts_do(KHR_ACT_SWAP);
+    CHECK(!strcmp(noted, "The other screen is dark"));
     khr_shortcuts_do(KHR_ACT_FPS);
     khr_shortcuts_do(KHR_ACT_POWER);
     CHECK(fps && power == 1 && !strcmp(noted, "Power: Auto"));

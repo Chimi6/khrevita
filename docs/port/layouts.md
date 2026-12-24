@@ -119,7 +119,7 @@ The Vita's right stick, which the game does not know, has an action for each of 
 |---|---|---|
 | up | Swap screens | the bottom screen instead of the top one in fields, and back; side by side they change places |
 | down | Minimap on/off | the overlay box |
-| left | Nothing | |
+| left | Full screen | the menus' big screen alone; a film without its black bars; a field without the minimap |
 | right | Next view | Widescreen, 4:3 centred, 4:3 + side screen, Stretch, and round again |
 
 Also to choose from: FPS counter (off, or on in the corner it had last; top right at first) and Power mode (the next one).
@@ -154,7 +154,7 @@ only when the menu changes.
 |---|---|
 | Settings (main) | Resume; Display >; Overlays >; Sound >; Performance >; Mods >; Quit game |
 | Display | Layout mode (Auto / Locked); Field view (Widescreen / 4:3 centred / 4:3 + side screen / Stretch); Bottom screen (Overlay / Hidden; "Side screen", greyed, in 4:3 + side screen); Filter (Crisp / Smooth); Swap screens (Off / On); Shortcuts > |
-| Shortcuts (under Display, as the main page is full at its seven rows and most of the actions are Display's) | Right stick up, down, left, right: Nothing / Swap screens / Next view / Minimap on/off / FPS counter / Power mode |
+| Shortcuts (under Display, as the main page is full at its seven rows and most of the actions are Display's) | Right stick up, down, left, right: Nothing / Swap screens / Next view / Minimap on/off / FPS counter / Power mode / Full screen |
 | Overlays | Minimap (On / Off); Move minimap (the D-pad moves the box 8 dots a press over the live picture, a gold frame round it and a small bar at the bottom; circle or cross when done); Reset position |
 | Sound | Master volume, Music, Effects and voices (0-100 %, steps of 10; `volume`, `volume_music`, `volume_sfx` in `settings.txt`; greyed with the sound off; heard when the menu closes: the game, and so its sound, is held while it is open; docs/port/sound.md "Volumes") |
 | Performance | Power (Sharp Auto / Auto / Battery Saver; `power`, docs/port/vita.md "Four modes"; the 3D's sharpness goes with it, seen at once behind the menu); 60 fps interpolation (On / Off; greyed in the Battery Saver modes); FPS counter (Off / Top right / Top left / Bottom right / Bottom left: drawn and game frames a second; it moves off the minimap's box) |
