@@ -112,6 +112,37 @@ void khr_vita_cannot_start(const char *title, const char *line)
     sceKernelExitProcess(0);
 }
 
+/* The pictures as the display takes them (vitaGL's display thread, just before each is handed over): how many came in the same refresh as the one
+ * before, and how many refreshes went by without a new one. For the log (khr_vita_display_report). */
+static volatile unsigned int shown_all, shown_same, shown_missed;
+
+static void on_display(void *picture)
+{
+    static int last;
+    const int now = sceDisplayGetVcount();
+    (void)picture;
+    if (shown_all) {
+        if (now == last)
+            shown_same++;
+        else
+            shown_missed += (unsigned int)((now - last) & 0xffff) - 1;
+    }
+    last = now;
+    shown_all++;
+}
+
+int khr_vita_display_report(char *text, unsigned int size)
+{
+    static unsigned int all, same, missed;
+    const unsigned int a = shown_all, s = shown_same, m = shown_missed;
+    const int n = snprintf(text, size, "khrevita: display: %u pictures, %u in the same refresh as the one before, %u refreshes without a new one\n",
+                           a - all, s - same, m - missed);
+    all = a;
+    same = s;
+    missed = m;
+    return n;
+}
+
 static void notice_swapped(void)
 {
     if (notice_block >= 0 && ++notice_swaps > 8) { /* long off the screen */
@@ -130,7 +161,11 @@ int khr_host_video_init(void)
     const int msaa = getenv("KHR_VITA_MSAA") ? atoi(getenv("KHR_VITA_MSAA")) : 0;
     vglInitWithCustomSizes(0x100000, 960, 544, KHR_VGL_RAM, KHR_VGL_CDRAM, KHR_VGL_PHYCONT, 0,
                            msaa == 4 ? SCE_GXM_MULTISAMPLE_4X : msaa == 2 ? SCE_GXM_MULTISAMPLE_2X : SCE_GXM_MULTISAMPLE_NONE);
-    vglWaitVblankStart(GL_FALSE);
+    /* One picture a refresh. Without the wait two pictures could be handed over in one refresh (the game's 59.83 Hz slide along the display's
+     * 59.94), and the third was drawn into the buffer still being shown: torn and flickering, about every nine seconds for a while.
+     * The wait is the display thread's; the drawing goes on in the third buffer. KHR_VITA_VSYNC=0: as it was. */
+    vglWaitVblankStart(getenv("KHR_VITA_VSYNC") && !atoi(getenv("KHR_VITA_VSYNC")) ? GL_FALSE : GL_TRUE);
+    vglSetDisplayCallback(on_display);
     if (!getenv("KHR_3D_STREAM") || atoi(getenv("KHR_3D_STREAM"))) {
         khr_gl3d_stream_alloc = stream_alloc;
         khr_gl3d_stream_use = stream_use;

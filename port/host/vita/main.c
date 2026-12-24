@@ -193,6 +193,7 @@ int khr_host_core_idle(unsigned long long idle_us[3])
 /* How busy each core was since the last report (the kernel's idle clocks), the clocks in force and the battery. The
  * system tells the battery's charge in percent and mAh, its voltage and temperature, but no current: that is the
  * charge's fall over the time (docs/port/vita.md "Battery"). */
+int khr_vita_display_report(char *text, unsigned int size); /* host/vita/video.c */
 static void power_report(void)
 {
     static unsigned long long idle_before[3], at_before;
@@ -217,6 +218,8 @@ static void power_report(void)
         char text[160];
         khr_power_report(text, sizeof text);
         fprintf(stderr, "khrevita: %s\n", text);
+        khr_vita_display_report(text, sizeof text);
+        fputs(text, stderr);
     }
 }
 

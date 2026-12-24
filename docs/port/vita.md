@@ -1088,3 +1088,13 @@ Where a third of the second pictures are missed for two seconds, the pictures be
 Without mods it never began there.
 
 What did it: the stood-still look-up in a small table, the newer list's vertices and half of the picture between on threads of their own (docs/port/threads.md). `KHR_GRAB=<frame>:<count>` keeps what the display shows (`host/vita/video.c`).
+
+## One picture a refresh (2026-12-24)
+
+The owner saw tearing near the bottom and a flickering background in a System Sector as the camera turned, on the console only, and not with 60 fps
+interpolation off. The pictures themselves were right (grabbed on the console, compared on the PC). vitaGL's wait for the VBlank had been off since the
+first Vita build: the game's VBlanks (59.83 Hz) slide along the display's (59.94), and for a while in every nine seconds two pictures were handed over
+in one refresh. vitaGL has three buffers, so the next picture was then drawn into the one still being shown. With interpolation off only 30 pictures a
+second are handed over, and none meet. Now vitaGL's display thread waits for each refresh (`KHR_VITA_VSYNC=0`: as before); the drawing does not wait.
+The traverse5 sector's floor 3 with the camera turning, per 5 s: 0 to 28 pictures in the same refresh as the one before, now 0; 300 of 300 drawn and the
+cores as before. The log has it every 5 s (`display: ...`).

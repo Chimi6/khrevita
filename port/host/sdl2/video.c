@@ -17,6 +17,7 @@
  *
  * (DS A on the right face button and DS B on the bottom one, as khdays-port
  * maps them; this file's code is our own.) */
+#include <GLES2/gl2.h>
 #include <SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -252,6 +253,32 @@ void khr_host_present(const unsigned int *pixels, int w, int h)
     SDL_RenderPresent(renderer);
 }
 
+/* KHR_GRAB=<frame>:<count>:<file> (tests, as on the Vita): what so many swaps from that frame on show, with the threads and the clock as they
+ * run (the frame dumps draw on the game's thread): RGBA, bottom row first, one after the other. */
+static void grab(int w, int h)
+{
+    static int count = -1;
+    static unsigned long from;
+    static char name[256];
+    static FILE *f;
+    unsigned char *p;
+    if (count < 0) {
+        const char *env = getenv("KHR_GRAB");
+        count = 0;
+        if (env && sscanf(env, "%lu:%d:%255s", &from, &count, name) == 3 && count > 0 && !(f = fopen(name, "wb")))
+            count = 0;
+    }
+    if (count == 0 || khr_frame_number() < from || !(p = malloc((size_t)w * (size_t)h * 4)))
+        return;
+    glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, p);
+    fwrite(p, 4, (size_t)w * (size_t)h, f);
+    free(p);
+    if (--count == 0) {
+        fclose(f);
+        fprintf(stderr, "khrevita: pictures of %dx%d grabbed into %s\n", w, h, name);
+    }
+}
+
 int khr_host_present_gl(int upper_engine, const unsigned int *pixels)
 {
     int dw, dh;
@@ -261,6 +288,7 @@ int khr_host_present_gl(int upper_engine, const unsigned int *pixels)
     SDL_GL_GetDrawableSize(window, &dw, &dh);
     if (!khr_layout_present_gl(upper_engine, pixels, dw, dh))
         return 0;
+    grab(dw, dh);
     SDL_GL_SwapWindow(window);
     return 1;
 }
