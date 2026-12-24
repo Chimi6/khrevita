@@ -1082,5 +1082,9 @@ The most polygons in the play tests' pictures: Castle Oblivion's Wonderland room
 | Destiny Islands' beach, High Poly Models | 1,500 to 1,900 | 128 to 141; 47 / 42 / 99 % | 298 to 300 (at 1,523); 55 / 82 / 52 % |
 | Castle Oblivion, no mods | 1,520 to 1,770 | not measured | 299 to 300; 58 / 82 / 56 % |
 | Castle Oblivion, High Poly Models | 1,850 to 2,320 | not measured | 186 to 244, the game at its full 30; 85 / 74 / 81 % |
+| the same, the pictures between resting | 1,170 to 1,310 | | an even 30 of the game's (298 to 300 shown); 57 / 85 / 25 % or less |
+
+Where a third of the second pictures are missed for two seconds, the pictures between rest till the view is a seventh smaller, or 20 s (`rest_count`, `render/khr_display.c`; `KHR_3D_REST=0`: never).
+Without mods it never began there.
 
 What did it: the stood-still look-up in a small table, the newer list's vertices and half of the picture between on threads of their own (docs/port/threads.md). `KHR_GRAB=<frame>:<count>` keeps what the display shows (`host/vita/video.c`).

@@ -106,7 +106,8 @@ flickers, tears or flashes, that's almost always the part to blame.
 - **Please [tell me](https://github.com/Chimi6/khrevita/issues) where it happened.** A screenshot (PS + Start) helps a lot. I'm
   playing through the whole game myself and fixing the ones I find as I go, and I'll fix yours too.
 - **Running heavy mods?** High-poly models and the like cost extra for every picture drawn. If the game starts to slow down, try
-  **Max Performance** first. If that's not enough, turn interpolation off: that halves the drawing and keeps the game at full speed.
+  **Max Performance** first. When a scene is still too much for 60, khReVita drops to an even 30 by itself and goes back up when it can.
+  If you notice it switching a lot, turn interpolation off and it stays at 30.
 
 A few flashes are supposed to be there. The game is about corrupted data, and that misty red square on Destiny Islands is the
 original's.

@@ -440,6 +440,7 @@ struct Ahead {
     KhrGl3dHalf half[2];
     volatile int half_taken, half_there; /* the first half: some thread has begun it; done */
     int want_between, textures_on, cols;
+    int rested;                  /* closed while the pictures between rested: none is made for it later either */
     volatile uint32_t serial;    /* the newer list's; 0: nothing */
     volatile int stage;          /* 1: the between picture is there (or was not wanted) */
     volatile int newer_there;    /* 1: the newer's vertices are */
@@ -454,6 +455,52 @@ static unsigned long gap_before; /* and between the two before */
 static int in_step(void)
 {
     return list_gap <= 4 && !(list_gap == 1 && gap_before <= 1);
+}
+
+/* Too much to draw for 60 (a high-poly mod in Castle Oblivion: 40 pictures a second, at uneven steps): the pictures between rest, and the game's
+ * own 30 come evenly. Begins after REST_WINDOWS windows in a row of REST_LISTS lists (a second each) with a third of their second pictures missed;
+ * ends when the lists have been a seventh smaller for half a second, or to try again after 20 s (then 40, to 160: it may have been the card, not
+ * the scene). Views under REST_POLYS are never too much: what is missed there is a load. KHR_3D_REST=0: never. */
+enum { REST_LISTS = 30, REST_MISSED = 10, REST_WINDOWS = 2, REST_LIGHTER = 15, REST_POLYS = 900, REST_TRY = 600, REST_TRY_MOST = 4800 };
+static int resting, rest_allowed = 1;
+static void rest_count(int polys, unsigned int missed)
+{
+    static unsigned int missed0;
+    static int lists, heavy, sum, limit, lighter, rested, try_after = REST_TRY;
+    if (!rest_allowed || !interp_on) {
+        resting = 0;
+        return;
+    }
+    if (khr_fast_clock()) { /* a scripted run's start */
+        lists = heavy = sum = 0;
+        missed0 = missed;
+        return;
+    }
+    if (resting) {
+        lighter = polys < limit ? lighter + 1 : 0;
+        if (lighter >= REST_LIGHTER)
+            try_after = REST_TRY;
+        else if (++rested < try_after)
+            return;
+        else if (try_after < REST_TRY_MOST)
+            try_after *= 2;
+        resting = lists = heavy = sum = 0;
+        missed0 = missed;
+        fprintf(stderr, "khrevita: pictures between again (%d polygons)\n", polys);
+        return;
+    }
+    sum += polys;
+    if (++lists < REST_LISTS)
+        return;
+    heavy = missed - missed0 >= REST_MISSED && sum / lists >= REST_POLYS ? heavy + 1 : 0;
+    if (heavy >= REST_WINDOWS) {
+        resting = 1;
+        lighter = rested = 0;
+        limit = sum / lists * 6 / 7;
+        fprintf(stderr, "khrevita: pictures between rest (%d polygons, %u of %d missed)\n", sum / lists, missed - missed0, lists);
+    }
+    missed0 = missed;
+    lists = sum = 0;
 }
 static volatile int want_helper;
 static volatile int helper; /* 1: there is a helper thread */
@@ -585,7 +632,8 @@ static void after_swap(const KhrG3dList *list)
     a->serial = 0;
     a->older = last_closed;
     a->newer = *list;
-    a->want_between = interp_on && follows && in_step();
+    a->rested = resting;
+    a->want_between = interp_on && !a->rested && follows && in_step();
     a->textures_on = ahead_textures;
     a->cols = ahead_cols;
     last_closed = *list;
@@ -867,6 +915,7 @@ static void helper_start(void)
     sem_newer = khr_host_sem(0);
     if (!sem_ahead || !sem_stage || !khr_host_helper_thread(helper_thread, 0))
         return;
+    rest_allowed = !(getenv("KHR_3D_REST") && !atoi(getenv("KHR_3D_REST")));
     newer_apart = sem_newer && !(getenv("KHR_3D_APART") && !atoi(getenv("KHR_3D_APART"))) && khr_host_helper_thread(newer_thread, 1);
     sem_half = khr_host_sem(0);
     sem_halves_done = khr_host_sem(0);
@@ -992,6 +1041,8 @@ static void gpu_vblank(int last_dump)
     in.io = khr_hw_io;
     if (threaded) {
         khr_power_vblank(game_lists, missed_frames);
+        if (changed)
+            rest_count(shown->npolys, missed_frames);
         if (khr_power_native_rate() && !changed && frame_no - last_drawn < 2) {
             /* Battery saver: the game's own frames only (30 a second), not the same picture again between them */
             khr_gpu2d_skip_frame(&in, &state[0], 0);
@@ -1029,8 +1080,8 @@ static void gpu_vblank(int last_dump)
     f->top_is_a = top_is_a;
     f->cols = cols;
     f->sharp = render2d == R2D_GPU ? khr_sharp() : KHR_SHARP_ORIGINAL;
-    f->between = interp_on && changed && in_step();
     f->ahead = helper && shown ? &ahead[last_serial & 1] : NULL;
+    f->between = interp_on && changed && in_step() && !resting && !(f->ahead && f->ahead->serial == last_serial && f->ahead->rested);
     ahead_cols = cols;
     ahead_textures = khr_hw_io[0x60] & 1;
     f->want_pixels = render2d == R2D_CHECK;
