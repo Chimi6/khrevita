@@ -54,6 +54,8 @@ Commands run at once (no FIFO, never busy). Each SwapBuffers closes a list:
 - `polys`/`verts`: clipped polygons through the viewport (screen x, y in pixels, z/w, w, 6-bit
   colours, texel coordinates with 4 fractional bits, POLYGON_ATTR/TEXIMAGE_PARAM/PLTT_BASE), in
   drawing order (opaque, then translucent, Y-sorted unless SwapBuffers asked for manual order).
+  (Since 2026-12-24 only in headless runs, or with `KHR_3D_LIMIT=1`: played, every polygon is drawn, `khr_g3d_unlimited`. With a high-poly Sora in Castle Oblivion the White
+  Rabbit and a card soldier came and went: the limit left them out of every second picture.)
   Polygons beyond the DS's 2048-polygon / 6144-vertex RAM are kept and marked
   `KHR_G3D_BEYOND_DS`; both renderers leave them out as the DS does.
 - `pre`/`pre_verts`/`pre_info`: the same polygons before clipping, in clip space, with a key

@@ -995,6 +995,8 @@ static int inside_volume(const Clip *v, int n, int32_t widen)
  * what `in` and `info` say it was drawn with; `ds` the DS's polygon and vertex RAM so far for the
  * list. `inside`: every vertex is known to be in the DS's clip volume (1) or not to be looked at yet (0).
  * `report`: the game's own list (said once) -- not a picture made from it. */
+int khr_g3d_unlimited;
+
 static void finish_polygon(List *out, int32_t ds[2], const Clip *v, int n, const Polygon *in,
                            const KhrG3dPreInfo *info, int inside, int report)
 {
@@ -1045,7 +1047,7 @@ static void finish_polygon(List *out, int32_t ds[2], const Clip *v, int n, const
     AHEAD(p + 3);
     p->flags = 0;
     /* the DS keeps a polygon while its RAM has room for it, and drops the rest */
-    if (ds[0] < KHR_G3D_DS_POLYS && ds[1] + count <= KHR_G3D_DS_VERTS) {
+    if (khr_g3d_unlimited || (ds[0] < KHR_G3D_DS_POLYS && ds[1] + count <= KHR_G3D_DS_VERTS)) {
         ++ds[0];
         ds[1] += count;
     } else {

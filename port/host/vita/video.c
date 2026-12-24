@@ -313,6 +313,45 @@ void khr_host_present(const unsigned int *pixels, int w, int h)
     }
 }
 
+/* KHR_GRAB=<frame>:<count>[:<file>]: what the display shows after each of so many swaps from that frame on, every second dot of every second row, kept
+ * in memory and then written (480 x 272, 32 bits a dot, one after the other; default ux0:data/khrevita/grab.raw). The frame dumps draw on the game's
+ * thread, so they do not show what the threads do. */
+static void grab(void)
+{
+    static uint32_t *kept;
+    static int count = -1, have;
+    static unsigned long from;
+    static char name[128] = "ux0:data/khrevita/grab.raw";
+    SceDisplayFrameBuf fb;
+    int x, y;
+    if (count < 0) {
+        const char *env = getenv("KHR_GRAB");
+        count = 0;
+        if (env && sscanf(env, "%lu:%d:%127s", &from, &count, name) >= 2 && count > 0) {
+            SceUID b = sceKernelAllocMemBlock("khr grab", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, (480 * 272 * 4 * count + 0xfffff) & ~0xfffff, NULL);
+            if (b < 0 || sceKernelGetMemBlockBase(b, (void **)&kept) < 0)
+                count = 0;
+        }
+    }
+    if (have >= count || khr_frame_number() < from)
+        return;
+    memset(&fb, 0, sizeof fb);
+    fb.size = sizeof fb;
+    if (sceDisplayGetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME) < 0 || !fb.base)
+        return;
+    for (y = 0; y < 272; y++)
+        for (x = 0; x < 480; x++)
+            kept[have * 480 * 272 + y * 480 + x] = ((const uint32_t *)fb.base)[2 * y * fb.pitch + 2 * x];
+    if (++have == count) {
+        FILE *f = fopen(name, "wb");
+        if (f) {
+            fwrite(kept, 480 * 272 * 4, (size_t)count, f);
+            fclose(f);
+        }
+        fprintf(stderr, "khrevita: %d pictures grabbed into %s\n", count, name);
+    }
+}
+
 int khr_host_present_gl(int upper_engine, const unsigned int *pixels)
 {
     if (!khr_layout_present_gl(upper_engine, pixels, 960, 544))
@@ -325,6 +364,7 @@ int khr_host_present_gl(int upper_engine, const unsigned int *pixels)
     {
         const unsigned long long t0 = khr_host_counter();
         vglSwapBuffers(GL_FALSE);
+        grab();
         khr_power_swap((unsigned int)((khr_host_counter() - t0) * 1000000ull / khr_host_counter_hz()));
     }
     khr_prof_end(KHR_PROF_SWAP);

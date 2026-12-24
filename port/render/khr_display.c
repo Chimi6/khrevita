@@ -92,6 +92,7 @@ static void setup(void)
 {
     const char *env;
     headless = getenv("KHR_HEADLESS") && atoi(getenv("KHR_HEADLESS")) != 0;
+    khr_g3d_unlimited = getenv("KHR_3D_LIMIT") ? !atoi(getenv("KHR_3D_LIMIT")) : !headless;
     if ((env = getenv("KHR_DUMP_DIR")) && *env)
         snprintf(dump_dir, sizeof dump_dir, "%s", env);
     if ((env = getenv("KHR_DUMP_FRAME"))) {

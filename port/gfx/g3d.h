@@ -36,6 +36,9 @@ typedef struct KhrG3dPolygon {
     int32_t flags; /* KHR_G3D_BEYOND_DS */
 } KhrG3dPolygon;
 
+/* 1: every polygon is drawn, however many (played: the wide picture sees more of a room than the game made sure would fit, and a mod's models have
+ * more of them; what came last, the people, was missing). 0, the DS's limit: headless runs, which are compared with it. */
+extern int khr_g3d_unlimited;
 #define KHR_G3D_BEYOND_DS 0x2 /* the DS's polygon or vertex RAM would not have held it */
 
 /* Whether a list's polygon shows its back (its vertices run clockwise on the screen). */
