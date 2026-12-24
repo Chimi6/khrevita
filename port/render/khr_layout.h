@@ -70,6 +70,15 @@ void khr_layout_set_smooth(int on);
 int khr_layout_swap(void);
 void khr_layout_set_swap(int on);
 int khr_layout_sides(void);
+/* What shows: the game's menus, a film, or anything else (fields, the title) */
+enum { KHR_LAYOUT_OTHER, KHR_LAYOUT_MENUS, KHR_LAYOUT_MOVIE };
+int khr_layout_kind(void);
+/* The menus: both screens side by side (1), or one big and one small */
+int khr_layout_menus_side(void);
+void khr_layout_set_menus_side(int on);
+/* Full screen: the menus' big screen alone (for this run), a film without its black bars (kept) */
+int khr_layout_full(void);
+void khr_layout_set_full(int on);
 void khr_layout_set_sides(int on);
 /* 1: the layout shown has both screens side by side (not one with a box over it). */
 int khr_layout_shows_both(void);

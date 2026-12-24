@@ -1,0 +1,3 @@
+# The title screen: one picture over both screens, side by side.
+shape upper to 0 92 480 360
+shape lower to 480 92 480 360

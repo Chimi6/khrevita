@@ -32,7 +32,7 @@ enum { PAGE_MAIN, PAGE_DISPLAY, PAGE_OVERLAYS, PAGE_PERF, PAGE_QUIT, PAGE_MOVE, 
 
 enum {
     IT_RESUME, IT_DISPLAY, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_MODS, IT_QUIT, /* main */
-    IT_MODE, IT_VIEW, IT_BOTTOM, IT_FILTER, IT_SWAP, IT_SHORTCUTS, /* display */
+    IT_MODE, IT_VIEW, IT_BOTTOM, IT_FILTER, IT_SWAP, IT_SHORTCUTS, IT_MENUS, /* display */
     IT_STICK, IT_STICK_LAST = IT_STICK + KHR_FLICK_COUNT - 1,             /* shortcuts: a direction each */
     IT_MINIMAP, IT_MOVE, IT_RESET,                                        /* overlays */
     IT_POWER, IT_INTERP, IT_FPS,                                                 /* performance */
@@ -45,7 +45,7 @@ enum {
 #define ROWS 7 /* the most rows a page shows (the Mods page scrolls) */
 static const int page_items[PAGE_COUNT][ROWS + 1] = {
     {IT_RESUME, IT_DISPLAY, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_MODS, IT_QUIT, -1},
-    {IT_MODE, IT_VIEW, IT_BOTTOM, IT_FILTER, IT_SWAP, IT_SHORTCUTS, -1},
+    {IT_MODE, IT_VIEW, IT_BOTTOM, IT_MENUS, IT_SWAP, IT_FILTER, IT_SHORTCUTS, -1},
     {IT_MINIMAP, IT_MOVE, IT_RESET, -1},
     {IT_POWER, IT_INTERP, IT_FPS, -1},
     {IT_NO, IT_YES, -1},
@@ -192,6 +192,7 @@ static int change(int item, int dir)
         return 1;
     case IT_FILTER: khr_layout_set_smooth(!khr_layout_smooth()); return 1;
     case IT_SWAP: khr_layout_set_sides(!khr_layout_sides()); return 1;
+    case IT_MENUS: khr_layout_set_menus_side(!khr_layout_menus_side()); return 1;
     case IT_MINIMAP: khr_layout_set_minimap(!khr_layout_minimap()); return 1;
     case IT_POWER: khr_power_set_mode((khr_power_mode() + KHR_POWER_COUNT + dir) % KHR_POWER_COUNT); return 1;
     case IT_INTERP:
@@ -379,7 +380,12 @@ static void item_text(int item, const char **label, const char **value, const ch
     case IT_SWAP:
         *label = "Swap screens";
         *value = khr_layout_sides() ? "On" : "Off";
-        *desc = "Where both screens show side by side, they change places.";
+        *desc = "In the game's menus the two screens change places.";
+        break;
+    case IT_MENUS:
+        *label = "Game menus";
+        *value = khr_layout_menus_side() ? "Side by side" : "Big and small";
+        *desc = khr_layout_menus_side() ? "Both screens at the same size." : "One screen large, the other beside it. Swap: right stick up.";
         break;
     case IT_SHORTCUTS: *label = "Shortcuts"; *desc = "What the right stick does while you play."; break;
     case IT_MINIMAP:

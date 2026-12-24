@@ -9,11 +9,11 @@
 #include "khr_power.h"
 #include "khr_runtime.h"
 
-static const char *const names[KHR_ACT_COUNT] = {"none", "swap", "view", "minimap", "fps", "power"};
+static const char *const names[KHR_ACT_COUNT] = {"none", "swap", "view", "minimap", "fps", "power", "full"};
 static const char *const titles[KHR_ACT_COUNT] = {"Nothing",        "Swap screens", "Next view",
-                                                  "Minimap on/off", "FPS counter",  "Power mode"};
+                                                  "Minimap on/off", "FPS counter",  "Power mode", "Full screen"};
 static const char *const keys_of[KHR_FLICK_COUNT] = {"stick_up", "stick_down", "stick_left", "stick_right"};
-static const int defaults[KHR_FLICK_COUNT] = {KHR_ACT_SWAP, KHR_ACT_MINIMAP, KHR_ACT_NONE, KHR_ACT_VIEW};
+static const int defaults[KHR_FLICK_COUNT] = {KHR_ACT_SWAP, KHR_ACT_MINIMAP, KHR_ACT_FULL, KHR_ACT_VIEW};
 static const unsigned int bits[KHR_FLICK_COUNT] = {KHR_KEY_RS_UP, KHR_KEY_RS_DOWN, KHR_KEY_RS_LEFT, KHR_KEY_RS_RIGHT};
 
 unsigned int khr_stick_flick(int x, int y, unsigned int *held)
@@ -70,6 +70,10 @@ void khr_shortcuts_do(int action)
     char s[48];
     switch (action) {
     case KHR_ACT_SWAP:
+        if (khr_layout_kind() == KHR_LAYOUT_MOVIE) {
+            khr_menu_note("The other screen is dark");
+            break;
+        }
         khr_layout_set_swap(!khr_layout_swap());
         if (khr_layout_shows_both())
             khr_menu_note(khr_layout_swap() ? "Screens swapped" : "Screens swapped back");
@@ -78,7 +82,33 @@ void khr_shortcuts_do(int action)
         else
             khr_menu_note(khr_layout_swap() ? "Bottom screen" : "Top screen");
         break;
+    case KHR_ACT_FULL:
+        if (khr_layout_kind() == KHR_LAYOUT_OTHER) { /* a field: nothing beside or over it */
+            const int on = khr_layout_minimap() && khr_layout_bottom();
+            if (khr_layout_view() == KHR_VIEW_43SIDE) {
+                khr_menu_note("No full screen in this view");
+                break;
+            }
+            khr_layout_set_minimap(!on);
+            if (!khr_layout_bottom())
+                khr_layout_set_bottom(1);
+            khr_menu_note(on ? "Full screen" : "Minimap on");
+            break;
+        }
+        khr_layout_set_full(!khr_layout_full());
+        khr_menu_note(khr_layout_full() ? "Full screen" : khr_layout_kind() == KHR_LAYOUT_MOVIE ? "Whole picture" : "Both screens");
+        break;
     case KHR_ACT_VIEW:
+        if (khr_layout_kind() == KHR_LAYOUT_MENUS) {
+            khr_layout_set_full(0);
+            khr_layout_set_menus_side(!khr_layout_menus_side());
+            khr_menu_note(khr_layout_menus_side() ? "Side by side" : "Big and small");
+            break;
+        }
+        if (khr_layout_kind() == KHR_LAYOUT_MOVIE) {
+            khr_shortcuts_do(KHR_ACT_FULL);
+            break;
+        }
         khr_layout_cycle(1);
         khr_menu_note(khr_layout_view_title(khr_layout_view()));
         break;

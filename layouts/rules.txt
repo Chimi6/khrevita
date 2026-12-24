@@ -1,8 +1,11 @@
 # Which layout each scene gets in the Auto layout mode (docs/port/layouts.md): the first rule whose conditions
 # all hold. Fields and battles: the field view (the `view` setting picks field.txt, field43.txt, field43side.txt or
 # fieldstretch.txt); cutscenes over the field: the same, full screen (no overlays); menus, the Stat Matrix, shops,
-# saves, the title, movies and the rest: both screens side by side. In the Locked mode the field view is shown
+# saves: a big and a small screen, or side by side (the `menus` setting picks menubig.txt or menu.txt); the title, whose
+# picture spans both screens: side by side; films: one screen, large (movie.txt, moviefull.txt). In the Locked mode the field view is shown
 # everywhere.
+rule movie if movie
+rule title if title
 rule field if 3d-upper playable !pause !cutscene
 rule field if 3d-upper cutscene hide-overlays
 rule menu

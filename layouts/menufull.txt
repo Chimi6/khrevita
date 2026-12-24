@@ -1,0 +1,2 @@
+# Menus with "Full screen" on: one screen alone, 4:3 over the picture's height. Swap screens shows the other.
+shape upper to 117 0 725 544

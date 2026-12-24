@@ -20,6 +20,8 @@ void khr_irq_wait(void);
  * the host clock a delivery point when one is due; nothing on the fast clock (khr_irq.c). */
 void khr_irq_async(void);
 void khr_movie_step(const void *timer); /* khr_movie_watch.c */
+int khr_movie_shown(void); /* 1: a film plays */
+int khr_overlay_there(int id); /* khr_overlay.c: the overlay is loaded */
 void khr_alarm_report(void);
 void khr_threads_report(void (*describe)(const char *what, void *address));
 /* Raises interrupt request bits (IF) from the runtime (timers, PXI replies). */

@@ -44,6 +44,14 @@ static void report(const struct film *f)
     khr_threads_report(describe);
 }
 
+static unsigned long film_at;
+static int film_on;
+
+int khr_movie_shown(void)
+{
+    return film_on && khr_frame_number() - film_at < 12; /* (between two parts of a film no step comes for a moment) */
+}
+
 void khr_movie_step(const void *timer)
 {
     static const struct film *last;
@@ -55,6 +63,8 @@ void khr_movie_step(const void *timer)
     static int noted;
     if (!f)
         return;
+    film_at = khr_frame_number();
+    film_on = f->state >= 1 && f->state < 5;
     if (f->state == 1) {
         noted = 0;
         fprintf(stderr, "khrevita: film starts at frame %lu\n", khr_frame_number());

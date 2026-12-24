@@ -1,0 +1,2 @@
+# A film with "Full screen" on: its own 256x160 dots without the DS's black bars above and below ("START Skip" stands in the upper one).
+shape upper 0 16 256 160 to 45 0 870 544

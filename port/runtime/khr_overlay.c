@@ -26,6 +26,11 @@ int khr_module_init(const char *module); /* generated with the link stubs */
 static unsigned int khr_overlay_stamp[KHR_OVERLAYS]; /* 0: not loaded */
 static unsigned int khr_overlay_clock;
 
+int khr_overlay_there(int id)
+{
+    return khr_overlay_stamp[id] != 0;
+}
+
 /* Called by the link's dispatch thunks (stubs.c): the index in ids[] of the
  * overlay loaded most recently, the first when none of them is. */
 int khr_overlay_pick(const unsigned char *ids, int n, unsigned int address)

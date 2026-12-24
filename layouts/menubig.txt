@@ -1,0 +1,4 @@
+# Menus, "Big and small" (the `menus` setting big, the default): the upper screen at the DS's aspect over the picture's height (725x544), the
+# lower one small beside it (235x176). Swap screens (the right stick up) makes the other the big one.
+shape upper to 0 0 725 544
+shape lower to 725 0 235 544 fit smooth

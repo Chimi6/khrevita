@@ -1,0 +1,2 @@
+# A film (it plays on the upper screen; the lower one is dark): the whole screen, 4:3 over the picture's height.
+shape upper to 117 0 725 544

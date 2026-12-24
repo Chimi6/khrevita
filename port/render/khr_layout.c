@@ -54,9 +54,9 @@ typedef struct {
     int nshapes;
 } Layout;
 
-enum { C_ALWAYS, C_3D_UPPER, C_3D_LOWER, C_PLAYABLE, C_MENU, C_WORLD, C_CUTSCENE, C_PAUSE, C_NEVER, C_COUNT };
+enum { C_ALWAYS, C_3D_UPPER, C_3D_LOWER, C_PLAYABLE, C_MENU, C_WORLD, C_CUTSCENE, C_PAUSE, C_NEVER, C_MOVIE, C_TITLE, C_COUNT };
 static const char *const cond_names[C_COUNT] = {"always", "3d-upper", "3d-lower", "playable",
-                                                "menu",   "world-select", "cutscene", "pause", "never"};
+                                                "menu",   "world-select", "cutscene", "pause", "never", "movie", "title"};
 
 #define MAX_LAYOUTS 16
 #define MAX_RULES 32
@@ -125,6 +125,10 @@ static const char *const view_titles[KHR_VIEW_COUNT] = {"Widescreen", "4:3 centr
                                                         "Stretch"};
 static int variant[KHR_VIEW_COUNT]; /* the field layout's in each view (0: not found) */
 static int field_index = -1;
+/* "menu" (the game's menus) and "movie" have variants too: the menus big and small (`menus=big`, the default), side by side (`side`) or one screen
+ * alone (Full screen, for this run), a film whole or without its black bars (`movie=whole|full`). */
+static int menu_index = -1, movie_index = -1, menu_big, menu_alone, movie_full;
+static int menus_side = -1, one_screen, film_full;
 static int view = -1, bottom_on, minimap_on, smooth_on, swap_on, auto_on;
 static int hide_overlays; /* the rule that chose the active layout hides the overlays (cutscenes) */
 static int preview_field; /* the settings menu shows the field view whatever the scene (moving the box) */
@@ -150,6 +154,8 @@ static void settings(void)
     swap_on = khr_setting_int("swap", 0) != 0;
     v = khr_setting("layout", "auto");
     auto_on = !strcmp(v, "auto");
+    menus_side = !strcmp(khr_setting("menus", "big"), "side");
+    film_full = !strcmp(khr_setting("movie", "whole"), "full");
 }
 
 /* the layout drawn for layout `i`: the field layout's variant for the field view */
@@ -157,6 +163,10 @@ static int effective(int i)
 {
     int m;
     settings();
+    if (i == menu_index && i > 0)
+        return one_screen && menu_alone > 0 ? menu_alone : !menus_side && menu_big > 0 ? menu_big : i;
+    if (i == movie_index && i > 0)
+        return film_full && movie_full > 0 ? movie_full : i;
     if (i != field_index || field_index < 0)
         return i;
     m = view == KHR_VIEW_WIDE && !khr_layout_can_widen ? KHR_VIEW_43 : view;
@@ -181,6 +191,8 @@ static int field_swap; /* the bottom screen instead of the top one where a field
 static int alone(const Layout *l)
 {
     int i, upper = 0, lower = 0;
+    if (l == &layouts[menu_alone]) /* the menus' own swap */
+        return 0;
     for (i = 0; i < l->nshapes; i++) {
         upper |= !l->shape[i].lower && !l->shape[i].overlay;
         lower |= l->shape[i].lower && !l->shape[i].overlay;
@@ -193,7 +205,7 @@ static int alone(const Layout *l)
 static int swapped(const Layout *l)
 {
     int i;
-    if (preview_field || !(alone(l) ? field_swap : swap_on))
+    if (preview_field || khr_layout_kind() == KHR_LAYOUT_MOVIE || !(alone(l) ? field_swap : swap_on))
         return 0;
     if (lower_dark && field_index > 0)
         for (i = 0; i < KHR_VIEW_COUNT; i++)
@@ -310,15 +322,52 @@ void khr_layout_set_smooth(int on)
 int khr_layout_swap(void)
 {
     settings();
-    return khr_layout_shows_both() ? swap_on : field_swap;
+    return alone(cur()) ? field_swap : swap_on;
 }
 
 void khr_layout_set_swap(int on)
 {
-    if (khr_layout_shows_both())
-        khr_layout_set_sides(on);
-    else
+    settings();
+    if (alone(cur()))
         field_swap = on != 0;
+    else
+        khr_layout_set_sides(on);
+}
+
+int khr_layout_kind(void)
+{
+    const int i = shown_index();
+    return i == menu_index && i > 0 ? KHR_LAYOUT_MENUS : i == movie_index && i > 0 ? KHR_LAYOUT_MOVIE : KHR_LAYOUT_OTHER;
+}
+
+int khr_layout_menus_side(void)
+{
+    settings();
+    return menus_side;
+}
+
+void khr_layout_set_menus_side(int on)
+{
+    settings();
+    menus_side = on != 0;
+    khr_setting_set("menus", menus_side ? "side" : "big");
+}
+
+int khr_layout_full(void)
+{
+    settings();
+    return khr_layout_kind() == KHR_LAYOUT_MOVIE ? film_full : one_screen;
+}
+
+void khr_layout_set_full(int on)
+{
+    settings();
+    if (khr_layout_kind() == KHR_LAYOUT_MOVIE) {
+        film_full = on != 0;
+        khr_setting_set("movie", film_full ? "full" : "whole");
+    } else {
+        one_screen = on != 0;
+    }
 }
 
 int khr_layout_sides(void)
@@ -757,6 +806,16 @@ static void load(void)
     for (i = 0; i < (size_t)nlayouts; i++)
         if (!strcmp(layouts[i].name, "field"))
             field_index = (int)i;
+        else if (!strcmp(layouts[i].name, "menu"))
+            menu_index = (int)i;
+        else if (!strcmp(layouts[i].name, "movie"))
+            movie_index = (int)i;
+    if (menu_index > 0) {
+        menu_big = layout_index("menubig");
+        menu_alone = layout_index("menufull");
+    }
+    if (movie_index > 0)
+        movie_full = layout_index("moviefull");
     if (field_index > 0)
         for (i = 0; i < KHR_VIEW_COUNT; i++)
             variant[i] = i == 0 ? field_index : layout_index(view_files[i]);
@@ -790,6 +849,8 @@ static int cond_holds(int c)
     case C_CUTSCENE: return data_02056e90[0] == 3;
     case C_PAUSE: return ((const unsigned char *)data_020569cc)[4] == 1;
     case C_NEVER: return 0;
+    case C_MOVIE: return khr_movie_shown();
+    case C_TITLE: return khr_overlay_there(0);
     default: return 1;
     }
 }
