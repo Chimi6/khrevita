@@ -5,7 +5,7 @@
 # picture spans both screens: side by side; films: one screen, large (movie.txt, moviefull.txt). In the Locked mode the field view is shown
 # everywhere.
 rule movie if movie
-rule title if title
+rule title if title 3d-upper
 rule field if 3d-upper playable !pause !cutscene
 rule field if 3d-upper cutscene hide-overlays
 rule menu

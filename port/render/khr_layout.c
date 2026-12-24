@@ -129,6 +129,7 @@ static int field_index = -1;
  * alone (Full screen, for this run), a film whole or without its black bars (`movie=whole|full`). */
 static int menu_index = -1, movie_index = -1, menu_big, menu_alone, movie_full;
 static int menus_side = -1, one_screen, film_full;
+static int title_index = -1, title_big; /* the title screen: side by side unless asked otherwise in this run */
 static int view = -1, bottom_on, minimap_on, smooth_on, swap_on, auto_on;
 static int hide_overlays; /* the rule that chose the active layout hides the overlays (cutscenes) */
 static int preview_field; /* the settings menu shows the field view whatever the scene (moving the box) */
@@ -163,6 +164,8 @@ static int effective(int i)
 {
     int m;
     settings();
+    if (i == title_index && i > 0)
+        return one_screen && menu_alone > 0 ? menu_alone : title_big && menu_big > 0 ? menu_big : i;
     if (i == menu_index && i > 0)
         return one_screen && menu_alone > 0 ? menu_alone : !menus_side && menu_big > 0 ? menu_big : i;
     if (i == movie_index && i > 0)
@@ -337,18 +340,22 @@ void khr_layout_set_swap(int on)
 int khr_layout_kind(void)
 {
     const int i = shown_index();
-    return i == menu_index && i > 0 ? KHR_LAYOUT_MENUS : i == movie_index && i > 0 ? KHR_LAYOUT_MOVIE : KHR_LAYOUT_OTHER;
+    return i > 0 && (i == menu_index || i == title_index) ? KHR_LAYOUT_MENUS : i == movie_index && i > 0 ? KHR_LAYOUT_MOVIE : KHR_LAYOUT_OTHER;
 }
 
 int khr_layout_menus_side(void)
 {
     settings();
-    return menus_side;
+    return title_index > 0 && shown_index() == title_index ? !title_big : menus_side;
 }
 
 void khr_layout_set_menus_side(int on)
 {
     settings();
+    if (title_index > 0 && shown_index() == title_index) {
+        title_big = !on;
+        return;
+    }
     menus_side = on != 0;
     khr_setting_set("menus", menus_side ? "side" : "big");
 }
@@ -808,6 +815,8 @@ static void load(void)
             field_index = (int)i;
         else if (!strcmp(layouts[i].name, "menu"))
             menu_index = (int)i;
+        else if (!strcmp(layouts[i].name, "title"))
+            title_index = (int)i;
         else if (!strcmp(layouts[i].name, "movie"))
             movie_index = (int)i;
     if (menu_index > 0) {
