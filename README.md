@@ -50,8 +50,7 @@ You need a Vita with HENkaku or Ensō, and VitaShell.
 1. In HENkaku Settings, turn on **Enable Unsafe Homebrew**.
 2. Get `libshacccg.suprx` into `ur0:data/`. If you run other homebrew ports you probably have it already. If not,
    [this guide](https://cimmerian.gitbook.io/vita-troubleshooting-guide/shader-compiler/extract-libshacccg.suprx) shows how.
-3. Install `khrevita.vpk` with VitaShell. The ready-made download isn't up yet. Until it is, you'll have to
-   [build it](#building-it-yourself).
+3. Download `khrevita.vpk` from the [releases page](https://github.com/Chimi6/khrevita/releases) and install it with VitaShell.
 4. Dump your own US copy of the game and put the `.nds` file in `ux0:data/khrevita/`. Any filename works, but it has to be
    the US version (`BK9E`).
 5. Start khReVita. Press **Start + Select** in the game to set it up the way you like.
@@ -138,7 +137,7 @@ original's.
 Does it actually work?
 ----------------------
 
-The story runs from New Game to the credits on a real Vita. Most of that was test scripts, some of them cheating, so a normal
+This is a beta. The story runs from New Game to the credits on a real Vita. Most of that was test scripts, some of them cheating, so a normal
 play-through can still find something they didn't. If it does,
 [open an issue](https://github.com/Chimi6/khrevita/issues) with what you were doing and `ux0:data/khrevita/log.txt`.
 
