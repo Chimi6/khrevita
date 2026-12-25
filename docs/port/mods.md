@@ -154,6 +154,7 @@ a thread of its own. Headless, it is all done at once on the game's thread, so t
   `--diff-against` a run without: 0 of 697 shots differ.
 - Between the threads: the game's switches mods, the drawing one asks for pictures, the decoder's makes them. What they share in `khr_mods_tex.c` is put and got with atomics (`PUT`, `GET`), so that the
   thread sanitizer can judge it: nothing reported there. The mods folder's path is written once, at the start: the Mods page wrote it anew each time, and a file opened at that moment was not found.
+  A picture that could not be read is tried again when its mod is next switched on.
 - Textures short of room: `modtex_test` (also `ctest`) runs the decoder's thread and the renderer together with a made-up pack larger than GL's room: all shown once smaller, a next room,
   no memory for the smaller ones, two mods switched meanwhile, or twice while the textures are not drawn. It waits for what it wants and gives up only when nothing has changed for 20 seconds. In the game: `KHR_MODS_THREADS=1 KHR_TRACE_HUD=1 KHR_TRACE_MODS=1` with small `KHR_MODS_TEX_MB` and `KHR_MODS_AHEAD_MB`.
 - Textures made ready: `mods_test` decodes the DXT blocks again and compares, for every form, order and shape; `mods_test <folder> --time <picture.png>` times them.

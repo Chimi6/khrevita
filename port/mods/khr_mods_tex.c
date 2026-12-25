@@ -402,7 +402,7 @@ const KhrModPicture *khr_mods_tex_get(int n, int width, int height, int alpha, i
             decode(p);
     }
     if (!take(p)) {
-        const int now = GET(p->state);
+        const int now = GET(p->state); /* looked at once: a switch of mods may make a bad one be tried again */
         if (now == BAD)
             *state = -1;
         if (now != TAKEN)
@@ -557,6 +557,8 @@ void mods_tex_update(void)
         return;
     for (i = 0; i < picture_count; i++) {
         const int wanted = mods_used(pictures[i]->file->mod);
+        if (wanted && !pictures[i]->wanted) /* what could not be read before is tried once more */
+            __sync_bool_compare_and_swap(&pictures[i]->state, BAD, IDLE);
         PUT(pictures[i]->wanted, wanted);
         if (wanted)
             next->n[n++] = i;

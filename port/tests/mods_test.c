@@ -1238,6 +1238,25 @@ static int times(const char *folder, const char *png_file)
     return 0;
 }
 
+/* A picture that could not be read is tried once more when its mod is switched on again. */
+static void read_again(void)
+{
+    static uint8_t p[40000];
+    const size_t n = png(p, 32, 0);
+    char path[400];
+    put_file("A/textures/00000001.png", p, n);
+    begin();
+    snprintf(path, sizeof path, "%s/A/textures/00000001.png", root);
+    CHECK(unlink(path) == 0);
+    CHECK(texture_state(1, 0) == -1 && texture_state(1, 0) == -1);
+    put_file("A/textures/00000001.png", p, n);
+    CHECK(texture_state(1, 0) == -1);
+    press(0), khr_mods_tex_changed();
+    CHECK(texture_state(1, 0) == -2);
+    press(0), khr_mods_tex_changed();
+    CHECK(texture_state(1, 0) == 1);
+}
+
 static int reading; /* a thread is at work */
 
 /* Pictures made ready while their mod goes on and off, and not asked for again: with the mod off at last none is kept. */
@@ -1361,7 +1380,7 @@ int main(int argc, char **argv)
     } tests[] = {T(no_mods), T(whole_file), T(entries), T(conflict), T(conflict_same_order), T(turned_off), T(broken_manifest),
                  T(wrong_sizes), T(wrong_kind), T(missing), T(outside), T(odd_names), T(text), T(text_nowhere),
                  T(compressed_already), T(textures), T(textures_made), T(textures_kept), T(sounds_play), T(threads), T(sounds_bad), T(switch_file),
-                 T(switch_held), T(switch_set), T(switch_resident), T(switch_new), T(switch_gone), T(switch_random), T(switch_threads), T(none_kept), T(look_while_reading)};
+                 T(switch_held), T(switch_set), T(switch_resident), T(switch_new), T(switch_gone), T(switch_random), T(switch_threads), T(read_again), T(none_kept), T(look_while_reading)};
     const int n = (int)(sizeof tests / sizeof *tests);
     int i, bad = 0;
     char scratch[256];
