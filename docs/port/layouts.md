@@ -142,7 +142,8 @@ settings menu keeps its own. A DS button that nothing presses any more is named 
 
 **Twice the speed** (`khr_speed_set`, `runtime/khr_irq.c`): the host's counter, by which the game, its alarms and the sound's driver all go, runs twice as fast. The sound's samples lie
 twice as far apart in the game's time (an octave up, no more mixing); the pictures between lists rest and only the game's own (60 a second then) are drawn; the clocks are at their top. A film
-plays at its own speed. Not kept in the settings. "2x" stands in a corner meanwhile. `clock_test` covers it.
+plays at its own speed. Not kept in the settings. "2x" stands in a corner meanwhile. `clock_test` covers it. Three and four times were tried on the Vita at 444 MHz
+and left out: the clock and the music kept up, the game did not. By its own lists it ran 1.9 times as fast in the First District and 2.2 in the Lotus Forest's fight at 3x, 1.8 at 4x, against a true 2.0 at 2x.
 
 **Save backups** (`runtime/khr_saves.c`; Extras > Save backups): before the first write of a save (none for ten seconds before it) the save as it was goes to `<save>_backups/<number>_<date>_<time>.sav`,
 the last 8, none twice in a row, no blank one. Going back keeps the present save first and starts the program again. Headless runs only with `KHR_SAVE_BACKUPS=1`. Test: `build/linux/saves_test`. The save itself is written once, six frames after the last of the
