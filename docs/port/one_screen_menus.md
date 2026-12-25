@@ -125,10 +125,14 @@ the screen is not counted there (about 520 opaque and 420 blended in the main me
 | `oneworlds` | 1.3 | 24.9 | 0.2 | 692 | 5.1 | 1.3, 29.7, 48.7 |
 | `onerewards` | 3.0 | 0.1 | 2.3 | 527 | 11 | 3.0, 5.8, 46.1 |
 | `onetitle` | 0.9 | 6.3 | 0.0 | 564 | 10 | 0.1, 32.6, 0.0 |
+| `oneavatar` | 35.1 | 16.9 | 34.8 | 676 | 52 | 35.1, 30.8, 88.9 |
+| `onetag` | 80.4 | 58.8 | 6.0 | 844 | 7.4 | 80.4, 72.9, 7.0 |
+| `onefloors` | 69.2 | 55.4 | 0.0 | 818 | 0.0 | 69.2, 73.5, 0.0 |
 
-Select a World is the dearest: one whole screen of it is composed every second frame.
+The last three are over `avatar1.txt`. Tag Mode and the Avatar Sector are the dearest: their skies and grounds move in every frame, so the large screen is composed whole each time, on the DS's
+scale little more than one engine's picture (49 thousand dots). Then Select a World: one whole screen of it is composed every second frame.
 
-Kept against drawn afresh, every frame of `matrix1.txt`, `shop1.txt`, `quest1.txt` and `sector1.txt`, and `matrix1.txt` again with Swap and Full screen pressed and with the example mods
+Kept against drawn afresh, every frame of `matrix1.txt`, `shop1.txt`, `quest1.txt`, `sector1.txt`, `avatar1.txt` and `avatar2.txt`, and `matrix1.txt` again with Swap and Full screen pressed and with the example mods
 switched at random: 0 pixels differ but in the save screen's frame 2182, where the game has all layers off within a white fade (kept: white, as in software; afresh: a black flash), and in twelve frames
 of the quest list closing (three of them held against software: the kept picture is the same as it). With the smooth filter the frames of a fade differ, since it filters before the fade instead of after.
 
@@ -176,4 +180,5 @@ at 3x) and title B (the people large). Tag Mode and the Avatar Menu were built w
   parts every frame), the save screen while the chosen slot pulses, and the Stat Matrix scrolling.
 - The `khrevita: menu ...` lines with `one` and with `big`, the first opening after a start and later ones. The five new programs are compiled at the first start;
   `tools/vita_shaders.py make` puts them into a package's compiled shaders.
-- Touch: the status page's tabs and rows, chips, the board dragged, dials, scroll bars, a drag past the board's edge.
+- Tag Mode's sky with balloons and the Avatar Sector's floors: they are composed in every frame, and nobody has seen them on the console yet.
+- Touch: a balloon, a scratch card; the status page's tabs and rows, chips, the board dragged, dials, scroll bars, a drag past the board's edge.
