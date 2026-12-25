@@ -1279,6 +1279,19 @@ def test_a_window_that_stands_still(tmp_path, monkeypatch):
     assert ended and len(json.loads((tmp_path / "khrevita_tag_server.json").read_text())["players"]) == 8
 
 
+def test_no_output_at_all(tmp_path):
+    """As with Windows' pythonw, which has neither window nor output."""
+    (tmp_path / "khrevita_tag_server.ini").write_text("[server]\npassword = %s\n" % PASSWORD)
+    code = "import runpy, sys; sys.stdout = sys.stderr = sys.stdin = None; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')"
+    p = subprocess.Popen([sys.executable, "-c", code] + start(tmp_path, "--port", "0")[1:], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    assert until(lambda: (tmp_path / "khrevita_tag_server.key").exists())
+    time.sleep(0.5)
+    assert p.poll() is None
+    p.send_signal(signal.SIGTERM)
+    said = p.communicate(timeout=10)[0]
+    assert p.returncode == 0 and not said, said
+
+
 def test_the_printer_forgets_rather_than_waits():
     go, out = ts.threading.Event(), []
 

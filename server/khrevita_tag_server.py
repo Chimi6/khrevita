@@ -942,6 +942,8 @@ printer = None  # while the server runs
 
 def write_out(text):
     """Past Python's own buffer, whose lock would hold up the program's end."""
+    if not sys.stdout:
+        return  # (Windows' pythonw has none)
     data = memoryview(text.encode(getattr(sys.stdout, "encoding", None) or "utf-8", "replace"))
     raw = sys.stdout.buffer.raw
     while data:
@@ -1354,7 +1356,8 @@ def watched():
 
 def run(args, files):
     global printer
-    sys.stdout.flush()
+    if sys.stdout:
+        sys.stdout.flush()
     printer = Printer(write_out)
     try:
         serve(args, files, watched())
