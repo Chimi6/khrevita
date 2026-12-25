@@ -133,8 +133,8 @@ The last three are over `avatar1.txt`. Tag Mode and the Avatar Sector are the de
 scale little more than one engine's picture (49 thousand dots). Then Select a World: one whole screen of it is composed every second frame.
 
 Kept against drawn afresh, every frame of `matrix1.txt`, `shop1.txt`, `quest1.txt`, `sector1.txt`, `avatar1.txt` and `avatar2.txt`, and `matrix1.txt` again with Swap and Full screen pressed and with the example mods
-switched at random: 0 pixels differ but in the save screen's frame 2182, where the game has all layers off within a white fade (kept: white, as in software; afresh: a black flash), and in twelve frames
-of the quest list closing (three of them held against software: the kept picture is the same as it). With the smooth filter the frames of a fade differ, since it filters before the fade instead of after.
+switched at random; Swap also over the shop's and both Avatar scripts, mods over the shop and `avatar1.txt`: 0 pixels differ but in the save screen's frame 2182, where the game has all layers off within a white fade (kept: white, as in software; afresh: a black flash), and in twelve frames
+of the quest list closing and three of the save point's menu closing with Swap (all of them held against software: the kept picture is the same as it). With the smooth filter the frames of a fade differ, since it filters before the fade instead of after.
 
 On the console (build 3f74a21, Performance, the save of `traverse50.txt`):
 
@@ -164,7 +164,8 @@ stood as black dots on the other screen's ground); and a source of 256 dots over
 
 Touch by finger against the DS's stylus: Tag Mode from its settings to "Exit Tag Mode?" and a whole scratch card, each finger put where a layout shows the dot
 that a stylus step of a second run touches: the same DS pictures in every frame compared (12 and 4). The Avatar Menu's rows, Customize Avatar's arrows, R and the
-way back, the floors' rows answer. The shop's list takes no touch on the DS (143 taps over the whole lower screen change nothing).
+way back, the floors' rows answer. The shop takes no touch on the DS: 143 taps over the whole lower screen at
+its list, and 132 each at its front page, the quantity and "Complete this purchase?", change nothing.
 
 After a floor of the Avatar Sector the game leaves the lower screen black; the rewards then stand in the middle (`lower-dark` in `onerewards.txt`).
 
