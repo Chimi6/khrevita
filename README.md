@@ -15,7 +15,7 @@ What you get
 - 60 fps (the DS ran at 30). The game's speed is the same, it's just smooth now.
 - Real widescreen, with the bottom screen as a small map you can move or hide.
 - 3D at up to the Vita's full 960x544.
-- Mods: textures, music, text. [How to use and make them](docs/mods.md).
+- Mods: models, textures, music, text. [How to use and make them](docs/mods.md), and [how well heavy ones run](#how-well-do-mods-run).
 - Menus on one screen: the DS spread them over two, here each is one full 960x544 picture. [Prefer two?](#one-screen-menus)
 - Widescreen fields with the commands and health out in the corners (or in the middle like the DS, your pick).
 - Built-in cheats, all off until you want them: no damage, strong attacks, EXP x4, munny x10 and more. They're under Mods > Cheats.
@@ -152,18 +152,22 @@ flickers, tears or flashes, that's almost always the part to blame.
   **Max Performance** first. When a scene is still too much for 60, khReVita drops to an even 30 by itself and goes back up when it can.
   If you notice it switching a lot, turn interpolation off and it stays at 30.
 
-**How well does a heavy mod run?** I tested with *High Poly Models* by **SonicNerdLOL**, which gives Sora and the Kingdom Key much more
-detailed models. On a real Vita, in widescreen with 60 fps interpolation on:
-
-| Where | 1.1 | 1.2 |
-|---|---|---|
-| Castle Oblivion, a room full of enemies | 56 fps, down to 50 | **59.6 fps**, down to 58 |
-| Destiny Islands, the beach | 60 fps | 60 fps |
-
-That's at 444 MHz for the CPU and 222 MHz for the GPU, about a minute of play in the Castle Oblivion room. The mod isn't part of khReVita.
-
 A few flashes are supposed to be there. The game is about corrupted data, and that misty red square on Destiny Islands is the
 original's.
+
+How well do mods run?
+---------------------
+
+I tested two heavy ones on a real Vita, in widescreen with 60 fps interpolation on:
+
+| Mod | Where | 1.1 | 1.2 |
+|---|---|---|---|
+| **Models:** *High Poly Models* by **SonicNerdLOL**, much more detailed models for Sora and the Kingdom Key | Castle Oblivion, a room full of enemies | 56 fps, down to 50 | **59.6 fps**, down to 58 |
+| | Destiny Islands, the beach | 60 fps | 60 fps |
+| **Textures:** my own test pack, 72 large textures in one room | Castle Oblivion, the same room | 59 to 60 fps | **59 to 60 fps** |
+
+That's at the Vita's 444 MHz for the CPU and 222 MHz for the GPU, with up to a minute of play in each place. The first visit to a room prepares
+a pack's textures, so they take a while to appear that one time. Neither mod is part of khReVita. [How to use and make mods](docs/mods.md).
 
 Does it actually work?
 ----------------------
