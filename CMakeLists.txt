@@ -207,6 +207,7 @@ set(KHR_PORT_SOURCES
   port/render/khr_layout.c
   port/render/khr_menu.c
   port/render/khr_shortcuts.c
+  port/render/khr_photo.c
   port/render/khr_power.c
   port/render/khr_battery.c
   port/render/khr_gx.c
@@ -462,6 +463,7 @@ endif()
 enable_testing()
 add_executable(g3d_test
   port/tests/g3d_test.c
+  port/render/khr_photo.c
   port/tests/mods_none.c
   port/gfx/g3d_geometry.c
   port/gfx/g3d_interp.c

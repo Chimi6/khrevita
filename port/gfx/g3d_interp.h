@@ -67,4 +67,8 @@ extern int khr_g3d_interp_cameras;
 
 void khr_g3d_interp_free(KhrG3dInterp *work);
 
+/* a * b, and the inverse of a (0: it has none), 4 x 4 in rows; vectors are rows, as in KhrG3dCamera (render/khr_photo.c). */
+void khr_g3d_matrix_product(const double *a, const double *b, double *out);
+int khr_g3d_matrix_inverse(const double *a, double *out);
+
 #endif
