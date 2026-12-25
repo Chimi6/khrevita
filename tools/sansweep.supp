@@ -40,3 +40,4 @@ use-after-poison  < GXS_LoadBG3Char_02007be0 < func_02013ee4 < func_02014008    
 bounds  SlotMenu_DrawPanelLabel_020c7edc          # the same labels[] table, declared here with 16 entries
 use-after-poison  < GX_LoadBG3Char_02007b70 < func_02013ee4 < func_02014008        # Olympus's bug level bar: leaving a layer frees its cells (0x020bc0c4) in the frame that queued them (UpdateGaugeFrame_020bc0ec), as in the ROM; the bytes are still there at the VBlank
 use-after-poison  LoadMovieClipHeader_020baa28     # the ROM's rpg.z gives each layer's record a size that runs on into the next ones; the last three layers' run up to 72 bytes past the file, only copied
+bounds  ResolveGridEntry_020c8dfc                    # levels[0x7f] is the save's level byte at 0x2c67, which its caller FindNearestReachableNode_020c8eac reads by that offset; the C gives the table before it 116 entries
