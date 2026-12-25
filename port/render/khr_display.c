@@ -1147,6 +1147,14 @@ static void gpu_loaded(void)
 
 int khr_menu_request;
 
+/* R held down in a talk goes through its text (patches of the game's three places that turn a page): a third of a second
+ * after the press, then as a press every 8 VBlanks. Questions do not look at R: they wait for an answer as ever. */
+static unsigned int r_held;
+int khr_rush(void)
+{
+    return r_held > 20 && r_held % 8 < 2; /* (the game looks every second VBlank) */
+}
+
 /* --- The player's buttons ---------------------------------------------------------------------------
  * khr_host_poll's buttons, and KHR_HOST_INPUT's (a script in KHR_INPUT's format, docs/port/input_scripts.md,
  * whose numbers count host polls: the frame number until the settings menu first opens, then also one per
@@ -1412,6 +1420,7 @@ void khr_display_vblank(void)
         last_dump = 0; /* the session says when to stop */
     khr_layout_update(); /* every frame: its choice waits for a scene to hold */
     if (threaded <= 0)
+    r_held = keys & KHR_KEY_R ? r_held + 1 : 0;
         shortcut_due();
     for (i = 0; i < dump_count; i++)
         if (dump_frames[i] > frame_no)

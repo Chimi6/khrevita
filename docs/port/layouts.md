@@ -140,6 +140,12 @@ texture of 320x40, drawn once, as the fps counter's. On Linux: I, K, J, L or a c
 **Buttons** (Controls > Buttons, `khr_buttons_map`): which DS button each of circle, cross, triangle, square, L and R presses. Applied after the menu's chord and the hot keys; the
 settings menu keeps its own. A DS button that nothing presses any more is named under the list.
 
+**Map / tree** (`tree`): a tap of the game's own TREE / MAP button (224, 150 on the bottom screen, 6 VBlanks), so it does what the button does and nothing while the game hides it.
+With the bottom screen out of sight it is shown first.
+
+**R held in a talk** (`khr_rush`, `render/khr_display.c`): the DS finishes a page of text and turns it at a press of A, L or R, in the talk scenes (ov036) and in a field's balloons (ov001). Three patches take R held for
+20 VBlanks as a press every 8. Questions look at other buttons and wait.
+
 **Twice the speed** (`khr_speed_set`, `runtime/khr_irq.c`): the host's counter, by which the game, its alarms and the sound's driver all go, runs twice as fast. The sound's samples lie
 twice as far apart in the game's time (an octave up, no more mixing); the pictures between lists rest and only the game's own (60 a second then) are drawn; the clocks are at their top. A film
 plays at its own speed. Not kept in the settings. "2x" stands in a corner meanwhile. `clock_test` covers it. Three and four times were tried on the Vita at 444 MHz

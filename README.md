@@ -85,6 +85,8 @@ The game never used the right stick, so khReVita does. Flick it, or hold **Selec
 Change any of them in **Start + Select > Controls > Hot keys**, where there's more to pick from: 60 fps interpolation, layout mode,
 game menus layout and mute. Under **Controls > Buttons** you pick what each button does.
 
+**Hold R while people talk** to rush through the text. It stops at every question, so it never picks an answer for you.
+
 **2x speed** is for grinding and for text you've read before. The sound speeds up too, cutscene movies don't, a small "2x" stays in
 the corner while it's on, and it eats more battery. In my own playing so far the picture holds about 50 to 60 fps with it on; the
 heaviest rooms don't quite reach double speed. You'll also find it under Extras.
