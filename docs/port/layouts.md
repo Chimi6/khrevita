@@ -151,7 +151,7 @@ The Vita's right stick, which the game does not know, has an action for each of 
 | Right stick | Default | |
 |---|---|---|
 | up | Swap screens | the bottom screen instead of the top one in fields, and back; side by side they change places |
-| down | Minimap on/off | the overlay box |
+| down | Minimap | the overlay box |
 | left | Full screen | the menus' big screen alone; a film without its black bars; a field without the minimap |
 | right | Next view | Widescreen, 4:3 centred, 4:3 + side screen, Stretch, and round again |
 
@@ -277,7 +277,7 @@ only when the menu changes.
 | HUD and text (under Display) | HUD (At the edges / In the middle); HUD size (Normal / Large / Extra large; greyed but in Widescreen with the HUD at the edges); Talk text (Normal / Large) |
 | Extras | Avatar letters (Original / Faster / Fast: how often Tag Mode finds a letter with nobody near; `tag_letters`); Tag Mode Wi-Fi (On / Off; `tag_wifi`); Game speed (Normal / 2x); Photo mode; Save backups > (the last 8, the newest first; choosing one asks first) |
 | Controls | Right stick (Hot keys / Camera; `stick_camera`); Hot keys >; Buttons > (circle, cross, triangle, square, L, R; Reset buttons) |
-| Hot keys (under Controls) | Right stick up, down, left, right, and the same with Select held: Nothing / Swap screens / Next view / Minimap on/off / FPS counter / Power mode / Full screen / Speed 2x / Smooth or crisp / Interpolation / Layout mode / Game menus / Mute sound (not kept) |
+| Hot keys (under Controls) | Right stick up, down, left, right, and the same with Select held: Nothing / Swap screens / Next view / Minimap / FPS counter / Power mode / Full screen / Speed 2x / Smooth or crisp / Interpolation / Layout mode / Game menus / Mute sound (not kept) |
 | Minimap (under Display) | Minimap (On / Off: `bottom` and `minimap` together); Move minimap (the D-pad moves the box 8 dots a press over the live picture, a gold frame round it and a small bar at the bottom; circle or cross when done); Reset position |
 | Sound | Master volume, Music, Effects and voices (0-100 %, steps of 10; `volume`, `volume_music`, `volume_sfx` in `settings.txt`; greyed with the sound off; heard when the menu closes: the game, and so its sound, is held while it is open; docs/port/sound.md "Volumes") |
 | Performance | Power (Sharp Auto / Auto / Battery Saver / Max Performance; `power`, docs/port/vita.md "Four modes"; the 3D's sharpness goes with it, seen at once behind the menu); 60 fps interpolation (On / Off; greyed in the Battery Saver modes); FPS counter (Off / Top right / Top left / Bottom right / Bottom left: drawn and game frames a second, in a film the film's own, which are 15 at most; it moves off the minimap's box) |

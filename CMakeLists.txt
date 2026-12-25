@@ -587,6 +587,13 @@ target_include_directories(shortcuts_test PRIVATE port/include port/runtime)
 target_link_options(shortcuts_test PRIVATE ${KHR_ARCH_FLAGS})
 target_link_libraries(shortcuts_test PRIVATE m)
 add_test(NAME shortcuts_test COMMAND shortcuts_test)
+# The settings menu's pages (port/tests/menu_test.c includes render/khr_menu.c).
+add_executable(menu_test port/tests/menu_test.c port/render/khr_shortcuts.c)
+target_compile_options(menu_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
+target_include_directories(menu_test PRIVATE port/include port/runtime)
+target_link_options(menu_test PRIVATE ${KHR_ARCH_FLAGS})
+target_link_libraries(menu_test PRIVATE ${KHR_GLES2_LIB} m)
+add_test(NAME menu_test COMMAND menu_test)
 # The HUD at the edges (port/tests/hud_test.c).
 add_executable(hud_test port/tests/hud_test.c port/render/khr_hud.c port/render/khr_hudsize.c)
 target_compile_options(hud_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
