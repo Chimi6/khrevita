@@ -163,6 +163,7 @@ void khr_hud_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *plan)
     plan->look = 0;
     memset(plan->part, KHR_HUD_NONE, sizeof plan->part);
     memset(plan->under, 0, sizeof plan->under);
+    plan->covered = 0;
     for (r = 0; r < KHR_HUD_ROWS; r++) {
         plan->left[r] = 0;
         plan->right[r] = 256;
@@ -192,6 +193,7 @@ void khr_hud_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *plan)
                     queue[n++] = (uint16_t)(y2 * KHR_HUD_COLS + x2);
                 }
             }
+            plan->covered |= text && r <= 1 && last - first >= 27; /* (the box INFORMATION) */
             to = text ? KHR_HUD_STAYS : first <= 2 && last < 20 ? KHR_HUD_LEFT : last >= 29 && first >= 12 ? KHR_HUD_RIGHT : KHR_HUD_STAYS;
             if (to == KHR_HUD_STAYS && r >= BESIDE_FROM && !text && name && (first <= 2 || last >= 29) && !(cells[r][c] & KHR_HUD_APART)) {
                 for (i = 0; i < n; i++) { /* once more, the name apart from the rest */
@@ -259,7 +261,7 @@ void khr_hud_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *plan)
     for (r = 0; r < KHR_HUD_ROWS; r++)
         for (c = 0; c < KHR_HUD_COLS; c++)
             plan->look = (plan->look ^ (plan->part[r][c] ? plan->part[r][c] : c <= 10 ? KHR_HUD_LEFT : c >= 21 ? KHR_HUD_RIGHT : KHR_HUD_STAYS)) * 16777619u;
-    plan->look |= 1;
+    plan->look = ((plan->look ^ (uint32_t)plan->covered) * 16777619u) | 1;
 }
 
 /* Plates and bars (no texture) go with the 2D that lies on them. The counters at the top left (points, Inklings) are
@@ -268,6 +270,8 @@ int khr_hud_polygon(const KhrHudPlan *plan, float x0, float y0, float x1, float 
 {
     if (!plan->on)
         return KHR_HUD_STAYS;
+    if (textured && plan->covered)
+        return KHR_HUD_STAYS; /* (at the edge the box would cover half of the counters) */
     if (textured)
         return x1 <= 124 && (y1 <= 30 || (plan->size.zone[0] && y0 >= 16 && y1 <= KHR_HUD_COUNTERS + 5)) ? KHR_HUD_LEFT : KHR_HUD_STAYS;
     {

@@ -200,6 +200,21 @@ static void sizes(void)
     put(c, 8, 32, 87, 63, KHR_HUD_TEXT);
     PLAN();
     CHECK(p.part[4][0] == KHR_HUD_STAYS && !p.under[4]);
+    /* the box INFORMATION covers the counters' place on the DS: they stay under it, at every size */
+    for (khr_hudsize_hud = 0; khr_hudsize_hud <= 2; khr_hudsize_hud++) {
+        uint32_t clear;
+        memset(c, 0, sizeof c);
+        put(c, 0, 112, 87, 191, KHR_HUD_SHOWS);
+        put(c, 168, 136, 255, 191, KHR_HUD_SHOWS);
+        PLAN();
+        clear = p.look;
+        CHECK(p.on && !p.covered && khr_hud_polygon(&p, 6, 4, 23, 21, 1) == KHR_HUD_LEFT);
+        put(c, 0, 0, 255, 39, KHR_HUD_SHOWS | KHR_HUD_TEXT);
+        PLAN();
+        CHECK(p.on && p.covered && khr_hud_polygon(&p, 6, 4, 23, 21, 1) == KHR_HUD_STAYS && p.look != clear);
+        CHECK(khr_hud_polygon(&p, 10, 150, 60, 160, 0) == KHR_HUD_LEFT); /* the commands' backings go all the same */
+    }
+    khr_hudsize_hud = 2;
     /* bubbles: about the tail's end, inside the picture, clear of the commands */
     khr_hudsize_hud = 0;
     khr_hudsize_talk = 1;

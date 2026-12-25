@@ -32,6 +32,7 @@ typedef struct {
     uint8_t part[KHR_HUD_ROWS][KHR_HUD_COLS];     /* KHR_HUD_NONE to KHR_HUD_RIGHT */
     uint16_t left[KHR_HUD_ROWS], right[KHR_HUD_ROWS]; /* DS columns below `left` move left, from `right` on right (0, 256: none) */
     uint8_t under[KHR_HUD_ROWS];                  /* the row's part at the left passes under a message that stays: drawn apart from it */
+    int covered;                                  /* a message lies across the whole top: over the counters, as on the DS */
     KhrHudSizes size;
 } KhrHudPlan;
 
