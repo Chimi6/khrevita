@@ -78,6 +78,7 @@ typedef struct Voice {
     int sound; /* -1: silent */
     unsigned int serial;
     int over, paused, playing;
+    int past; /* heard to the file's end at least once */
     float gain, now; /* `now` follows `gain`, so that a change does not click */
     uint32_t frame, fraction; /* a kept sound's place */
     /* between the two: the audio side asks (want), the thread answers (have) */
@@ -85,6 +86,7 @@ typedef struct Voice {
     volatile int want_sound;
     volatile uint32_t read, written; /* frames */
     volatile int at_end, passes;
+    volatile uint32_t end; /* where in the ring it first began again, once `passes` is not 0 */
     int16_t (*ring)[2];
     /* the thread's */
     Reader reader;
@@ -420,6 +422,9 @@ static int fill(Voice *v)
                 reader_close(&v->reader);
             } else {
                 v->reader.again++;
+                if (!v->passes)
+                    v->end = v->written;
+                __sync_synchronize();
                 v->passes++;
             }
         }
@@ -521,7 +526,7 @@ int khr_mods_sound_drive(int voice, int sound, unsigned int serial, int playing,
     if (playing && sound >= 0 && (v->sound < 0 || v->serial != serial || v->sound != sound)) {
         v->sound = sound;
         v->serial = serial;
-        v->over = 0;
+        v->over = v->past = 0;
         v->now = gain;
         v->frame = v->fraction = 0;
         if (!sounds[sound]->kept) {
@@ -546,9 +551,8 @@ int khr_mods_sound_drive(int voice, int sound, unsigned int serial, int playing,
     v->playing = playing;
     v->paused = paused;
     v->gain = gain;
-    /* (`passes` is of the sound before until the thread has taken this one up) */
-    if (!playing && (stopped || sounds[v->sound]->loop_end || (!sounds[v->sound]->kept && __atomic_load_n(&v->have, __ATOMIC_ACQUIRE) == v->want && v->passes))) {
-        v->sound = -1; /* stopped, or a loop whose original has ended; a longer file plays on to its end */
+    if (!playing && (stopped || sounds[v->sound]->loop_end || v->past)) {
+        v->sound = -1; /* stopped, or a loop whose original has ended; a longer file plays on to its end (khr_mods_sound_mix) */
         return 1;
     }
     return 1;
@@ -575,6 +579,15 @@ void khr_mods_sound_mix(float *l, float *r, int samples, unsigned int rate)
             written = v->written;
             __sync_synchronize();
             read = v->read;
+            if (v->passes) {
+                __sync_synchronize();
+                if ((int32_t)(read - v->end) >= 0) {
+                    v->past = 1;
+                } else if (!v->playing && !s->loop_end && !v->past) { /* its original is over: not into the next round */
+                    written = v->end;
+                    at_end = 1;
+                }
+            }
         }
         whole = s->rate / rate;
         step = (uint32_t)(((uint64_t)(s->rate % rate) << 32) / rate);

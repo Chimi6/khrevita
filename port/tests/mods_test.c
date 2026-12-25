@@ -1193,6 +1193,22 @@ static void sound_after_music(void)
     CHECK(frames > 119000 && frames <= 120000);
 }
 
+/* Music longer than its original, which has ended: heard to its own end, and not begun again. */
+static void sound_to_its_end(void)
+{
+    static uint8_t w[600000];
+    int music = -1, i, frames;
+    setenv("KHR_MODS_THREADS", "1", 1);
+    put_file("A/sounds/seq/tune.wav", w, steps(w, 100000, 1000));
+    begin();
+    for (i = 0; i < 2000 && (music = khr_mods_sound_find(KHR_MODS_SEQ, 0, 0)) < 0; i++)
+        usleep(1000);
+    CHECK(i < 2000);
+    khr_mods_sound_drive(0, music, 1, 1, 0, 0, 1.0f);
+    frames = frames_left(1);
+    CHECK(frames > 99000 && frames <= 100000);
+}
+
 /* Files with bytes changed at random: whatever is made of them, nothing may stop the program. */
 static void damaged(void)
 {
@@ -1438,7 +1454,7 @@ int main(int argc, char **argv)
     } tests[] = {T(no_mods), T(whole_file), T(entries), T(conflict), T(conflict_same_order), T(turned_off), T(broken_manifest),
                  T(wrong_sizes), T(wrong_kind), T(missing), T(outside), T(odd_names), T(text), T(text_nowhere),
                  T(compressed_already), T(textures), T(textures_made), T(textures_kept), T(sounds_play), T(threads), T(sounds_bad), T(switch_file),
-                 T(switch_held), T(switch_set), T(switch_resident), T(switch_new), T(switch_gone), T(switch_random), T(switch_threads), T(sound_after_music), T(read_again), T(none_kept), T(look_while_reading)};
+                 T(switch_held), T(switch_set), T(switch_resident), T(switch_new), T(switch_gone), T(switch_random), T(switch_threads), T(sound_after_music), T(sound_to_its_end), T(read_again), T(none_kept), T(look_while_reading)};
     const int n = (int)(sizeof tests / sizeof *tests);
     int i, bad = 0;
     char scratch[256];

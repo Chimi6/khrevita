@@ -140,7 +140,7 @@ palette ("RLCN") change it, before the game loads the file. So 2D stays at the D
 The driver runs as ever; the channels of a replaced sequence are silent and the file is added to the mix with the gain the
 game gives that player (volume, fades, pause, stop). Which sequence an ARM7 player has comes from NitroSystem's player
 records (kind, number, entry), a stream's from its stream player. Files up to 2 s are kept decoded; longer ones fill a ring of 32,768 frames from
-a thread of its own. Headless, it is all done at once on the game's thread, so that `KHR_SOUND_WAV` has it.
+a thread of its own. When the original of a file without loop points is over, the file is heard to its end and not begun again. Headless, it is all done at once on the game's thread, so that `KHR_SOUND_WAV` has it.
 `KHR_TRACE_SOUND` prints each sequence's kind, number and entry. Not replaceable: single instrument waves
 (khdays-port's `wave/`), and movies' sound but with the movie.
 
