@@ -76,13 +76,13 @@ typedef struct {
     int designed; /* it takes the screens apart: one designed screen */
 } Layout;
 
-enum { C_ALWAYS, C_3D_UPPER, C_3D_LOWER, C_PLAYABLE, C_MENU, C_WORLD, C_CUTSCENE, C_PAUSE, C_NEVER, C_MOVIE, C_TITLE, C_ONE_MENUS, C_STATUS_FOCUS, C_OVERLAY, C_STATUS, C_MENUS, C_COUNT };
+enum { C_ALWAYS, C_3D_UPPER, C_3D_LOWER, C_PLAYABLE, C_MENU, C_WORLD, C_CUTSCENE, C_PAUSE, C_NEVER, C_MOVIE, C_TITLE, C_ONE_MENUS, C_STATUS_FOCUS, C_OVERLAY, C_STATUS, C_MENUS, C_RESULTS, C_COUNT };
 static const char *const cond_names[C_COUNT] = {"always", "3d-upper", "3d-lower", "playable",
                                                 "menu",   "world-select", "cutscene", "pause", "never", "movie", "title", "one-menus", "status-focus", "overlay:",
-                                                "status:", "menus:"};
+                                                "status:", "menus:", "results:"};
 
-#define MAX_LAYOUTS 32
-#define MAX_RULES 32
+#define MAX_LAYOUTS 64
+#define MAX_RULES 64
 
 static Layout layouts[MAX_LAYOUTS];
 static int nlayouts;
@@ -1032,12 +1032,43 @@ static int menus_mode(void)
     return khr_overlay_there(39) && data_ov039_020bea00 ? *(const int *)(data_ov039_020bea00 + 0xc994) : -1;
 }
 
+extern unsigned char *data_ov034_020c0f80[2]; /* the screen after a system sector's floor: its parameters and its state */
+
+/* What that screen shows (SetResultsMode): 0 and 1 the wager for the next floor, 2 how the challenge ended, 3 the rewards, 4 and 5 its questions;
+ * -1: it is not there. It sets the next one and then mostly fades the present one out: `results_shown` follows in the
+ * dark, or after a few VBlanks (with the picture standing still) where no fade comes. */
+static int results_mode(void)
+{
+    return khr_overlay_there(34) && data_ov034_020c0f80[1] ? *(const int *)(data_ov034_020c0f80[1] + 0x6bc8) : -1;
+}
+
+static int results_shown = -1;
+static float engine_shown(int b);
+
+static void results_update(void)
+{
+    static int wait;
+    const float up = engine_shown((*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) == 0);
+    const int now = results_mode();
+    if (now == results_shown || now < 0 || results_shown < 0 || (now <= 2 && results_shown <= 2) || /* (0 to 2 are drawn over each other) */
+        up <= 0.0f || (up >= 1.0f && ++wait > 4)) {
+        results_shown = now;
+        wait = 0;
+    } else if (up >= 1.0f && wait > 1)
+        frozen = 2;
+}
+
 /* The menus' status page (overlay 73), as its InitStatusMenu lays it out: at 0 the page shown, at 0x14 whether its list has the buttons.
  * The menus' state (overlay 39) points to it, and has NULL there while it is not. */
 static const unsigned char *status_menu(void)
 {
-    if (menus_mode() < 0 || !khr_overlay_there(73) || khr_overlay_newer(82, 73) || khr_overlay_newer(83, 73) || khr_overlay_newer(86, 73))
-        return NULL; /* (the tutorials', the shop's and Select a World's take its place, and nobody unloads it) */
+    static const unsigned char over[] = { 82, 83, 86, 90, 92, 94, 96, 98, 100, 102 }; /* other menus' lower screens, which take its place: nobody unloads it */
+    int i;
+    if (menus_mode() < 0 || !khr_overlay_there(73))
+        return NULL;
+    for (i = 0; i < (int)sizeof over; i++)
+        if (khr_overlay_newer(over[i], 73))
+            return NULL;
     return *(unsigned char *const *)(data_ov039_020bea00 + 0xc99c);
 }
 
@@ -1061,6 +1092,7 @@ static int cond_holds(int c)
     case C_STATUS_FOCUS: return status_menu() && *(const int *)(status_menu() + 0x14) != 0;
     case C_OVERLAY:
     case C_MENUS:
+    case C_RESULTS:
     case C_STATUS: return 0; /* (each its own number: rule_cond) */
     default: return 1;
     }
@@ -1104,6 +1136,8 @@ static int rule_cond(const Rule *r, int j, int mask)
         return khr_overlay_there(r->arg[j]) != 0;
     if (r->cond[j] == C_MENUS)
         return menus_mode() == r->arg[j];
+    if (r->cond[j] == C_RESULTS)
+        return results_shown == r->arg[j];
     if (r->cond[j] == C_STATUS)
         return status_menu() && status_menu()[0] == r->arg[j];
     return (mask >> r->cond[j]) & 1;
@@ -1177,8 +1211,8 @@ int khr_layout_frozen(void)
 void khr_layout_update(void)
 {
     static int trace = -1, last_mask = -1, last_page = -1, last_menus = -1;
-    static unsigned int last_there;
-    unsigned int there = 0;
+    static unsigned long long last_there[2];
+    unsigned long long there[2] = { 0, 0 };
     int mask;
     const int page = status_menu() ? status_menu()[0] : -1;
     Scene next;
@@ -1187,6 +1221,7 @@ void khr_layout_update(void)
     if (!loaded)
         load();
     settings();
+    results_update();
     mask = cond_mask();
     overlay_fade = lower_shown();
     { /* gone in 8 VBlanks; back when no message has stood there for 20 (between the pages of a talk) */
@@ -1226,19 +1261,20 @@ void khr_layout_update(void)
             fprintf(stderr, "khrevita: frame %lu: layout %s, groups %x\n", khr_frame_number(), layouts[now.layout].name, now.groups);
     }
     last_page = page;
-    for (i = 0; trace && i < 32; i++) /* the menus' overlays */
-        there |= (unsigned)(khr_overlay_there(73 + i) != 0) << i;
-    if (trace && (mask != last_mask || menus_mode() != last_menus || there != last_there)) {
+    for (i = 0; trace && i < 128; i++)
+        there[i >> 6] |= (unsigned long long)(khr_overlay_there(i) != 0) << (i & 63);
+    if (trace && (mask != last_mask || menus_mode() != last_menus || there[0] != last_there[0] || there[1] != last_there[1])) {
         fprintf(stderr, "khrevita: frame %lu: scene", khr_frame_number());
         for (i = 1; i < C_COUNT; i++)
             if ((mask >> i) & 1)
                 fprintf(stderr, " %s", cond_names[i]);
         fprintf(stderr, " (area %u, menus:%d, overlays", data_0205a8c0[0], menus_mode());
-        for (i = 0; i < 32; i++)
-            if ((there >> i) & 1)
-                fprintf(stderr, " %d", 73 + i);
+        for (i = 0; i < 128; i++)
+            if ((there[i >> 6] >> (i & 63)) & 1)
+                fprintf(stderr, " %d", i);
         fprintf(stderr, ")\n");
-        last_there = there;
+        last_there[0] = there[0];
+        last_there[1] = there[1];
         last_mask = mask;
         last_menus = menus_mode();
     }
