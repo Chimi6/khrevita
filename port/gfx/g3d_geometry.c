@@ -237,25 +237,53 @@ static struct {
     Results r;
 } g;
 
-/* The strip's vertices where they lie (strip[strip_at[i]] is its i-th), so that a strip moves on without
- * copying them, and whether each is outside the DS's clip volume (0: inside). */
-static PreVertex strip[4];
-static uint8_t strip_at[4];
-static uint32_t strip_out[4];
+/* What each vertex takes and changes, side by side: 7,500 to 15,000 vertices come a list. The strip's vertices stay where they lie (strip[at[i]] is
+ * its i-th), so that it moves on without copying them; `out`: whether each is outside the DS's clip volume (0: inside). Kept
+ * ready, as they change less often than vertices come: the clip matrix (NULL: ask clip_matrix), the colour (g.color) and the texture coordinates (g.s, g.t) as a
+ * PreVertex holds them. */
+static struct {
+    const Mtx *clip;
+    uint32_t color, st;
+    int32_t x, y, z; /* the last vertex (for the partial VTX forms) */
+    int prim;        /* BEGIN_VTXS type, -1 outside a list */
+    int count, polygons;
+    uint8_t at[4];
+    uint32_t out[4];
+    PreVertex strip[4];
+} now;
 
-/* What the next vertex takes, kept ready as it changes far less often than vertices come: the clip matrix (NULL: ask clip_matrix),
- * the colour (g.color) and the texture coordinates (g.s, g.t) as a PreVertex holds them. */
-static const Mtx *now_clip;
-static uint32_t now_color, now_st;
+/* to and from `g`, which the recordings hold */
+static void now_to_state(void)
+{
+    g.vx = now.x;
+    g.vy = now.y;
+    g.vz = now.z;
+    g.prim = now.prim;
+    g.strip_count = now.count;
+    g.poly_index = now.polygons;
+}
 
 static inline void color_changed(void)
 {
-    now_color = (uint32_t)expand5(g.color[0]) | (uint32_t)expand5(g.color[1]) << 8 | (uint32_t)expand5(g.color[2]) << 16;
+    now.color = (uint32_t)expand5(g.color[0]) | (uint32_t)expand5(g.color[1]) << 8 | (uint32_t)expand5(g.color[2]) << 16;
 }
 
 static inline void st_changed(void)
 {
-    now_st = (uint32_t)(uint16_t)g.s | (uint32_t)g.t << 16;
+    now.st = (uint32_t)(uint16_t)g.s | (uint32_t)g.t << 16;
+}
+
+static void now_from_state(void)
+{
+    now.x = g.vx;
+    now.y = g.vy;
+    now.z = g.vz;
+    now.prim = g.prim;
+    now.count = g.strip_count;
+    now.polygons = g.poly_index;
+    now.clip = NULL;
+    color_changed();
+    st_changed();
 }
 
 /* Parameter words per command; 0 for one that takes none. */
@@ -520,9 +548,7 @@ void khr_g3d_reset(void)
     last_material.known = 0;
     memset(&camera, 0, sizeof camera);
     camera.fresh = 1;
-    now_clip = NULL;
-    color_changed();
-    st_changed();
+    now_from_state();
 }
 
 /* --- Matrices --------------------------------------------------------------- */
@@ -1152,8 +1178,8 @@ static inline void finish_polygon(List *out, int32_t ds[2], const PreVertex *v, 
  * Where the list's memory is short it is not recorded, only finished. */
 static void emit_polygon(int n, int i0, int i1, int i2, int i3)
 {
-    const int at[4] = {strip_at[i0], strip_at[i1], strip_at[i2], strip_at[i3]};
-    const uint32_t out = strip_out[at[0]] | strip_out[at[1]] | strip_out[at[2]] | (n > 3 ? strip_out[at[3]] : 0);
+    const int at[4] = {now.at[i0], now.at[i1], now.at[i2], now.at[i3]};
+    const uint32_t out = now.out[at[0]] | now.out[at[1]] | now.out[at[2]] | (n > 3 ? now.out[at[3]] : 0);
     List *const l = building;
     PreVertex here[4], *to = here;
     KhrG3dPreInfo spare, *info = &spare;
@@ -1195,11 +1221,11 @@ static void emit_polygon(int n, int i0, int i1, int i2, int i3)
     info->widen = g.widen;
     for (i = 0; i < n; ++i) {
 #if HAVE_NEON
-        const int32_t *from = strip[at[i]].word;
+        const int32_t *from = now.strip[at[i]].word;
         vst1q_s32(to[i].word, vld1q_s32(from));
         vst1_s32(to[i].word + 4, vld1_s32(from + 4));
 #else
-        to[i] = strip[at[i]];
+        to[i] = now.strip[at[i]];
 #endif
     }
     if (p != &what) {
@@ -1213,10 +1239,10 @@ static inline void vertex(int32_t x, int32_t y, int32_t z)
 {
     PreVertex *c;
     int at;
-    g.vx = x;
-    g.vy = y;
-    g.vz = z;
-    if (g.prim < 0)
+    now.x = x;
+    now.y = y;
+    now.z = z;
+    if (now.prim < 0)
         return; /* outside BEGIN_VTXS */
     if ((g.teximage >> 30) == 3) {
         missing(MISSING_TEXGEN_VERTEX, "texture coordinates from vertices (GBATEK's shift; not verified)");
@@ -1226,57 +1252,57 @@ static inline void vertex(int32_t x, int32_t y, int32_t z)
                         g.raw_t);
         st_changed();
     }
-    if (now_clip == NULL)
-        now_clip = clip_matrix(&g.m);
-    c = &strip[at = strip_at[g.strip_count++]];
+    if (now.clip == NULL)
+        now.clip = clip_matrix(&g.m);
+    c = &now.strip[at = now.at[now.count++]];
 #if HAVE_NEON
     if (khr_g3d_neon) {
-        vst1_lane_u32(&strip_out[at], vpmax_u32(outside_neon(transform_neon(now_clip, x, y, z, c->word)), vdup_n_u32(0)), 0);
+        vst1_lane_u32(&now.out[at], vpmax_u32(outside_neon(transform_neon(now.clip, x, y, z, c->word)), vdup_n_u32(0)), 0);
     } else
 #endif
     {
-        transform(now_clip, x, y, z, c->word);
-        strip_out[at] = !inside_volume(c, 1, WIDEN_ONE);
+        transform(now.clip, x, y, z, c->word);
+        now.out[at] = !inside_volume(c, 1, WIDEN_ONE);
     }
-    c->word[4] = (int32_t)now_color;
-    c->word[5] = (int32_t)now_st;
+    c->word[4] = (int32_t)now.color;
+    c->word[5] = (int32_t)now.st;
 
-    switch (g.prim) {
+    switch (now.prim) {
     case 0: /* separate triangles */
-        if (g.strip_count == 3) {
+        if (now.count == 3) {
             emit_polygon(3, 0, 1, 2, 2);
-            g.strip_count = 0;
+            now.count = 0;
         }
         break;
     case 1: /* separate quads */
-        if (g.strip_count == 4) {
+        if (now.count == 4) {
             emit_polygon(4, 0, 1, 2, 3);
-            g.strip_count = 0;
+            now.count = 0;
         }
         break;
     case 2: /* triangle strip: every second triangle is wound the other way */
-        if (g.strip_count == 3) {
-            const uint8_t first = strip_at[0];
-            if (g.poly_index & 1)
+        if (now.count == 3) {
+            const uint8_t first = now.at[0];
+            if (now.polygons & 1)
                 emit_polygon(3, 1, 0, 2, 2);
             else
                 emit_polygon(3, 0, 1, 2, 2);
-            ++g.poly_index;
-            strip_at[0] = strip_at[1];
-            strip_at[1] = strip_at[2];
-            strip_at[2] = first;
-            g.strip_count = 2;
+            ++now.polygons;
+            now.at[0] = now.at[1];
+            now.at[1] = now.at[2];
+            now.at[2] = first;
+            now.count = 2;
         }
         break;
     default: /* quad strip: v0 v1 v3 v2 */
-        if (g.strip_count == 4) {
-            const uint8_t first = strip_at[0], second = strip_at[1];
+        if (now.count == 4) {
+            const uint8_t first = now.at[0], second = now.at[1];
             emit_polygon(4, 0, 1, 3, 2);
-            strip_at[0] = strip_at[2];
-            strip_at[1] = strip_at[3];
-            strip_at[2] = first;
-            strip_at[3] = second;
-            g.strip_count = 2;
+            now.at[0] = now.at[2];
+            now.at[1] = now.at[3];
+            now.at[2] = first;
+            now.at[3] = second;
+            now.count = 2;
         }
         break;
     }
@@ -1541,7 +1567,7 @@ void (*khr_g3d_trace)(unsigned command, const uint32_t *params, int count, uint3
  * (or a rarer form of one), nothing done. */
 static inline __attribute__((always_inline)) int frequent_command(unsigned cmd, const uint32_t *p)
 {
-    int32_t x = g.vx, y = g.vy, z = g.vz;
+    int32_t x = now.x, y = now.y, z = now.z;
     uint32_t a;
     if (param_count[cmd] == 0)
         return 0;
@@ -1551,7 +1577,7 @@ static inline __attribute__((always_inline)) int frequent_command(unsigned cmd, 
         if ((g.m.mode != 1 && g.m.mode != 2) || camera.loading || (a & 31) == 31)
             return 0;
         place_restore(&g.m, a & 31);
-        now_clip = NULL;
+        now.clip = NULL;
         return 1;
     case 0x20:
         g.color[0] = a & 31;
@@ -1573,7 +1599,7 @@ static inline __attribute__((always_inline)) int frequent_command(unsigned cmd, 
         } else {
             g.s = g.raw_s;
             g.t = g.raw_t;
-            now_st = a;
+            now.st = a;
         }
         return 1;
     case 0x23:
@@ -1619,7 +1645,7 @@ static void run_command(unsigned cmd, const uint32_t *p)
         if (cmd != 0x10 && (g.m.mode == 0 || camera.loading))
             camera_command(cmd, p);
         matrix_command(&g.m, cmd, p);
-        now_clip = NULL;
+        now.clip = NULL;
         break;
     case 0x21: normal(p[0]); break;
     case 0x29: g.attr_pending = p[0]; break;
@@ -1666,11 +1692,11 @@ static void run_command(unsigned cmd, const uint32_t *p)
         break;
     case 0x40:
         g.attr = g.attr_pending;
-        g.prim = p[0] & 3;
+        now.prim = p[0] & 3;
         for (i = 0; i < 4; ++i)
-            strip_at[i] = (uint8_t)i;
-        g.strip_count = 0;
-        g.poly_index = 0;
+            now.at[i] = (uint8_t)i;
+        now.count = 0;
+        now.polygons = 0;
         if (camera.fresh)
             camera_settle();
         break;
@@ -1683,9 +1709,9 @@ static void run_command(unsigned cmd, const uint32_t *p)
         g.viewport[3] = (uint8_t)(p[0] >> 24);
         break;
     case 0x71: /* (the vertex the short forms go on from, too) */
-        g.vx = sext(p[0], 16);
-        g.vy = sext(p[0] >> 16, 16);
-        g.vz = sext(p[1], 16);
+        now.x = sext(p[0], 16);
+        now.y = sext(p[0] >> 16, 16);
+        now.z = sext(p[1], 16);
         /* fall through */
     case 0x70:
     case 0x72: test_command(&g.m, &g.r, cmd, p); break;
@@ -1886,6 +1912,7 @@ void khr_g3d_shadow_start(void)
     }
     shadow.dec = dec;
     places_settle(&g.m);
+    now.clip = NULL;
     shadow.m = g.m;
     places_shadow.at = -1;
     places_shadow.has = 0;
@@ -1983,6 +2010,8 @@ static void rec_snapshot(void)
     Snapshot s;
     uint32_t head[2];
     places_settle(&g.m);
+    now.clip = NULL;
+    now_to_state();
     memset(&s, 0, sizeof s);
     s.swaps = swaps;
     rec_first_serial = swaps;
@@ -2088,9 +2117,7 @@ int khr_g3d_replay(const void *data, uint32_t size, void (*each)(const KhrG3dLis
             if (capacity > 0)
                 memset(keys, 0, sizeof(uint32_t) * (size_t)capacity);
             swaps = s.swaps;
-            now_clip = NULL;
-            color_changed();
-            st_changed();
+            now_from_state();
             dec.cur_cmd = s.cur_cmd;
             dec.cur_have = (int)s.cur_have;
             memcpy(dec.cur_params, s.cur_params, sizeof dec.cur_params);

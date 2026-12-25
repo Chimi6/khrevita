@@ -777,12 +777,12 @@ static int sort_out(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dLis
         if (p->count > 4) {
             work->how[i] = AS_IS;
         } else if (v[0].word[3] == v[1].word[3] && v[1].word[3] == v[2].word[3]) { /* flat on the screen, not in the world */
-            work->how[i] = j >= 0 && !moved_far(&older->pre_verts[older->pre[j].first], v) ? PARTNER : AS_IS;
+            work->how[i] = j >= 0 && !moved_far(&older->pre_verts[work->from[i]], v) ? PARTNER : AS_IS;
             if (j >= 0)
                 work->taken[j] = -1;
             if (work->known && in_world[p->flags & 0xff]) {
                 /* or in the world, facing the camera (a spark, a prize): it goes on in the world, unless it lies where it lay on the screen */
-                const float d = j < 0 ? 1e9f : went(back_of(work, p), &older->pre_verts[older->pre[j].first], v);
+                const float d = j < 0 ? 1e9f : went(back_of(work, p), &older->pre_verts[work->from[i]], v);
                 if (d > FAR_OFF * FAR_OFF && work->how[i] == PARTNER)
                     work->how[i] = FLAT;
                 else
@@ -791,7 +791,7 @@ static int sort_out(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dLis
         } else {
             if (j >= 0) {
                 /* (its first corner tells: this is its own partner. Most polygons end here, so what comes is asked for early) */
-                const KhrG3dPreVertex *a = &older->pre_verts[older->pre[j].first];
+                const KhrG3dPreVertex *a = &older->pre_verts[work->from[i]];
                 float b[4], at[4], eye;
                 __builtin_prefetch(v + 16);
                 __builtin_prefetch(a + 16);
@@ -905,7 +905,7 @@ static int sort_out(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dLis
                 work->how[end] = STOOD;
                 continue;
             }
-            d = went(back_of(work, &newer->pre[end]), &older->pre_verts[older->pre[j].first], &newer->pre_verts[newer->pre[end].first]);
+            d = went(back_of(work, &newer->pre[end]), &older->pre_verts[work->from[end]], &newer->pre_verts[newer->pre[end].first]);
             nearest = d < nearest ? d : nearest;
             if (d > 9.0f * FAR_OFF * FAR_OFF)
                 work->how[end] = STOOD;
@@ -944,7 +944,7 @@ static void find_lone(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dL
     enum { TABLE = 1024 };
     int16_t table[TABLE]; /* lone * 4 + corner, + 1 */
     Lone *l;
-    int32_t i, k, c;
+    int32_t i, k, c, nearest = INT32_MAX, farthest = INT32_MIN;
     int n = 0;
     work->lones = 0;
     if (work->lone == NULL && (work->lone = malloc(LONE * sizeof(Lone))) == NULL)
@@ -957,6 +957,13 @@ static void find_lone(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dL
         }
     if (n == 0)
         return;
+    /* (a corner met has the same place, w too: most vertices are told by that) */
+    for (k = 0; k < n; ++k)
+        for (c = 0; c < newer->pre[l[k].i].count; ++c) {
+            const int32_t w = newer->pre_verts[newer->pre[l[k].i].first + c].word[3];
+            nearest = w < nearest ? w : nearest;
+            farthest = w > farthest ? w : farthest;
+        }
     memset(table, 0, sizeof table);
 #define CORNER_AT(w) (((uint32_t)(w)[0] * 2654435761u ^ (uint32_t)(w)[1] * 0x85ebca6bu ^ (uint32_t)(w)[3] * 0xc2b2ae35u) >> 22)
     for (k = 0; k < n; ++k)
@@ -972,10 +979,12 @@ static void find_lone(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dL
         if ((work->how[i] != PARTNER && work->how[i] != HELD) || work->match[i] < 0)
             continue;
         v = &newer->pre_verts[newer->pre[i].first];
-        from = &older->pre_verts[older->pre[work->match[i]].first];
+        from = &older->pre_verts[work->from[i]];
         for (c = 0; c < newer->pre[i].count; ++c) {
-            uint32_t h = CORNER_AT(v[c].word);
-            for (; table[h] != 0; h = (h + 1) % TABLE) {
+            uint32_t h;
+            if (v[c].word[3] < nearest || v[c].word[3] > farthest)
+                continue;
+            for (h = CORNER_AT(v[c].word); table[h] != 0; h = (h + 1) % TABLE) {
                 Lone *to = &l[(table[h] - 1) / 4];
                 const int at = (table[h] - 1) % 4;
                 if (to->has[at] || memcmp(newer->pre_verts[newer->pre[to->i].first + at].word, v[c].word, 4 * sizeof(int32_t)) != 0)
@@ -1093,10 +1102,12 @@ static int room_for(KhrG3dInterp *work, int32_t older, int32_t newer)
     if (work->match_capacity < newer) {
         const int32_t n = newer + newer / 2;
         int32_t *match = (int32_t *)realloc(work->match, sizeof(int32_t) * (size_t)n);
+        int32_t *from = (int32_t *)realloc(work->from, sizeof(int32_t) * (size_t)n);
         uint8_t *how = (uint8_t *)realloc(work->how, (size_t)n);
         work->match = match != NULL ? match : work->match;
+        work->from = from != NULL ? from : work->from;
         work->how = how != NULL ? how : work->how;
-        if (match == NULL || how == NULL)
+        if (match == NULL || from == NULL || how == NULL)
             return 0;
         work->match_capacity = n;
     }
@@ -1140,9 +1151,18 @@ static int plan(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *n
     for (int32_t i = 0; i < newer->npre; ++i) {
         const KhrG3dPolygon *p = &newer->pre[i];
         const int32_t j = find_older_near(work, &size, &next, older, &newer->pre_info[i], p);
-        work->match[i] = j < 0 || older->pre[j].count != p->count || p->count > 4 ? -1 : j;
-        if (work->match[i] >= 0)
-            ++votes[p->flags & 0xff][older->pre[j].flags & 0xff];
+        const KhrG3dPolygon *q = &older->pre[j < 0 ? 0 : j];
+        __builtin_prefetch(p + 4);
+        __builtin_prefetch(&newer->pre_info[i + 8]);
+        if (j < 0 || q->count != p->count || p->count > 4) {
+            work->match[i] = -1;
+            continue;
+        }
+        __builtin_prefetch(q + 4);
+        __builtin_prefetch(&older->pre_info[j + 8]);
+        work->match[i] = j;
+        work->from[i] = q->first;
+        ++votes[p->flags & 0xff][q->flags & 0xff];
     }
     if (khr_g3d_interp_cameras < 0)
         khr_g3d_interp_cameras = getenv("KHR_INTERP_CAMERA") == NULL || atoi(getenv("KHR_INTERP_CAMERA")) != 0;
@@ -1167,7 +1187,7 @@ static inline int place_polygon(const KhrG3dInterp *work, const KhrG3dList *olde
     const int32_t j = work->match[i];
     int how = work->camera > 0 ? work->how[i] : AS_IS;
     int32_t k;
-    from = j < 0 ? NULL : &older->pre_verts[older->pre[j].first];
+    from = j < 0 ? NULL : &older->pre_verts[work->from[i]];
     if (work->camera == 0 && p->count <= 4 && from != NULL && !moved_far(from, v))
         how = PARTNER;
     if (how == STOOD || (how == HELD && work->arc)) {
@@ -1319,6 +1339,7 @@ void khr_g3d_interp_free(KhrG3dInterp *work)
 {
     free(work->slots);
     free(work->match);
+    free(work->from);
     free(work->how);
     free(work->lone);
     free(work->taken);

@@ -551,6 +551,51 @@ static void test_nonplanar_quad(void)
           "red only towards the red corner: %08x %08x", px(out_soft, 70, 140), px(out_soft, 186, 52));
 }
 
+/* A quad there is no room for any more (16,384 lie before it, 4 vertices each) is left out, and nothing else changes: the triangle after it,
+ * of the same material, is drawn as that material wants it, not as the triangle before the quad. (It lies in the
+ * same place and is drawn where the depth is equal: it covers that one, which the other material would not.) */
+static void test_no_room_for_quad(void)
+{
+    enum { QUADS = 16384 };
+    const uint32_t less = ATTR(31, 0, CULL_NONE), equal = less | 1u << 14;
+    static KhrG3dPolygon polys[QUADS + 3];
+    static KhrG3dVertex verts[(QUADS + 1) * 4 + 6];
+    static const float square[4][2] = {{2, 2}, {2, 6}, {6, 6}, {6, 2}}, across[3][2] = {{64, 32}, {64, 160}, {192, 96}};
+    KhrG3dList list;
+    int32_t i, k, n = 0;
+    memset(&list, 0, sizeof list);
+    memset(polys, 0, sizeof polys);
+    memset(verts, 0, sizeof verts);
+    for (i = 0; i < QUADS + 3; i++) {
+        const int triangle = i == QUADS || i == QUADS + 2;
+        KhrG3dPolygon *p = &polys[i];
+        p->attr = i > QUADS ? equal : less;
+        p->count = triangle ? 3 : 4;
+        p->first = n;
+        p->ymin = triangle ? 32.0f : 2.0f;
+        p->ymax = triangle ? 160.0f : 6.0f;
+        for (k = 0; k < p->count; k++) {
+            KhrG3dVertex *v = &verts[n++];
+            v->x = triangle ? across[k][0] : square[k][0];
+            v->y = triangle ? across[k][1] : square[k][1];
+            v->z = 0.5f;
+            v->w = 4096.0f;
+            v->r = i == QUADS + 2 || (!triangle && k == 2) ? 63 : 0; /* (a quad of one plane's colours would be drawn as two triangles) */
+            v->g = i == QUADS ? 63 : 0;
+        }
+    }
+    list.polys = polys;
+    list.verts = verts;
+    list.npolys = QUADS + 3;
+    list.nverts = n;
+    list.serial = 0x7100u;
+    setup_render(0, 0);
+    if (have_gl != 1)
+        return;
+    CHECK(khr_gl3d_draw(&list, io, &vram, 1, out_gl), "no room for a quad: could not draw");
+    CHECK(px(out_gl, 100, 96) == (63u | 31u << 24), "no room for a quad: the triangle after it is drawn as the one before it: %08x", px(out_gl, 100, 96));
+}
+
 /* The engine on its own thread (gfx/g3d_queue.h) against the engine at once: the same made-up stream (packed words cut
  * anywhere, single words, ports, GXSTAT stores, every command, some numbers that are none) gives the same lists and
  * the same reads. */
@@ -1025,6 +1070,7 @@ int main(void)
     test_textures();
     test_depth();
     test_nonplanar_quad();
+    test_no_room_for_quad();
     test_opaque_texels();
     test_front_over_back();
     test_thin();
