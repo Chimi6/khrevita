@@ -49,6 +49,7 @@ typedef struct {
     int nkeys;
     float opacity;
     int smooth, wide;
+    int multiply;         /* its colours, by its first dot's (white paper, or as dark as it is just faded), times what lies there: a picture without its paper */
     unsigned char part;   /* the layers shown (KHR_LAYOUT_PARTS); 0: the whole screen */
     int ground;           /* `only`: a piece of the background, which takes no touch */
     int group;            /* its conditions (Layout.group; 0: none) */
@@ -65,6 +66,7 @@ typedef struct {
 
 #define MAX_SHAPES 96
 #define MAX_GROUPS 16
+#define FEATHER_STEPS 16
 typedef struct {
     char name[32];
     uint32_t fill;
@@ -73,12 +75,12 @@ typedef struct {
     Rule group[MAX_GROUPS]; /* the `if` lines' conditions */
     int ngroups;            /* group 0 has none */
     float split, split_y0, split_y1; /* `columns`, for the shapes after it (0: none) */
-    int designed; /* it takes the screens apart: one designed screen */
+    int designed; /* it takes the screens apart (or says so, with a line `designed`): one designed screen, which Swap screens leaves as it is */
 } Layout;
 
-enum { C_ALWAYS, C_3D_UPPER, C_3D_LOWER, C_PLAYABLE, C_MENU, C_WORLD, C_CUTSCENE, C_PAUSE, C_NEVER, C_MOVIE, C_TITLE, C_ONE_MENUS, C_STATUS_FOCUS, C_OVERLAY, C_STATUS, C_MENUS, C_RESULTS, C_COUNT };
+enum { C_ALWAYS, C_3D_UPPER, C_3D_LOWER, C_PLAYABLE, C_MENU, C_WORLD, C_CUTSCENE, C_PAUSE, C_NEVER, C_MOVIE, C_TITLE, C_TITLE_MENU, C_ONE_MENUS, C_STATUS_FOCUS, C_OVERLAY, C_STATUS, C_MENUS, C_RESULTS, C_COUNT };
 static const char *const cond_names[C_COUNT] = {"always", "3d-upper", "3d-lower", "playable",
-                                                "menu",   "world-select", "cutscene", "pause", "never", "movie", "title", "one-menus", "status-focus", "overlay:",
+                                                "menu",   "world-select", "cutscene", "pause", "never", "movie", "title", "title-menu", "one-menus", "status-focus", "overlay:",
                                                 "status:", "menus:", "results:"};
 
 #define MAX_LAYOUTS 64
@@ -700,7 +702,7 @@ static void parse_shape(Layout *l, char *args, const char *where)
 {
     Shape *s;
     char *tok, *save = NULL;
-    float v[8], cut[5];
+    float v[8], cut[5], feather = 0;
     int nv = 0, to = 0, k;
     if (l->nshapes == MAX_SHAPES) {
         fprintf(stderr, "khrevita: layout %s: more than %d shapes\n", where, MAX_SHAPES);
@@ -757,6 +759,10 @@ static void parse_shape(Layout *l, char *args, const char *where)
                 return;
             }
             to |= 4;
+        } else if (!strcmp(tok, "multiply")) {
+            s->multiply = 1;
+        } else if (!strcmp(tok, "feather") && (tok = strtok_r(NULL, " \t", &save))) {
+            feather = (float)atof(tok);
         } else if (!strcmp(tok, "opacity") && (tok = strtok_r(NULL, " \t", &save))) {
             s->opacity = (float)atof(tok);
         } else if (!strcmp(tok, "key") && (tok = strtok_r(NULL, " \t", &save))) {
@@ -813,6 +819,25 @@ static void parse_shape(Layout *l, char *args, const char *where)
             s->dh = w[j + 1] - w[j];
         }
         return;
+    }
+    if (feather > 0 && feather < s->sw && l->nshapes + FEATHER_STEPS < MAX_SHAPES) { /* its left edge comes in by steps */
+        const Shape all = *s;
+        const float each = feather / FEATHER_STEPS, n = all.dw / all.sw;
+        for (k = 0; k < FEATHER_STEPS; k++) {
+            s = &l->shape[l->nshapes++];
+            *s = all;
+            s->sx = all.sx + (float)k * each;
+            s->sw = each;
+            s->dx = all.dx + (float)k * each * n;
+            s->dw = each * n;
+            s->opacity = all.opacity * ((float)k + 0.5f) / FEATHER_STEPS;
+        }
+        s = &l->shape[l->nshapes];
+        *s = all;
+        s->sx += feather;
+        s->sw -= feather;
+        s->dx += feather * n;
+        s->dw -= feather * n;
     }
     l->nshapes++;
 }
@@ -895,7 +920,9 @@ static void parse_layout(Layout *l, char *text, const char *where)
         } else if (!strncmp(line, "columns ", 8)) {
             if (sscanf(line + 8, "%f %f %f", &l->split, &l->split_y0, &l->split_y1) != 3)
                 l->split = 0;
-        } else if (!strncmp(line, "fill ", 5))
+        } else if (!strcmp(line, "designed"))
+            l->designed = 1;
+        else if (!strncmp(line, "fill ", 5))
             l->fill = (uint32_t)strtoul(line + 5 + (line[5] == '#'), NULL, 16);
         else if (*line)
             fprintf(stderr, "khrevita: layout %s: unknown line \"%s\"\n", where, line);
@@ -1034,6 +1061,21 @@ static int menus_mode(void)
 
 extern unsigned char *data_ov034_020c0f80[2]; /* the screen after a system sector's floor: its parameters and its state */
 
+extern unsigned char *data_020603c8[]; /* the game's tasks (Obj_UpdateAll); 3: the first, each with the next at 0xc */
+
+/* The title's phase (EnterPanelPhase): 6 is its menu, the logos and notices come before it */
+static int title_menu(void)
+{
+    const unsigned char *task = khr_overlay_there(0) ? data_020603c8[3] : NULL;
+    int n;
+    for (n = 0; task && n < 64; n++, task = *(unsigned char *const *)(task + 0xc))
+        if (*(const unsigned int *)(task + 0x24) == 0x66ec) { /* the title's, by the size of its state (Data_ov000_02063860) */
+            const unsigned char *state = *(unsigned char *const *)(task + 0x20);
+            return state && *(const int *)(state + 0x2c) == 6;
+        }
+    return 0;
+}
+
 /* What that screen shows (SetResultsMode): 0 and 1 the wager for the next floor, 2 how the challenge ended, 3 the rewards, 4 and 5 its questions;
  * -1: it is not there. It sets the next one and then mostly fades the present one out: `results_shown` follows in the
  * dark, or after a few VBlanks (with the picture standing still) where no fade comes. */
@@ -1088,6 +1130,7 @@ static int cond_holds(int c)
     case C_NEVER: return 0;
     case C_MOVIE: return khr_movie_shown();
     case C_TITLE: return khr_overlay_there(0);
+    case C_TITLE_MENU: return title_menu();
     case C_ONE_MENUS: return menus == KHR_MENUS_ONE;
     case C_STATUS_FOCUS: return status_menu() && *(const int *)(status_menu() + 0x14) != 0;
     case C_OVERLAY:
@@ -1336,7 +1379,7 @@ int khr_layout_sharp_size(int lower, int cols, int level, int *w, int *h)
         Shape s;
         if (!shape_drawn(l, &l->shape[i], &s) || s.lower != lower)
             continue;
-        if (s.nkeys || s.opacity < 1.0f || s.part)
+        if (s.nkeys || s.opacity < 1.0f || s.part || s.multiply)
             return 0;
         pw = s.dw * span / (s.wide ? span : s.sw) > pw ? s.dw * span / (s.wide ? span : s.sw) : pw;
         ph = s.dh * DS_H / s.sh > ph ? s.dh * DS_H / s.sh : ph;
@@ -1473,7 +1516,15 @@ void khr_layout_render(const uint32_t *upper, const uint32_t *lower, uint32_t *o
                 c = src[sy * DS_W + sx];
                 if ((s->part && !(c >> 24)) || (s->nkeys && keyed(s, c)))
                     continue;
-                if (alpha >= 256) {
+                if (s->multiply) {
+                    uint32_t r = 0;
+                    int sh;
+                    for (sh = 0; sh < 24; sh += 8) {
+                        const uint32_t p = (src[(int)s->sy * DS_W + (int)s->sx] >> sh) & 255, a = (c >> sh) & 255;
+                        r |= ((a >= p ? 255 : (a * 255 + p / 2) / p) * ((*o >> sh) & 255) + 127) / 255 << sh;
+                    }
+                    *o = r;
+                } else if (alpha >= 256) {
                     *o = c & 0xffffff;
                 } else {
                     uint32_t r = 0;
@@ -1550,9 +1601,20 @@ static const char *fs_plain_source =
     "    gl_FragColor = vec4(t.rgb, t.a * u_opacity);\n"
     "}\n";
 
+/* `multiply`, for the blending GL_DST_COLOR, GL_ZERO: only the title's logo */
+static const char *fs_multiply_source =
+    "precision mediump float;\n"
+    "uniform sampler2D u_tex;\n"
+    "uniform vec2 u_paper;\n"
+    "varying vec2 v_uv;\n"
+    "void main() {\n"
+    "    vec3 paper = max(texture2D(u_tex, u_paper).rgb, vec3(0.004));\n"
+    "    gl_FragColor = vec4(min(texture2D(u_tex, v_uv).rgb / paper, vec3(1.0)), 1.0);\n"
+    "}\n";
+
 static int gl_state;
-static GLuint gl_prog, gl_plain;
-static GLint u_key[4], u_opacity, u_tex, u_plain_opacity, u_plain_tex;
+static GLuint gl_prog, gl_plain, gl_multiply;
+static GLint u_paper, u_key[4], u_opacity, u_tex, u_plain_opacity, u_plain_tex;
 
 static int gl_setup(void)
 {
@@ -1714,7 +1776,7 @@ static void draw(int upper_engine, GLuint fb, int dw, int dh)
         v[4] = x1; v[5] = y0; v[6] = u1; v[7] = t0;
         v[8] = x0; v[9] = y1; v[10] = u0; v[11] = t1;
         v[12] = x1; v[13] = y1; v[14] = u1; v[15] = t1;
-        if (!s->part && khr_gl2d_split(engine)) { /* the 3D at a size of its own, the 2D over it */
+        if (!s->part && !s->multiply && khr_gl2d_split(engine)) { /* the 3D at a size of its own, the 2D over it */
             glDisable(GL_BLEND);
             khr_gl2d_lay(v, s->smooth, (int)(s->dw * span * (float)vw / ((s->wide ? span : s->sw) * CW) + 0.5f),
                          (int)(s->dh * DS_H * (float)vh / (s->sh * CH) + 0.5f));
@@ -1724,7 +1786,20 @@ static void draw(int upper_engine, GLuint fb, int dw, int dh)
         glBindTexture(GL_TEXTURE_2D, tex);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, s->smooth && !s->nkeys ? GL_LINEAR : GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, s->smooth && !s->nkeys ? GL_LINEAR : GL_NEAREST);
-        if (!s->nkeys && gl_plain) {
+        if (s->multiply && !gl_multiply) { /* made when it is first needed */
+            const char *const vs[] = {vs_source, NULL}, *const fs[] = {fs_multiply_source, NULL};
+            static const char *const attribs[] = {"a_pos", NULL};
+            gl_multiply = khr_gl_program("layout multiply", vs, fs, attribs);
+            if (gl_multiply) {
+                glUseProgram(gl_multiply);
+                glUniform1i(glGetUniformLocation(gl_multiply, "u_tex"), 0);
+                u_paper = glGetUniformLocation(gl_multiply, "u_paper");
+            }
+        }
+        if (s->multiply && gl_multiply) {
+            glUseProgram(gl_multiply);
+            glUniform2f(u_paper, u0 + 0.5f / span, t0 + 0.5f / DS_H);
+        } else if (!s->nkeys && gl_plain) {
             glUseProgram(gl_plain);
             glUniform1f(u_plain_opacity, s->opacity);
         } else {
@@ -1739,9 +1814,11 @@ static void draw(int upper_engine, GLuint fb, int dw, int dh)
         }
         if (s->part) /* premultiplied */
             glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        else if (s->multiply)
+            glBlendFunc(GL_DST_COLOR, GL_ZERO);
         glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, v);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-        if (s->part)
+        if (s->part || s->multiply)
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         /* back to nearest for the compositor's own reads */
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);

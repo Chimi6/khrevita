@@ -19,6 +19,8 @@ rule onetutorials if one-menus overlay:81
 rule onequests if one-menus overlay:78
 rule oneworlds if one-menus world-select overlay:86
 rule onerewards if one-menus overlay:34
+rule onetitle if one-menus title-menu 3d-upper
+rule onelogos if one-menus title !title-menu !overlay:39
 rule title if title 3d-upper
 rule field if 3d-upper playable !cutscene
 rule field if 3d-upper cutscene hide-overlays

@@ -14,6 +14,7 @@ int khr_hud_edges, khr_hud_message;
 static unsigned char status[32], state[0xca00], *status_at = status;
 unsigned char *data_ov039_020bea00 = state;
 unsigned char *data_ov034_020c0f80[2];
+unsigned char *data_020603c8[4];
 static int there[128];
 static const char *menus = "one";
 
