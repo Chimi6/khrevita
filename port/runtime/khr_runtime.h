@@ -248,6 +248,12 @@ int khr_setting_int(const char *key, int otherwise);
 void khr_setting_set(const char *key, const char *value);
 void khr_setting_set_int(const char *key, int value);
 
+/* The player's cheats (runtime/khr_cheat.c; the settings menu's Cheats page, in this order): no damage, strong attacks, the clock gauge, SP, EXP,
+ * munny */
+#define KHR_CHEATS 6
+int khr_cheat_on(int i);
+void khr_cheat_toggle(int i);
+
 /* The host: a thread of its own for the display (render/khr_display.c: drawing, the in-between 3D and
  * presenting on a second core while the game runs on), running `fn`, which never returns; 0 when the host
  * has none (then everything runs on the game's thread). The GL context must work from that thread, and

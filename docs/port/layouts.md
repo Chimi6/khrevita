@@ -108,6 +108,7 @@ by the app when a setting changes; unknown keys are kept, so the format grows wi
 | `interp` | 1 (default) or 0: 60 fps interpolation (`KHR_INTERP` overrides it) |
 | `fps` | 0 (default) or 1: the fps counter |
 | `tag_letters` | seconds a balloon letter takes on average in Tag Mode with nobody near (50 at least); 0: the DS's odds, some 40 minutes; missing: 300 (0 in headless runs). Extras > Avatar letters: Original 0, Faster 300, Fast 60 (`docs/port/avatar_sector.md`) |
+| `cheat_god`, `cheat_strong`, `cheat_clock`, `cheat_sp`, `cheat_exp`, `cheat_munny` | 1: that cheat is on (Mods > Cheats; `runtime/khr_cheat.c`): no HP lost, 50 times the damage, the clock gauge filled a level a hit, SP prizes x10, EXP x4, munny prizes x10. Missing or 0: off. They count at once |
 | `player_name`, `player_message` | the DS owner's nickname (10 characters, default Sora) and message (26) |
 
 A tap in the rear touch pad's top right corner shows or hides the bottom screen (`bottom`).

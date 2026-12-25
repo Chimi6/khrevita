@@ -29,7 +29,7 @@
 /* --- Pages and items ---------------------------------------------------------------------------------- */
 
 enum { PAGE_MAIN, PAGE_DISPLAY, PAGE_OVERLAYS, PAGE_PERF, PAGE_QUIT, PAGE_MOVE, PAGE_SOUND, PAGE_MODS, PAGE_RESTART,
-       PAGE_SHORTCUTS, PAGE_EXTRAS, PAGE_CONTROLS, PAGE_BUTTONS, PAGE_SAVES, PAGE_GO_BACK, PAGE_COUNT };
+       PAGE_SHORTCUTS, PAGE_EXTRAS, PAGE_CONTROLS, PAGE_BUTTONS, PAGE_SAVES, PAGE_GO_BACK, PAGE_CHEATS, PAGE_COUNT };
 
 enum {
     IT_RESUME, IT_DISPLAY, IT_CONTROLS, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_EXTRAS, IT_MODS, IT_QUIT, /* main */
@@ -45,7 +45,8 @@ enum {
     IT_NO, IT_YES,                                                        /* quit */
     IT_VOLUME, IT_VOLUME_MUSIC, IT_VOLUME_SFX,                            /* sound */
     IT_STAY, IT_AGAIN,                                                    /* restart */
-    IT_NO_MODS, IT_RESTART, IT_MOD,                                       /* mods: IT_MOD + n, the last */
+    IT_CHEAT, IT_CHEAT_LAST = IT_CHEAT + KHR_CHEATS - 1,                  /* cheats */
+    IT_CHEATS, IT_NO_MODS, IT_RESTART, IT_MOD,                                       /* mods: IT_MOD + n, the last */
 };
 
 #define ROWS 8 /* the most rows a page shows (the Mods page scrolls, at seven) */
@@ -57,7 +58,7 @@ static const int page_items[PAGE_COUNT][ROWS + 1] = {
     {IT_NO, IT_YES, -1},
     {-1},
     {IT_VOLUME, IT_VOLUME_MUSIC, IT_VOLUME_SFX, -1},
-    {IT_NO_MODS, -1}, /* or the mods there are, and the restart when one waits for it: item_at */
+    {IT_CHEATS, IT_NO_MODS, -1}, /* or the mods there are, and the restart when one waits for it: item_at */
     {IT_STAY, IT_AGAIN, -1},
     {IT_STICK + KHR_FLICK_UP, IT_STICK + KHR_FLICK_DOWN, IT_STICK + KHR_FLICK_LEFT, IT_STICK + KHR_FLICK_RIGHT,
      IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_UP, IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_DOWN, IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_LEFT,
@@ -67,10 +68,11 @@ static const int page_items[PAGE_COUNT][ROWS + 1] = {
     {IT_BUTTON, IT_BUTTON + 1, IT_BUTTON + 2, IT_BUTTON + 3, IT_BUTTON + 4, IT_BUTTON + 5, IT_BUTTONS_RESET, -1},
     {IT_NO_SAVES, -1}, /* or the backups there are: item_at */
     {IT_KEEP, IT_GO_BACK, -1},
+    {IT_CHEAT, IT_CHEAT + 1, IT_CHEAT + 2, IT_CHEAT + 3, IT_CHEAT + 4, IT_CHEAT + 5, -1},
 };
 static const char *const page_titles[PAGE_COUNT] = {"Settings", "Display", "Minimap", "Performance", "Quit game",
                                                     "Move minimap", "Sound", "Mods", "Restart", "Hot keys", "Extras", "Controls", "Buttons",
-                                                    "Save backups", "Go back"};
+                                                    "Save backups", "Go back", "Cheats"};
 
 static volatile int active;
 static int page, sel[PAGE_COUNT], quit_now;
@@ -106,7 +108,7 @@ static int item_count(int p)
     if (p == PAGE_SAVES && khr_saves_count())
         return khr_saves_count();
     if (p == PAGE_MODS && khr_mods_count())
-        return khr_mods_count() + khr_mods_restart();
+        return 1 + khr_mods_count() + khr_mods_restart();
     while (page_items[p][n] >= 0)
         n++;
     return n;
@@ -117,7 +119,7 @@ static int item_at(int p, int i)
     if (p == PAGE_SAVES && khr_saves_count())
         return IT_SAVE + i;
     if (p == PAGE_MODS && khr_mods_count())
-        return i < khr_mods_count() ? IT_MOD + i : IT_RESTART;
+        return i == 0 ? IT_CHEATS : i <= khr_mods_count() ? IT_MOD + i - 1 : IT_RESTART;
     return page_items[p][i];
 }
 
@@ -218,6 +220,10 @@ static int change(int item, int dir)
         khr_mods_toggle(item - IT_MOD);
         return 1;
     }
+    if (item >= IT_CHEAT && item <= IT_CHEAT_LAST) {
+        khr_cheat_toggle(item - IT_CHEAT);
+        return 1;
+    }
     if (item >= IT_STICK && item <= IT_STICK_LAST) {
         const int i = item - IT_STICK;
         khr_shortcuts_set_action(i, (khr_shortcuts_action(i) + KHR_ACT_COUNT + dir) % KHR_ACT_COUNT);
@@ -295,6 +301,7 @@ static void select_item(int item)
     case IT_PERF: go(PAGE_PERF); break;
     case IT_EXTRAS: go(PAGE_EXTRAS); break;
     case IT_MODS: go(PAGE_MODS); break;
+    case IT_CHEATS: go(PAGE_CHEATS); break;
     case IT_QUIT: go(PAGE_QUIT); break;
     case IT_MOVE:
         if (khr_layout_minimap() && khr_layout_bottom())
@@ -322,7 +329,7 @@ static void back(void)
         close_menu();
     else if (page == PAGE_MOVE)
         go(PAGE_OVERLAYS);
-    else if (page == PAGE_RESTART)
+    else if (page == PAGE_RESTART || page == PAGE_CHEATS)
         go(PAGE_MODS);
     else if (page == PAGE_OVERLAYS)
         go(PAGE_DISPLAY);
@@ -398,6 +405,19 @@ static void item_text(int item, const char **label, const char **value, const ch
         *desc = khr_mods_info(item - IT_MOD);
         return;
     }
+    if (item >= IT_CHEAT && item <= IT_CHEAT_LAST) {
+        static const char *const cheats[KHR_CHEATS][2] = {
+            {"No damage", "Hits still knock you about, but take no HP."},
+            {"Strong attacks", "Your attacks do 50 times the damage."},
+            {"Fast clock gauge", "Every hit you land fills the clock gauge a level."},
+            {"Extra SP", "SP prizes in System Sectors are worth ten times as much."},
+            {"EXP x4", "Every enemy gives four times the EXP."},
+            {"Munny x10", "Munny you pick up is worth ten times as much."}};
+        *label = cheats[item - IT_CHEAT][0];
+        *value = khr_cheat_on(item - IT_CHEAT) ? "On" : "Off";
+        *desc = cheats[item - IT_CHEAT][1];
+        return;
+    }
     if (item >= IT_STICK && item <= IT_STICK_LAST) {
         static const char *const labels[KHR_FLICK_COUNT] = {"Right stick up", "Right stick down", "Right stick left",
                                                             "Right stick right", "Select + up", "Select + down",
@@ -447,7 +467,8 @@ static void item_text(int item, const char **label, const char **value, const ch
         break;
     case IT_SOUND: *label = "Sound"; *desc = "The volume of everything, of the music and of the effects."; break;
     case IT_PERF: *label = "Performance"; *desc = "Battery use, smoother motion and the frame counter."; break;
-    case IT_MODS: *label = "Mods"; *desc = "Tick the mods you want."; break;
+    case IT_MODS: *label = "Mods"; *desc = "Cheats, and the mods you add."; break;
+    case IT_CHEATS: *label = "Cheats"; *desc = "Built in and all off until you turn them on. No restart needed."; break;
     case IT_NO_MODS: *label = "No mods found"; *desc = "Each mod is a folder in the mods folder."; *greyed = 1; break;
     case IT_RESTART: *label = "Restart now"; *desc = "Starts khReVita again. Progress since your last save is lost."; break;
     case IT_STAY: *label = "No, keep playing"; *desc = "The change counts the next time you start khReVita."; break;
@@ -909,7 +930,7 @@ static void render_menu(void)
                 arrow(vx - 14, y + row_h / 2, -1, GOLD);
                 arrow(px + PANEL_W - 38, y + row_h / 2, 1, GOLD);
             }
-        } else if (it == IT_RESTART || it == IT_SHORTCUTS || it == IT_BUTTONS || it == IT_SAVES || it == IT_OVERLAYS || (page == PAGE_MAIN && it != IT_RESUME && it != IT_QUIT)) {
+        } else if (it == IT_RESTART || it == IT_CHEATS || it == IT_SHORTCUTS || it == IT_BUTTONS || it == IT_SAVES || it == IT_OVERLAYS || (page == PAGE_MAIN && it != IT_RESUME && it != IT_QUIT)) {
             arrow(px + PANEL_W - 38, y + row_h / 2, 1, chosen ? WHITE : SOFT);
         }
     }
@@ -925,7 +946,7 @@ static void render_menu(void)
     y += 62;
     x = px + 24;
     x += button(x, y + 4, 'o') + 6;
-    x += text(&khr_font_small, x, y + 4, page == PAGE_MAIN ? "Select" : page == PAGE_MODS ? "On / off" : "Select / change", SOFT, 255) + 18;
+    x += text(&khr_font_small, x, y + 4, page == PAGE_MAIN ? "Select" : page == PAGE_MODS && item_at(page, sel[page]) >= IT_MOD ? "On / off" : "Select / change", SOFT, 255) + 18;
     x += button(x, y + 4, 'x') + 6;
     x += text(&khr_font_small, x, y + 4, page == PAGE_MAIN ? "Resume" : "Back", SOFT, 255) + 18;
     if (page != PAGE_MAIN && page != PAGE_MODS && !question) {

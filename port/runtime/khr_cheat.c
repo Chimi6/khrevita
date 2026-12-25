@@ -1,11 +1,11 @@
-/* Developer switches for play tests (docs/port/input_scripts.md "Cheats"): KHR_CHEAT, a comma-separated list, off
- * unless set. The runs look for port bugs, not for a fair fight.
+/* Cheats: the player's, on the settings menu's Cheats page (Mods > Cheats; settings `cheat_<name>`, off unless chosen), and the play
+ * tests' switches (docs/port/input_scripts.md "Cheats"): KHR_CHEAT, a comma-separated list. The tests look for port bugs, not for a fair fight.
  *   god     the player's side loses no HP; hits still land, react and are traced
  *   strong  the player's side does 50 times the damage
  *   clock   a hit fills the clock gauge a level (Overclock abilities, finish commands)
- *   sp      an SP prize in a system sector is worth a thousand times as much (the rewards that cost up to 310,000 SP)
+ *   sp      an SP prize in a system sector is worth a thousand times as much (the rewards that cost up to 310,000 SP); the player's, ten times
  * Called from named patches at the game's damage code (port/patches/ov021/AddClampedHealth_020a75ec.patch,
- * ov021/ComputeAttackDamage_020ac6cc.patch, ov021/ApplyRewardByTier_020a7a40.patch, ov041/ResolveEntryHit_020c4d38.patch). Without the variable every
+ * ov021/ComputeAttackDamage_020ac6cc.patch, ov021/ApplyRewardByTier_020a7a40.patch, ov041/ResolveEntryHit_020c4d38.patch). With none on every
  * function returns its argument, so nothing changes. */
 #include "khr_runtime.h"
 
@@ -13,10 +13,37 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { CHEAT_GOD = 1, CHEAT_STRONG = 2, CHEAT_CLOCK = 4, CHEAT_SP = 8 };
+enum { CHEAT_GOD = 1, CHEAT_STRONG = 2, CHEAT_CLOCK = 4, CHEAT_SP = 8, CHEAT_EXP = 16, CHEAT_MUNNY = 32 };
 #define STRONG_SCALE 50
 
-static int cheats(void)
+/* The player's: changed by the menu on the drawing's thread, read by the game's */
+static const char *const keys[KHR_CHEATS] = {"cheat_god", "cheat_strong", "cheat_clock", "cheat_sp", "cheat_exp", "cheat_munny"};
+static volatile int chosen = -1;
+
+static int chosen_now(void)
+{
+    if (chosen < 0) {
+        int i, set = 0;
+        for (i = 0; i < KHR_CHEATS; ++i)
+            set |= khr_setting_int(keys[i], 0) ? 1 << i : 0;
+        chosen = set;
+    }
+    return chosen;
+}
+
+int khr_cheat_on(int i)
+{
+    return chosen_now() >> i & 1;
+}
+
+void khr_cheat_toggle(int i)
+{
+    chosen = chosen_now() ^ 1 << i;
+    khr_setting_set_int(keys[i], khr_cheat_on(i));
+    fprintf(stderr, "khrevita: %s %s\n", keys[i], khr_cheat_on(i) ? "on" : "off");
+}
+
+static int tests(void)
 {
     static int set = -1;
     const char *p;
@@ -46,6 +73,11 @@ static int cheats(void)
                 set & CHEAT_STRONG ? " strong" : "", set & CHEAT_CLOCK ? " clock" : "",
                 set & CHEAT_SP ? " sp" : "");
     return set;
+}
+
+static int cheats(void)
+{
+    return tests() | chosen_now();
 }
 
 /* A change to the player's HP (real-time modes): a loss is dropped. */
@@ -78,8 +110,21 @@ int khr_cheat_clock(int points)
     return points > 0 && (cheats() & CHEAT_CLOCK) ? 0x283c : points;
 }
 
+/* EXP won (AwardSlotLevelProgress_0206dfbc, patch) and a munny prize's worth (ApplyRewardByTier_020a7a40, patch) */
+int khr_cheat_exp(int amount)
+{
+    return amount > 0 && (cheats() & CHEAT_EXP) ? amount * 4 : amount;
+}
+
+int khr_cheat_munny(int amount)
+{
+    return amount > 0 && (cheats() & CHEAT_MUNNY) ? amount * 10 : amount;
+}
+
 /* An SP prize's worth (ApplyRewardByTier_020a7a40, patch). */
 int khr_cheat_sp(int amount)
 {
-    return amount > 0 && (cheats() & CHEAT_SP) ? amount * 1000 : amount;
+    if (amount <= 0 || !(cheats() & CHEAT_SP))
+        return amount;
+    return amount * (tests() & CHEAT_SP ? 1000 : 10);
 }
