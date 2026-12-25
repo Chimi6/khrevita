@@ -1113,9 +1113,10 @@ Performance and Auto, running about and pressing R again and again: walls, floor
 `KHR_INTERP_CAMERA=0` for the old way: counted in instructions a picture costs a quarter less to 4 % less as the camera moves, and 2 % more while it swings; the matrices' double-precision work, some
 inversions for each camera of a list, is what the counts say least about.
 
-### To try: Tag Mode over Wi-Fi (branch `tagwifi`)
+### Tag Mode over Wi-Fi (branch `tagwifi`)
 
-Written from the SDK's headers (`port/host/vita/net.c`), never run on a console. With a second copy on the same network (Linux, a window: `build/linux/khrevita <rom>`; the PC's
+A console and a Linux copy on one network (2026-12-24, `tag2.txt` on both): they met many times in four minutes, each saved the other's letter with name and message, 59.8 fps on the
+letter's screen. A first run that ended before its save showed the same meeting. Not tried: two consoles, sleep, flight mode, a second visit in one session. To try these, with a second copy on the same network (Linux, a window: `build/linux/khrevita <rom>`; the PC's
 firewall must let UDP 27259 in), both in Tag Mode:
 
 - the log: `Tag Mode: on the local network` as Tag Mode starts, then `came` or `found, joined` (a minute at most), `off the local network` on leaving. `network: sceNetInit 0x...`
@@ -1124,3 +1125,8 @@ firewall must let UDP 27259 in), both in Tag Mode:
 - the frame time in Tag Mode with the fps counter, `tag_wifi` 1 against 0 (a scan asks the system for the address five times a second; expected: not to be seen);
 - flight mode turned on in Tag Mode, the console put to sleep and woken in it: it goes on, and finds the other again; leaving Tag Mode still works;
 - a second visit of Tag Mode in the same session.
+
+### The steadier camera, measured
+
+`KHR_INTERP_CAMERA` 1 against 0 on the console, R pressed again and again: a system sector 59.8 pictures a second with motion either way (no VBlank missed), the First District 59.4 at 444 MHz and 59.1 at 333 either
+way (two missed). The helper's `ahead` in the sector went from 4.5 to 3.7 ms at 444 and from 4.6 to 3.4 at 333; in the field it is the same (2.9 and 3.0; 4.1 and 4.1).
