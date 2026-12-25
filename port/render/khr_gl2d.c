@@ -376,7 +376,7 @@ static const char *obj_vs =
     "attribute vec4 a_pos;\n"   /* DS x, y; the dot inside the sprite's box */
     "attribute vec4 a_shape;\n" /* w, h, box w, box h */
     "attribute vec4 a_aff;\n"   /* pa, pb, pc, pd */
-    "attribute vec4 a_mem;\n"   /* base, stride, kind (0 16 colours, 1 256, 2 bitmap), palette address */
+    "attribute vec4 a_mem;\n"   /* base / 16, stride / 16, kind (0 16 colours, 1 256, 2 bitmap), palette (its number, 16 more: an extended one) */
     "attribute vec4 a_fl;\n"    /* h flip, v flip, affine, priority + 4 x mode */
     "varying vec2 v_loc;\n"
     "varying vec4 v_shape;\n"
@@ -388,8 +388,19 @@ static const char *obj_vs =
     "    gl_Position = vec4(a_pos.x / 128.0 - 1.0, a_pos.y / 96.0 - 1.0, 0.0, 1.0);\n"
     "}\n";
 
+/* What passes from the corners to the dots, as it is; or, with KHR_GL_COARSE=1 (a check), a hair too small and cut to 16 bits, as the Vita's GPU
+ * hands it on in some triangles, though all three corners say the same. */
+static const char *obj_exact = "#define COARSE(v) (v)\n";
+static const char *obj_coarse =
+    "vec4 coarse(vec4 v) {\n"
+    "    vec4 a = abs(v) * 0.9999999 + 1.0e-9;\n"
+    "    vec4 u = exp2(floor(log2(a)) - 15.0);\n"
+    "    return sign(v) * floor(a / u) * u;\n"
+    "}\n"
+    "#define COARSE(v) coarse(v)\n";
+
 static const char *obj_fs =
-    "uniform vec4 u_area;\n" /* the OBJ area's start and size in the memory texture */
+    "uniform vec4 u_area;\n" /* the OBJ area's start and size in the memory texture, where the palettes and the extended ones are */
     "varying vec2 v_loc;\n"
     "varying vec4 v_shape;\n"
     "varying vec4 v_aff;\n"
@@ -397,10 +408,12 @@ static const char *obj_fs =
     "varying vec4 v_fl;\n"
     "void main() {\n"
     "    vec2 l = floor(v_loc);\n"
-    "    vec4 sh = floor(v_shape + 0.5);\n"
-    "    vec4 af = floor(v_aff + 0.5);\n"
-    "    vec4 mm = floor(v_mem + 0.5);\n"
-    "    vec4 fl = floor(v_fl + 0.5);\n"
+    "    vec4 sh = floor(COARSE(v_shape) + 0.5);\n"
+    "    vec4 af = floor(COARSE(v_aff) + 0.5);\n"
+    "    vec4 mm = floor(COARSE(v_mem) + 0.5);\n"
+    "    vec4 fl = floor(COARSE(v_fl) + 0.5);\n"
+    "    float base = mm.x * 16.0, stride = mm.y * 16.0;\n"
+    "    float pal = mix(u_area.z + mm.w * 32.0, u_area.w + (mm.w - 16.0) * 512.0, step(15.5, mm.w));\n"
     "    vec2 r = l - sh.zw * 0.5;\n"
     "    float atx = floor((af.x * r.x + af.y * r.y) / 256.0) + sh.x * 0.5;\n"
     "    float aty = floor((af.z * r.x + af.w * r.y) / 256.0) + sh.y * 0.5;\n"
@@ -410,15 +423,15 @@ static const char *obj_fs =
     "    float k8 = 1.0 - step(0.5, abs(mm.z - 1.0));\n"
     "    float kb = step(1.5, mm.z);\n"
     "    float tb = 32.0 + 32.0 * k8;\n"
-    "    float ta = mm.x + floor(ty / 8.0) * mm.y + floor(tx / 8.0) * tb + mod(ty, 8.0) * tb / 8.0\n"
+    "    float ta = base + floor(ty / 8.0) * stride + floor(tx / 8.0) * tb + mod(ty, 8.0) * tb / 8.0\n"
     "             + mix(floor(mod(tx, 8.0) / 2.0), mod(tx, 8.0), k8);\n"
-    "    float ba = mm.x + ty * mm.y + tx * 2.0;\n"
+    "    float ba = base + ty * stride + tx * 2.0;\n"
     "    float addr = u_area.x + mod(mix(ta, ba, kb), u_area.y);\n"
     "    vec4 v = mem(addr);\n"
     "    float byte = mix(v.r, v.a, addr - 2.0 * floor(addr * 0.5));\n"
     "    float word = v.r + v.a * 256.0;\n"
     "    float idx = mix(mix(mod(byte, 16.0), floor(byte / 16.0), mod(tx, 2.0)), byte, k8);\n"
-    "    float col = mix(rd16(mm.w + idx * 2.0), word, kb);\n"
+    "    float col = mix(rd16(pal + idx * 2.0), word, kb);\n"
     "    float op = mix(step(0.5, idx), floor(word / 32768.0), kb) * inside;\n"
     "    if (op < 0.5) discard;\n"
     "    vec3 c = c555(col);\n"
@@ -1316,7 +1329,7 @@ static int setup(void)
     }
     {
         const char *const vs[] = {obj_vs, NULL};
-        const char *const fs[] = {common_source, obj_fs, NULL};
+        const char *const fs[] = {common_source, getenv("KHR_GL_COARSE") && atoi(getenv("KHR_GL_COARSE")) ? obj_coarse : obj_exact, obj_fs, NULL};
         obj_prog = khr_gl_program("2D OBJ", vs, fs, obj_attribs);
     }
     if (!obj_prog || !make_programs())
@@ -1420,8 +1433,9 @@ static int add_sprite(int n, const float *attr16, float x, float y, float bw, fl
 
 /* The engine's sprites as vertices, the normal ones first (in reverse priority order) and the OBJ
  * window's after them (`*nwin` of the vertices). */
-static int build_sprites(const uint8_t *oam, uint32_t dispcnt, int engine, uint32_t obj_pal, uint32_t obj_ext,
-                         int *nwin)
+/* What a sprite's dots have to know goes with its corners, and all of it has to be small: the Vita's GPU hands a corner's number on with some 16
+ * bits only. An address of the palettes (21 bits) came out a whole palette too low in some triangles (white marks in the menus' TIME). */
+static int build_sprites(const uint8_t *oam, uint32_t dispcnt, int engine, int *nwin)
 {
     int order[128], count = 0, i, j, n = 0, pass;
     for (i = 0; i < 128; i++)
@@ -1494,7 +1508,7 @@ static int build_sprites(const uint8_t *oam, uint32_t dispcnt, int engine, uint3
                     attr[9] = (float)(width * 2);
                 }
                 attr[10] = 2;
-                attr[11] = (float)obj_pal;
+                attr[11] = 0;
             } else {
                 const int c256 = (a0 & 0x2000) != 0;
                 const uint32_t tb = c256 ? 64 : 32;
@@ -1506,11 +1520,10 @@ static int build_sprites(const uint8_t *oam, uint32_t dispcnt, int engine, uint3
                     attr[9] = 1024;
                 }
                 attr[10] = c256 ? 1.0f : 0.0f;
-                if (c256)
-                    attr[11] = (float)((dispcnt & (1u << 31)) ? obj_ext + (a2 >> 12) * 512u : obj_pal);
-                else
-                    attr[11] = (float)(obj_pal + (a2 >> 12) * 32u);
+                attr[11] = !c256 ? (float)(a2 >> 12) : (dispcnt & (1u << 31)) ? (float)(16 + (a2 >> 12)) : 0.0f;
             }
+            attr[8] /= 16;
+            attr[9] /= 16;
             attr[12] = (!affine && (a1 & 0x1000)) ? 1.0f : 0.0f;
             attr[13] = (!affine && (a1 & 0x2000)) ? 1.0f : 0.0f;
             attr[14] = affine ? 1.0f : 0.0f;
@@ -1561,7 +1574,7 @@ static void sprites_box(const uint8_t *then, const uint8_t *now, int *box)
     }
 }
 
-static void draw_sprites(int engine, int n, int nwin, uint32_t area, uint32_t area_size, int on, const int *box)
+static void draw_sprites(int engine, int n, int nwin, uint32_t area, uint32_t area_size, uint32_t pal, uint32_t ext, int on, const int *box)
 {
     int i;
     glBindFramebuffer(GL_FRAMEBUFFER, layer_fbo[engine][4]);
@@ -1573,7 +1586,7 @@ static void draw_sprites(int engine, int n, int nwin, uint32_t area, uint32_t ar
     if (!on || n == 0)
         return;
     glUseProgram(obj_prog);
-    glUniform4f(glGetUniformLocation(obj_prog, "u_area"), (float)area, (float)area_size, 0, 0);
+    glUniform4f(glGetUniformLocation(obj_prog, "u_area"), (float)area, (float)area_size, (float)pal, (float)ext);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     for (i = 0; i < 5; i++) {
         glEnableVertexAttribArray((GLuint)i);
@@ -2464,8 +2477,8 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
             memcpy(lc->oam, oam, 0x400);
         }
         if (!box_empty(changed[4])) {
-            n = build_sprites(oam, dispcnt, engine, obj_pal, obj_ext, &nwin);
-            draw_sprites(engine, n, nwin, area_offset[area], khr_vram_area_size[area], (dispcnt & 0x1000) != 0, changed[4]);
+            n = build_sprites(oam, dispcnt, engine, &nwin);
+            draw_sprites(engine, n, nwin, area_offset[area], khr_vram_area_size[area], obj_pal, obj_ext, (dispcnt & 0x1000) != 0, changed[4]);
             khr_prof_count(KHR_COUNT_LAYER_KPX, (dispcnt & 0x1000) ? box_dots(changed[4]) : 0);
             lc->valid = 1;
             lc->obj_bits = bits;

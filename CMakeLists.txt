@@ -487,6 +487,28 @@ endif()
 target_link_libraries(g3d_test PRIVATE ${KHR_GLES2_LIB} ${KHR_EGL_LIB} m pthread)
 add_test(NAME g3d_test COMMAND g3d_test)
 
+# The sprites on the GPU against the software engine, also with the Vita's coarse interpolation (port/tests/sprite_test.c).
+add_executable(sprite_test
+  port/tests/sprite_test.c
+  port/gpu/gpu2d.c
+  port/gpu/parts.c
+  port/render/khr_gl2d.c
+  port/render/khr_glcache.c
+  port/render/khr_hud.c
+  port/runtime/khr_hw.c
+  port/runtime/khr_prof.c
+  port/runtime/khr_vram.c
+  port/gpu/vram_map.c
+  port/host/linux/gl_offscreen.c)
+target_compile_options(sprite_test PRIVATE ${KHR_ARCH_FLAGS} -fno-pie -O1 -g -Wall)
+target_include_directories(sprite_test PRIVATE port/include port/runtime)
+target_link_options(sprite_test PRIVATE ${KHR_ARCH_FLAGS} -no-pie)
+if(KHR_ARM_LINUX)
+  target_link_options(sprite_test PRIVATE -Wl,-Ttext-segment=0x08100000)
+endif()
+target_link_libraries(sprite_test PRIVATE ${KHR_GLES2_LIB} ${KHR_EGL_LIB} m)
+add_test(NAME sprite_test COMMAND sprite_test)
+
 # Dumped frames drawn again by either renderer, without the game (port/tests/draw_replay.c, tools/oracle.py redraw).
 add_executable(draw_replay
   port/tests/draw_replay.c
