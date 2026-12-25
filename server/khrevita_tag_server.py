@@ -1,29 +1,31 @@
 #!/usr/bin/env python3
 """khReVita's Tag Mode server: friends who are not in the same house swap their avatar cards over it.
 
-    python3 khrevita_tag_server.py            start it (the first start makes the settings file and a password)
-    python3 khrevita_tag_server.py list       who has a card here
-    python3 khrevita_tag_server.py delete ID  delete a player's card (it comes back if they do)
-    python3 khrevita_tag_server.py block ID   delete it and never let that player in again
-    python3 khrevita_tag_server.py blocks     who is kept out at the moment, and until when
-    python3 khrevita_tag_server.py unblock ID (or an internet address, as blocks shows them)
-    python3 khrevita_tag_server.py password   make up a good password, to put into the settings file
+    python3 khrevita_tag_server.py            start it (Windows: a double click on the file, or py khrevita_tag_server.py)
 
-It keeps the latest card of each player and hands each player the others', so two players need not be there at the same
-moment. One file, Python 3.8 or newer and nothing else; Linux, Windows, macOS, a Raspberry Pi. It listens on one UDP port
-(27260), which the router has to forward to this computer. How to set it up, and what players and hosts can see of each other:
-docs/tag_server.md. Stop it with Ctrl+C.
+The first start makes up a password. The window then says what to give to friends and what to set in the router, once. Type help into it to see
+what else it does. It keeps the latest card of each player and hands each player the others', so two players need not be there at the same moment. One
+file, Python 3.8 or newer and nothing else; Linux, Windows, macOS, a Raspberry Pi. Stop it with stop or Ctrl+C. The whole guide: docs/tag_server.md.
 
-delete, block and unblock also work while the server runs: it does them within some seconds, or as it next starts."""
+From another terminal, or where there is no window (it does them within some seconds, or as it next starts):
+
+    ... list              who has a card here
+    ... delete NAME       delete a player's card (it comes back if they do); a name or an ID, as list shows them
+    ... block NAME        delete it and never let that player in again
+    ... unblock NAME      or an internet address, as blocks shows them
+    ... blocks            who is kept out at the moment, and until when
+    ... password          make up a good password, to put into the settings file"""
 import argparse
 import array
 import configparser
+import errno
 import hashlib
 import hmac
 import ipaddress
 import json
 import math
 import os
+import queue
 import re
 import secrets
 import select
@@ -31,6 +33,7 @@ import signal
 import socket
 import struct
 import sys
+import threading
 import time
 
 # --- what goes over the wire (docs/port/avatar_sector.md "Over the internet"; the game's side is port/runtime/khr_post.c) ----
@@ -60,6 +63,7 @@ HOLD = 120  # points in a WINDOW: a player with the password is held off for 10 
 LOGIN_POINTS, FLOOD_POINTS, BAD_CARD_POINTS = 1, 1, 6  # a login; a new question past the session's allowance; a card that is none
 REMEMBERED = 7 * DAY  # after so long without another one the next block is a short one again
 WATCHED_MAX = 4096  # addresses, and players, that are watched or kept out
+OUTSIDE_AFTER = 30 * MINUTE  # nobody from outside the house so long after the start: the host is told, once
 CLOCK_JUMP = HOUR  # the computer's clock was set, when it is this far from the time that has passed
 WRITE_EVERY = 10
 MET_MAX = 300  # so many a player is known to have met; the earliest are forgotten
@@ -138,7 +142,10 @@ def look(card):
 
 def words(card, at, most):
     """A card's text for the host's screen: nothing in it that a terminal would obey."""
-    text = card[at:at + most * 2].decode("utf-16-le", "replace").split("\0")[0]
+    return harmless(card[at:at + most * 2].decode("utf-16-le", "replace").split("\0")[0])
+
+
+def harmless(text):
     return "".join(c if c.isprintable() else "?" for c in text)
 
 
@@ -313,10 +320,15 @@ class Player:
         self.key, self.seen, self.blocked = key, seen, blocked
         self.met = met or {}  # who -> [the look their card had, when]
         self.next_card = 0.0  # (not kept)
+        self.was = ""  # the name of one the host has blocked, whose card is gone
         self.leave(card)
 
     def leave(self, card):
         self.card, self.look = card, look(card) if card else None
+
+    def name(self):
+        """For the host's screen. The player has written it: at most ten characters, none that a terminal obeys."""
+        return (words(self.card, 0x10, 10) if self.card else harmless(self.was[:10])).strip()
 
 
 class BrokenFile(Exception):
@@ -329,7 +341,7 @@ class Book:
     def __init__(self, path, wall=time.time):
         self.path, self.wall = path, wall
         self.salt, self.secret, self.room, self.players = secrets.token_bytes(16), secrets.token_bytes(32), "", {}
-        self.dirty, self.written = False, 0.0
+        self.dirty, self.outside = False, False  # somebody from outside the house has reached the server, now or once
         if path and os.path.exists(path):
             self.read()
 
@@ -350,14 +362,18 @@ class Book:
                 if not all(map(math.isfinite, [float(p["seen"])] + [m[1] for m in met.values()])):
                     raise ValueError("time")
                 self.players[who] = Player(str(p["key"]), float(p["seen"]), card, bool(p["blocked"]), met)
+                self.players[who].was = str(p.get("was", ""))
+            self.outside = d.get("outside") is True
         except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
-            raise BrokenFile("%s cannot be read (%s: %s). Put a copy of it back, or move it away to start with no cards."
-                             % (self.path, type(e).__name__, e))
+            if isinstance(e, OSError):
+                raise BrokenFile("The file with the cards can't be opened: %s\n%s" % (self.path, what_to_do(e, os.path.dirname(self.path))))
+            raise BrokenFile("The file with the cards is damaged: %s\nIf you have a copy of it, put that back. If not, give the file another name and start the "
+                             "server again: it begins with no cards, and each friend's card is back once they have been in Tag Mode." % self.path)
 
     def write(self):
-        players = {who: {"key": p.key, "seen": int(p.seen), "card": p.card.hex() if p.card else "", "blocked": p.blocked,
+        players = {who: {"key": p.key, "seen": int(p.seen), "card": p.card.hex() if p.card else "", "blocked": p.blocked, "was": p.was,
                          "met": {k: [v[0], int(v[1])] for k, v in p.met.items()}} for who, p in self.players.items()}
-        d = {"version": 1, "salt": self.salt.hex(), "secret": self.secret.hex(), "room": self.room, "players": players}
+        d = {"version": 1, "salt": self.salt.hex(), "secret": self.secret.hex(), "room": self.room, "outside": self.outside, "players": players}
         write_whole(self.path, d)
         self.dirty = False
 
@@ -407,7 +423,8 @@ class Session:
 class Server:
     """answer() is all there is to a packet: bytes and where they came from in, the answer or None out. No socket in here."""
 
-    def __init__(self, book, password, players=100, days=60, new_an_hour=10, log=print, clock=time.monotonic, shared=False, blocks=None):
+    def __init__(self, book, password, players=100, days=60, new_an_hour=10, log=print, clock=time.monotonic, shared=False, blocks=None, window=False):
+        self.window = window  # somebody is looking: names and plain words instead of numbers for a log
         self.shared = shared  # everybody comes from one address (a container's), so an address says nothing about who it is
         self.book, self.limit, self.days, self.write_line, self.clock = book, players, days, log, clock
         self.room = room_key(password, book.salt)
@@ -427,13 +444,23 @@ class Server:
         self.new = Allowance(max(1, new_an_hour), new_an_hour / 3600)
         self.lines, self.left_out = Bucket(200, 1, now), 0
         self.counts = dict.fromkeys(("turned away", "wrong passwords", "from blocked addresses", "from players held off", "over a limit", "errors"), 0)
+        self.begun, self.told_outside = now, False
         self.swept, self.looked, self.calendar = now, now, book.wall()
         self.blocks = blocks or Blocks("")
         self.guessers.restore(self.blocks.addresses, now, book.wall())
         self.held.restore(self.blocks.players, now, book.wall())
 
-    def log(self, text, weighty=False):
-        """200 at once and 60 a minute, whatever happens; the others are counted. What tells of a block has the last of it."""
+    def call(self, who):
+        p = self.book.players.get(who)
+        return p and p.name() or "A player without a name"
+
+    def log(self, text, weighty=False, plain=None):
+        """200 at once and 60 a minute, whatever happens; the others are counted. What tells of a block has the last of it.
+        `plain` is what a window shows; the log has no names in it."""
+        if self.window and plain is not None:
+            text = plain
+        if not text:
+            return
         if self.lines.take(self.clock(), 0 if weighty else 50):
             self.write_line(text)
         else:
@@ -459,6 +486,9 @@ class Server:
                 and (address[0] in self.homes or self.all_hellos.take(now))):
             self.counts["over a limit"] += 1
             return None
+        if not self.book.outside and not self.shared and from_outside(address[0]):
+            self.book.outside = self.book.dirty = True
+            self.log("the first packet from outside the home network", True, "Somebody from outside your home has reached the server. The port forwarding works!")
         nonce, stamp = data[8:24], struct.pack("<I", int(now) & 0xFFFFFFFF)
         return head(CHALLENGE, 64) + nonce + stamp + bytes(4) + self.cookie(address, nonce, stamp) + self.book.salt
 
@@ -490,7 +520,8 @@ class Server:
         reply = down.seal(WELCOME, cookie[:8], 0, bytes([status]) + bytes(15))
         if status == OK:  # (a refusal is not kept: the same question gets it again)
             self.used[cookie] = (now + COOKIE_LASTS + 2, address, data, reply)
-            for s in [s for s in self.sessions.values() if s.who == who]:
+            again = [s for s in self.sessions.values() if s.who == who]
+            for s in again:
                 del self.sessions[s.name]
             self.sessions[cookie[:8]] = Session(cookie[:8], address, who, up, down, now)
             if not self.shared:
@@ -498,7 +529,8 @@ class Server:
                 self.homes[address[0]] = True
                 if len(self.homes) > 1024:
                     del self.homes[next(iter(self.homes))]
-            self.log("player %s is here (%s:%d)" % (who, *address))
+            known = self.book.players[who].card
+            self.log("player %s is here (%s:%d)" % (who, *address), plain="" if again else "%s is here." % (self.call(who) if known else "Somebody new"))
         return reply
 
     def wrong(self, data, address, now, blocked):
@@ -515,11 +547,13 @@ class Server:
         self.counts["wrong passwords"] += 1
         if not self.all_wrong.take(now) and not self.guessing:
             self.guessing = True
-            self.log("very many wrong passwords: until that stops, only players who were here before get in", True)
+            self.log("very many wrong passwords: until that stops, only players who were here before get in", True,
+                     "Very many wrong passwords are coming in. Until that stops, only friends who were here before get in.")
         if not self.shared:
             seconds = self.guessers.strike(address[0], now)
             if seconds:
-                self.log("%s is blocked for %s: %d wrong passwords" % (address[0], how_long(seconds), GUESSES), True)
+                self.log("%s is blocked for %s: %d wrong passwords" % (address[0], how_long(seconds), GUESSES), True,
+                         "Blocked an address for %s after %d wrong passwords: %s" % (how_long(seconds), GUESSES, address[0]))
 
     def misbehaved(self, who, points, what, now):
         """A player with the password, proven by a packet nobody else can have made. Whether that was once too often."""
@@ -527,14 +561,15 @@ class Server:
         if seconds:
             for s in [s for s in self.sessions.values() if s.who == who]:
                 del self.sessions[s.name]
-            self.log("player %s is held off for %s: %s" % (who, how_long(seconds), what), True)
+            self.log("player %s is held off for %s: %s" % (who, how_long(seconds), what), True,
+                     "%s has to wait %s: %s." % (self.call(who), how_long(seconds), what))
         return seconds > 0
 
     def admit(self, key, address, now):
         who = self.book.name_of(key)
         p = self.book.players.get(who)
         if p and p.blocked:
-            self.log("player %s is blocked and was turned away (%s:%d)" % (who, *address))
+            self.log("player %s is blocked and was turned away (%s:%d)" % (who, *address), plain="%s wanted to come in, but you blocked them." % self.call(who))
             return BLOCKED, who
         if self.held.left(who, now):
             self.counts["from players held off"] += 1
@@ -543,16 +578,18 @@ class Server:
             if self.count() >= self.limit:
                 self.sweep_old()
             if self.count() >= self.limit:
-                self.log("the server is full: a new player was turned away (%s:%d)" % address)
+                self.log("the server is full: a new player was turned away (%s:%d)" % address,
+                         plain="Somebody new wanted to come in, but all %d places are taken. The settings file says how many there are." % self.limit)
                 return FULL, who
             if not self.shared and not self.new.take(address[0], now):
-                self.log("too many new players from one address in an hour (%s:%d)" % address)
+                self.log("too many new players from one address in an hour (%s:%d)" % address,
+                         plain="Too many new players came from one address (%s) within an hour. The next one has to wait a little." % address[0])
                 return FULL, who
         if self.misbehaved(who, LOGIN_POINTS, "came in over and over", now):  # (a refusal does not count: it is asked for again when it was lost)
             return FULL, who
         if not p:
             p = self.book.players[who] = Player(key, 0)
-            self.log("player %s is new" % who)
+            self.log("player %s is new" % who, plain="")
         p.seen = self.book.wall()
         self.book.dirty = True
         return OK, who
@@ -583,9 +620,10 @@ class Server:
             self.end(s, "left")
         elif data[5] == FORGET:
             s.answer = s.down.seal(DONE, s.name, counter, bytes(16))
+            name = self.call(s.who)
             self.book.remove(s.who)
             # (the session stays a moment without its player, in case the answer is lost)
-            self.log("player %s had their card deleted" % s.who)
+            self.log("player %s had their card deleted" % s.who, plain="%s took their card back." % name)
         else:
             s.answer = s.down.seal(MAIL, s.name, counter, self.post(s, plain, now))
         return s.answer
@@ -602,6 +640,8 @@ class Server:
             if self.misbehaved(s.who, BAD_CARD_POINTS, "cards that are none", now):
                 return bytes([FULL]) + bytes(143)
         elif card != me.card:
+            if self.window and not me.card:
+                self.log("", plain="%s left a first card." % (words(card, 0x10, 10).strip() or "Somebody"))
             me.leave(card)
             self.book.dirty = True
         here = {o.who for o in self.sessions.values() if o.who != s.who and now - o.heard < HERE}
@@ -646,18 +686,18 @@ class Server:
                     del me.met[min(me.met, key=lambda k: me.met[k][1])]
                 me.next_card = now + CARD_EVERY
                 self.book.dirty = True
-                self.log("player %s met %s" % (who, other))
+                self.log("player %s met %s" % (who, other), plain="%s has got %s's card." % (self.call(who), self.call(other)))
                 return
 
     def end(self, s, why):
         self.sessions.pop(s.name, None)
         if s.who in self.book.players:
             self.book.dirty = True
-            self.log("player %s %s" % (s.who, why))
+            self.log("player %s %s" % (s.who, why), plain="%s has left." % self.call(s.who))
 
     def sweep_old(self):
         for who in self.book.expire(self.days):
-            self.log("player %s was not here for %d days: card deleted" % (who, self.days))
+            self.log("player %s was not here for %d days: card deleted" % (who, self.days), plain="A card was deleted: its player has not been here for %d days." % self.days)
 
     def sweep(self):
         """Now and then: what is over goes, and what was turned away is counted, not listed."""
@@ -669,7 +709,7 @@ class Server:
             self.guessers.dirty = True  # (their ends by the calendar are others now)
         if self.guessing and self.all_wrong.any(now, self.all_wrong.burst / 2):
             self.guessing = False
-            self.log("the wrong passwords have stopped: new players get in again", True)
+            self.log("the wrong passwords have stopped: new players get in again", True, "The wrong passwords have stopped. New players get in again.")
         self.used = {c: u for c, u in self.used.items() if u[0] > now}
         for s in list(self.sessions.values()):
             if now - s.heard > SILENCE:
@@ -681,7 +721,11 @@ class Server:
             self.held.tidy(now)
             if self.left_out:
                 self.counts["lines left out here"] = self.left_out
-            if any(self.counts.values()):
+            if self.window and not self.book.outside and not self.shared and not self.told_outside and now - self.begun >= OUTSIDE_AFTER:
+                self.told_outside = True
+                self.log("", plain="Nobody from outside your home has reached the server so far. That's fine if no friend has tried yet. If one has, look at the port forwarding "
+                         "in your router again (type info), and at this computer's firewall.")
+            if any(self.counts.values()) and not self.window:
                 self.write_line("in the last minute: " + ", ".join("%d %s" % (n, what) for what, n in self.counts.items() if n))
                 self.counts.pop("lines left out here", None)
                 self.counts, self.left_out = dict.fromkeys(self.counts, 0), 0
@@ -694,30 +738,32 @@ class Server:
             self.guessers.dirty = self.held.dirty = False
 
     def do(self, command, who):
-        """The host's delete, block and unblock."""
+        """The host's delete, block and unblock, of a player's ID or, for unblock, an internet address."""
         if command == "unblock" and is_address(who):
-            self.log("unblock %s: %s" % (who, "done" if self.guessers.pardon(who) else "it is not blocked"), True)
+            done = self.guessers.pardon(who)
+            self.log("unblock %s: %s" % (who, "done" if done else "it is not blocked"), True, "%s %s." % (who, "may try again" if done else "is not blocked"))
             return
+        name = self.call(who)
         pardoned = command == "unblock" and self.held.pardon(who)
         p = self.book.players.get(who)
         if pardoned and not (p and p.blocked):
-            self.log("unblock %s: done" % who, True)
+            self.log("unblock %s: done" % who, True, "%s may come in again." % name)
             return
         if not p:
-            self.log("%s: there is no player %s" % (command, who))
+            self.log("%s: there is no player %s" % (command, who), True, "There is no player %s here." % who)
+            return
+        if command == "block" and (p.blocked or sum(o.blocked for o in self.book.players.values()) >= BLOCKED_MAX) or command == "delete" and p.blocked or command == "unblock" and not p.blocked:
+            self.log("%s %s: nothing to do" % (command, who), True, "%s is %sblocked, so there's nothing to do." % (name, "" if p.blocked else "not "))
             return
         for s in [s for s in self.sessions.values() if s.who == who]:
             del self.sessions[s.name]
-        if command == "block" and sum(o.blocked for o in self.book.players.values()) < BLOCKED_MAX:
-            key = p.key
-            self.book.remove(who)
-            self.book.players[who] = Player(key, self.book.wall(), blocked=True)
-        elif command == "delete" and not p.blocked or command == "unblock" and p.blocked:
-            self.book.remove(who)
-        else:
-            self.log("%s %s: nothing to do" % (command, who))
-            return
-        self.log("%s %s: done" % (command, who))
+        key, was = p.key, p.name()
+        self.book.remove(who)
+        if command == "block":
+            p = self.book.players[who] = Player(key, self.book.wall(), blocked=True)
+            p.was = was
+        self.log("%s %s: done" % (command, who), True, {"block": "%s is blocked, and their card is deleted.", "delete": "%s's card is deleted. It comes back if they do.",
+                                                       "unblock": "%s may come in again."}[command] % name)
 
 
 def how_long(seconds):
@@ -747,8 +793,32 @@ def make_password():
     return "-".join("".join(secrets.choice(letters) for _ in range(4)) for _ in range(3))
 
 
+def say(text):
+    try:
+        print(text, flush=True)
+    except (OSError, ValueError):  # (the window is gone, or nobody reads any more: the server goes on, or is about to stop)
+        sys.stdout = open(os.devnull, "w")
+
+
 def stamp_log(text):
-    print(time.strftime("%Y-%m-%d %H:%M:%S ") + text, flush=True)
+    say(time.strftime("%Y-%m-%d %H:%M:%S ") + text)
+
+
+def window_log(text):
+    say(time.strftime("%H:%M  ") + text)
+
+
+class Trouble(Exception):
+    """Something the host has to do; the text says what."""
+
+
+def what_to_do(e, folder):
+    """An error of the system in plain words."""
+    if e.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+        return "This account may not write there. Put the server into a folder of your own, inside your user folder, and start it from there: %s" % (folder or ".")
+    if e.errno in (errno.ENOSPC, errno.EDQUOT if hasattr(errno, "EDQUOT") else -1):
+        return "The disk is full. Make some room and start the server again."
+    return "The computer says: %s." % (e.strerror or "it did not work")
 
 
 COMMON = """password passwort passw pass word secret letmein welcome admin administrator login master guest user test hello iloveyou love
@@ -797,12 +867,12 @@ def exposed(path):
         return "%s can be read by others on this computer, and that could not be changed" % path
 
 
-def warnings(password, folder, windows=os.name == "nt", home=None, root=None):
+def warnings(password, folder, windows=os.name == "nt", home=None, root=None, window=False):
     """What the host should know as the server starts."""
     why = weakness(password)
     if why:
-        yield ("THE ROOM PASSWORD IS EASY TO GUESS: %s. The server works with it, but strangers could get in. \"python3 khrevita_tag_server.py password\" "
-               "makes up a good one: put that into the settings file and tell your friends." % why)
+        yield "THE ROOM PASSWORD IS EASY TO GUESS: %s. The server works with it, but strangers could get in. %s Put that into the settings file and tell your friends." % (
+            why, "Here is a good one: %s" % make_password() if window else '"python3 khrevita_tag_server.py password" makes up a good one.')
     if root is None:
         try:
             if windows:
@@ -824,29 +894,34 @@ def warnings(password, folder, windows=os.name == "nt", home=None, root=None):
         yield "everybody on this computer may change the files in %s. Put the server into a folder of your own." % folder
 
 
-class Trouble(Exception):
-    pass
-
-
 def settings(path, args):
-    if not os.path.exists(path):
-        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
-            f.write(SETTINGS % (make_password(), PORT))
-        print("Made %s, with a new password in it." % path)
-    c = configparser.RawConfigParser()
+    fix = "\nCorrect it and start the server again. Or delete the file: then the server makes a new one, with a new password."
     try:
-        c.read(path, encoding="utf-8-sig")
+        if not os.path.exists(path):
+            with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
+                f.write(SETTINGS % (make_password(), PORT))
+            print("Made %s, with a new password in it." % path)
+        with open(path, encoding="utf-8-sig") as f:
+            text = f.read()
+    except OSError as e:
+        raise Trouble("The settings file can't be opened: %s\n%s" % (path, what_to_do(e, os.path.dirname(path))))
+    except UnicodeDecodeError:
+        raise Trouble("The settings file is not a text file any more: %s%s" % (path, fix))
+    c = configparser.RawConfigParser(strict=False)
+    try:
+        c.read_string(text)
         s = c["server"]
-        password, port = s.get("password", "").strip(), args.port or s.getint("port", PORT)
-        players, days, new = s.getint("players", 100), s.getint("days", 60), s.getint("new_an_hour", 10)
-    except (configparser.Error, KeyError, ValueError, UnicodeDecodeError) as e:
-        raise Trouble("%s: %s" % (path, type(e).__name__ if isinstance(e, KeyError) else e))
-    for name, v, low, high in (("port", port, 1, 65535), ("players", players, 2, 1000), ("days", days, 1, 3650), ("new_an_hour", new, 1, 10000)):
-        if not low <= v <= high:
-            raise Trouble("%s: %s has to be from %d to %d" % (path, name, low, high))
+    except (configparser.Error, KeyError):
+        raise Trouble("The settings file is not as the server needs it: %s\nThere has to be a line [server], and below it lines like port = %d.%s" % (path, PORT, fix))
+    password, numbers = s.get("password", "").strip(), []
+    for name, usual, low, high in (("port", PORT, 1, 65535), ("players", 100, 2, 1000), ("days", 60, 1, 3650), ("new_an_hour", 10, 1, 10000)):
+        value = str(args.port) if name == "port" and args.port else s.get(name, str(usual)).strip()
+        if not re.fullmatch("[0-9]{1,9}", value) or not low <= int(value) <= high:
+            raise Trouble("In the settings file %s, %s has to be a number from %d to %d.%s" % (path, name, low, high, fix))
+        numbers.append(int(value))
     if not 8 <= len(password) or len(password.encode()) > 63:
-        raise Trouble("%s: the password has to have 8 to 63 characters" % path)
-    return password, port, players, days, new
+        raise Trouble("In the settings file %s, the password has to have 8 to 63 characters.%s" % (path, fix))
+    return (password, *numbers)
 
 
 def open_book(path, password):
@@ -854,7 +929,7 @@ def open_book(path, password):
     room = hashlib.sha256(b"khTS which room" + room_key(password, book.salt)).hexdigest()
     if book.room and book.room != room:
         os.replace(path, path + ".old")
-        print("The password is a new one: the cards of the old one are in %s.old." % path)
+        print("The password is a new one, so everybody starts anew. The old cards are in %s.old." % path)
         book = Book(path)
         room = hashlib.sha256(b"khTS which room" + room_key(password, book.salt)).hexdigest()
     book.room = room
@@ -913,34 +988,194 @@ class Keeper:
         self.next = now + max(WRITE_EVERY, 50 * (time.monotonic() - begun))
 
 
-def run(args, files):
-    password, port, players, days, new = settings(files["settings"], args)
-    for line in warnings(password, args.dir):
-        stamp_log("WARNING: " + line)
-    for path in (files["settings"], files["book"], files["blocks"], files["book"] + ".old"):
-        line = exposed(path)
-        if line:
-            stamp_log(line)
-    book = open_book(files["book"], password)
-    server = Server(book, password, players, days, new, log=stamp_log, clock=lambda: time.monotonic() * args.test_speed, shared=args.shared,
-                    blocks=open_blocks(files["blocks"], stamp_log))
-    keeper = Keeper(server, stamp_log)
+def from_outside(ip):
+    """Not this computer's, nor one of a home network, a VPN or a provider's own (100.64 to 100.127)."""
+    a = ipaddress.IPv4Address(ip)
+    return a.is_global and not a.is_multicast
+
+
+def own_address(bound="0.0.0.0"):
+    """This computer's address in the house, or None. Nothing is sent: the system is only asked which way it would send."""
+    if bound != "0.0.0.0":
+        return bound
+    found = []
+    for to in ("192.168.255.254", "10.255.255.254", "172.31.255.254", "192.0.2.1"):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            try:
+                s.connect((to, 9))
+                found.append(s.getsockname()[0])
+            except OSError:
+                pass
+    usual = max(set(found), key=lambda ip: (found[-1] == ip, found.count(ip))) if found else None  # the way out to the internet
+    homes = [ip for ip in [usual] + found if ip and re.match(r"192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.", ip)]
+    return homes[0] if homes else usual if usual and not usual.startswith("127.") else None
+
+
+def introduction(password, port, address):
+    """What a host needs, for somebody who has never done this."""
+    more = "" if port == PORT else ":%d" % port
+    here = address or "this computer's address in your network"
+    lines = ["", "The Tag Mode server is running. Keep this window open.", "", "  Room password        %s" % password]
+    if address and from_outside(address):
+        lines += ["  Address              %s%s" % (address, more), "",
+                  "This computer is on the internet directly, so there's nothing to forward in a router.", "Its firewall has to let UDP port %d in." % port]
+    else:
+        lines += ["  Address at home      %s%s" % (here, more), "  Address for friends  your public address%s (search the web for \"what is my IP\")" % (more and ", then " + more), "",
+                  "To do once, so that friends can reach you: in your router's settings, look for", "\"port forwarding\" and forward UDP port %d to %s." % (port, here)]
+    return lines + ["", "Give the password only to people you know. In the game: Start + Select > Extras > Tag Mode online.", "Type help and press Enter to see what you can do here, or stop to end it.", ""]
+
+
+HELP = """
+  list           who has a card here
+  block NAME     delete a player's card and keep them out
+  unblock NAME   let them in again (or an internet address)
+  blocks         who is kept out at the moment
+  delete NAME    delete a player's card; it comes back if they do
+  info           the password and the addresses again
+  stop           end the server (no cards are lost)
+
+NAME is a name or an ID, as list shows them.
+"""
+
+
+def find(book, wanted):
+    """The IDs of the players of that name, in small or capital letters."""
+    return [who for who, p in book.players.items() if p.name() and p.name().casefold() == wanted.casefold()]
+
+
+def choose_one(command, wanted, book):
+    """The ID or address an order is for. Trouble: it is not clear."""
+    if not wanted:
+        raise Trouble("Who? Type %s and a name or an ID, like: %s Kairi" % (command, command))
+    if command == "unblock" and is_address(wanted) or is_id(wanted):  # (the server may know an ID that the file has not yet)
+        return wanted
+    ids = find(book, wanted)
+    if len(ids) > 1:
+        raise Trouble("%d players are called that. Use the ID: %s" % (len(ids), ", ".join(ids)))
+    if not ids:
+        raise Trouble("There is no player \"%s\" here. Type %s to see who there is." % (harmless(wanted[:40]), "blocks" if command == "unblock" else "list"))
+    return ids[0]
+
+
+def typed(server, line, info):
+    """What the host types into the window. True: stop."""
+    command, _, rest = line.strip().partition(" ")
+    command, rest = command.lower(), rest.strip().strip('"')
+    if command in ("stop", "quit", "exit"):
+        return True
+    if command == "list":
+        show(server.book, {s.who for s in server.sessions.values()})
+    elif command == "blocks":
+        now, wall = server.clock(), server.book.wall()
+        show_blocks(server.guessers.kept(now, wall), server.held.kept(now, wall), server.book, wall)
+    elif command == "info":
+        say("\n".join(info))
+    elif command in ("delete", "block", "unblock"):
+        try:
+            server.do(command, choose_one(command, rest, server.book))
+        except Trouble as e:
+            say(e)
+    elif command:
+        say(HELP if command in ("help", "?") else "\"%s\" is nothing I know. Type help to see what there is." % harmless(command[:40]))
+    return False
+
+
+def read_window(lines):
+    """A thread's: what is typed, line by line. (Not through sys.stdin: a program cannot end while a thread waits in there.)"""
+    rest = b""
+    while True:
+        try:
+            data = sys.stdin.buffer.raw.read(1024)
+        except (OSError, ValueError, AttributeError):
+            return
+        if not data:
+            return
+        *whole, rest = (rest + data).split(b"\n")
+        rest = rest[-1024:]
+        for line in whole:
+            lines.put(line.decode("utf-8", "replace"))
+
+
+def when_told_to_stop(stop, stopped):
+    """Ctrl+C, the system's end, and the window closed: the server's loop ends by itself and writes the cards."""
+    for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):
+        n = getattr(signal, name, None)
+        if n is not None and signal.getsignal(n) != signal.SIG_IGN:  # (nohup)
+            signal.signal(n, lambda *_: stop.set())
+    if hasattr(signal, "SIGTTIN"):
+        signal.signal(signal.SIGTTIN, signal.SIG_IGN)  # (sent to the background later: it goes on, and hears nothing typed)
+    if os.name == "nt":  # a closed window, a logoff or the computer's end: Windows waits for this call to come back, some seconds at most
+        import ctypes
+
+        def closing(event):
+            if event not in (2, 5, 6):
+                return False
+            stop.set()
+            stopped.wait(4)
+            return True
+        when_told_to_stop.kept = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_uint)(closing)  # (kept, or it would be gone when it is called)
+        ctypes.windll.kernel32.SetConsoleCtrlHandler(when_told_to_stop.kept, 1)
+
+
+def open_port(bind, port, ini):
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        sock.bind((args.bind, port))
+        sock.bind((bind, port))
     except OSError as e:
-        raise Trouble("UDP port %d cannot be had (%s). Does the server run already?" % (port, e))
+        sock.close()
+        if e.errno in (errno.EADDRINUSE, 10048):
+            raise Trouble("UDP port %d is taken by another program. Most likely the server is running already, in another window: one is enough.\n"
+                          "If not, choose another port in %s, like 27261. Then forward that one, and friends add :27261 to the address." % (port, ini))
+        if e.errno in (errno.EADDRNOTAVAIL, 10049):
+            raise Trouble("This computer does not have the address %s. Leave --bind away, or give the address it has now." % bind)
+        if e.errno in (errno.EACCES, errno.EPERM, 10013):
+            raise Trouble("This computer does not let the server have UDP port %d. Choose another in %s, above 1024, like 27261." % (port, ini))
+        raise Trouble("UDP port %d can't be opened. The computer says: %s." % (port, e.strerror))
     try:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 20)  # (more room for a friend's packet beside a flood)
     except OSError:
         pass
     sock.setblocking(False)
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    stamp_log("listening on UDP port %d; %d of %d players; the room password is in %s" % (port, server.count(), players, files["settings"]))
+    return sock
+
+
+def watched():
+    """Whether somebody looks at this and can type: a window, and not in its background."""
+    try:
+        return (all(s is not None and s.isatty() for s in (sys.stdin, sys.stdout))
+                and (not hasattr(os, "tcgetpgrp") or os.tcgetpgrp(sys.stdin.fileno()) == os.getpgrp()))
+    except (OSError, ValueError):
+        return False
+
+
+def run(args, files):
+    window = watched()
+    log = window_log if window else stamp_log
+    password, port, players, days, new = settings(files["settings"], args)
+    sock = open_port(args.bind, port, files["settings"])  # (first of all: a second server must not touch the first one's files)
+    notes = [(line, True) for line in warnings(password, args.dir, window=window)]
+    notes += [(line, False) for line in map(exposed, (files["settings"], files["book"], files["blocks"], files["book"] + ".old")) if line]
+    try:
+        book = open_book(files["book"], password)
+    except OSError as e:
+        raise Trouble("The cards can't be written to %s\n%s" % (files["book"], what_to_do(e, args.dir)))
+    server = Server(book, password, players, days, new, log=log, clock=lambda: time.monotonic() * args.test_speed, shared=args.shared,
+                    blocks=open_blocks(files["blocks"], log), window=window)
+    keeper = Keeper(server, log)
+    stop, stopped, lines = threading.Event(), threading.Event(), queue.Queue(100)
+    when_told_to_stop(stop, stopped)
+    info = introduction(password, port, None if args.shared else own_address(args.bind))
+    if window:
+        say("\n".join(info))
+        threading.Thread(target=read_window, args=(lines,), daemon=True).start()
+    for line, warning in notes:
+        log("WARNING: " + line if warning else line)
+    if not window:
+        log("listening on UDP port %d; %d of %d players; the room password is in %s" % (port, server.count(), players, files["settings"]))
     last = 0.0
     try:
-        while True:
-            select.select([sock], [], [], 1.0)
+        while not stop.is_set():
+            select.select([sock], [], [], 0.2)
             for _ in range(200):
                 try:
                     data, address = sock.recvfrom(2048)
@@ -959,6 +1194,9 @@ def run(args, files):
                         sock.sendto(reply, address)
                     except OSError:
                         pass  # as if lost on the way
+            while not lines.empty():
+                if typed(server, lines.get(), info):
+                    stop.set()
             now = time.monotonic()
             if now - last >= 1:
                 last = now
@@ -970,7 +1208,8 @@ def run(args, files):
         sock.close()
         server.guessers.dirty = book.dirty = True
         keeper.look(0, at_once=True)
-        stamp_log("stopped")
+        stopped.set()
+        log("Stopped. The cards are kept for the next start." if window else "stopped")
 
 
 def last_line(e):
@@ -980,15 +1219,14 @@ def last_line(e):
     return at.tb_lineno
 
 
-def show(files):
-    if not os.path.exists(files["book"]):
-        print("No cards yet: %s is not there." % files["book"])
+def show(book, here=()):
+    if not book.players:
+        say("Nobody has a card here yet.")
         return
-    book = Book(files["book"])
-    print("%-12s  %-16s  %-10s  %s" % ("ID", "last here", "name", "message"))
+    say("%-10s  %-16s  %-12s  %s" % ("name", "last here", "ID", "message"))
     for who, p in sorted(book.players.items(), key=lambda i: -i[1].seen):
-        name, message = ("(blocked)", "") if p.blocked else ("(no card yet)", "") if not p.card else (words(p.card, 0x10, 10), words(p.card, 0x26, 26))
-        print("%-12s  %-16s  %-10s  %s" % (who, clock_text(p.seen), name, message))
+        message = "(you blocked them)" if p.blocked else words(p.card, 0x26, 26) if p.card else "(no card yet)"
+        say("%-10s  %-16s  %-12s  %s" % (p.name() or "-", "here now" if who in here else clock_text(p.seen), who, message))
 
 
 def clock_text(t):
@@ -998,26 +1236,50 @@ def clock_text(t):
         return "?"
 
 
-def show_blocks(files):
-    now, blocks = time.time(), Blocks(files["blocks"])
-    book = Book(files["book"]) if os.path.exists(files["book"]) else None
-    rows = [(who, clock_text(end), "wrong passwords") for who, (end, _) in blocks.addresses.items() if end > now]
-    rows += [(who, clock_text(end), "a player who asked far too much") for who, (end, _) in blocks.players.items() if end > now]
-    rows += [(who, "you unblock them", "a player you blocked") for who, p in (book.players.items() if book else ()) if p.blocked]
-    if blocks.damaged:
-        print("%s is damaged (%s)." % (files["blocks"], blocks.damaged))
+def show_blocks(addresses, players, book, now):
+    def name(who):
+        p = book.players.get(who) if book else None
+        return "%s %s" % (who, p.name() if p else "")
+    rows = [(who, clock_text(end), "wrong passwords") for who, (end, _) in addresses.items() if end > now]
+    rows += [(name(who), clock_text(end), "asked far too much") for who, (end, _) in players.items() if end > now]
+    rows += [(name(who), "you unblock them", "you blocked them") for who, p in (book.players.items() if book else ()) if p.blocked]
     if not rows:
-        print("Nobody is blocked.")
+        say("Nobody is blocked.")
         return
-    print("%-15s  %-16s  %s" % ("who", "until", "why"))
+    say("%-23s  %-16s  %s" % ("who", "until", "why"))
     for row in rows:
-        print("%-15s  %-16s  %s" % row)
+        say("%-23s  %-16s  %s" % row)
+
+
+def wait_for_enter():
+    """A window that a double click has opened closes with the program: not before the message is read."""
+    if os.name == "nt" and watched():
+        try:
+            input("\nPress Enter to close this window.")
+        except (EOFError, KeyboardInterrupt, OSError):
+            pass
 
 
 def main(argv=None):
+    try:
+        return start(argv)
+    except (Trouble, BrokenFile) as e:
+        text = str(e)
+    except OSError as e:
+        text = "Something could not be read or written%s.\n%s" % (": %s" % e.filename if e.filename else "", what_to_do(e, ""))
+    except Exception as e:  # noqa: BLE001 (somebody who has double-clicked would see a window flash by)
+        text = "The server has a mistake in it and had to stop. Please tell khReVita's makers this: %s in line %d (%s)" % (type(e).__name__, last_line(e), e)
+    print("\n" + text, file=sys.stderr)
+    wait_for_enter()
+    return 1
+
+
+def start(argv=None):
+    if sys.version_info < (3, 8):
+        raise Trouble("This computer's Python is too old: it is %d.%d, and the server needs 3.8 or newer.\nGet a new one at https://www.python.org/downloads/ and start the server again." % sys.version_info[:2])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", nargs="?", default="run", choices=["run", "list", "delete", "block", "unblock", "blocks", "password"])
-    ap.add_argument("id", nargs="?", help="a player's ID, as list shows it; for unblock also an internet address")
+    ap.add_argument("name", nargs="*", help="a player's name or ID, as list shows them; for unblock also an internet address")
     ap.add_argument("--dir", default=os.path.dirname(os.path.abspath(__file__)), help="where the settings and the cards are (default: beside this file)")
     ap.add_argument("--port", type=int, help="the UDP port, instead of the settings file's")
     ap.add_argument("--bind", default="0.0.0.0", help="the address of this computer to listen on (default: all of them)")
@@ -1028,26 +1290,22 @@ def main(argv=None):
     for out in (sys.stdout, sys.stderr):
         if hasattr(out, "reconfigure"):
             out.reconfigure(errors="replace")  # (a name in letters this terminal does not have)
-    try:
-        if args.command == "run":
-            run(args, files)
-        elif args.command == "list":
-            show(files)
-        elif args.command == "blocks":
-            show_blocks(files)
-        elif args.command == "password":
-            print(make_password())
-        else:
-            if not is_id(args.id or "") and not (args.command == "unblock" and is_address(args.id or "")):
-                raise Trouble("%s needs a player's ID: 12 digits and letters, as list shows them" % args.command)
-            with open(files["orders"], "a", encoding="utf-8") as f:
-                f.write("%s %s\n" % (args.command, args.id))
-            print("The server does it within some seconds, or as it next starts.")
-    except (Trouble, BrokenFile, OSError) as e:
-        print("khrevita_tag_server: %s" % e, file=sys.stderr)
-        if os.name == "nt" and sys.stdin and sys.stdin.isatty():
-            input("Press Enter to close.")
-        return 1
+    if args.command == "run":
+        run(args, files)
+        return 0
+    if args.command == "password":
+        print(make_password())
+        return 0
+    book, blocks = Book(files["book"]) if os.path.exists(files["book"]) else Book(""), Blocks(files["blocks"])
+    if args.command == "list":
+        show(book)
+    elif args.command == "blocks":
+        show_blocks(blocks.addresses, blocks.players, book, time.time())
+    else:
+        who = choose_one(args.command, " ".join(args.name), book)
+        with open(files["orders"], "a", encoding="utf-8") as f:
+            f.write("%s %s\n" % (args.command, who))
+        print("The server does it within some seconds, or as it next starts.")
     return 0
 
 

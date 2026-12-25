@@ -3,8 +3,15 @@ packets nobody should send. The game's side against the running server: tools/ta
 import hashlib
 import importlib.util
 import json
+import os
+import pty
 import random
+import signal
+import socket
 import struct
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -608,7 +615,7 @@ def test_the_list_of_blocks_and_the_order(tmp_path, capsys):
     w.book.write(), w.server.write_blocks()
     assert ts.main(at + ["blocks"]) == 0
     out = capsys.readouterr().out
-    assert "10.5.5.5" in out and p.who() in out and held.who() in out and len(out.splitlines()) == 4
+    assert "10.5.5.5" in out and p.who() in out and held.who() in out and len(out.splitlines()) == 4 and "until" in out
     assert ts.main(at + ["unblock", "10.5.5.5"]) == 0 and ts.main(at + ["block", "10.5.5.5"]) == 1 and ts.main(at + ["unblock", "10.5.5.999"]) == 1
     assert ts.take_orders(w.server, str(tmp_path / "khrevita_tag_server.todo")) and not w.server.guessers.left("10.5.5.5", w.t)
     assert ts.main(at + ["password"]) == 0 and len(capsys.readouterr().out.splitlines()[-1]) == 14
@@ -799,12 +806,167 @@ def test_settings_and_orders(tmp_path, capsys):
     w = World()
     p = Player(w, 1)
     p.login()
+    capsys.readouterr()
+    assert ts.main(["--dir", str(tmp_path), "delete", "Nobody\x1b[2J"]) == 1 and '"Nobody?[2J"' in capsys.readouterr().err
     assert ts.main(["--dir", str(tmp_path), "delete", p.who()]) == 0
     orders = tmp_path / "khrevita_tag_server.todo"
     with orders.open("a") as f:
         f.write("delete ../../x\n\0\nblock\n")
     ts.take_orders(w.server, str(orders))
     assert not w.book.players and not orders.exists()
+
+
+# --- the window ---
+
+
+def test_what_the_window_says():
+    """Names there, numbers in the log; nothing a player writes does more than stand there."""
+    w = World(window=True)
+    a, b = Player(w, 1, card=make_card(1, name="Kairi")), Player(w, 2, card=make_card(2, name="\u202eSora"))
+    for p in (a, b):
+        p.login(), p.post()
+    assert a.meet() is not None and a.login() == ts.OK
+    w.send(a.packet(ts.BYE, bytes(16)), a.address)
+    assert w.lines[:3] == ["Somebody new is here.", "Kairi left a first card.", "Somebody new is here."] and "Kairi has got ?Sora's card." in w.lines and "Kairi has left." == w.lines[-1]
+    a.login()
+    assert w.lines[-1] == "Kairi is here."
+    guess(w, "10.5.5.5", 20)
+    assert w.lines[-1] == "Blocked an address for 1 hour after 20 wrong passwords: 10.5.5.5"
+    assert all(c.isprintable() for line in w.lines for c in line) and a.who() not in " ".join(w.lines)
+    w.t += 61
+    w.server.sweep()
+    assert "in the last minute" not in " ".join(w.lines)
+
+
+def test_orders_typed_into_the_window(capsys):
+    w = World(window=True)
+    ps = [Player(w, 1, card=make_card(1, name="Kairi")), Player(w, 2, card=make_card(2, name="Sora")), Player(w, 3, card=make_card(3, name="sora"))]
+    for p in ps:
+        p.login(), p.post()
+
+    def say(line):
+        del w.lines[:]
+        assert ts.typed(w.server, line, ["the password"]) is False
+        return capsys.readouterr().out + "\n".join(w.lines)
+    assert "here now" in say(" LIST ") and say("list").count("ora") == 2
+    assert "Kairi is blocked" in say("block kairi") and ps[0].login() == ts.BLOCKED and "Kairi" in say("blocks") and "you blocked them" in say("list")
+    assert "nothing to do" in say("block Kairi") and "may come in again" in say("unblock KAIRI") and ps[0].login() == ts.OK
+    assert "2 players are called that" in say("delete Sora") and ps[1].who() in w.book.players
+    assert "is deleted" in say("delete " + ps[1].who()) and ps[1].who() not in w.book.players
+    assert "There is no player" in say("block \x1b]0;x\x07") and "\x1b" not in say("block \x1b]0;x\x07") + say("\x1b[2J")
+    assert "Who?" in say("block") and "the password" in say("info") and "block NAME" in say("help") and "Type help" in say("dance") and say("") == ""
+    guess(w, "10.5.5.5", 20)
+    assert "10.5.5.5" in say("blocks") and "may try again" in say("unblock 10.5.5.5") and "Nobody is blocked" in say("blocks")
+    assert ts.typed(w.server, "stop", [])
+
+
+def test_nobody_from_outside_is_told_once():
+    w = World(window=True)
+    Player(w, 1, ip="192.168.1.7").login(), Player(w, 2, ip="100.70.1.2").login()
+    for _ in range(100):
+        w.t += 61
+        w.server.sweep()
+    assert sum("Nobody from outside" in x for x in w.lines) == 1
+    Player(w, 3, ip="8.8.8.8").login(), Player(w, 4, ip="9.9.9.9").login()
+    assert sum("port forwarding works" in x for x in w.lines) == 1 and w.book.outside
+    again = World(window=True, shared=True)
+    again.t += 7200
+    again.server.sweep()
+    assert not again.lines  # (a container cannot know)
+
+
+def test_the_introduction():
+    text = "\n".join(ts.introduction("pass word", 27260, "192.168.1.20"))
+    assert "pass word" in text and "forward UDP port 27260 to 192.168.1.20" in text and ":27260" not in text
+    text = "\n".join(ts.introduction("x", 27261, None))
+    assert ":27261" in text and "None" not in text
+    assert "nothing to forward" in "\n".join(ts.introduction("x", 27260, "8.8.8.8"))
+
+
+def start(tmp_path, *more):
+    return [sys.executable, str(ts.__file__), "--dir", str(tmp_path), "--bind", "127.0.0.1", *more]
+
+
+def until(what, timeout=15):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if what():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_a_real_window(tmp_path):
+    """In a terminal: the password is shown, orders are taken, and the window's end, too, writes the cards. Into a file: no password."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    ini = tmp_path / "khrevita_tag_server.ini"
+    for how in ("stop", "close"):
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.execv(sys.executable, start(tmp_path, "--port", str(port)))
+        said = []
+
+        def heard(what):
+            os.set_blocking(fd, False)
+            try:
+                said.append(os.read(fd, 65536).decode())
+            except OSError:
+                pass
+            return what in "".join(said)
+        assert until(lambda: heard("Type help")), said
+        password = next(x for x in ini.read_text().splitlines() if x.startswith("password = "))[11:]
+        assert password in "".join(said) and "forward UDP port %d to 127.0.0.1" % port in "".join(said)
+        os.write(fd, b"blocks\nli")
+        os.write(fd, b"st\n")
+        assert until(lambda: heard("Nobody has a card") and heard("Nobody is blocked")), said
+        (tmp_path / "khrevita_tag_server.json").unlink()
+        if how == "stop":
+            second = subprocess.run(start(tmp_path, "--port", str(port)), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            assert second.returncode == 1 and b"running already" in second.stdout and b"Errno" not in second.stdout
+            assert not (tmp_path / "khrevita_tag_server.json").exists()  # it touched nothing
+            os.write(fd, b"stop\n")
+            assert until(lambda: heard("Stopped.")), said
+        else:
+            os.close(fd)
+        assert os.waitpid(pid, 0)[1] == 0
+        assert (tmp_path / "khrevita_tag_server.json").exists()
+        if how == "stop":
+            os.close(fd)
+    with open(tmp_path / "log", "wb") as f:
+        p = subprocess.Popen(start(tmp_path, "--port", str(port)), stdin=subprocess.DEVNULL, stdout=f, stderr=f)
+    assert until(lambda: b"listening" in (tmp_path / "log").read_bytes())
+    p.send_signal(signal.SIGINT)
+    assert p.wait(10) == 0 and password.encode() not in (tmp_path / "log").read_bytes() and b"stopped" in (tmp_path / "log").read_bytes()
+
+
+def test_troubles_say_what_to_do(tmp_path, capsys):
+    at = ["--dir", str(tmp_path), "--bind", "127.0.0.1", "--port", "1"]
+    ini, book = tmp_path / "khrevita_tag_server.ini", tmp_path / "khrevita_tag_server.json"
+
+    def trouble(argv=at):
+        assert ts.main(argv) == 1
+        text = capsys.readouterr().err
+        assert not any(x in text for x in ("Error", "Errno", "Traceback", "None")), text
+        return text
+    for text, part in (("port = 5", "[server]"), ("[server]\npassword = correct horse\nport = many", "number from 1 to 65535"), ("[server]\npassword = short", "8 to 63")):
+        ini.write_text(text)
+        assert part in trouble(at[:-2])
+    ini.write_bytes(b"\xff\xfe\0")
+    assert "not a text file" in trouble()
+    ini.write_text("[server]\npassword = correct horse\n")
+    if os.geteuid():
+        assert "above 1024" in trouble()
+    assert "does not have the address" in trouble(["--dir", str(tmp_path), "--bind", "203.0.113.1", "--port", "27999"])
+    book.write_text("{")
+    assert "another name" in trouble(at[:-1] + ["28999"]) and book.read_text() == "{"
+    if os.geteuid():
+        closed = tmp_path / "closed"
+        closed.mkdir()
+        closed.chmod(0o500)
+        assert "folder of your own" in trouble(["--dir", str(closed), "--port", "28999"])
 
 
 def test_hostile_packets():

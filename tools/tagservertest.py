@@ -224,14 +224,13 @@ def forget(a):
     s.stop()
     s.start()
     listed = [x.split() for x in s.tell("list").splitlines()[1:]]
-    who = next(x[0] for x in listed if "N001" in x)
-    s.tell("block", who)
+    s.tell("block", "n001")
     time.sleep(2.5)
     after = Peers(a, s.port, 1, 1, 2).end()
     s.stop()
     left = s.tell("list")
-    return (gone.forgotten == 1 and gone.on == 1 and sorted(x[3] for x in listed) == ["N001", "N002"] and after.on == 0 and 6 in after.troubles
-            and "N001" not in left and "N002" in left and "(blocked)" in left)
+    return (gone.forgotten == 1 and gone.on == 1 and sorted(x[0] for x in listed) == ["N001", "N002"] and after.on == 0 and 6 in after.troubles
+            and "N002" in left and any("N001" in x and "(you blocked them)" in x for x in left.splitlines()))
 
 
 # --- the game itself ----------------------------------------------------------------------------------------------------------
