@@ -60,7 +60,8 @@ VitaSDK's official container image, run with podman (no sudo, nothing installed 
 `tools/vita.sh` mounts the repository's parent directory (a worktree's `.git` and the submodule's
 object alternates live there) with SELinux labels left alone (`--security-opt label=disable`; do
 not use `:Z` on a shared directory). The compile survey (`build/gen/compile_survey.json`) is
-made first where there is none (in `tools/container.sh`'s container). A full build takes about two minutes; the build tree is under `build/vita/`.
+taken from `tools/gen/known_survey.json` where there is none (the units that need flags of their own at the submodule's revision; made anew by
+`tools/container.sh run python3 -m tools.gen survey`). A full build takes about two minutes; the build tree is under `build/vita/`.
 
 CMake: the same `CMakeLists.txt`, with `VITA` (set by VitaSDK's toolchain file) choosing:
 

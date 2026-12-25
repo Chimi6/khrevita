@@ -16,6 +16,7 @@ What you get
 - Real widescreen, with the bottom screen as a small map you can move or hide.
 - 3D at up to the Vita's full 960x544.
 - Mods: textures, music, text. [How to use and make them](docs/mods.md).
+- Built-in cheats, all off until you want them: no damage, strong attacks, EXP x4, munny x10 and more. They're under Mods > Cheats.
 - The 100-floor Avatar Sector, [no DS friends required](#the-avatar-menu-floors-without-streetpass).
 
 The menu
@@ -144,13 +145,21 @@ scripts, some of them cheating, so a normal play-through can still find somethin
 Building it yourself
 --------------------
 
-You need Linux with `podman` and `distrobox`. Then:
+You need `git` and `podman` (or Docker). Then:
 
     git clone --recurse-submodules https://github.com/Chimi6/khrevita.git
     cd khrevita
     tools/vita.sh build
 
-The first time it also sets up its build containers, so give it a while. The package ends up in `build/vita/khrevita.vpk`.
+The first time it also downloads the Vita tools (about 1.5 GB), so give it a while. The package ends up in `build/vita/khrevita.vpk`.
+
+**On Windows,** use WSL, the Linux that comes with Windows 10 and 11:
+
+1. Open PowerShell as administrator, run `wsl --install -d Ubuntu`, restart, and open **Ubuntu** from the Start menu.
+2. In there, run `sudo apt update && sudo apt install -y git podman`.
+3. Run the three commands above in the same window. Stay in your Ubuntu home folder: it's much faster than `/mnt/c`.
+4. `explorer.exe build/vita` opens the folder with your package in Windows.
+
 There's a 32-bit Linux build for development too. Start with [docs/port/build.md](docs/port/build.md) and [docs/port/vita.md](docs/port/vita.md); the rest of `docs/port/`
 is every rabbit hole I fell into on the way.
 

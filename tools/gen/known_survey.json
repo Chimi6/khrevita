@@ -1,0 +1,330 @@
+{
+ "commit": "153233a044e8b68c944c2fe1172fbccce3e15c09",
+ "note": "Only the units that are not ok (python3 -m tools.gen survey finds them all); tools/vita.sh starts from this.",
+ "results": [
+  {
+   "source": "src/arm9/core_small/func_020266bc.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/arm9/font/DrawTextColored_02001668.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/arm9/library_nns_gfd/func_0201391c.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/arm9/library_nns_snd/func_0201ed3c.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/arm9/pointer_lookup/func_0202d3e0.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/arm9/reviewed_helpers/func_0204f840.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/arm9/shared_engine/CamAnim_AllocPlayer_0203a920.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/arm9/shared_engine/Obj_ReleaseIfSet_0203a970.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/arm9/spatial_queries/AdjustAabbMargin_02049bf0.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/arm9/spatial_queries/ProjectPositionDownward_020352e0.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/arm9/string_utility/func_0200b350.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/arm9/unclassified_helpers/func_0200160c.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/arm9/unclassified_helpers/func_020016f0.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov001/reviewed_helpers/func_ov001_020663e4.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov001/reviewed_helpers/func_ov001_0206a0a0.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov001/reviewed_helpers/func_ov001_0207edd8.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov001/reviewed_helpers/func_ov001_02086308.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov001/reviewed_helpers/func_ov001_02086434.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov001/reviewed_helpers/func_ov001_02086e30.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov001/reviewed_helpers/func_ov001_0208775c.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov001/reviewed_helpers/func_ov001_0208877c.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov001/reviewed_helpers/func_ov001_02088b58.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov001/reviewed_helpers/func_ov001_0208ee40.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov001/reviewed_helpers/func_ov001_0209c5c8.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov001/reviewed_helpers/func_ov001_0209c744.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov001/shared_engine/func_ov001_0206de40.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov002/reviewed_helpers/InitMenuCursorState_020666c8.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov003/video_playback/decodeMovieSubtitleCodeUnit_02064ac0.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov010/reviewed_helpers/func_ov010_020a0af0.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov010/reviewed_helpers/func_ov010_020a0b90.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov010/reviewed_helpers/func_ov010_020a17a0.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov011/shared_engine/ScriptCmd_PostCrawlScoreLine_020a06a4.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov015/library_nitro_fx/FX_Div_02079870.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov015/reviewed_helpers/ClearPanelBgWithSound_02079880.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov015/reviewed_helpers/func_ov015_02074d00.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov016/reviewed_helpers/func_ov016_020a2558.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov016/reviewed_helpers/func_ov016_020a2668.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov016/reviewed_helpers/func_ov016_020a2c0c.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov016/reviewed_helpers/func_ov016_020a2c44.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov016/reviewed_helpers/func_ov016_020a69fc.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov017/reviewed_helpers/func_ov017_020a286c.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov018/reviewed_helpers/func_ov018_020a3404.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov018/reviewed_helpers/func_ov018_020a3484.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov020/reviewed_helpers/func_ov020_020a2090.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov020/reviewed_helpers/func_ov020_020a2ebc.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov021/leaf_research/ScriptCmd_SetActorGroupFlag_020b3030.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov021/leaf_research/ScriptCmd_SetActorGroupFlag_020b3050.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov021/leaf_research/ScriptCmd_StopActorMotion_020b28c8.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov021/script_ops/AddScriptContextVector_020b1f90.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov021/script_ops/ScriptOp_CopyTaggedValue_020b3450.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov021/script_ops/SetScriptContextVector_020b1fe0.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov021/unclassified_helpers/InitSequencer_020b4aac.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov022/video_playback/SetMovieStateText_020a791c.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov022/video_playback/decodeMovieSubtitleCodeUnit_020a8b90.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov023/reviewed_helpers/func_ov023_020b5924.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov025/leaf_research/ApplyTagAndMarkEntryReady_020b6c0c.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov027/reviewed_helpers/func_ov027_020ba040.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov032/object_group/UploadGroupPaletteSegment_020bb8d4.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov036/reviewed_helpers/func_ov036_020c2834.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov039/widget_layers/UpdateScreenWidgetLayer_020bc1e4.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov040/reviewed_helpers/func_ov040_020bdf7c.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov040/unclassified_helpers/ShutdownScreenWork_020bd990.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov045/reviewed_helpers/func_ov045_020be6a0.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov059/reviewed_helpers/func_ov059_020cf394.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov075/reviewed_helpers/ResetMatrixDescription_020c6288.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov078/library_nitro_os/OS_RescheduleThread_020c4708.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov081/shared_engine/BindDescriptor0_020c4de8.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov081/shared_engine/BindDescriptor0_020c5640.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov085/unclassified_helpers/ResetShopMenuGraphics_020c01b8.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov091/reviewed_helpers/func_ov091_020c279c.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov093/reviewed_helpers/Verified_func_ov093_020c2f1c.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov093/reviewed_helpers/func_ov093_020bf880.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov093/reviewed_helpers/func_ov093_020c3bdc.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov093/unclassified_helpers/FinishGridPageScrollDual_020bf028.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov093/unclassified_helpers/FinishGridPageScroll_020bee3c.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov093/unclassified_helpers/MoveGridCursorLeft_020bf218.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov093/unclassified_helpers/MoveGridCursorRight_020bf3d8.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov095/reviewed_helpers/func_ov095_020c1608.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov099/reviewed_helpers/func_ov099_020bec94.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov101/reviewed_helpers/func_ov101_020beb20.c",
+   "category": "type-conflict"
+  },
+  {
+   "source": "src/ov103/reviewed_helpers/func_ov103_020beca4.c",
+   "category": "type-conflict"
+  }
+ ]
+}
