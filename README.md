@@ -40,6 +40,11 @@ That's the default. If you like to see both DS screens, go to **Start + Select >
 You can also put **Game menus** on a hot key and flip through them while you play. Touch works in all of them, wherever the DS took it.
 The Debug Reports, the Theater and a battle's report still show both screens side by side.
 
+### Bigger HUD and text
+
+Small letters on a small screen? **Start + Select > Display > HUD and text** makes the commands, health and minimap Large or Extra large,
+and the speech bubbles Large. The sizes for the HUD need the Widescreen view with the HUD at the edges, which is what you get out of the box.
+
 Speed vs battery
 ----------------
 
@@ -161,8 +166,8 @@ card, so you don't have to be on at the same time. There's no official server: i
    - **Linux:** you probably have it. If not, install `python3` with your system's package manager.
 
    To check, type `py --version` on Windows or `python3 --version` anywhere else. Keep it updated for as long as you host.
-2. Download [khrevita_tag_server.py](https://github.com/Chimi6/khrevita/blob/main/server/khrevita_tag_server.py) (the download button is
-   at the top right of the file) and put it in a folder of its own.
+2. Download `khrevita_tag_server.py` from the [releases page](https://github.com/Chimi6/khrevita/releases) (under **Assets**) and put it in a folder of
+   its own.
 3. On Windows, open the one port it needs: right-click the Start button, choose Terminal (Admin) and paste
    `New-NetFirewallRule -DisplayName "khReVita Tag Mode" -Direction Inbound -Action Allow -Protocol UDP -LocalPort 27260`.
    (Clicking **Allow** when Windows asks works too, but that opens every port to everything you run with Python.

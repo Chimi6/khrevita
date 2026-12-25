@@ -72,7 +72,7 @@ You most likely have it. Check with `python3 --version` in a terminal. If it's m
 
 ### 2. Start it
 
-1. Put `server/khrevita_tag_server.py` into a folder of its own, inside your user folder.
+1. Download `khrevita_tag_server.py` from the [releases page](https://github.com/Chimi6/khrevita/releases): it's under **Assets** of the newest release. Put it into a folder of its own, inside your user folder.
 2. On Windows, open the port first: see "Windows' firewall" below. It's one line to paste, once.
 3. Start it. On Windows, double-click the file. Anywhere else, open a terminal in that folder and type `python3 khrevita_tag_server.py`.
    If a double click does nothing or opens an editor, open the folder, right-click an empty spot, choose **Open in Terminal** and type `py khrevita_tag_server.py`.
