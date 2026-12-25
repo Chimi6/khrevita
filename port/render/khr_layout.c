@@ -1429,25 +1429,32 @@ void khr_layout_render(const uint32_t *upper, const uint32_t *lower, uint32_t *o
     }
 }
 
-int khr_layout_touch(int x, int y, int *dsx, int *dsy)
+int khr_layout_touch(int x, int y, int held, int *dsx, int *dsy)
 {
+    static const Layout *from;
+    static int piece;
     const Layout *l;
-    int i;
+    Shape s;
+    float px, py;
     if (!loaded)
         load();
     l = cur();
-    for (i = l->nshapes - 1; i >= 0; i--) {
-        Shape drawn;
-        const Shape *s = &drawn;
-        if (!shape_drawn(l, &l->shape[i], &drawn))
-            continue;
-        if (!s->lower || s->ground || x < s->dx || y < s->dy || x >= s->dx + s->dw || y >= s->dy + s->dh)
-            continue;
-        *dsx = (int)(s->sx + ((float)x + 0.5f - s->dx) * s->sw / s->dw);
-        *dsy = (int)(s->sy + ((float)y + 0.5f - s->dy) * s->sh / s->dh);
-        return 1;
+    /* A finger that slides goes on in the piece it began on, outside its rectangle too (a scroll bar, a dial or the board pulled past
+     * the edge), to the edge of the DS's screen. */
+    if (!held || from != l || !shape_drawn(l, &l->shape[piece], &s) || !s.lower) {
+        from = NULL;
+        for (piece = l->nshapes - 1; piece >= 0; piece--)
+            if (shape_drawn(l, &l->shape[piece], &s) && s.lower && !s.ground && x >= s.dx && y >= s.dy && x < s.dx + s.dw && y < s.dy + s.dh)
+                break;
+        if (piece < 0)
+            return 0;
+        from = l;
     }
-    return 0;
+    px = s.sx + ((float)x + 0.5f - s.dx) * s.sw / s.dw;
+    py = s.sy + ((float)y + 0.5f - s.dy) * s.sh / s.dh;
+    *dsx = px < 0.0f ? 0 : px > 255.0f ? 255 : (int)px;
+    *dsy = py < 0.0f ? 0 : py > 191.0f ? 191 : (int)py;
+    return 1;
 }
 
 /* --- GL ES 2 ---------------------------------------------------------------------- */

@@ -51,8 +51,9 @@ int khr_layout_present_gl(int upper_engine, const uint32_t *pixels, int dw, int 
 int khr_layout_read_gl(int upper_engine, uint32_t *out);
 
 /* A touch at (x, y) of the 960x544 picture to the DS's lower screen: 1 and the dot in (*dsx, *dsy)
- * when a shape of the lower screen shows there (the topmost one). */
-int khr_layout_touch(int x, int y, int *dsx, int *dsy);
+ * when a shape of the lower screen shows there (the topmost one). `held`: the same touch goes on, and
+ * stays with the shape it began on wherever it slides. */
+int khr_layout_touch(int x, int y, int held, int *dsx, int *dsy);
 
 /* The display settings (docs/port/layouts.md "Settings"), each kept in the settings file when set. */
 /* F1 on Linux: the next (`dir` +1) or previous field view. */

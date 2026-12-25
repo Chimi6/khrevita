@@ -1451,6 +1451,10 @@ void khr_display_vblank(void)
     } else if (tapped) { /* let go of, also in a run without a window */
         khr_pxi_touch_vblank(0, 0, 0);
         tapped = 0;
+    } else if (khr_script_has_touch(&host_script, host_step)) { /* a finger on the 960x544 picture: through the layout, as the host's */
+        int x = 0, y = 0;
+        khr_touch.down = khr_script_touch(&host_script, host_step, &x, &y) && khr_layout_touch(x, y, khr_touch.down, &khr_touch.x, &khr_touch.y);
+        khr_pxi_touch_vblank(khr_touch.down, khr_touch.x, khr_touch.y);
     } else if (!headless)
         khr_pxi_touch_vblank(khr_touch.down, khr_touch.x, khr_touch.y);
     else if (khr_script_has_touch(&script, frame_no)) {
