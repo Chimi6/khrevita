@@ -596,6 +596,21 @@ target_link_options(mods_test PRIVATE ${KHR_ARCH_FLAGS} ${KHR_MODS_TEST_FLAGS})
 target_link_libraries(mods_test PRIVATE m pthread)
 add_test(NAME mods_test COMMAND mods_test ${CMAKE_CURRENT_BINARY_DIR})
 
+# The mods' 3D textures from the file to the GPU (port/tests/modtex_test.c): the decoder's thread and the renderer, short of room.
+add_executable(modtex_test port/tests/modtex_test.c port/gpu/texdecode.c port/mods/khr_mods.c port/mods/khr_mods_rom.c
+  port/mods/khr_mods_sheet.c port/mods/khr_mods_sound.c port/mods/khr_mods_tex.c port/mods/khr_mods_texmake.c port/mods/khr_mods_text.c
+  port/gfx/g3d_geometry.c port/gfx/g3d_interp.c port/gfx/g3d_queue.c port/gpu/gpu3d.c port/render/khr_gl3d.c port/render/khr_hud.c
+  port/render/khr_glcache.c port/render/khr_gx.c port/runtime/khr_hw.c port/runtime/khr_prof.c port/runtime/khr_vram.c
+  port/gpu/vram_map.c port/host/linux/gl_offscreen.c)
+target_compile_options(modtex_test PRIVATE ${KHR_ARCH_FLAGS} -fno-pie -O1 -g -Wall)
+target_include_directories(modtex_test PRIVATE port/include port/runtime)
+target_link_options(modtex_test PRIVATE ${KHR_ARCH_FLAGS} -no-pie)
+if(KHR_ARM_LINUX)
+  target_link_options(modtex_test PRIVATE -Wl,-Ttext-segment=0x08100000) # as g3d_test
+endif()
+target_link_libraries(modtex_test PRIVATE ${KHR_GLES2_LIB} ${KHR_EGL_LIB} m pthread)
+add_test(NAME modtex_test COMMAND modtex_test ${CMAKE_CURRENT_BINARY_DIR})
+
 # The SDK quicksort's tests (port/tests/qsort_test.c).
 add_executable(qsort_test port/tests/qsort_test.c port/hal/math_qsort.c)
 target_compile_options(qsort_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)

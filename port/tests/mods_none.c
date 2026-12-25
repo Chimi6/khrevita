@@ -38,6 +38,11 @@ unsigned int khr_mods_tex_in_hand(void)
     return 0;
 }
 
+int khr_mods_tex_crowded(void)
+{
+    return 0;
+}
+
 void khr_mods_tex_forget(int n)
 {
     (void)n;
