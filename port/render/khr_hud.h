@@ -7,7 +7,8 @@
 
 #define KHR_HUD_ROWS 24 /* tiles of 8 dots */
 #define KHR_HUD_COLS 32
-enum { KHR_HUD_SHOWS = 1, KHR_HUD_TEXT = 2 };              /* what a cell given to khr_hud_plan holds: anything; a message */
+enum { KHR_HUD_SHOWS = 1, KHR_HUD_TEXT = 2, KHR_HUD_NAME = 4, KHR_HUD_APART = 8 }; /* what a cell given to khr_hud_plan holds: anything; a message;
+                                                                                    * white writing as a room's name is; (the plan's own mark) */
 enum { KHR_HUD_NONE, KHR_HUD_STAYS, KHR_HUD_LEFT, KHR_HUD_RIGHT }; /* what becomes of it */
 
 /* Parts drawn larger (khr_hudsize.h). */
@@ -33,9 +34,13 @@ typedef struct {
 } KhrHudPlan;
 
 extern int khr_hud_edges;       /* the setting (khr_layout_set_hud_edges) */
-extern const KhrHudPlan *khr_hud_now; /* the picture's being drawn (never NULL); what it points at stays as it is for some pictures more */
+extern const KhrHudPlan *volatile khr_hud_now; /* the picture's being drawn (never NULL); what it points at stays as it is for some pictures more */
 
 extern int khr_hud_message; /* a message (a talk's balloon, a note) stands over the field */
+
+/* A notice slid in from the left or right edge ("Gained a Level Up chip!"): its cells, a bit a column (the leftmost bit 0), 0 where none is. */
+extern volatile uint32_t khr_hud_notice[KHR_HUD_ROWS];
+void khr_hud_find_notice(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS]); /* (NULL: there is none) */
 
 /* The plan for the next picture, from its cells (NULL: nothing moves). `room`, `tip`: for the parts drawn larger (khr_hudsize.h), or NULL. */
 struct KhrHudRoom;

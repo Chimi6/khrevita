@@ -1816,7 +1816,8 @@ static void bg_cells(const uint8_t *io, int bg, int bpp8, int what, uint8_t cell
             const uint32_t sx = ((uint32_t)x * 8 + hofs) & (w - 1), sy = ((uint32_t)y * 8 + vofs) & (h - 1);
             const uint32_t at = screen + (sy >> 8) * (w >> 8) * 2048u + ((sy & 255) >> 3) * 64u + (sx >> 8) * 2048u +
                                 ((sx & 255) >> 3) * 2u;
-            const int tile = rd16(vram + (at & (size - 1))) & 1023;
+            const int entry = rd16(vram + (at & (size - 1))), tile = entry & 1023;
+            const int holds = what | (what == KHR_HUD_SHOWS && !bpp8 && entry >> 12 == 15 ? KHR_HUD_NAME : 0);
             if (tile != known) {
                 const uint8_t *t = vram + ((chars + (uint32_t)tile * bytes) & (size - 1));
                 uint32_t i, any = 0;
@@ -1829,13 +1830,13 @@ static void bg_cells(const uint8_t *io, int bg, int bpp8, int what, uint8_t cell
                 continue;
             /* (scrolled by part of a tile it lies on two cells each way) */
             if (x < KHR_HUD_COLS && y < KHR_HUD_ROWS)
-                cells[y][x] |= (uint8_t)what;
+                cells[y][x] |= (uint8_t)holds;
             if (dx && x > 0 && y < KHR_HUD_ROWS)
-                cells[y][x - 1] |= (uint8_t)what;
+                cells[y][x - 1] |= (uint8_t)holds;
             if (dy && y > 0 && x < KHR_HUD_COLS)
-                cells[y - 1][x] |= (uint8_t)what;
+                cells[y - 1][x] |= (uint8_t)holds;
             if (dx && dy && x > 0 && y > 0)
-                cells[y - 1][x - 1] |= (uint8_t)what;
+                cells[y - 1][x - 1] |= (uint8_t)holds;
         }
 }
 
@@ -1973,6 +1974,7 @@ void khr_gl2d_plan_hud(const uint8_t *io, int cols)
     if (changed || state != 1 || ((dispcnt >> 16) & 3) != 1 || (dispcnt & 0x1080) || kinds[0] != K_3D || ((rd32(io + 0x350) >> 16) & 31) != 31) {
         planned = 0;
         khr_hud_message = 0;
+        khr_hud_find_notice(NULL);
         if (larger && khr_hudsize_talk) {
             room.scene = 1;
             room.edges = 0;
@@ -2001,6 +2003,7 @@ void khr_gl2d_plan_hud(const uint8_t *io, int cols)
         for (b = 0; b < KHR_HUD_ROWS * KHR_HUD_COLS; b++)
             khr_hud_message |= (cells[b / KHR_HUD_COLS][b % KHR_HUD_COLS] & KHR_HUD_TEXT) != 0;
         planned = 1 + (khr_hud_edges && cols > 0);
+        khr_hud_find_notice(cells);
         {
             BubbleBg from = {io, 3, kinds[3] == K_TEXT8};
             khr_hud_set(planned == 2 || larger ? cells : NULL, larger ? &room : NULL, kinds[3] != K_NONE ? bubble_tip : NULL, &from);

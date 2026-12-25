@@ -503,6 +503,9 @@ typedef struct Texture {
     unsigned long mod_wait; /* and the picture was last asked for in this frame (0: not wanted) */
     int mod_lowers;         /* that picture has a smaller size to be sent instead */
     int mod_skip;           /* its largest sizes left out for want of room */
+    int mod_held;           /* the picture is ready and handed out, but there was no room for it */
+    int mod_tries;          /* it was given back so many times */
+    unsigned long mod_later; /* and is not asked for before this frame */
 } Texture;
 
 /* A texture's bytes are hashed again only when a write path marked a granule it reads (khr_vram_written),
@@ -732,6 +735,41 @@ static void mod_drop(Texture *t)
     t->mod = 0;
     t->mod_wait = 0;
     t->mod_skip = 0;
+    t->mod_held = 0;
+    t->mod_later = 0;
+    t->mod_tries = 0;
+}
+
+/* The pictures that found no room, given back when they are so many that the decoder rests: it is the decoder that must make another
+ * one smaller for them, or read what the next room needs. Those still drawn are asked for again after half a second, one, two ... */
+static void mods_make_way(void)
+{
+    int i;
+    if (!khr_mods_tex_crowded())
+        return;
+    for (i = 0; i < TEXTURES; i++) {
+        Texture *t = &textures[i];
+        if (!t->mod_held)
+            continue;
+        khr_mods_tex_forget(t->mod - 1);
+        t->mod_held = 0;
+        t->mod_wait = ~0ul;
+        if (t == mod_lower)
+            continue; /* the others wait for this one */
+        t->mod_later = frame + (30ul << t->mod_tries);
+        t->mod_tries += t->mod_tries < 5;
+    }
+}
+
+/* `t` cannot be sent smaller (its file cannot be read any more, or no memory): it stays as it is, and another one is to make room. */
+static void mod_stays(Texture *t)
+{
+    t->mod_wait = 0;
+    if (mod_lower != t)
+        return;
+    mod_lower = NULL;
+    t->mod_skip--;
+    t->mod_lowers = 0;
 }
 
 /* At a frame's start: when mods were switched, each texture is hashed and looked up as it is next drawn. */
@@ -748,6 +786,7 @@ static void mods_check(void)
             textures[i].map = 0;
             textures[i].hash = ~textures[i].hash;
         }
+    mods_make_way();
 }
 
 /* A texture about to be uploaded: is there a mod's picture for it? Non-zero when it has that picture already. */
@@ -834,6 +873,8 @@ static void mod_try(Texture *t)
     const KhrModPicture *p;
     const uint8_t *data;
     unsigned int bytes;
+    if (t->mod_later > frame)
+        return;
     t->mod_wait = frame;
     if (mod_sent_frame != frame) {
         mod_sent_frame = frame;
@@ -843,15 +884,14 @@ static void mod_try(Texture *t)
         return;
     p = khr_mods_tex_get(t->mod - 1, t->width, t->height, format == 1 || format == 6, &state);
     if (!p) {
-        if (state < 0) {
-            t->mod_wait = 0;
-            if (mod_lower == t)
-                mod_lower = NULL;
-        }
+        if (state < 0)
+            mod_stays(t);
         return;
     }
-    if (!mod_room(t, p))
+    t->mod_held = !mod_room(t, p);
+    if (t->mod_held)
         return;
+    t->mod_tries = 0;
     skip = t->mod_skip;
     bytes = mod_size(p, skip);
     data = p->data + (p->bytes - bytes);
@@ -869,9 +909,7 @@ static void mod_try(Texture *t)
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
             }
             khr_mods_tex_done(t->mod - 1);
-            t->mod_wait = 0;
-            if (mod_lower == t)
-                mod_lower = NULL;
+            mod_stays(t);
             return;
         }
     } else {
@@ -2315,6 +2353,8 @@ int khr_gl3d_between_end(KhrG3dInterp *work, const KhrG3dList *older, const KhrG
                          KhrGl3dHalf *half, KhrGl3dHalf *half2, uint32_t serial)
 {
     BuildBetween *a = (BuildBetween *)(void *)half, *b = (BuildBetween *)(void *)half2;
+    if (a->how.plan->look != b->how.plan->look || a->how.scale != b->how.scale)
+        a->ok = 0; /* the HUD's places or the picture's size changed as the second thread began: the halves do not go together */
     if (a->ok > 0 && b->ok > 0 && khr_g3d_between_end(spare, spare2, build_one, b) && b->ok > 0) {
         if (a->polygons + b->polygons == 0)
             return 0;

@@ -103,18 +103,29 @@ typedef struct {
     int first, last, top, bottom, text;
 } Part; /* cells */
 
+/* Which edge a cell goes with. A small mark beside a part goes with it though the plan's `part` leaves it out (khr_hud_plan): `mark`. */
+static int goes(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], const KhrHudPlan *plan, int r, int c, int *mark)
+{
+    const int part = plan->on ? plan->part[r][c] : KHR_HUD_NONE;
+    *mark = 0;
+    if (!plan->on || !cells[r][c] || part != KHR_HUD_NONE)
+        return part;
+    *mark = 1;
+    return 8 * c < plan->left[r] ? KHR_HUD_LEFT : 8 * c >= plan->right[r] ? KHR_HUD_RIGHT : KHR_HUD_STAYS;
+}
+
 /* The parts in the middle: cells that touch, corners too. */
 static int middle_parts(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], const KhrHudPlan *plan, Part *out, int most)
 {
     uint8_t seen[KHR_HUD_ROWS][KHR_HUD_COLS];
     uint16_t queue[KHR_HUD_ROWS * KHR_HUD_COLS];
-    int r, c, i, n = 0;
+    int r, c, i, mark, n = 0;
     memset(seen, 0, sizeof seen);
     for (r = 0; r < KHR_HUD_ROWS; r++)
         for (c = 0; c < KHR_HUD_COLS; c++) {
             Part p = {c, c, r, r, 0};
             int k = 0;
-            if (!cells[r][c] || seen[r][c] || (plan->on && plan->part[r][c] != KHR_HUD_STAYS))
+            if (!cells[r][c] || seen[r][c] || (plan->on && goes(cells, plan, r, c, &mark) != KHR_HUD_STAYS))
                 continue;
             seen[r][c] = 1;
             queue[k++] = (uint16_t)(r * KHR_HUD_COLS + c);
@@ -128,7 +139,7 @@ static int middle_parts(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], const KhrHudP
                 for (y2 = y - 1; y2 <= y + 1; y2++)
                     for (x2 = x - 1; x2 <= x + 1; x2++) {
                         if (y2 < 0 || y2 >= KHR_HUD_ROWS || x2 < 0 || x2 >= KHR_HUD_COLS || !cells[y2][x2] || seen[y2][x2] ||
-                            (plan->on && plan->part[y2][x2] != KHR_HUD_STAYS))
+                            (plan->on && goes(cells, plan, y2, x2, &mark) != KHR_HUD_STAYS))
                             continue;
                         seen[y2][x2] = 1;
                         queue[k++] = (uint16_t)(y2 * KHR_HUD_COLS + x2);
@@ -197,7 +208,7 @@ static void bubble(Work *w, KhrHudSizes *s, const Part *p, KhrHudTip tip, void *
 }
 
 /* All that is there, no part above step `most` (-1: the HUD as it is). 0: something cannot stand anywhere. */
-static int arrange(Work *w, KhrHudPlan *plan, const Part *parts, int nparts, const KhrRect *zones, KhrHudTip tip, void *ctx, int most)
+static int arrange(Work *w, KhrHudPlan *plan, const Part *parts, int nparts, const KhrRect *zones, const KhrRect *marks, KhrHudTip tip, void *ctx, int most)
 {
     static const int8_t order[ZONES] = {LEFT_BOTTOM, RIGHT_BOTTOM, RIGHT_TOP, NOTICE, PARTNERS, LEFT_TOP};
     KhrHudSizes *s = &plan->size;
@@ -328,13 +339,18 @@ static int arrange(Work *w, KhrHudPlan *plan, const Part *parts, int nparts, con
         if (k < 0)
             return 0;
     }
+    for (i = 0; i < ZONES; i++) /* the marks go along, behind all else: they come and go, and no size follows them */
+        if (s->zone[i] && marks[i].x1 > marks[i].x0) {
+            const KhrHudMove m = s->move[s->zone[i] - 1];
+            add(s, &marks[i], &m, -1);
+        }
     return 1;
 }
 
 void khr_hudsize_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *plan, const KhrHudRoom *room, KhrHudTip tip, void *ctx)
 {
     KhrHudSizes *s = &plan->size;
-    KhrRect zones[ZONES];
+    KhrRect zones[ZONES], marks[ZONES];
     Part parts[24];
     Work w;
     int r, c, z, nparts, most;
@@ -354,10 +370,12 @@ void khr_hudsize_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *pla
     s->cols = room->cols;
     s->scene = room->scene;
     memset(zones, 0, sizeof zones);
+    memset(marks, 0, sizeof marks);
     s->blank_x = -1;
     for (r = 0; r < KHR_HUD_ROWS; r++)
         for (c = 0; c < KHR_HUD_COLS; c++) {
-            const int part = plan->on ? plan->part[r][c] : 0;
+            int mark;
+            const int part = goes(cells, plan, r, c, &mark);
             const float x = 8.0f * (float)c + (part == KHR_HUD_RIGHT ? 2.0f * (float)room->cols : 0);
             KhrRect *q;
             if (!cells[r][c] && !part && s->blank_x < 0 && r > 5) {
@@ -366,7 +384,7 @@ void khr_hudsize_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *pla
             }
             if (part != KHR_HUD_LEFT && part != KHR_HUD_RIGHT)
                 continue;
-            q = &zones[zone_of(part, r)];
+            q = &(mark ? marks : zones)[zone_of(part, r)];
             if (q->x1 == 0) {
                 q->x0 = x;
                 q->y0 = 8.0f * (float)r;
@@ -403,7 +421,7 @@ void khr_hudsize_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *pla
     nparts = middle_parts(cells, plan, parts, (int)(sizeof parts / sizeof parts[0]));
     /* what cannot stand beside the larger ones makes them all a step smaller */
     for (most = khr_hudsize_hud > 0 ? khr_hudsize_hud : -1; most >= -1; most--)
-        if (arrange(&w, plan, parts, nparts, zones, tip, ctx, most))
+        if (arrange(&w, plan, parts, nparts, zones, marks, tip, ctx, most))
             break;
 }
 

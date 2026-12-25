@@ -10,13 +10,13 @@
 int khr_hud_edges = 1;
 int khr_hud_message;
 static KhrHudPlan plans[8]; /* (3D made ahead on another thread may still read the one before) */
-const KhrHudPlan *khr_hud_now = &plans[0];
+const KhrHudPlan *volatile khr_hud_now = &plans[0];
 
 int khr_hud_trace(void)
 {
     static int on = -1;
     if (on < 0)
-        on = getenv("KHR_TRACE_HUD") && atoi(getenv("KHR_TRACE_HUD"));
+        on = getenv("KHR_TRACE_HUD") ? atoi(getenv("KHR_TRACE_HUD")) : 0;
     return on;
 }
 
@@ -42,6 +42,16 @@ void khr_hud_set(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], const KhrHudRoom *ro
         }
     if (!memcmp(p, khr_hud_now, sizeof *p))
         return;
+    if (khr_hud_trace() > 1 && cells) { /* a line a row: '.' nothing, '|' stays, '<' and '>' go with an edge, '#' a message */
+        int r, c;
+        for (r = 0; r < KHR_HUD_ROWS; r++) {
+            char line[KHR_HUD_COLS + 1] = {0};
+            for (c = 0; c < KHR_HUD_COLS; c++)
+                line[c] = cells[r][c] & KHR_HUD_TEXT ? '#' : ".|<>"[p->part[r][c]];
+            fprintf(stderr, "HUD %2d %s%s\n", r, line, r || p->on ? "" : " (all in the middle)");
+        }
+    }
+    __sync_synchronize(); /* (its contents before the pointer, for the threads that make 3D ahead: ARM may show them the other way round) */
     khr_hud_now = p;
     if (khr_hud_trace() && room)
         for (i = 0; i < p->size.n; i++) {
@@ -53,13 +63,40 @@ void khr_hud_set(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], const KhrHudRoom *ro
     next = (next + 1) % 8;
 }
 
+/* Between the enemy's name and the commands' and health's rows only plates that slid in reach so far from an edge. */
+volatile uint32_t khr_hud_notice[KHR_HUD_ROWS];
+void khr_hud_find_notice(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS])
+{
+    enum { FIRST = 3, LAST = 13, LEAST = 8 };
+    int r, c;
+    for (r = 0; r < KHR_HUD_ROWS; r++) {
+        uint32_t left = 0, right = 0;
+        if (cells && r >= FIRST && r <= LAST) {
+            for (c = 0; c < KHR_HUD_COLS && (cells[r][c] & (KHR_HUD_SHOWS | KHR_HUD_TEXT)) == KHR_HUD_SHOWS; c++)
+                left |= 1u << c;
+            left = c < LEAST ? 0 : left;
+            for (c = 0; c < KHR_HUD_COLS && (cells[r][KHR_HUD_COLS - 1 - c] & (KHR_HUD_SHOWS | KHR_HUD_TEXT)) == KHR_HUD_SHOWS; c++)
+                right |= 0x80000000u >> c;
+            right = c < LEAST ? 0 : right;
+        }
+        khr_hud_notice[r] = left | right;
+    }
+}
+
 /* The cells that touch each other (corners too) are one part. One that begins at the left edge and does not reach far
- * over the middle moves left, one that ends at the right edge right; one with a message in it, or in the middle, stays. */
+ * over the middle moves left, one that ends at the right edge right; one with a message in it, or in the middle, stays.
+ * A room's name (the bottom rows' middle) may be long enough to touch the health: then they are two parts.
+ * A small one just beside a part that moves goes with it: the mark of a command that went up a level, what a partner thinks. */
+#define SMALL 5       /* cells across and down */
+#define SMALL_ONES 32
+#define BESIDE 3      /* cells between it and the part */
+#define BESIDE_FROM 13 /* the first row of the commands and of the health */
 void khr_hud_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *plan)
 {
     static const int8_t near[8][2] = {{-1, -1}, {-1, 0}, {-1, 1}, {0, -1}, {0, 1}, {1, -1}, {1, 0}, {1, 1}};
     uint16_t queue[KHR_HUD_ROWS * KHR_HUD_COLS];
-    int r, c, i, k;
+    int16_t small[SMALL_ONES][4]; /* its rows and columns, first and last */
+    int r, c, i, k, nsmall = 0;
     plan->look = 0;
     memset(plan->part, KHR_HUD_NONE, sizeof plan->part);
     for (r = 0; r < KHR_HUD_ROWS; r++) {
@@ -69,7 +106,7 @@ void khr_hud_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *plan)
     plan->on = 1;
     for (r = 0; r < KHR_HUD_ROWS; r++)
         for (c = 0; c < KHR_HUD_COLS; c++) {
-            int n = 0, first = c, last = c, text = 0, to;
+            int n = 0, first = c, last = c, bottom = r, text = 0, name = 0, to;
             if (!cells[r][c] || plan->part[r][c])
                 continue;
             plan->part[r][c] = KHR_HUD_STAYS;
@@ -78,18 +115,37 @@ void khr_hud_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *plan)
                 const int y = queue[i] / KHR_HUD_COLS, x = queue[i] % KHR_HUD_COLS;
                 first = x < first ? x : first;
                 last = x > last ? x : last;
+                bottom = y > bottom ? y : bottom;
                 text |= cells[y][x] & KHR_HUD_TEXT;
+                name |= cells[y][x] & KHR_HUD_NAME;
                 for (k = 0; k < 8; k++) {
                     const int y2 = y + near[k][0], x2 = x + near[k][1];
                     if (y2 < 0 || y2 >= KHR_HUD_ROWS || x2 < 0 || x2 >= KHR_HUD_COLS || !cells[y2][x2] || plan->part[y2][x2])
+                        continue;
+                    if ((cells[y][x] & KHR_HUD_APART) && ((cells[y][x] ^ cells[y2][x2]) & KHR_HUD_NAME))
                         continue;
                     plan->part[y2][x2] = KHR_HUD_STAYS;
                     queue[n++] = (uint16_t)(y2 * KHR_HUD_COLS + x2);
                 }
             }
             to = text ? KHR_HUD_STAYS : first <= 2 && last < 20 ? KHR_HUD_LEFT : last >= 29 && first >= 12 ? KHR_HUD_RIGHT : KHR_HUD_STAYS;
-            if (to == KHR_HUD_STAYS)
+            if (to == KHR_HUD_STAYS && r >= BESIDE_FROM && !text && name && (first <= 2 || last >= 29) && !(cells[r][c] & KHR_HUD_APART)) {
+                for (i = 0; i < n; i++) { /* once more, the name apart from the rest */
+                    cells[queue[i] / KHR_HUD_COLS][queue[i] % KHR_HUD_COLS] |= KHR_HUD_APART;
+                    plan->part[queue[i] / KHR_HUD_COLS][queue[i] % KHR_HUD_COLS] = KHR_HUD_NONE;
+                }
+                c--;
                 continue;
+            }
+            if (to == KHR_HUD_STAYS) {
+                if (!text && !name && last - first < SMALL && bottom - r < SMALL && nsmall < SMALL_ONES) {
+                    small[nsmall][0] = (int16_t)r;
+                    small[nsmall][1] = (int16_t)bottom;
+                    small[nsmall][2] = (int16_t)first;
+                    small[nsmall++][3] = (int16_t)last;
+                }
+                continue;
+            }
             for (i = 0; i < n; i++) {
                 const int y = queue[i] / KHR_HUD_COLS, x = queue[i] % KHR_HUD_COLS;
                 plan->part[y][x] = (uint8_t)to;
@@ -99,6 +155,32 @@ void khr_hud_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *plan)
                     plan->right[y] = (uint16_t)(8 * x);
             }
         }
+    for (i = 0; i < nsmall; i++) {
+        const int first = small[i][2], last = small[i][3];
+        int left = 0, right = 256, to_left, clear = 1;
+        if (small[i][0] < BESIDE_FROM)
+            continue;
+        for (r = small[i][0]; r <= small[i][1]; r++) {
+            left = plan->left[r] > left ? plan->left[r] : left;
+            right = plan->right[r] < right ? plan->right[r] : right;
+        }
+        to_left = left && 8 * first - left <= 8 * BESIDE;
+        if (!to_left && !(right < 256 && right - 8 * (last + 1) <= 8 * BESIDE))
+            continue;
+        for (r = small[i][0]; r <= small[i][1]; r++) /* (something that stays may lie between, or further out on one of its rows) */
+            for (c = to_left ? 0 : last + 1; c < (to_left ? first : KHR_HUD_COLS); c++)
+                clear &= plan->part[r][c] == KHR_HUD_NONE || plan->part[r][c] == (to_left ? KHR_HUD_LEFT : KHR_HUD_RIGHT);
+        if (!clear)
+            continue;
+        for (r = small[i][0]; r <= small[i][1]; r++) {
+            for (c = first; c <= last; c++)
+                plan->part[r][c] = KHR_HUD_NONE; /* (the 3D has nothing there to go with it, and need not be built again as it blinks) */
+            if (to_left)
+                plan->left[r] = (uint16_t)(8 * (last + 1));
+            else
+                plan->right[r] = (uint16_t)(8 * first);
+        }
+    }
     /* a row is cut at one place each side: with something else beyond the cut, all stays */
     for (r = 0; r < KHR_HUD_ROWS; r++)
         for (c = 0; c < KHR_HUD_COLS; c++)
