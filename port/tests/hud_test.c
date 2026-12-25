@@ -19,6 +19,7 @@ int main(void)
 {
     uint8_t c[KHR_HUD_ROWS][KHR_HUD_COLS];
     KhrHudPlan p;
+    uint32_t look;
     memset(c, 0, sizeof c);
     put(c, 1, 116, 78, 191, KHR_HUD_SHOWS);    /* the commands */
     put(c, 173, 140, 254, 191, KHR_HUD_SHOWS); /* the health */
@@ -37,6 +38,40 @@ int main(void)
     put(c, 80, 160, 100, 170, KHR_HUD_TEXT); /* a message touching the commands: they stay with it */
     khr_hud_plan(c, &p);
     CHECK(p.part[20][3] == KHR_HUD_STAYS && p.part[20][30] == KHR_HUD_RIGHT && p.left[20] == 0);
+    memset(c, 0, sizeof c);
+    put(c, 0, 112, 78, 191, KHR_HUD_SHOWS);    /* the commands, and beside them the mark of one that went up a level */
+    khr_hud_plan(c, &p);
+    look = p.look;
+    put(c, 89, 138, 100, 157, KHR_HUD_SHOWS);
+    put(c, 120, 168, 143, 175, KHR_HUD_SHOWS); /* a short name in the middle */
+    put(c, 225, 104, 250, 135, KHR_HUD_SHOWS); /* a partner, and what he thinks */
+    put(c, 184, 128, 199, 143, KHR_HUD_SHOWS);
+    khr_hud_plan(c, &p);
+    CHECK(p.on && p.left[18] == 104 && p.left[16] == 80 && p.right[16] == 184 && p.right[14] == 224);
+    CHECK(p.part[21][16] == KHR_HUD_STAYS && p.left[21] == 80);
+    memset(&c[13], 0, 11 * KHR_HUD_COLS);
+    put(c, 0, 112, 78, 191, KHR_HUD_SHOWS);
+    put(c, 89, 138, 100, 157, KHR_HUD_SHOWS);
+    khr_hud_plan(c, &p);
+    CHECK(p.look == look); /* (the 3D is not built again as the mark blinks) */
+    memset(c, 0, sizeof c);
+    put(c, 0, 112, 78, 191, KHR_HUD_SHOWS);
+    put(c, 88, 152, 167, 175, KHR_HUD_SHOWS | KHR_HUD_NAME); /* a room's name as long as to the health's gauge */
+    put(c, 168, 168, 255, 191, KHR_HUD_SHOWS);
+    khr_hud_plan(c, &p);
+    CHECK(p.on && p.part[21][3] == KHR_HUD_LEFT && p.part[21][20] == KHR_HUD_STAYS && p.right[21] == 168 && p.left[21] == 80);
+    memset(c, 0, sizeof c);
+    put(c, 176, 160, 255, 191, KHR_HUD_SHOWS); /* the same writing on a plate at the edge goes with the plate */
+    put(c, 184, 168, 207, 175, KHR_HUD_NAME);
+    khr_hud_plan(c, &p);
+    CHECK(p.on && p.part[21][24] == KHR_HUD_RIGHT && p.right[21] == 176);
+    memset(c, 0, sizeof c);
+    put(c, 168, 40, 255, 71, KHR_HUD_SHOWS); /* a notice; a partner's face as high up is none */
+    put(c, 225, 88, 255, 103, KHR_HUD_SHOWS);
+    khr_hud_find_notice(c);
+    CHECK(khr_hud_notice[4] == 0 && khr_hud_notice[5] == 0xffe00000u && khr_hud_notice[8] == 0xffe00000u && khr_hud_notice[11] == 0);
+    khr_hud_find_notice(NULL);
+    CHECK(khr_hud_notice[5] == 0);
     memset(c, 0, sizeof c);
     put(c, 16, 40, 30, 47, KHR_HUD_SHOWS); /* a part with something else beyond it on its row: nothing moves */
     c[5][0] = KHR_HUD_TEXT;
