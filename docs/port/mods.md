@@ -153,7 +153,7 @@ a thread of its own. Headless, it is all done at once on the game's thread, so t
 - Every file of the game as a mod: `tools/mods.py dump --kinds files`, the `files` folder inside a mod, and the play tests with
   `--diff-against` a run without: 0 of 697 shots differ.
 - Textures short of room: `modtex_test` (also `ctest`) runs the decoder's thread and the renderer together with a made-up pack larger than GL's room: all shown once smaller, a next room,
-  no memory for the smaller ones, two mods switched meanwhile. In the game: `KHR_MODS_THREADS=1 KHR_TRACE_HUD=1 KHR_TRACE_MODS=1` with small `KHR_MODS_TEX_MB` and `KHR_MODS_AHEAD_MB`.
+  no memory for the smaller ones, two mods switched meanwhile. It waits for what it wants and gives up only when nothing has changed for 20 seconds. In the game: `KHR_MODS_THREADS=1 KHR_TRACE_HUD=1 KHR_TRACE_MODS=1` with small `KHR_MODS_TEX_MB` and `KHR_MODS_AHEAD_MB`.
 - Textures made ready: `mods_test` decodes the DXT blocks again and compares, for every form, order and shape; `mods_test <folder> --time <picture.png>` times them.
 - `tools/texpack.py`: a pack of noise, flat colours or enlarged originals (these stay under `build/`) for the textures `KHR_TEX_DUMP` saw.
 

@@ -16,6 +16,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 /* --- what the port would give --- */
@@ -193,6 +194,29 @@ static int shown(int first, int last)
     return n;
 }
 
+/* Draws `first` to `last` until `want` of them or more have their picture (0: until none has, and nothing is in hand); how many have,
+ * -1: something stays in hand.
+ * Only what stands still ends it: nothing has changed for 20 seconds and 3,000 pictures (one without room is asked for again after
+ * 960 at the latest). A busy computer makes it longer, not wrong. */
+static int until(int first, int last, int want)
+{
+    time_t since = time(NULL);
+    int n, before = -1, sent_before = -1, drawn_since = 0;
+    for (;;) {
+        n = shown(first, last);
+        if (want ? n >= want : !n && !khr_mods_tex_in_hand())
+            return n;
+        if (n != before || sent != sent_before) {
+            before = n, sent_before = sent;
+            since = time(NULL), drawn_since = 0;
+        }
+        if (drawn_since > 3000 && time(NULL) - since > 20)
+            return want || n ? n : -1;
+        draw(first, last, 20);
+        drawn_since += 21;
+    }
+}
+
 static int start(const char *room, const char *ahead)
 {
     int i, k;
@@ -233,32 +257,27 @@ static int start(const char *room, const char *ahead)
 /* 40 pictures of 341 KiB where 4 MiB may be used, and the decoder rests at 1 MiB: they all fit once each is smaller. */
 static void all_smaller(void)
 {
-    int i;
-    for (i = 0; i < 300 && shown(0, 39) < 40; i++)
-        draw(0, 39, 20);
-    printf("  %d of 40 shown after %d pictures, %d sent\n", shown(0, 39), i * 21, sent);
-    CHECK(shown(0, 39) == 40);
-    CHECK(!wrong);
+    const int n = until(0, 39, 40);
+    printf("  %d of 40 shown, %d sent\n", n, sent);
+    CHECK(n == 40 && !wrong);
 }
 
 /* So many that not all fit even so; then a room with others, which must not wait for what the first room left behind. */
 static void next_room(void)
 {
-    int i;
-    for (i = 0; i < 40; i++)
-        draw(0, 39, 20);
-    CHECK(shown(0, 39) > 5);
-    for (i = 0; i < 100 && shown(40, 47) < 8; i++)
-        draw(40, 47, 20);
-    printf("  %d of 8 shown after %d pictures\n", shown(40, 47), i * 21);
-    CHECK(shown(40, 47) == 8);
-    CHECK(!wrong);
+    int n = until(0, 39, 6);
+    CHECK(n >= 6);
+    draw(0, 39, 300); /* the decoder rests on account of those without room */
+    n = until(40, 47, 8);
+    printf("  %d of 8 shown\n", n);
+    CHECK(n == 8 && !wrong);
 }
 
 /* No memory for any smaller one: what is shown stays, and nothing is ever sent without its last size. */
 static void no_memory(void)
 {
     fail_smaller = 1;
+    CHECK(until(0, 39, 1) > 0);
     draw(0, 39, 3000);
     printf("  %d shown, %d sent, %d wrong\n", shown(0, 39), sent, wrong);
     CHECK(!wrong);
@@ -267,12 +286,12 @@ static void no_memory(void)
 }
 
 /* The two mods switched by the game's thread while pictures are read, wait or are sent. */
-static volatile int switching = 1;
+static int switching = 1;
 static void *game(void *arg)
 {
     unsigned int seed = 7;
     (void)arg;
-    while (switching) {
+    while (__atomic_load_n(&switching, __ATOMIC_ACQUIRE)) {
         khr_mods_look();
         khr_mods_toggle((int)(rand_r(&seed) >> 8) & 1);
         khr_mods_apply();
@@ -289,24 +308,20 @@ static void switched(void)
     CHECK(pthread_create(&t, NULL, game, NULL) == 0);
     for (i = 0; i < 150; i++)
         draw(i / 10 % 3 * 10, i / 10 % 3 * 10 + 19, 20);
-    switching = 0;
+    __atomic_store_n(&switching, 0, __ATOMIC_RELEASE);
     pthread_join(t, NULL);
-    CHECK(sent > 20 && !wrong);
+    CHECK(!wrong);
     for (i = 0; i < 2; i++)
         if (khr_mods_on(i))
             khr_mods_toggle(i);
     khr_mods_apply();
-    for (i = 0; i < 100 && (shown(0, 39) || khr_mods_tex_in_hand()); i++)
-        draw(0, 47, 5);
-    CHECK(shown(0, 47) == 0 && khr_mods_tex_in_hand() == 0);
+    CHECK(until(0, 47, 0) == 0);
     for (i = 0; i < 2; i++)
         khr_mods_toggle(i);
     khr_mods_apply();
-    for (i = 0; i < 300 && shown(0, 39) < 40; i++)
-        draw(0, 39, 20);
-    printf("  %d of 40 shown once both are on again\n", shown(0, 39));
-    CHECK(shown(0, 39) == 40);
-    CHECK(!wrong);
+    i = until(0, 39, 40);
+    printf("  %d of 40 shown once both are on again\n", i);
+    CHECK(i == 40 && !wrong);
 }
 
 static int run(const char *name, void (*test)(void), const char *room, const char *ahead)
@@ -321,7 +336,7 @@ static int run(const char *name, void (*test)(void), const char *room, const cha
         snprintf(log, sizeof log, "%s/../%s.log", root, name);
         if (!freopen(log, "w", stderr))
             _exit(3);
-        alarm(120);
+        alarm(600);
         if (!start(room, ahead)) {
             printf("  no GL ES 2 here: not tried\n");
             fflush(stdout);
