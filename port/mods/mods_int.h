@@ -45,6 +45,24 @@ int mods_by_load(const ModFile *a, const ModFile *b);
 #define MODS_PRINTF(a, b) __attribute__((format(printf, a, b)))
 #else
 #define MODS_PRINTF(a, b)
+
+/* khr_mods_texmake.c: a decoded picture (its w and h set; `rgba` from malloc, given up) into what goes to the GPU, `times` the
+ * original's size. Returns its bytes (malloc) and fills in the rest. */
+uint8_t *mods_tex_make(KhrModPicture *p, uint8_t *rgba, int how, int alpha, int times);
+/* A block of 16 texels whose colours are off by more than this (squares summed) could be seen; with more than one in
+ * MODS_TEX_BAD such blocks a picture keeps all its colours. */
+#define MODS_TEX_SEEN 3072
+#define MODS_TEX_BAD 200
+int mods_tex_levels(int w, int h, int least); /* sizes down to one with a side of `least` */
+uint32_t mods_tex_place(int x, int y, int w, int h, int swizzled);
+/* What was made ready, kept in files: the folder (NULL: none), a picture's name there (0: none), read (NULL: not there)
+ * and written. The decoder's thread only. */
+#define MODS_TEX_CACHE_MB 512
+void mods_tex_cache(const char *path);
+uint64_t mods_tex_key(const ModFile *file, int width, int height, int alpha, int how);
+uint8_t *mods_tex_load(uint64_t key, KhrModPicture *p);
+void mods_tex_save(uint64_t key, const KhrModPicture *p, const uint8_t *data);
+
 #endif
 /* A line naming the mod and the file. */
 void mods_log(const ModFile *f, const char *format, ...) MODS_PRINTF(2, 3);
@@ -107,5 +125,23 @@ void mods_tex_update(void);
 void mods_sound_update(KhrRomRead read, unsigned int size);
 /* A PNG (8 bits: RGBA). NULL and a line when it cannot be read or is not `want` sized (0: any). */
 uint8_t *mods_png(const ModFile *f, int *w, int *h);
+
+
+/* khr_mods_texmake.c: a decoded picture (its w and h set; `rgba` from malloc, given up) into what goes to the GPU, `times` the
+ * original's size. Returns its bytes (malloc) and fills in the rest. */
+uint8_t *mods_tex_make(KhrModPicture *p, uint8_t *rgba, int how, int alpha, int times);
+/* A block of 16 texels whose colours are off by more than this (squares summed) could be seen; with more than one in
+ * MODS_TEX_BAD such blocks a picture keeps all its colours. */
+#define MODS_TEX_SEEN 3072
+#define MODS_TEX_BAD 200
+int mods_tex_levels(int w, int h, int least); /* sizes down to one with a side of `least` */
+uint32_t mods_tex_place(int x, int y, int w, int h, int swizzled);
+/* What was made ready, kept in files: the folder (NULL: none), a picture's name there (0: none), read (NULL: not there)
+ * and written. The decoder's thread only. */
+#define MODS_TEX_CACHE_MB 512
+void mods_tex_cache(const char *path);
+uint64_t mods_tex_key(const ModFile *file, int width, int height, int alpha, int how);
+uint8_t *mods_tex_load(uint64_t key, KhrModPicture *p);
+void mods_tex_save(uint64_t key, const KhrModPicture *p, const uint8_t *data);
 
 #endif
