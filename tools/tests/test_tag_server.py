@@ -222,6 +222,29 @@ def test_wrong_password_is_answered_with_nothing_and_counted():
     assert "wrong passwords" in w.lines[-1] and PASSWORD not in "".join(w.lines)
 
 
+def test_wrong_passwords_lock_out_nobody_who_was_here():
+    w = World()
+    friend, new = Player(w, 1, ip="172.17.0.1"), Player(w, 2, ip="172.17.0.1")
+    assert friend.login() == ts.OK
+    w.t += 300
+    guesser = Player(w, 3, password="wrong horse", ip="172.17.0.1")
+    for _ in range(200):
+        w.t += 0.5
+        assert guesser.login() is None
+    assert friend.login() == ts.OK
+    assert new.login() is None  # as a wrong one: a guesser cannot tell
+    w.t += 60
+    assert new.login() == ts.OK
+
+
+def test_all_from_one_address():
+    w = World(new_an_hour=2, shared=True)
+    friends = [Player(w, n, ip="172.17.0.1") for n in range(40)]
+    assert all(p.login() == ts.OK for p in friends)  # at the same moment
+    assert sum(friends[0].knock() is not None for _ in range(200)) <= 35
+    assert friends[1].knock()  # one who floods takes nothing from the others
+
+
 def test_login_needs_a_fresh_cookie_of_this_address():
     w = World()
     p = Player(w, 1)

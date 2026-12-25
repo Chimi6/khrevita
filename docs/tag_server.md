@@ -32,7 +32,7 @@ If no letters come, look at the line under **Online** after some time in Tag Mod
 | No network. | Wi-Fi is off, or flight mode is on. |
 | The server's name was not found. | A typo in the address, or the host's name service is down. |
 | The server did not answer. | The server is off, the port is not forwarded, or the port number is wrong. |
-| The server did not take the password. | A typo: capital letters count. Many wrong tries in a row and the server ignores your address for some minutes. |
+| The server did not take the password. | A typo: capital letters count. Many wrong tries in a row and the server ignores new players from your address for some minutes. |
 | The server is full. | The host decides how many players there is room for. |
 | The server's host has blocked you. | Ask them. |
 
@@ -71,7 +71,9 @@ Or in a container, from the repository's folder:
     podman run -d --name khrevita-tag -p 27260:27260/udp -v khrevita-tag:/data khrevita-tag
     podman exec khrevita-tag cat /data/khrevita_tag_server.ini        # the password
 
-Some container setups show every player under one address. Then set `new_an_hour` in the settings file higher than the number of your friends.
+Many container setups show every player under one address, the container's own. That's why the server runs with `--shared` there: it doesn't count by address what would
+hurt everybody at once, and `new_an_hour` does nothing. Who has been on the server before always gets in. Only somebody new may have to wait
+while a stranger is trying wrong passwords, and gets in once that stops. If you want to see your players' real addresses in the log, run the file without a container.
 
 ### 2. Forward the port
 

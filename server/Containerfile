@@ -5,4 +5,4 @@ RUN adduser -D -H tag && mkdir /data && chown tag /data
 USER tag
 VOLUME /data
 EXPOSE 27260/udp
-CMD ["python3", "/khrevita_tag_server.py", "--dir", "/data"]
+CMD ["python3", "/khrevita_tag_server.py", "--dir", "/data", "--shared"]

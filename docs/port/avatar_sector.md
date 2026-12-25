@@ -209,6 +209,7 @@ once a run); the session's is its HMAC of `session`, nonce, time, cookie and sal
   CHALLENGE is therefore the one packet that is not authenticated; its bytes go into the session's key, so with any of them changed the login fails.
 - *Amplification*: no answer is longer than its question, for anybody.
 - *Limits* for each address, in tables of a fixed size with places shared by a secret rule: 30 HELLO at once and 3 a second (1000 a second from all), 30 wrong passwords and then one in 20 s, new players by the hour; for a session 10 packets and 2 a second. Sessions: one a player; players: `players`.
+  Past the wrong passwords' limit a right one still gets a player in who is in the book; a new one is met with silence, as a wrong one is. `--shared` (containers: one address for all) counts HELLO by address and port and new players not at all.
 - *Replay*: counters only go up; the last question again brings the last answer again, the same bytes, only to its own address. A cookie logs in once.
 - *The game believes nothing*: only packets from the server's resolved address and port that answer the question under way, authenticated; the card goes through `khr_air_card`. The server has the same rules for cards (`clean_card`).
 - *What it does not do*: who has the password and listens on the way can read cards (no forward secrecy); who poses as the server on the way can try passwords on a recorded login, so a short one is weak (the made-up one has 59 bits); the password stands in `settings.txt` as typed.

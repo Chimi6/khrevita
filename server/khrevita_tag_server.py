@@ -249,7 +249,8 @@ class Session:
 class Server:
     """answer() is all there is to a packet: bytes and where they came from in, the answer or None out. No socket in here."""
 
-    def __init__(self, book, password, players=100, days=60, new_an_hour=10, log=print, clock=time.monotonic):
+    def __init__(self, book, password, players=100, days=60, new_an_hour=10, log=print, clock=time.monotonic, shared=False):
+        self.shared = shared  # everybody comes from one address (a container's), so an address says nothing about who it is
         self.book, self.limit, self.days, self.log, self.clock = book, players, days, log, clock
         self.room = room_key(password, book.salt)
         self.boot = secrets.token_bytes(32)
@@ -278,7 +279,7 @@ class Server:
 
     def hello(self, data, address, now):
         """Anybody may ask, also with somebody else's address: as many bytes go back as came, and nothing is remembered."""
-        if not self.hellos.take(address[0], now) or not self.all_hellos.take("", now):
+        if not self.hellos.take("%s %d" % address if self.shared else address[0], now) or not self.all_hellos.take("", now):
             self.counts["over a limit"] += 1
             return None
         nonce, stamp = data[8:24], struct.pack("<I", int(now) & 0xFFFFFFFF)
@@ -294,15 +295,20 @@ class Server:
             session = self.sessions.get(cookie[:8])
             _, where, question, reply = self.used[cookie]
             return reply if where == address and question == data and (session is None or session.counter == 0) else None
-        if not self.wrong.any(address[0], now) or len(self.used) >= USED_MAX:
+        if len(self.used) >= USED_MAX:
             self.counts["over a limit"] += 1
             return None
         up, down = session_keys(self.room, nonce, stamp, cookie, self.book.salt)
         if not up.good(data):
-            self.wrong.take(address[0], now)
-            self.counts["wrong passwords"] += 1
+            self.counts["wrong passwords" if self.wrong.take(address[0], now) else "over a limit"] += 1
             return None
-        status, who = self.admit(hashlib.sha256(up.stream(data[48:64], 0)).hexdigest(), address, now)
+        key = hashlib.sha256(up.stream(data[48:64], 0)).hexdigest()
+        # After many wrong ones from an address a right password is met with the same silence, or guessing would go on; but not from
+        # who has been here before: nobody can lock those out, not even from the same address.
+        if not self.wrong.any(address[0], now) and self.book.name_of(key) not in self.book.players:
+            self.counts["over a limit"] += 1
+            return None
+        status, who = self.admit(key, address, now)
         reply = down.seal(WELCOME, cookie[:8], 0, bytes([status]) + bytes(15))
         self.used[cookie] = (now + COOKIE_LASTS + 2, address, data, reply)
         if status == OK:
@@ -324,7 +330,7 @@ class Server:
             if self.count() >= self.limit:
                 self.log("the server is full: a new player was turned away (%s:%d)" % address)
                 return FULL, who
-            if not self.new.take(address[0], now):
+            if not self.shared and not self.new.take(address[0], now):
                 self.log("too many new players from one address in an hour (%s:%d)" % address)
                 return FULL, who
             p = self.book.players[who] = Player(key, 0)
@@ -547,7 +553,7 @@ def take_orders(server, path):
 def run(args, files):
     password, port, players, days, new = settings(files["settings"], args)
     book = open_book(files["book"], password)
-    server = Server(book, password, players, days, new, log=stamp_log, clock=lambda: time.monotonic() * args.test_speed)
+    server = Server(book, password, players, days, new, log=stamp_log, clock=lambda: time.monotonic() * args.test_speed, shared=args.shared)
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         sock.bind((args.bind, port))
@@ -610,6 +616,7 @@ def main(argv=None):
     ap.add_argument("--dir", default=os.path.dirname(os.path.abspath(__file__)), help="where the settings and the cards are (default: beside this file)")
     ap.add_argument("--port", type=int, help="the UDP port, instead of the settings file's")
     ap.add_argument("--bind", default="0.0.0.0", help="the address of this computer to listen on (default: all of them)")
+    ap.add_argument("--shared", action="store_true", help="all players come from one address, as in a container: do not count by address what would hurt them all")
     ap.add_argument("--test-speed", type=float, default=1.0, help=argparse.SUPPRESS)  # tools/tagservertest.py's: its minutes are shorter
     args = ap.parse_args(argv)
     files = {k: os.path.join(args.dir, "khrevita_tag_server." + v) for k, v in (("settings", "ini"), ("book", "json"), ("orders", "todo"))}
