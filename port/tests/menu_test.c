@@ -89,6 +89,27 @@ unsigned long long khr_host_counter_hz(void) { return 1; }
 int khr_host_confirm_is_cross(void) { return 1; }
 int khr_tag_letters(void) { return khr_setting_int("tag_letters", 0); }
 int khr_tag_wifi(void) { return khr_setting_int("tag_wifi", 1); }
+/* Tag Mode online: whatever stands there, and a keyboard that types at random */
+#include "../runtime/khr_online.h"
+static const char *status = "";
+static int another, forgetting, text_state;
+static char text_now[KHR_TEXT_MAX];
+int khr_online_on(void) { return *khr_setting("tag_server", "") && *khr_setting("tag_password", ""); }
+int khr_online_set_server(const char *s) { return strlen(s) > 3 ? khr_setting_set("tag_server", s), 1 : 0; }
+void khr_online_set_password(const char *s) { khr_setting_set("tag_password", s); }
+void khr_online_forget(void) { forgetting = !forgetting; }
+int khr_online_forgetting(void) { return forgetting; }
+int khr_online_is_another(void) { return another; }
+void khr_online_accept(void) { another = !another; }
+const char *khr_online_status(void) { return status; }
+void khr_host_text_start(const char *title, const char *text, int most, int address)
+{
+    (void)title, (void)most, (void)address;
+    snprintf(text_now, sizeof text_now, "%s", text);
+    text_state = KHR_TEXT_TYPING;
+}
+int khr_host_text(char out[KHR_TEXT_MAX]) { return memcpy(out, text_now, KHR_TEXT_MAX), text_state; }
+
 static int cheats, mods_there, mods_are_on, saves_there;
 int khr_cheat_on(int n) { return cheats >> n & 1; }
 void khr_cheat_toggle(int n) { cheats ^= 1 << n; }
@@ -136,9 +157,11 @@ static void look_at_page(void)
         int greyed;
         item_text(it, &label, &value, &desc, &greyed);
         CHECK(*label != '?' && *desc, "%s, row %d: no words", page_titles[page], i);
-        if (it < IT_MOD) /* (a mod's name is cut to its room) */
-            CHECK(32 + text_width(&khr_font_item, label) + (value ? 22 + text_width(&khr_font_item, value) + 54 : 38) <= PANEL_W,
-                  "%s: \"%s\" and \"%s\" have no room beside each other", page_titles[page], label, value ? value : "");
+        if (it < IT_MOD) { /* (a mod's name is cut to its room) */
+            const int arrows = value && it != IT_SERVER && it != IT_ROOM && it != IT_FORGET && it != IT_TRUST; /* one stands before the value */
+            const int room = PANEL_W - 32 - text_width(&khr_font_item, label) - (value ? 54 + text_width(&khr_font_item, value) : 38);
+            CHECK(room >= (arrows ? 22 : 8), "%s: %d dots between \"%s\" and \"%s\"", page_titles[page], room, label, value ? value : "");
+        }
         CHECK(second_line(&khr_font_small, PANEL_W - 48, desc) <= PANEL_W - 48, "%s, %s: more than two lines: %s", page_titles[page], label, desc);
     }
 }
@@ -163,6 +186,8 @@ int main(void)
 {
     static const unsigned int keys[] = {KHR_KEY_UP, KHR_KEY_DOWN, KHR_KEY_DOWN, KHR_KEY_LEFT, KHR_KEY_RIGHT, KHR_KEY_A, KHR_KEY_A, KHR_KEY_B};
     static int seen[PAGE_COUNT][16];
+    static const char *const said[] = {"", "Connected.", "Connecting...", "The server did not take the password.", "The server's host has blocked you.",
+                                       "This is not the server you met here before. Ask its host.", "The console has no random numbers to give."};
     int i, k, p, opened = 0;
     for (i = 0; i < 200000; i++) { /* a player who presses anything: every page with every value */
         if (!khr_menu_active()) {
@@ -172,7 +197,19 @@ int main(void)
             khr_menu_open();
             opened++;
         }
+        status = said[throw_(sizeof said / sizeof *said)];
+        if (khr_menu_typing()) {
+            const size_t n = strlen(text_now);
+            if (throw_(8) && n + 1 < sizeof text_now)
+                text_now[n] = "aW.7m"[throw_(5)], text_now[n + 1] = 0;
+            else
+                text_state = 2 + (int)throw_(3); /* done, left as it was, no keyboard */
+        }
+        p = page;
+        k = khr_menu_typing();
         khr_menu_keys(keys[throw_(sizeof keys / sizeof *keys)]);
+        CHECK(!k || (khr_menu_active() && page == p), "a button did something while a text was typed");
+        khr_menu_step();
         quit_now = 0; /* (chosen: the program would end) */
         if (!khr_menu_active())
             continue;

@@ -569,7 +569,7 @@ static void item_text(int item, const char **label, const char **value, const ch
             snprintf(buf, sizeof buf, "%s", *set ? "Set" : "Not set");
         else
             snprintf(buf, sizeof buf, "%.63s", set);
-        while (buf[from] && text_width(&khr_font_item, buf + from) > PANEL_W - 170)
+        while (buf[from] && text_width(&khr_font_item, buf + from) > PANEL_W - 206)
             from++;
         if (from) /* a long one: its end, behind two dots */
             buf[from] = buf[from + 1] = '.';
