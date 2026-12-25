@@ -1124,3 +1124,28 @@ firewall must let UDP 27259 in), both in Tag Mode:
 - the frame time in Tag Mode with the fps counter, `tag_wifi` 1 against 0 (a scan asks the system for the address five times a second; expected: not to be seen);
 - flight mode turned on in Tag Mode, the console put to sleep and woken in it: it goes on, and finds the other again; leaving Tag Mode still works;
 - a second visit of Tag Mode in the same session.
+
+## Heavy texture packs: to measure (branch `modspeed`)
+
+Mods' large textures are now compressed, with smaller sizes for far things, in the GPU's own order, and kept on the card (docs/port/mods.md "Light textures"). Built for the console, not yet run on it.
+
+The pack: on Linux play the scene with `KHR_TEX_DUMP=build/seen` (or run `oblivion1.txt` so), then `python3 tools/texpack.py build/seen "build/Test pack"`, and copy the folder to
+`ux0:data/khrevita/mods/`. `--kind scaled` looks like the game (its pictures: for the own console only); `noise` is the harder one to pack, with a bright line at two edges that shows wrong wrapping.
+
+**First, by eye** (nothing of this has been seen on the console): colours right (red and blue not swapped), no shuffled 4 x 4 blocks or squares (the GPU's order), nothing wrong only far away (the smaller sizes),
+walls that repeat or mirror go on doing so (vitaGL's "arbitrary" order with those modes), see-through parts and no dark lines round them. If any is wrong, `mod_textures=plain` in `settings.txt` is the old way.
+
+**Then** Castle Oblivion's Wonderland room and the First District, Sharp Auto, widescreen, real clock, `KHR_PROF=1 KHR_TRACE_MODS=1`, standing still for 20 s and running about, each with `KHR_MOD_TEXTURES=plain`, `smooth` and `light`:
+
+| Look at | Where |
+|---|---|
+| pictures in 5 s, and whether the pictures between rest | the log's 5-second lines |
+| the GPU: `swap`, and with `KHR_PROF_GPU=1` the 3D's time | `KHR_PROF` |
+| clocks the power mode settles at | `Auto:` line |
+| `made in` ms the first time, `read in` ms the second (start the game again) | `KHR_TRACE_MODS` lines |
+| the longest frame on entering the room, first and second time; textures' `3d textures` time | `KHR_PROF`, `-DKHR_STALLS=ON` |
+| textures in the GPU's memory, how many made smaller | `mods: N textures in the GPU's memory` |
+| `KHR_MOD_TRILINEAR=1` against 0 | the GPU's time, and steps in the floor as one walks |
+
+Also: a pack whose scene is left while it is still being made ready, twice; the sound underruns meanwhile; no mods at all against the release (nothing should differ).
+The High Poly Models' 30 (the table above) is the CPU's work on polygons, not textures': this changes it only as far as the GPU was behind.

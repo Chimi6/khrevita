@@ -500,6 +500,8 @@ typedef struct Texture {
     int mod;           /* the mods' picture for it + 1 (khr_mods.h), 0 none */
     unsigned int mod_bytes; /* that picture is in GL, this large; 0: the original is, */
     unsigned long mod_wait; /* and the picture was last asked for in this frame (0: not wanted) */
+    int mod_lowers;         /* that picture has a smaller size to be sent instead */
+    int mod_skip;           /* its largest sizes left out for want of room */
 } Texture;
 
 /* A texture's bytes are hashed again only when a write path marked a granule it reads (khr_vram_written),
@@ -652,22 +654,95 @@ static uint8_t rgba[1024 * 1024 * 4];
 #endif
 #define MOD_FRAME_BYTES (1u << 20)
 static KhrTexId mod_id;
-static unsigned int mod_total, mod_sent;
+static unsigned int mod_total, mod_sent, mod_most = MOD_BYTES; /* (KHR_MODS_TEX_MB: another most, to measure) */
 static unsigned long mod_sent_frame;
+static Texture *mod_lower; /* in GL, and asked for again to be sent smaller: another one needs the room */
+int (*khr_gl3d_mod_texture)(const void *data, unsigned int bytes, int form, int w, int h, int levels);
+static GLenum mod_filter = GL_LINEAR; /* how a replacement drawn smaller than it is is read */
+#ifndef GL_COMPRESSED_RGB_S3TC_DXT1_EXT
+#define GL_COMPRESSED_RGB_S3TC_DXT1_EXT 0x83f0
+#endif
+#ifndef GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
+#define GL_COMPRESSED_RGBA_S3TC_DXT5_EXT 0x83f3
+#endif
+
+/* How the mods' larger pictures are made ready: the setting `mod_textures` (KHR_MOD_TEXTURES goes before it): "light" with
+ * smaller sizes and compressed, "smooth" with smaller sizes, "plain" as they are; "auto", what suits the host: light on the
+ * Vita, smooth in a window, plain without one, so that headless runs' pictures stay what they were. */
+static void mods_how(void)
+{
+    static int done;
+    const char *how = getenv("KHR_MOD_TEXTURES"), *extensions, *env;
+    int flags;
+    if (done)
+        return;
+    done = 1;
+    if (!how)
+        how = khr_setting("mod_textures", "auto");
+    if (strcmp(how, "light") && strcmp(how, "smooth") && strcmp(how, "plain"))
+        how = khr_gl3d_mod_texture ? "light" : khr_headless() ? "plain" : "smooth";
+    flags = !strcmp(how, "plain") ? 0 : !strcmp(how, "smooth") ? KHR_TEX_MIPS : KHR_TEX_MIPS | KHR_TEX_SMALLER;
+    if (khr_gl3d_mod_texture && flags) {
+        flags |= KHR_TEX_SWIZZLED;
+    } else if (flags & KHR_TEX_SMALLER) {
+        extensions = (const char *)glGetString(GL_EXTENSIONS);
+        if (!extensions || !strstr(extensions, "GL_EXT_texture_compression_s3tc"))
+            flags &= ~KHR_TEX_SMALLER;
+    }
+    if (flags) {
+        /* between two sizes: the nearer one on the Vita (both cost its GPU twice the reads), both elsewhere */
+        env = getenv("KHR_MOD_TRILINEAR");
+        mod_filter = (env ? atoi(env) : !khr_gl3d_mod_texture) ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR_MIPMAP_NEAREST;
+    }
+    env = getenv("KHR_MODS_TEX_MB");
+    if (env && atoi(env) > 0 && atoi(env) < 1024)
+        mod_most = (unsigned int)atoi(env) << 20;
+    khr_mods_tex_how = flags;
+}
+
+/* KHR_TRACE_MODS: what the replacements take, every five seconds of pictures. */
+static unsigned int mod_sent_all, mod_dropped, mod_lowered;
+static void mods_report(void)
+{
+    static int trace = -1;
+    int i, n = 0, waiting = 0;
+    if (trace < 0)
+        trace = getenv("KHR_TRACE_MODS") ? atoi(getenv("KHR_TRACE_MODS")) : 0;
+    if (!trace || frame % 300 != 0)
+        return;
+    for (i = 0; i < TEXTURES; i++) {
+        n += textures[i].mod_bytes != 0;
+        waiting += textures[i].mod_wait != 0;
+    }
+    fprintf(stderr, "khrevita: mods: %d textures in the GPU's memory, %u KiB; %d waited for, %u KiB ready; since the last line %u KiB sent, %u let go, %u made smaller\n",
+            n, mod_total / 1024, waiting, khr_mods_tex_in_hand() / 1024, mod_sent_all / 1024, mod_dropped, mod_lowered);
+    mod_sent_all = mod_dropped = mod_lowered = 0;
+}
 
 static void mod_drop(Texture *t)
 {
+    if (t->mod && t->mod_wait)
+        khr_mods_tex_forget(t->mod - 1);
+    if (mod_lower == t)
+        mod_lower = NULL;
     mod_total -= t->mod_bytes;
+    mod_dropped += t->mod_bytes != 0;
     t->mod_bytes = 0;
     t->mod = 0;
     t->mod_wait = 0;
+    t->mod_skip = 0;
 }
 
 /* At a frame's start: when mods were switched, each texture is hashed and looked up as it is next drawn. */
 static void mods_check(void)
 {
     int i;
-    if (khr_mods_tex && khr_mods_tex_changed())
+    if (!khr_mods_tex)
+        return;
+    mods_how();
+    khr_mods_tex_frame = (unsigned int)frame;
+    mods_report();
+    if (khr_mods_tex_changed())
         for (i = 0; i < TEXTURES; i++) {
             textures[i].map = 0;
             textures[i].hash = ~textures[i].hash;
@@ -688,12 +763,75 @@ static int mod_look(Texture *t, const KhrVramPages *vram)
     return 0;
 }
 
-/* The picture goes to GL once it is decoded and there is room. */
+/* The bytes of a picture without its `skip` largest sizes. */
+static unsigned int mod_size(const KhrModPicture *p, int skip)
+{
+    unsigned int bytes = p->bytes;
+    int k, w = p->w, h = p->h;
+    for (k = 0; k < skip; k++) {
+        bytes -= (unsigned int)khr_mods_tex_level_bytes(p->form, w, h);
+        w = w > 1 ? w / 2 : 1;
+        h = h > 1 ? h / 2 : 1;
+    }
+    return bytes;
+}
+
+/* Whether a picture may lose one more size: it stays larger than the original. */
+static int mod_can_lower(const KhrModPicture *p, int skip, int width)
+{
+    return skip + 1 < p->levels && p->w >> (skip + 1) > width;
+}
+
+/* Room for `t`'s picture: what is not drawn goes first, then the largest are sent again at half their size, one at a time.
+ * 0: not yet, or never while all are drawn; the original stays. */
+static int mod_room(Texture *t, const KhrModPicture *p)
+{
+    int i;
+    for (;;) {
+        const unsigned int bytes = mod_size(p, t->mod_skip), without = mod_total - t->mod_bytes;
+        Texture *old = NULL, *large = NULL;
+        if (without + bytes <= mod_most)
+            return 1;
+        for (i = 0; i < TEXTURES; i++) {
+            Texture *o = &textures[i];
+            if (!o->mod_bytes || o == t)
+                continue;
+            if (o->used + 2 < frame) {
+                if (!old || o->used < old->used)
+                    old = o;
+            } else if (o->mod_lowers && (!large || o->mod_bytes > large->mod_bytes)) {
+                large = o;
+            }
+        }
+        if (old) {
+            glDeleteTextures(1, &old->name);
+            mod_drop(old);
+            old->name = 0;
+            continue;
+        }
+        if (mod_lower && mod_lower != t)
+            return 0; /* one is on its way already */
+        if (large && large->mod_bytes > bytes) {
+            large->mod_skip++;
+            mod_lowered++;
+            large->mod_wait = ~0ul;
+            mod_lower = large;
+            return 0;
+        }
+        if (!mod_can_lower(p, t->mod_skip, t->width))
+            return 0;
+        t->mod_skip++;
+        mod_lowered++;
+    }
+}
+
+/* The picture goes to GL once it is ready and there is room. */
 static void mod_try(Texture *t)
 {
-    int w = 0, h = 0, state, i;
+    int state, k, w, h, skip;
     const unsigned format = (t->param >> 26) & 7;
-    const uint8_t *picture;
+    const KhrModPicture *p;
+    const uint8_t *data;
     unsigned int bytes;
     t->mod_wait = frame;
     if (mod_sent_frame != frame) {
@@ -702,47 +840,65 @@ static void mod_try(Texture *t)
     }
     if (mod_sent >= MOD_FRAME_BYTES)
         return;
-    picture = khr_mods_tex_get(t->mod - 1, t->width, t->height, format == 1 || format == 6, &w, &h, &state);
-    if (!picture) {
-        if (state < 0)
+    p = khr_mods_tex_get(t->mod - 1, t->width, t->height, format == 1 || format == 6, &state);
+    if (!p) {
+        if (state < 0) {
             t->mod_wait = 0;
+            if (mod_lower == t)
+                mod_lower = NULL;
+        }
         return;
     }
-    bytes = (unsigned int)(w * h) * 4;
-    while (mod_total + bytes > MOD_BYTES) {
-        Texture *old = NULL;
-        for (i = 0; i < TEXTURES; i++)
-            if (textures[i].mod_bytes && textures[i].used + 2 < frame && (!old || textures[i].used < old->used))
-                old = &textures[i];
-        if (!old)
-            return; /* all in use: the original stays until there is room */
-        glDeleteTextures(1, &old->name);
-        mod_drop(old);
-        old->name = 0;
-    }
+    if (!mod_room(t, p))
+        return;
+    skip = t->mod_skip;
+    bytes = mod_size(p, skip);
+    data = p->data + (p->bytes - bytes);
+    w = p->w >> skip ? p->w >> skip : 1;
+    h = p->h >> skip ? p->h >> skip : 1;
     glBindTexture(GL_TEXTURE_2D, t->name);
-    /* an enlarged picture is smoothed; one of the DS's size keeps its dots, as the original */
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, w > t->width ? GL_LINEAR : GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, w > t->width ? GL_LINEAR : GL_NEAREST);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, picture);
-    /* its own alphas decide how its batches are drawn (batch_parts), in the shader's steps of 63: 249 and more is the
-     * DS's 31, 6 and less its 0; smoothing makes alphas between two texels */
-    t->solid = 1;
-    t->full = t->partial = 0;
-    for (i = 0; i < w * h; i++) {
-        const int a = picture[i * 4 + 3];
-        t->solid &= a == 255;
-        t->full |= a >= 249;
-        t->partial |= a > 6 && a < 249;
+    /* an enlarged picture is smoothed; one of the DS's size keeps its dots, as the original. One with holes is not smoothed as it is made
+     * smaller: its polygons are drawn without blending, so a half-seen edge as wide as a dot would be a dark line round it */
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, p->levels > 1 ? (p->solid || format == 1 || format == 6 ? mod_filter : GL_NEAREST_MIPMAP_NEAREST) : p->w > t->width ? GL_LINEAR : GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, p->w > t->width ? GL_LINEAR : GL_NEAREST);
+    if (p->swizzled) {
+        if (!khr_gl3d_mod_texture(data, bytes, p->form, w, h, p->levels - skip)) { /* no memory: what is there stays */
+            if (!t->mod_bytes) {
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            }
+            khr_mods_tex_done(t->mod - 1);
+            t->mod_wait = 0;
+            if (mod_lower == t)
+                mod_lower = NULL;
+            return;
+        }
+    } else {
+        for (k = skip; k < p->levels; k++) {
+            const int n = khr_mods_tex_level_bytes(p->form, w, h);
+            if (p->form == KHR_TEX_RGBA)
+                glTexImage2D(GL_TEXTURE_2D, k - skip, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+            else
+                glCompressedTexImage2D(GL_TEXTURE_2D, k - skip,
+                                       p->form == KHR_TEX_DXT1 ? GL_COMPRESSED_RGB_S3TC_DXT1_EXT : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, w, h, 0, n, data);
+            data += n;
+            w = w > 1 ? w / 2 : 1;
+            h = h > 1 ? h / 2 : 1;
+        }
     }
-    if (w > t->width && !t->solid)
-        t->partial = 1;
+    t->solid = p->solid;
+    t->full = p->full;
+    t->partial = p->partial;
+    t->mod_lowers = mod_can_lower(p, skip, t->width);
     khr_mods_tex_done(t->mod - 1);
     t->wrap = 0;
+    mod_total += bytes - t->mod_bytes;
     t->mod_bytes = bytes;
     t->mod_wait = 0;
-    mod_total += bytes;
+    if (mod_lower == t)
+        mod_lower = NULL;
     mod_sent += bytes;
+    mod_sent_all += bytes;
     uploads++;
 }
 

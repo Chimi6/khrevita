@@ -194,6 +194,7 @@ set(KHR_PORT_SOURCES
   port/mods/khr_mods_sheet.c
   port/mods/khr_mods_sound.c
   port/mods/khr_mods_tex.c
+  port/mods/khr_mods_texmake.c
   port/mods/khr_mods_text.c
   port/movie/khr_movie.c
   port/movie/mobiclip_frame_core.cpp
@@ -301,7 +302,7 @@ endif()
 set_source_files_properties(port/gpu/gpu2d.c port/gpu/vram_map.c port/gfx/g3d_geometry.c port/gfx/g3d_queue.c port/gfx/g3d_interp.c port/gpu/gpu3d.c
   port/gpu/texdecode.c port/render/khr_gl3d.c port/render/khr_hud.c port/render/khr_gx.c port/render/khr_gl2d.c port/render/khr_layout.c
   port/movie/mobiclip_frame_core.cpp port/movie/mobiclip_reference.cpp
-  port/mods/khr_mods_sheet.c port/mods/khr_mods_sound.c port/mods/khr_mods_tex.c
+  port/mods/khr_mods_sheet.c port/mods/khr_mods_sound.c port/mods/khr_mods_tex.c port/mods/khr_mods_texmake.c
   port/sound/channels.c port/sound/snd7_channel.c port/sound/snd7_seq.c port/runtime/khr_sound.c
   port/runtime/khr_hw.c port/runtime/khr_vram.c port/hal/mi_copy.c port/hal/gx_mtx.c port/hal/os_cpu.c port/hal/os_irq.c
   PROPERTIES COMPILE_OPTIONS -O2)
@@ -580,7 +581,7 @@ add_test(NAME battery_test COMMAND battery_test ${CMAKE_CURRENT_BINARY_DIR})
 
 # The mods' tests (port/tests/mods_test.c): a made-up card and mods, good and bad.
 add_executable(mods_test port/tests/mods_test.c port/gpu/texdecode.c port/mods/khr_mods.c port/mods/khr_mods_rom.c
-  port/mods/khr_mods_sheet.c port/mods/khr_mods_sound.c port/mods/khr_mods_tex.c port/mods/khr_mods_text.c)
+  port/mods/khr_mods_sheet.c port/mods/khr_mods_sound.c port/mods/khr_mods_tex.c port/mods/khr_mods_texmake.c port/mods/khr_mods_text.c)
 target_compile_options(mods_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall ${KHR_MODS_TEST_FLAGS})
 target_include_directories(mods_test PRIVATE port/include port/runtime)
 target_link_options(mods_test PRIVATE ${KHR_ARCH_FLAGS} ${KHR_MODS_TEST_FLAGS})
