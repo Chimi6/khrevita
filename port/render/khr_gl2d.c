@@ -1731,7 +1731,8 @@ static void bg_cells(const uint8_t *io, int bg, int bpp8, int what, uint8_t cell
             const uint32_t sx = ((uint32_t)x * 8 + hofs) & (w - 1), sy = ((uint32_t)y * 8 + vofs) & (h - 1);
             const uint32_t at = screen + (sy >> 8) * (w >> 8) * 2048u + ((sy & 255) >> 3) * 64u + (sx >> 8) * 2048u +
                                 ((sx & 255) >> 3) * 2u;
-            const int tile = rd16(vram + (at & (size - 1))) & 1023;
+            const int entry = rd16(vram + (at & (size - 1))), tile = entry & 1023;
+            const int holds = what | (what == KHR_HUD_SHOWS && !bpp8 && entry >> 12 == 15 ? KHR_HUD_NAME : 0);
             if (tile != known) {
                 const uint8_t *t = vram + ((chars + (uint32_t)tile * bytes) & (size - 1));
                 uint32_t i, any = 0;
@@ -1744,13 +1745,13 @@ static void bg_cells(const uint8_t *io, int bg, int bpp8, int what, uint8_t cell
                 continue;
             /* (scrolled by part of a tile it lies on two cells each way) */
             if (x < KHR_HUD_COLS && y < KHR_HUD_ROWS)
-                cells[y][x] |= (uint8_t)what;
+                cells[y][x] |= (uint8_t)holds;
             if (dx && x > 0 && y < KHR_HUD_ROWS)
-                cells[y][x - 1] |= (uint8_t)what;
+                cells[y][x - 1] |= (uint8_t)holds;
             if (dy && y > 0 && x < KHR_HUD_COLS)
-                cells[y - 1][x] |= (uint8_t)what;
+                cells[y - 1][x] |= (uint8_t)holds;
             if (dx && dy && x > 0 && y > 0)
-                cells[y - 1][x - 1] |= (uint8_t)what;
+                cells[y - 1][x - 1] |= (uint8_t)holds;
         }
 }
 

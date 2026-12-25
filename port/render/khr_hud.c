@@ -52,10 +52,10 @@ void khr_hud_find_notice(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS])
     for (r = 0; r < KHR_HUD_ROWS; r++) {
         uint32_t left = 0, right = 0;
         if (cells && r >= FIRST && r <= LAST) {
-            for (c = 0; c < KHR_HUD_COLS && cells[r][c] == KHR_HUD_SHOWS; c++)
+            for (c = 0; c < KHR_HUD_COLS && (cells[r][c] & (KHR_HUD_SHOWS | KHR_HUD_TEXT)) == KHR_HUD_SHOWS; c++)
                 left |= 1u << c;
             left = c < LEAST ? 0 : left;
-            for (c = 0; c < KHR_HUD_COLS && cells[r][KHR_HUD_COLS - 1 - c] == KHR_HUD_SHOWS; c++)
+            for (c = 0; c < KHR_HUD_COLS && (cells[r][KHR_HUD_COLS - 1 - c] & (KHR_HUD_SHOWS | KHR_HUD_TEXT)) == KHR_HUD_SHOWS; c++)
                 right |= 0x80000000u >> c;
             right = c < LEAST ? 0 : right;
         }
@@ -65,6 +65,7 @@ void khr_hud_find_notice(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS])
 
 /* The cells that touch each other (corners too) are one part. One that begins at the left edge and does not reach far
  * over the middle moves left, one that ends at the right edge right; one with a message in it, or in the middle, stays.
+ * A room's name (the bottom rows' middle) may be long enough to touch the health: then they are two parts.
  * A small one just beside a part that moves goes with it: the mark of a command that went up a level, what a partner thinks. */
 #define SMALL 5       /* cells across and down */
 #define SMALL_ONES 32
@@ -85,7 +86,7 @@ void khr_hud_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *plan)
     plan->on = 1;
     for (r = 0; r < KHR_HUD_ROWS; r++)
         for (c = 0; c < KHR_HUD_COLS; c++) {
-            int n = 0, first = c, last = c, bottom = r, text = 0, to;
+            int n = 0, first = c, last = c, bottom = r, text = 0, name = 0, to;
             if (!cells[r][c] || plan->part[r][c])
                 continue;
             plan->part[r][c] = KHR_HUD_STAYS;
@@ -96,17 +97,28 @@ void khr_hud_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *plan)
                 last = x > last ? x : last;
                 bottom = y > bottom ? y : bottom;
                 text |= cells[y][x] & KHR_HUD_TEXT;
+                name |= cells[y][x] & KHR_HUD_NAME;
                 for (k = 0; k < 8; k++) {
                     const int y2 = y + near[k][0], x2 = x + near[k][1];
                     if (y2 < 0 || y2 >= KHR_HUD_ROWS || x2 < 0 || x2 >= KHR_HUD_COLS || !cells[y2][x2] || plan->part[y2][x2])
+                        continue;
+                    if ((cells[y][x] & KHR_HUD_APART) && ((cells[y][x] ^ cells[y2][x2]) & KHR_HUD_NAME))
                         continue;
                     plan->part[y2][x2] = KHR_HUD_STAYS;
                     queue[n++] = (uint16_t)(y2 * KHR_HUD_COLS + x2);
                 }
             }
             to = text ? KHR_HUD_STAYS : first <= 2 && last < 20 ? KHR_HUD_LEFT : last >= 29 && first >= 12 ? KHR_HUD_RIGHT : KHR_HUD_STAYS;
+            if (to == KHR_HUD_STAYS && r >= BESIDE_FROM && !text && name && (first <= 2 || last >= 29) && !(cells[r][c] & KHR_HUD_APART)) {
+                for (i = 0; i < n; i++) { /* once more, the name apart from the rest */
+                    cells[queue[i] / KHR_HUD_COLS][queue[i] % KHR_HUD_COLS] |= KHR_HUD_APART;
+                    plan->part[queue[i] / KHR_HUD_COLS][queue[i] % KHR_HUD_COLS] = KHR_HUD_NONE;
+                }
+                c--;
+                continue;
+            }
             if (to == KHR_HUD_STAYS) {
-                if (!text && last - first < SMALL && bottom - r < SMALL && nsmall < SMALL_ONES) {
+                if (!text && !name && last - first < SMALL && bottom - r < SMALL && nsmall < SMALL_ONES) {
                     small[nsmall][0] = (int16_t)r;
                     small[nsmall][1] = (int16_t)bottom;
                     small[nsmall][2] = (int16_t)first;

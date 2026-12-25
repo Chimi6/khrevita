@@ -7,7 +7,8 @@
 
 #define KHR_HUD_ROWS 24 /* tiles of 8 dots */
 #define KHR_HUD_COLS 32
-enum { KHR_HUD_SHOWS = 1, KHR_HUD_TEXT = 2 };              /* what a cell given to khr_hud_plan holds: anything; a message */
+enum { KHR_HUD_SHOWS = 1, KHR_HUD_TEXT = 2, KHR_HUD_NAME = 4, KHR_HUD_APART = 8 }; /* what a cell given to khr_hud_plan holds: anything; a message;
+                                                                                    * white writing as a room's name is; (the plan's own mark) */
 enum { KHR_HUD_NONE, KHR_HUD_STAYS, KHR_HUD_LEFT, KHR_HUD_RIGHT }; /* what becomes of it */
 
 typedef struct {

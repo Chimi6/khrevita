@@ -159,7 +159,8 @@ game's 122 writes (`khr_backup_flush`), or before the program ends; a file writt
 **The HUD at the edges** (`render/khr_hud.c`, `khr_gl2d_plan_hud`; Widescreen only). In fields and battles the HUD is engine A's BG3, messages are BG1 and BG2, and the plates behind the
 commands, their recharge bars and the counters at the top left are flat 3D of the game's own (the same w, 1024.0, at every vertex). Before a picture is drawn the 32x24 cells of the
 screen that hold anything are gathered into parts that touch: one at the left edge moves out by the picture's extra columns with it, one at the right edge likewise, one in the middle or
-with a message in it stays. A small one just beside a part that moves goes with it (the "LV" mark of a command that went up a level, what a partner thinks). The 2D is composed by the same programs in pieces, each reading the layers from its place (`draw_pieces`); the 3D's plates go with the part they lie under, its counters with
+with a message in it stays. A small one just beside a part that moves goes with it (the "LV" mark of a command that went up a level, what a partner thinks). A room's name long enough to touch the
+health (white writing, palette 15) is a part of its own, so that the health need not wait in the middle until the name has gone. The 2D is composed by the same programs in pieces, each reading the layers from its place (`draw_pieces`); the 3D's plates go with the part they lie under, its counters with
 the left edge, marks over people stay. The wipe the HUD comes with (a window over the 2D alone) goes with it. Scenes with sprites, a window over the 3D or a see-through rear plane are left as they are. Test: `build/linux/hud_test`.
 `KHR_TRACE_HUD=1` logs each change of its place, `KHR_TRACE_HUD=2` the cells of every plan too (headless runs then draw every frame).
 

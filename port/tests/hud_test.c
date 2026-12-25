@@ -55,6 +55,17 @@ int main(void)
     khr_hud_plan(c, &p);
     CHECK(p.look == look); /* (the 3D is not built again as the mark blinks) */
     memset(c, 0, sizeof c);
+    put(c, 0, 112, 78, 191, KHR_HUD_SHOWS);
+    put(c, 88, 152, 167, 175, KHR_HUD_SHOWS | KHR_HUD_NAME); /* a room's name as long as to the health's gauge */
+    put(c, 168, 168, 255, 191, KHR_HUD_SHOWS);
+    khr_hud_plan(c, &p);
+    CHECK(p.on && p.part[21][3] == KHR_HUD_LEFT && p.part[21][20] == KHR_HUD_STAYS && p.right[21] == 168 && p.left[21] == 80);
+    memset(c, 0, sizeof c);
+    put(c, 176, 160, 255, 191, KHR_HUD_SHOWS); /* the same writing on a plate at the edge goes with the plate */
+    put(c, 184, 168, 207, 175, KHR_HUD_NAME);
+    khr_hud_plan(c, &p);
+    CHECK(p.on && p.part[21][24] == KHR_HUD_RIGHT && p.right[21] == 176);
+    memset(c, 0, sizeof c);
     put(c, 168, 40, 255, 71, KHR_HUD_SHOWS); /* a notice; a partner's face as high up is none */
     put(c, 225, 88, 255, 103, KHR_HUD_SHOWS);
     khr_hud_find_notice(c);
