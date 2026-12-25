@@ -51,7 +51,13 @@ Copy `server/khrevita_tag_server.py` into a folder of its own and start it:
 
     python3 khrevita_tag_server.py
 
-On Windows, install Python from python.org and use `py khrevita_tag_server.py`. When the firewall asks, allow it.
+On Windows, install Python from python.org and use `py khrevita_tag_server.py`. When the firewall asks, allow it, for public networks too. It does not ask when the server
+is started without a window (over SSH, or as a service), and then nobody gets through. In that case, in PowerShell as administrator:
+
+    New-NetFirewallRule -DisplayName "khReVita Tag Mode" -Direction Inbound -Action Allow -Protocol UDP -LocalPort 27260
+
+A computer with two addresses in the same network (cable and Wi-Fi, say) may answer from the other one, and the game does not listen to that. Then add `--bind` and the
+address the router forwards to, like `--bind 192.168.1.20`.
 
 The first start makes `khrevita_tag_server.ini` beside it, with a **room password** made up for you. Open that file to see it. You can write your own there (8 to 63 characters), but
 the made-up one is much harder to guess. The file also has the port, how many players there is room for (100), and after how many days without a visit a card goes (60). Start the server again

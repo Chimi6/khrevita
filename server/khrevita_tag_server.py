@@ -530,16 +530,18 @@ def open_book(path, password):
 
 
 def take_orders(server, path):
+    """Whether there were any."""
     try:
         os.replace(path, path + ".now")
     except OSError:
-        return  # there are none
+        return False  # there are none
     with open(path + ".now", encoding="utf-8", errors="replace") as f:
         for line in f:
             m = re.fullmatch(r"(delete|block|unblock) ([0-9a-f]{12})", line.strip())
             if m:
                 server.do(*m.groups())
     os.remove(path + ".now")
+    return True
 
 
 def run(args, files):
@@ -575,8 +577,8 @@ def run(args, files):
             if now - last >= 1:
                 last = now
                 server.sweep()
-                take_orders(server, files["orders"])
-                if book.dirty and now - book.written >= 10:
+                ordered = take_orders(server, files["orders"])
+                if book.dirty and (ordered or now - book.written >= 10):  # (the host looks at the list next)
                     book.written = now
                     try:
                         book.write()
