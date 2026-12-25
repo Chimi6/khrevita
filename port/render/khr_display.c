@@ -746,7 +746,7 @@ static unsigned int parts_shown(void)
     unsigned int n = 0;
     int i, x, y, w, h;
     for (i = 0; i < 2; i++)
-        n = n * 16777619u + (khr_layout_screen_view(i, &x, &y, &w, &h) ? (unsigned)(x + 256 * (y + 256 * (w + 257 * h))) : 0);
+        n = n * 16777619u + (khr_layout_screen_view(i, &x, &y, &w, &h) ? (unsigned)x + 256u * ((unsigned)y + 256u * ((unsigned)w + 257u * (unsigned)h)) : 0);
     return n;
 }
 
