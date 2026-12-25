@@ -513,6 +513,14 @@ if(KHR_ARM_LINUX)
 endif()
 target_link_libraries(draw_replay PRIVATE ${KHR_GLES2_LIB} ${KHR_EGL_LIB} m)
 
+# What a pack of large textures costs the GPU's memory in a dumped frame, by a model (port/tests/texfetch.c).
+add_executable(texfetch port/tests/texfetch.c port/mods/khr_mods_texmake.c port/gfx/g3d_geometry.c port/gfx/g3d_queue.c port/gpu/texdecode.c
+  port/tests/threads_none.c port/runtime/khr_prof.c)
+target_compile_options(texfetch PRIVATE ${KHR_ARCH_FLAGS} -O2 -g -Wall)
+target_include_directories(texfetch PRIVATE port/include port/runtime)
+target_link_options(texfetch PRIVATE ${KHR_ARCH_FLAGS})
+target_link_libraries(texfetch PRIVATE m)
+
 # Recorded command streams (KHR_G3D_RECORD) replayed: NEON against plain C, bit for bit, and timed
 # (port/tests/g3d_replay.c; tools/arm.sh test runs it on build/g3d/*.g3d under qemu).
 add_executable(g3d_replay port/tests/g3d_replay.c port/gfx/g3d_geometry.c port/gfx/g3d_interp.c port/gfx/g3d_bench.c)
