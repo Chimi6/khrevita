@@ -762,6 +762,16 @@ static void mods_make_way(void)
     }
 }
 
+/* Whether the last picture was drawn with an original that a mod's picture is still to take the place of (photo mode draws again then). */
+int khr_gl3d_mods_waiting(void)
+{
+    int i;
+    for (i = 0; KHR_MODS_TEX() && i < TEXTURES; i++)
+        if (textures[i].mod && textures[i].mod_wait && textures[i].used == frame)
+            return 1;
+    return 0;
+}
+
 /* `t` cannot be sent smaller (its file cannot be read any more, or no memory): it stays as it is, and another one is to make room. */
 static void mod_stays(Texture *t)
 {

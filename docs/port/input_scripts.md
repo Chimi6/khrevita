@@ -66,7 +66,8 @@ finger on the 960x544 picture, mapped by the layout as on the console. With `KHR
 written at those polls (`menu_<N>.ppm`; docs/port/layouts.md "Settings menu").
 
 `KHR_PHOTO=FRAME:POLLS[+FRAME:POLLS...]` opens photo mode at those frames, moves its camera at random for so many polls and leaves
-(docs/port/layouts.md "Photo mode"); a live session's `photo POLLS` does it at once. `KHR_TRACE_PHOTO=1` prints the stage's kind of camera as it is asked for, and each change of its line of help.
+(docs/port/layouts.md "Photo mode"); a live session's `photo POLLS` does it at once. `KHR_TRACE_PHOTO=1` prints the stage's kind of camera as it is asked for, and each change of its line of help. Leaving, the log says when the last picture
+still had originals that a mod's textures were to replace (with `KHR_MODS_THREADS=1`: the camera has to stand still for a while, a `photo` hot key in `KHR_HOST_INPUT`).
 
 ## Checked-in scripts (`tools/input/`)
 
