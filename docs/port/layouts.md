@@ -16,6 +16,8 @@ touch mapping). Files: `layouts/` (the Vita's package has them as `app0:layouts`
 | `shape <upper\|lower> [<sx> <sy> <sw> <sh>] to <dx> <dy> <dw> <dh> [options]` | a rectangle of a DS screen (DS dots; the whole screen when left out) into a rectangle of the 960x544 picture; later shapes are drawn over earlier ones |
 | `if [<condition> ...]` | the shapes from here to the next `if` are drawn only while the conditions (those of the rules, below) hold; `if` alone: always again. At most 15 with conditions |
 | `include <layout>` | the lines of that file, here |
+| `designed` | Swap leaves this layout as it is, though it has no parts |
+| `counter <right> <top>` | where the fps counter goes instead of a top corner, so that it covers no words |
 | `columns <x> <y0> <y1>` | in the shapes after it, "Swap screens" exchanges what stands left and right of `x` between the heights `y0` and `y1` |
 
 Options: `fit` (the source's aspect kept, centred in the rectangle), `smooth` (linear filtering, else
@@ -25,7 +27,8 @@ rectangle's aspect, the 2D stays at its DS place in the middle; below), `overlay
 the picture: shown or hidden and placed by the settings, faded out with the lower screen; below), `only <layer>` and
 `without <layer>` (`bg0` to `bg3` or `obj`: that layer of the screen by itself, or the screen without it, see-through where nothing of it shows; at most
 4 different ones a screen), `slice <l> <t> <r> <b> <n>` (that many dots at the source's edges are drawn at `n` times their size and only what is
-between them is stretched: a frame keeps its corners). A layout file holds up to 96 shapes, a sliced one counting as nine. How the menus use them:
+between them is stretched: a frame keeps its corners). `multiply` (its colours times what lies there, so white paper vanishes: the title's logo), `feather <dots>` (that many dots at its left edge
+come in by steps). A layout file holds up to 96 shapes, a sliced one counting as nine. How the menus use them:
 `docs/port/one_screen_menus.md`.
 
 `layouts/rules.txt`: `rule <layout> [if <condition> ...] [hide-overlays]` lines; the first whose conditions all hold picks
@@ -45,6 +48,8 @@ the layout. A new choice is taken once it has held 8 frames (2 between layouts m
 | `overlay:<n>` | that overlay of the game is loaded (80: the save and load screens, 74: the main menu, 73: the status page) |
 | `menus:<n>` | the menus' state says which was opened: 0 the main menu, 1 the save point's (both are overlay 74) |
 | `status:<n>` | the menus' status page shows page n: 0 Stats, 1 Command Deck, 2 Abilities, 3 Cheats, 4 Overclocks |
+| `title-menu` | the title's menu shows (`khr_layout.c`) |
+| `results:<n>` | the screens after a system sector's floor are at state n (3: the rewards; others: wager, outcome, questions) |
 | `status-focus` | a list on that page has the buttons ("Toggle screens") |
 | `always`, `never` | a rule with `never` only loads a layout (for `KHR_LAYOUT`) |
 

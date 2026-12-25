@@ -4,8 +4,9 @@ The DS's menus are made for two screens: the list on one, the status on the othe
 small beside it (`menubig.txt`). The goal here: every menu looks like one 960x544 screen, made of the game's own art at the DS's dots
 scaled up. This document says what each menu is made of, how a layout takes it apart, what was proposed and what is built.
 
-Built so far: the main menu, the save point's menu, the save and load screens and the three matrices. They are the default
-(`menus=one`, Display > Game menus: One screen); a menu without one is shown side by side. The other two choices never use them. The rest are mockups.
+Built so far: the main menu, the save point's menu, save and load, the three matrices, the shop, config, the tutorials, the quest list, Select a World, the rewards and system
+sector questions, the title. They are the default
+(`menus=one`, Display > Game menus: One screen); a menu without one is shown side by side. The other two choices never use them. Not built: Tag Mode, the Avatar Menu, the Debug Reports, the Theater.
 
 ## Tools
 
@@ -71,11 +72,11 @@ the overlay (`overlay:<n>`, `menus:<n>`), and inside it `if` lines pick the shap
 **No flashes.** Going from one menu to another passes through black, where a new layout is taken after 1 frame (2 between designed ones), so
 the first lit frame has it. As a page turns, the DS shows half of the old page for a frame; when a shape group or the page changes, the
 picture before stays for 3 VBlanks (`khr_layout_frozen`), so that frame is never seen. The layout belongs to the frame drawn, not to the
-moment it is shown (`khr_layout_latch`).
+moment it is shown (`khr_layout_latch`). With the render thread the pictures behind a held one are drawn all the same, so what changed is not all left to the first one shown.
 
 On the GPU (`khr_gl2d_set_parts`, `khr_gl2d_part`) each part is one more run of the 2D composition over the layers' textures that are there
-already, with the layers left out empty and the see-through dots as alpha: windows, blending and fades as in the whole. It is made only when a layer or a register changed. The program for it is made when a layout first asks; nothing of it exists with
-`menus=side` or `big`. In software (`khr_gpu2d_part` in `port/gpu/parts.c`) the engine draws a part over a white and over a black backdrop, and
+already, with the layers left out empty and the see-through dots as alpha: windows, blending and fades as in the whole. It is made only when a layer or a register changed. The programs are made at the first start with all the others and kept on the card (they were made as the first
+menu opened, which stopped the game for 12 seconds); the textures when a layout first asks. In software (`khr_gpu2d_part` in `port/gpu/parts.c`) the engine draws a part over a white and over a black backdrop, and
 a dot that differs is see-through.
 
 ## The screens built
@@ -86,19 +87,45 @@ a dot that differs is see-through.
 | `onemain.txt` | the list at 3x, Sora beside it, the help line at 3x |
 | `onesavemenu.txt` | the console's picture as a panel, the list over it |
 | `onesave.txt` | the slots at 2x, with their questions |
+| `oneshopfront.txt`, `oneshop.txt` | the shop's front and its goods (both on `oneshopframe.txt`) |
+| `oneconfig.txt`, `onequests.txt` | config and the quest list, on `onestatus.txt` |
+| `onetutorials.txt`, `oneworlds.txt`, `onerewards.txt` | the tutorials; Select a World; the screens after a system sector's floor |
+| `onelogos.txt`, `onetitle.txt` | the logos and the title |
 | `onematrix.txt` | the board's whole screen at 2x at the left, the status page at the right, the chosen chip's text at 3x along the bottom |
 
-**What they cost.** A picture is drawn again only when a layer or a register changed, each pass 256x192:
+**What they cost.** On the console the first build drew every piece anew for every picture: 43 to 44 pictures a second in the main menu, `present` 16 to 20 ms
+(Big and small: 59.8, under 1 ms). Now there are two things kept:
 
-| Layout | 2D passes when everything changed (upper + lower) | Drawn to the 960x544 screen, in screens |
-|---|---|---|
-| Big and small | 1 + 1 | 1.0 |
-| `onemain.txt`, `onesavemenu.txt` | 2 + 2 | 1.7-1.8 |
-| `onesave.txt` | 2 + 2 | 1.6-1.7 |
-| `onematrix.txt` | 2 + 1 (the board, which moves, is not taken apart) | 1.2-1.35 |
+- *The grounds* (`only bg<n>`: frames, patterns, empty boxes). Twelve textures of 256x192 hold them from one opening to the next, each known by a hash of all it shows (map, tiles,
+  palettes, scrolling). A mod, another language or another version shows something else, so it is another ground and is made anew; nothing has to be dropped by hand. They are in memory
+  and not in a file: making one costs one layer pass, less than reading it from the card would, and a file could be stale or broken.
+- *The finished picture*, 960x544. Only the rectangles whose dots changed are put together again (`khr_gl2d_take_changed`: text cell by cell, sprites by their
+  boxes, the 3D by its polygons' box), opaque pieces without blending. A picture shown is one opaque copy of it. A fade between menus is put on in that copy, so a fading
+  menu is not drawn again. The settings that change the layout (Swap, Full screen, filter, view) make all of it anew.
 
-The whole screen, which such a layout does not show, is not put together (`khr_gl2d_parts_alone`; it still is where the DS's pictures are written: headless
-dumps, `KHR_RENDER2D=check`; `KHR_2D_WHOLE=0|1` sets it). 24 pictures with and without it: 0 pixels differ.
+Thousands of pixels a frame, the average over `matrix1.txt`, `shop1.txt` and `quest1.txt` (`KHR_TRACE_FILL=1`). "Before" is the same build with `KHR_LAYOUT_KEEP=0`; what it laid on
+the screen is not counted there (about 520 opaque and 420 blended in the main menu):
+
+| Layout | BG layers | Whole composition | Cheap composition | Laid, opaque | Laid, blended | Before: BG layers, whole, cheap |
+|---|---|---|---|---|---|---|
+| `onemain` | 3.1 | 0.0 | 4.9 | 532 | 23 | 3.7, 4.7, 55.7 |
+| `onematrix` | 4.0 | 4.8 | 0.2 | 542 | 1.3 | 4.0, 31.3, 7.8 |
+| `onesave` | 1.2 | 3.3 | 0.3 | 485 | 14 | 1.2, 59.3, 0.2 |
+| `onesavemenu` | 4.7 | 0.2 | 2.0 | 524 | 5.2 | 5.6, 6.7, 54.8 |
+| `oneshop` | 3.1 | 0.0 | 2.6 | 534 | 17 | 3.3, 2.2, 52.3 |
+| `oneshopfront` | 6.0 | 0.0 | 7.4 | 510 | 22 | 7.8, 14.3, 47.7 |
+| `onequests` | 5.2 | 3.0 | 0.2 | 549 | 15 | 5.2, 49.9, 8.1 |
+| `oneworlds` | 1.3 | 24.9 | 0.2 | 692 | 5.1 | 1.3, 29.7, 48.7 |
+| `onerewards` | 3.0 | 0.1 | 2.3 | 527 | 11 | 3.0, 5.8, 46.1 |
+| `onetitle` | 0.1 | 0.3 | 0.0 | 524 | 1.2 | 0.1, 32.6, 0.0 |
+
+Select a World is the dearest: one whole screen of it is composed every second frame.
+
+Memory: the picture 2 MiB, the grounds 2.25 MiB, the parts up to 1.5 MiB, all on the GPU and made when a layout first asks. They are not given back in fields. With `menus=side` or `big` there is none of it.
+
+Switches to compare with: `KHR_LAYOUT_KEEP=0` (everything anew, as before), `KHR_LAYOUT_GROUNDS=0` (no grounds kept). `KHR_PROF` adds the pixel counts to each report
+and one line for every opening, page turn and cursor move, in all three kinds of menus: `khrevita: menu opened: N frames from F on, longest X ms, M VBlanks missed, H held`.
+"Held" are VBlanks for which the layout lets the picture before stand on purpose; they are taken out of the longest frame.
 
 Checked: `port/tests/layout_test.c` (the three kinds of menus, rules, parts, touches on every screen, slides, swapped columns, software drawing);
 `awakening.txt` and `matrix1.txt` looked through at every press (tutorial balloons, chip lists, questions, dials, full map, every status page with and without the
@@ -106,7 +133,8 @@ buttons, entering and leaving frame by frame); fingers on the 960x544 picture (`
 categories, a scroll bar, the difficulty dial; hot keys (Next view, Full screen, Swap) and the settings menu over them; GPU and software alike, 0 pixels.
 
 Two things to mind in a layout: a part of a screen faded to black altogether is empty, not black (`khr_part_dark`: the text of the menu before
-stood as black dots on the other screen's ground); and a source of 256 dots over 448 pixels has pixels exactly between two dots, which GPUs round either way: 255 has none.
+stood as black dots on the other screen's ground); and a source of 256 dots over 448 pixels has pixels exactly between two dots, which GPUs round either way: 255 has none, and
+putting a piece a tenth of a pixel aside (`-14.1`) helps at 2.5x or 5.5x.
 
 **Dragging the Stat Matrix's board** works as on the DS, which starts it only once the finger has moved 4 dots both across and down
 (`UpdateMatrixMenu`: `distX >= 4 && distY >= 4`): a drag dead level or upright does nothing there either. After that it follows in any direction.
@@ -118,15 +146,12 @@ at 3x) and title B (the people large). What building each takes beyond the layou
 
 | Screen | Beyond layout files |
 |---|---|
-| Shop, config, tutorials | their states have to be walked through as the save screen's were |
-| Quest list | the banner and the box are cut out of the ground |
-| Rewards | a condition for its overlay, and for the Redeem question |
 | Tag Mode, the Avatar Menu | not looked up or drawn yet; asked for by the owner |
-| Title | nothing new; a seam of the gold pattern shows faintly where the halves meet |
 
 ## To measure on the Vita
 
 - Each built screen with `menus=one` against `big`: milliseconds of the render thread and the GPU, most of all the main menu (Sora's 3D and four
   parts every frame), the save screen while the chosen slot pulses, and the Stat Matrix scrolling.
-- The first time it opens: the new program is compiled then (it is not among the compiled shaders a package can bring along).
+- The `khrevita: menu ...` lines with `one` and with `big`, the first opening after a start and later ones. The five new programs are compiled at the first start;
+  `tools/vita_shaders.py make` puts them into a package's compiled shaders.
 - Touch: the status page's tabs and rows, chips, the board dragged, dials, scroll bars, a drag past the board's edge.
