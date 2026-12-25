@@ -1634,6 +1634,7 @@ static void photo_draw(int have_free)
     /* the 3D alone: no other layer, no window, no fade over it */
     fr.io[1] = 1;
     fr.io[0x50] = fr.io[0x51] = 0;
+    fr.io[0x6c] = fr.io[0x6d] = 0; /* (nor the master brightness: opened while a room comes out of the dark, it would stay dark) */
     if (have_free) {
         khr_host_sem_post(sem_go);
         khr_host_sem_wait(sem_taken, 0);
@@ -1771,7 +1772,7 @@ static void photo_vblank(void)
         if (!khr_photo_requested())
             return;
         if (!khr_layout_in_field() || render2d != R2D_GPU || gl_failed2d || !khr_host_gl_current()) {
-            khr_menu_note("Photo mode: in fields and battles");
+            khr_menu_note("No photo mode here");
             photo_polls = 0;
             return;
         }
