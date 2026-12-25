@@ -1238,8 +1238,62 @@ static int times(const char *folder, const char *png_file)
     return 0;
 }
 
-/* The Mods page looks for new folders while the textures' and the music's threads open the mods' files. */
 static int reading; /* a thread is at work */
+
+/* Pictures made ready while their mod goes on and off, and not asked for again: with the mod off at last none is kept. */
+static void *flick(void *arg)
+{
+    int i;
+    (void)arg;
+    for (i = 0; i < 21; i++) /* on at first, off at the end */
+        press(0);
+    __atomic_store_n(&reading, 0, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+static void none_kept(void)
+{
+    static uint8_t p[40000];
+    const size_t n = png(p, 32, 0);
+    int i, k, state, kept = 0;
+    char path[60];
+    setenv("KHR_MODS_THREADS", "1", 1);
+    for (k = 0; k < 20; k++) {
+        snprintf(path, sizeof path, "A/textures/%08x.png", k);
+        put_file(path, p, n);
+    }
+    begin();
+    for (i = 0; i < 2000; i++) {
+        pthread_t t;
+        for (k = 0; k < 20; k++) {
+            const int m = khr_mods_tex_find((KhrTexId){(uint32_t)k, 0});
+            if (m >= 0 && khr_mods_tex_get(m, 16, 16, 0, &state) && k % 2)
+                khr_mods_tex_done(m);
+        }
+        if (i % 2)
+            usleep(1000); /* some are ready by now */
+        reading = 1;
+        CHECK(pthread_create(&t, NULL, flick, NULL) == 0);
+        while (__atomic_load_n(&reading, __ATOMIC_ACQUIRE)) {
+            khr_mods_tex_changed();
+            for (k = rand() % 20000; k > 0; k--) /* the next picture of the screen, at any moment of a switch */
+                __asm__ volatile("");
+        }
+        pthread_join(t, NULL);
+        for (k = 0; k < 2000 && (khr_mods_tex_changed(), khr_mods_tex_in_hand()); k++)
+            usleep(1000); /* the thread may be at one of them still */
+        if (khr_mods_tex_in_hand()) {
+            kept++;
+            break;
+        }
+        press(0);
+        khr_mods_tex_changed();
+    }
+    printf("  %u bytes kept after %d rounds\n", khr_mods_tex_in_hand(), i);
+    CHECK(!kept);
+}
+
+/* The Mods page looks for new folders while the textures' and the music's threads open the mods' files. */
 static void *reader(void *arg)
 {
     const ModFile *f = arg;
@@ -1307,7 +1361,7 @@ int main(int argc, char **argv)
     } tests[] = {T(no_mods), T(whole_file), T(entries), T(conflict), T(conflict_same_order), T(turned_off), T(broken_manifest),
                  T(wrong_sizes), T(wrong_kind), T(missing), T(outside), T(odd_names), T(text), T(text_nowhere),
                  T(compressed_already), T(textures), T(textures_made), T(textures_kept), T(sounds_play), T(threads), T(sounds_bad), T(switch_file),
-                 T(switch_held), T(switch_set), T(switch_resident), T(switch_new), T(switch_gone), T(switch_random), T(switch_threads), T(look_while_reading)};
+                 T(switch_held), T(switch_set), T(switch_resident), T(switch_new), T(switch_gone), T(switch_random), T(switch_threads), T(none_kept), T(look_while_reading)};
     const int n = (int)(sizeof tests / sizeof *tests);
     int i, bad = 0;
     char scratch[256];

@@ -216,8 +216,9 @@ int khr_mods_tex_changed(void)
     int i;
     if (!next || !__sync_bool_compare_and_swap(&index_next, next, NULL))
         return 0;
-    for (i = 0; index_now && i < index_now->count; i++) {
-        Picture *p = GET(pictures)[index_now->n[i]];
+    /* every picture, not the last index's alone: after two switches between two frames one that is ready may be in neither index */
+    for (i = 0; i < GET(picture_count); i++) {
+        Picture *p = GET(pictures)[i];
         if (!GET(p->wanted) && (GET(p->state) == TAKEN || take(p)))
             let_go(p);
     }
