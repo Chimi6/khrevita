@@ -43,39 +43,30 @@ address and not your console's number. The **host** can see your internet addres
 
 ## For hosts
 
-You need a computer that stays on (a PC, a Raspberry Pi, a home server), Python 3.8 or newer, and a router you may change settings on.
+You need a computer that stays on (a PC, a Raspberry Pi, a home server) and a router you may change settings on. There's one file to start and one thing to set in the router. Everything
+that keeps the server safe is on from the start.
 
 ### 1. Start it
 
-Copy `server/khrevita_tag_server.py` into a folder of its own and start it:
+1. Get [Python](https://www.python.org/downloads/) 3.8 or newer, if the computer doesn't have it.
+2. Put `server/khrevita_tag_server.py` into a folder of its own, inside your user folder.
+3. Start it. On Windows, double-click the file. Anywhere else, open a terminal in that folder and type `python3 khrevita_tag_server.py`.
+4. If Windows' firewall asks, click **Allow**, for public networks too.
 
-    python3 khrevita_tag_server.py
+The window tells you what you need: the **room password** it has made up, the address to use at home, and what to set in the router. Then it says who comes and goes. Leave it open.
 
-On Windows, install Python from python.org and use `py khrevita_tag_server.py`. When the firewall asks, allow it, for public networks too. It does not ask when the server
-is started without a window (over SSH, or as a service), and then nobody gets through. In that case, in PowerShell as administrator:
+    The Tag Mode server is running. Keep this window open.
 
-    New-NetFirewallRule -DisplayName "khReVita Tag Mode" -Direction Inbound -Action Allow -Protocol UDP -LocalPort 27260
+      Room password        xxxx-xxxx-xxxx
+      Address at home      192.168.1.20
+      Address for friends  your public address (search the web for "what is my IP")
 
-A computer with two addresses in the same network (cable and Wi-Fi, say) may answer from the other one, and the game does not listen to that. Then add `--bind` and the
-address the router forwards to, like `--bind 192.168.1.20`.
+    To do once, so that friends can reach you: in your router's settings, look for
+    "port forwarding" and forward UDP port 27260 to 192.168.1.20.
 
-The first start makes `khrevita_tag_server.ini` beside it, with a **room password** made up for you. Open that file to see it. You can write your own there (8 to 63 characters), but
-the made-up one is much harder to guess. The file also has the port, how many players there is room for (100), and after how many days without a visit a card goes (60). Start the server again
-after a change. A new password means that everybody starts anew: the old cards are put aside.
+To stop it, type `stop`, press Ctrl+C or close the window. The cards are kept.
 
-Stop it with Ctrl+C. The cards are in `khrevita_tag_server.json`; copy that file if you want a backup.
-
-Or in a container, from the repository's folder:
-
-    podman build -t khrevita-tag server
-    podman run -d --name khrevita-tag --read-only --cap-drop all --security-opt no-new-privileges --memory 256m --pids-limit 20 --cpus 1 --log-opt max-size=5m -p 27260:27260/udp -v khrevita-tag:/data khrevita-tag
-    podman exec khrevita-tag cat /data/khrevita_tag_server.ini        # the password
-
-With Docker it's the same, with `docker` for `podman`. The long line takes away everything the server doesn't need: it isn't root in there, can't write anywhere but in `/data`, and has limits for memory, processes and processor.
-
-Many container setups show every player under one address, the container's own. That's why the server runs with `--shared` there: it doesn't count by address what would
-hurt everybody at once, never blocks that address, and `new_an_hour` does nothing. Who has been on the server before always gets in. Only somebody new may have to wait
-while a stranger is trying wrong passwords, and gets in once that stops. If you want to see your players' real addresses in the log, run the file without a container.
+If something's wrong, it tells you what to do about it.
 
 ### 2. Forward the port
 
@@ -99,26 +90,39 @@ In your own home, your public address may not work from inside, depending on the
 
 ### Looking after it
 
+Type these into the server's window and press Enter:
+
 | | |
 |---|---|
-| `python3 khrevita_tag_server.py list` | who has a card: an ID, the last visit, the name and message |
-| `... delete ID` | deletes a card. It comes back if the player does |
-| `... block ID` | deletes it and keeps that player out |
-| `... unblock ID` | lets them in again |
-| `... blocks` | who is kept out at the moment, and until when |
-| `... unblock 203.0.113.7` | lifts the block of an internet address |
-| `... password` | makes up a good password, for you to put into the settings file |
+| `list` | who has a card, when they were last here, and their message |
+| `block Kairi` | deletes that player's card and keeps them out |
+| `unblock Kairi` | lets them in again |
+| `blocks` | who is kept out at the moment, and until when |
+| `unblock 203.0.113.7` | lifts the block of an internet address |
+| `delete Kairi` | deletes a card. It comes back if the player does |
+| `info` | the password and the addresses again |
+| `stop` | ends the server |
 
-These work while the server runs (within some seconds). In a container: `podman exec khrevita-tag python3 /khrevita_tag_server.py --dir /data list`.
+If two players have the same name, use the ID that `list` shows.
 
 A block stops one copy of the game. Somebody who knows the password can come back as a new player, so to really get rid of someone, **change the password** and tell the others.
 
-The log says when players come, go and meet, by ID and internet address. It has no names, messages or passwords in it.
+**Your own settings.** You don't need any. If you want to change the password, the port, how many players there's room for (100) or after how many days without a visit a card goes (60), they're in
+`khrevita_tag_server.ini`, next to the server. Start the server again after a change. A new password means that everybody starts anew: the old cards are put aside. The made-up password is much harder to guess than most that people think of.
+
+The cards are in `khrevita_tag_server.json`; copy that file if you want a backup.
+
+**If friends can't reach you**, go through these:
+
+- The forwarding has to be for **UDP**, and to the address the window shows. Type `info` to see it again.
+- Windows asks about the firewall only once. If you clicked it away, or your account isn't an administrator's, Windows now blocks Python without saying so. In "Windows Defender Firewall with Advanced Security", under Inbound Rules, delete the
+  red rules for Python and start the server again, or let an administrator do that and click Allow.
+- After half an hour the window tells you if nobody from outside your home has got through yet, and it tells you when the first one does.
 
 ### What to know before you open a port
 
 - **Your friends learn your home's internet address.** That's how they reach you.
-- **You see theirs**, in the log, and you can read every card. Don't publish either.
+- **You see theirs**, in the log or when one is blocked, and you can read every card. Don't publish either.
 - **Keep it to people you know.** Names and messages are written by the players and shown to the others as they are. Don't post the password publicly.
 - Whatever players send is checked by the server and again by every game before it's used.
 - The password itself is never sent. Cards are encrypted on the way with a key made from it, so somebody who has the password *and* can listen in on the way could read them. This is home-made, from
@@ -145,6 +149,22 @@ And what it can't do:
 The files are readable by your account only. On Windows that's true if the server's folder is inside your own user folder, like `C:\Users\you`. `khrevita_tag_server.blocks.json` has the blocked internet addresses in it; don't publish it. And don't start
 the server as root or administrator: it doesn't need that, and it tells you if you do.
 
+## For those who want more
+
+None of this is needed.
+
+### Without a window
+
+If nobody's looking at it (as a service, or with its output in a file), the server writes a log instead: when players come, go and meet, by ID and internet address, with no names, messages or passwords in it. The orders work from another terminal in the
+same folder, within some seconds: `python3 khrevita_tag_server.py list`, `... block Kairi` and so on. `... password` makes up a password.
+
+On Windows, the firewall doesn't ask when the server is started without a window (over SSH, or as a service), and then nobody gets through. In that case, in PowerShell as administrator:
+
+    New-NetFirewallRule -DisplayName "khReVita Tag Mode" -Direction Inbound -Action Allow -Protocol UDP -LocalPort 27260
+
+A computer with two addresses in the same network (cable and Wi-Fi, say) may answer from the other one, and the game does not listen to that. Then add `--bind` and the
+address the router forwards to, like `--bind 192.168.1.20`.
+
 ### Starting it with the computer (Linux)
 
 If you'd like it to run without a window, put the server into `~/khrevita-tag` and this into `~/.config/systemd/user/khrevita-tag.service`:
@@ -164,3 +184,19 @@ If you'd like it to run without a window, put the server into `~/khrevita-tag` a
     WantedBy=default.target
 
 Then `systemctl --user enable --now khrevita-tag`, and `loginctl enable-linger` so that it runs while you're logged out. The log: `journalctl --user -u khrevita-tag`.
+
+### In a container
+
+From the repository's folder:
+
+    podman build -t khrevita-tag server
+    podman run -d --name khrevita-tag --read-only --cap-drop all --security-opt no-new-privileges --memory 256m --pids-limit 20 --cpus 1 --log-opt max-size=5m -p 27260:27260/udp -v khrevita-tag:/data khrevita-tag
+    podman exec khrevita-tag cat /data/khrevita_tag_server.ini        # the password
+
+With Docker it's the same, with `docker` for `podman`. The long line takes away everything the server doesn't need: it isn't root in there, can't write anywhere but in `/data`, and has limits for memory, processes and processor.
+
+Many container setups show every player under one address, the container's own. That's why the server runs with `--shared` there: it doesn't count by address what would
+hurt everybody at once, never blocks that address, and `new_an_hour` does nothing. Who has been on the server before always gets in. Only somebody new may have to wait
+while a stranger is trying wrong passwords, and gets in once that stops. If you want to see your players' real addresses in the log, run the file without a container.
+
+In a container, the orders are like this: `podman exec khrevita-tag python3 /khrevita_tag_server.py --dir /data list`.

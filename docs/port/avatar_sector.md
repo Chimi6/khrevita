@@ -259,6 +259,10 @@ Memory stayed at 27 MB. One HELLO costs 13 µs, one wrong LOGIN 27 µs. What the
 - *A recorded login*: no limit helps, only the 20,000 rounds of PBKDF2. A fast graphics card tries some 400,000 a second (reckoned from hashcat's published figures, not measured): some 28,000 years for half of the made-up ones, 28 with a thousand cards; under a second for the list of 10,000; 3 days for eight random small letters.
 - `weakness` warns at each start of short ones, digits only, few different characters, keyboard rows and common words. It refuses none, so that a settings file that works goes on working, and it does not see all bad ones.
 
+**The window** (`watched`, `typed`, `introduction`). With a terminal at both ends and in the foreground the server shows the password, this computer's address (asked of the system's routes, nothing is sent) and what to forward, names the players, and takes orders; a thread reads what is typed. Otherwise it writes the log, without
+names and password. Ctrl+C, SIGTERM, SIGHUP and, on Windows, the closed window (`SetConsoleCtrlHandler`, not tried on a real Windows) end the loop, which writes the files; what a killed server loses is ten seconds at most. The port is opened before any file is touched, so a second server changes nothing.
+"Nobody from outside" goes by addresses that are not private: a router that puts its own address on what it forwards looks like nobody from outside.
+
 **Checked** (Linux, this machine only):
 - `post_test` (also with ASan and UBSan): the published examples of SHA-256, HMAC and PBKDF2; addresses; loss to 50 %, delays, doubles; server and network that go and come back; wrong password, full, blocked; a server that floods; 2,000,000 hostile packets in a session, 200,000 cards from a server that lies.
 - `tools/tests/test_tag_server.py`: the server's rules, limits, replays, its files, 60,000 hostile packets, some from a member; no answer in any test longer than its question; the blocks and attempts to abuse them: forged addresses, a friend locked out, full tables, clocks that jump, damaged files, restarts, the game's own patterns on bad lines. On Python 3.8 and 3.14.

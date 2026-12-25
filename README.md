@@ -137,11 +137,12 @@ card, so you don't have to be on at the same time. There's no official server: i
 
 1. Download [khrevita_tag_server.py](https://github.com/Chimi6/khrevita/blob/main/server/khrevita_tag_server.py) (the download button is
    at the top right of the file) and put it in a folder of its own.
-2. Open a terminal in that folder and start it: `python3 khrevita_tag_server.py` (on Windows: `py khrevita_tag_server.py`). If the
+2. Start it: on Windows, double-click it. Anywhere else, open a terminal in that folder and type `python3 khrevita_tag_server.py`. If the
    firewall asks, allow it.
-3. The first start makes `khrevita_tag_server.ini` next to it. Your **password** is in there.
-4. In your router's settings, forward **UDP port 27260** to that computer. Only the host does this.
-5. Give your friends your public IP address (search "what is my IP") and the password.
+3. The window shows your **password** and what to set in your router: forward **UDP port 27260** to that computer. Only the host does this, once.
+4. Give your friends your public IP address (search "what is my IP") and the password.
+
+Leave the window open. It tells you who comes and goes, blocks strangers who try to guess the password, and takes orders: type `help`.
 
 **If you're joining**, or playing on your own server, go to **Start + Select > Extras > Tag Mode online**:
 
