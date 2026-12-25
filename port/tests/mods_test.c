@@ -1349,6 +1349,7 @@ static void none_kept(void)
     static uint8_t p[40000];
     const size_t n = png(p, 32, 0);
     int i, k, state, kept = 0;
+    unsigned int left;
     char path[60];
     setenv("KHR_MODS_THREADS", "1", 1);
     for (k = 0; k < 20; k++) {
@@ -1373,16 +1374,16 @@ static void none_kept(void)
                 __asm__ volatile("");
         }
         pthread_join(t, NULL);
-        for (k = 0; k < 2000 && (khr_mods_tex_changed(), khr_mods_tex_in_hand()); k++)
+        for (k = 0; k < 2000 && (khr_mods_tex_changed(), left = khr_mods_tex_in_hand()); k++)
             usleep(1000); /* the thread may be at one of them still */
-        if (khr_mods_tex_in_hand()) {
+        if (left) { /* (not asked anew: the thread may make another one only now, and give it back itself) */
             kept++;
             break;
         }
         press(0);
         khr_mods_tex_changed();
     }
-    printf("  %u bytes kept after %d rounds\n", khr_mods_tex_in_hand(), i);
+    printf("  %u bytes kept after %d rounds\n", left, i);
     CHECK(!kept);
 }
 
