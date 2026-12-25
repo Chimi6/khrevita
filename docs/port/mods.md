@@ -111,7 +111,9 @@ texture and nearly every dot went to memory. What the decoder's thread now makes
 
 The setting `mod_textures` (`KHR_MOD_TEXTURES` goes before it): `light`, `smooth` (no DXT), `plain` (as it was) or `auto`: light on the Vita, smooth in a window, plain headless, so that
 headless pictures stay as they were. A picture no list asked for in 120 frames is not decoded any more, and the decoder rests while 12 MiB (Vita) are ready and not yet sent:
-a room left early used to fill the memory. More switches: `KHR_TRACE_MODS=1` (a line for each picture: form, size, time; every 300 pictures the totals), `KHR_MODS_TEX_MB` (the 24 or 128 MiB),
+a room left early used to fill the memory. A picture that was made ready but finds no room in GL counts among those; when the decoder rests on their account the renderer gives
+them back (`mods_make_way`) and asks again half a second later, then one, two, up to 16 seconds: the decoder is what makes another texture smaller for them, and what reads the next room's. (They
+used to be kept, and with a pack too large for the room both waited for each other for good.) A texture whose smaller size cannot be had stays as it is and is not asked again. More switches: `KHR_TRACE_MODS=1` (a line for each picture: form, size, time; every 300 pictures the totals), `KHR_MODS_TEX_MB` (the 24 or 128 MiB), `KHR_MODS_AHEAD_MB` (the 12, on Linux 256),
 `KHR_MOD_TRILINEAR=0|1`.
 
 Measured on Linux with packs of `tools/texpack.py` for Castle Oblivion's Wonderland room (`oblivion1.txt`, 7,860 to 7,920; 67 textures drawn, 1,780 polygons):
@@ -150,6 +152,8 @@ a thread of its own. Headless, it is all done at once on the game's thread, so t
   count). Each script's log is kept beside its pictures.
 - Every file of the game as a mod: `tools/mods.py dump --kinds files`, the `files` folder inside a mod, and the play tests with
   `--diff-against` a run without: 0 of 697 shots differ.
+- Textures short of room: `modtex_test` (also `ctest`) runs the decoder's thread and the renderer together with a made-up pack larger than GL's room: all shown once smaller, a next room,
+  no memory for the smaller ones, two mods switched meanwhile. In the game: `KHR_MODS_THREADS=1 KHR_TRACE_HUD=1 KHR_TRACE_MODS=1` with small `KHR_MODS_TEX_MB` and `KHR_MODS_AHEAD_MB`.
 - Textures made ready: `mods_test` decodes the DXT blocks again and compares, for every form, order and shape; `mods_test <folder> --time <picture.png>` times them.
 - `tools/texpack.py`: a pack of noise, flat colours or enlarged originals (these stay under `build/`) for the textures `KHR_TEX_DUMP` saw.
 

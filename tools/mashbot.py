@@ -2,7 +2,7 @@
 """Random but repeatable button mashing over many saves, watched for crashes, hangs and blank screens.
 
     tools/container.sh run python3 tools/mashbot.py --out build/mash [--saves traverse5 islands ...] [--seeds 1-4]
-        [--frames 20000] [--jobs 4] [--build build/linux/khrevita]
+        [--frames 20000] [--jobs 4] [--build build/linux/khrevita] [--hotkeys]
 
 Each run loads a save (build/saves/NAME.sav, slot 1) in a live session (tools/storybot.py) and does what an impatient player does: walks,
 jumps, attacks, uses and turns the deck's commands, opens and closes the pause menu, the map and the matrices at any moment (in the
@@ -14,6 +14,9 @@ god and clock (overclocks and finish commands). A line per run says how it ended
   stop    the game ended: its last lines are in OUT/NAME_SEED/log.txt
   hang    no answer for two minutes
   blank   both screens of one colour for more than 900 frames
+With --hotkeys the right stick is flicked too, with and without Select (every hot key there is), R is held for long stretches as a player
+going through a talk does, and the settings menu is opened and mashed, all by KHR_HOST_INPUT (OUT/NAME_SEED/host.txt). Other switches
+come from the environment (KHR_WIDE=2 KHR_RENDER2D=gpu KHR_INTERP=1: widescreen, drawn as in a window).
 OUT/NAME_SEED/run.txt is the run as an input script: it plays the same without this tool. Pictures are game data."""
 import argparse
 import contextlib
@@ -176,9 +179,40 @@ class Mash:
         return 'odd'
 
 
-def one(name, seed, frames, work, build):
+def hotkeys(seed, frames, path):
+    """The player's own buttons for a run, as a script of host polls: flicks of the right stick, R held, the settings menu"""
+    r, at, lines = random.Random(seed), 2500, []
+    while at < frames + 3000:
+        at += r.randint(20, 400)
+        k = r.random()
+        if k < .7:
+            flick, held = r.choice(('RS_UP', 'RS_DOWN', 'RS_LEFT', 'RS_RIGHT')), r.randint(2, 12)
+            if r.random() < .6:
+                lines.append('%d-%d SELECT' % (at, at + held + 8))
+                at += 4
+            lines.append('%d-%d %s' % (at, at + held, flick))
+            at += held + 8
+        elif k < .95:
+            held = r.randint(10, 500)
+            lines.append('%d-%d R' % (at, at + held))
+            at += held
+        else:
+            lines.append('%d-%d START+SELECT' % (at, at + 4))
+            at += 10
+            for _ in range(r.randint(3, 25)):  # (never A: it might choose "Quit game")
+                lines.append('%d-%d %s' % (at, at + 2, r.choice(('UP', 'DOWN', 'LEFT', 'RIGHT'))))
+                at += r.randint(4, 10)
+            lines.append('%d-%d START' % (at, at + 2))
+            at += 8
+    path.write_text('\n'.join(lines) + '\n')
+
+
+def one(name, seed, frames, work, build, keys):
     cheat = CHEATS[seed % 4]
     env = {'KHR_CHEAT': cheat}
+    if keys:
+        hotkeys('%s/%d' % (name, seed), frames, Path(work) / 'host.txt')
+        env['KHR_HOST_INPUT'] = '@' + str((Path(work) / 'host.txt').resolve())
     s = storybot.S(R / 'build/saves' / (name + '.sav'), env, work=work, build=build)
     m, how = None, ''
     try:
@@ -209,7 +243,7 @@ def child(args):
     work = Path(args.out) / ('%s_%s' % (args.saves[0], args.seeds))
     work.mkdir(parents=True, exist_ok=True)
     with open(work / 'say.txt', 'w') as f, contextlib.redirect_stdout(f):
-        how, what = one(args.saves[0], int(args.seeds), args.frames, work, args.build)
+        how, what = one(args.saves[0], int(args.seeds), args.frames, work, args.build, args.hotkeys)
     print('RESULT', how, '|', what)
 
 
@@ -221,6 +255,7 @@ def main():
     ap.add_argument('--frames', type=int, default=20000)
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--build', default='build/linux/khrevita')
+    ap.add_argument('--hotkeys', action='store_true')
     ap.add_argument('--child', action='store_true')
     args = ap.parse_args()
     if args.child:
@@ -232,7 +267,7 @@ def main():
     def go(job):
         name, seed = job
         p = subprocess.Popen([sys.executable, __file__, '--child', '--out', args.out, '--saves', name, '--seeds', str(seed), '--frames',
-                              str(args.frames), '--build', args.build], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+                              str(args.frames), '--build', args.build] + ['--hotkeys'] * args.hotkeys, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         try:
             out = p.communicate(timeout=120 + args.frames / 40)[0]
         except subprocess.TimeoutExpired:

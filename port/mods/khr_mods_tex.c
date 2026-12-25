@@ -57,6 +57,7 @@ static volatile int in_hand; /* bytes of pictures ready or handed out, not yet l
 #define AHEAD (256 << 20)
 #endif
 #define STALE 120
+static int ahead = AHEAD; /* (KHR_MODS_AHEAD_MB: another most, for tests) */
 
 /* --- names and checksums --- */
 
@@ -228,6 +229,11 @@ unsigned int khr_mods_tex_in_hand(void)
     return (unsigned int)in_hand;
 }
 
+int khr_mods_tex_crowded(void)
+{
+    return in_hand > ahead;
+}
+
 int khr_mods_tex_find(KhrTexId id)
 {
     const int n = find(id.texels, id.palette, 0);
@@ -289,10 +295,12 @@ static void decode(Picture *p)
 /* Before the next picture: as long as many are ready and not yet sent, those no one waits for go, and the thread rests. */
 static void make_room(void)
 {
-    while (in_hand > AHEAD) {
+    while (in_hand > ahead) {
         const int count = picture_count;
-        Picture **list = pictures;
+        Picture **list;
         int i, before = in_hand;
+        __sync_synchronize(); /* the count before the list: ARM may read them the other way round, a shorter list than counted */
+        list = pictures;
         for (i = 0; i < count; i++)
             if (list[i]->state == READY && stale(list[i]) && __sync_bool_compare_and_swap(&list[i]->state, READY, ASKED))
                 let_go(list[i]);
@@ -535,6 +543,8 @@ void mods_tex_update(void)
         trace = getenv("KHR_TRACE_MODS") && atoi(getenv("KHR_TRACE_MODS"));
         if (dump && !*dump)
             dump = NULL;
+        if (getenv("KHR_MODS_AHEAD_MB") && atoi(getenv("KHR_MODS_AHEAD_MB")) > 0 && atoi(getenv("KHR_MODS_AHEAD_MB")) < 1024)
+            ahead = atoi(getenv("KHR_MODS_AHEAD_MB")) << 20;
         khr_mods_tex = dump != NULL;
         mods_tex_cache(getenv("KHR_MODS_CACHE") ? getenv("KHR_MODS_CACHE") : khr_mods_tex_folder);
     }
