@@ -18,21 +18,24 @@
 #define KHR_G3D_DS_POLYS 2048
 #define KHR_G3D_DS_VERTS 6144
 
-/* A vertex of a list: clipped, through the viewport. */
+/* A vertex of a list: clipped, through the viewport. Its colour and texture coordinates are as small as they can be: a high-poly
+ * scene's lists are larger than the Vita's caches, and reading and writing them is a good part of the work. */
 typedef struct KhrG3dVertex {
-    float x, y;    /* screen, pixels (y down) */
-    float z;       /* z / w, -1..1 */
-    float w;       /* clip w, 12 fractional bits as a float */
-    float r, g, b; /* 6 bits each */
-    float s, t;    /* texels, 4 fractional bits as a float */
-    float a;       /* vertex alpha factor, 0..1 (the game's: 1) */
+    float x, y;         /* screen, pixels (y down) */
+    float z;            /* z / w, -1..1 */
+    float w;            /* clip w, 12 fractional bits as a float */
+    uint8_t r, g, b;    /* 6 bits each */
+    uint8_t unused;     /* 0 */
+    int16_t s, t;       /* texels, 4 fractional bits */
 } KhrG3dVertex;
 
 typedef struct KhrG3dPolygon {
-    uint32_t attr, tex, pltt; /* POLYGON_ATTR, TEXIMAGE_PARAM, PLTT_BASE */
-    int32_t first, count;     /* in the vertex list */
+    uint32_t attr, tex;  /* POLYGON_ATTR, TEXIMAGE_PARAM */
+    uint16_t pltt;       /* PLTT_BASE */
+    uint8_t count;       /* its vertices, */
+    uint8_t translucent;
+    int32_t first;       /* and where they begin in the vertex list */
     float ymin, ymax;
-    int32_t translucent;
     int32_t flags; /* KHR_G3D_BEYOND_DS; in a list's `pre`: KHR_G3D_CAMERA_OF and KHR_G3D_MODEL_OF */
 } KhrG3dPolygon;
 
@@ -59,10 +62,11 @@ static inline int khr_g3d_back_facing(const KhrG3dPolygon *p, const KhrG3dVertex
 }
 
 /* A polygon as the game sent it, before clipping (a list's `pre` arrays): its vertices in clip space
- * in the DS's fixed point (ten words each), and the key that finds the same polygon in the next list
+ * in the DS's fixed point (x y z w; the colour, 6 bits in a byte
+ * each, red lowest; s and t, 16 bits each, s low), and the key that finds the same polygon in the next list
  * (its material and its place among that material's polygons), for interpolation. */
 typedef struct KhrG3dPreVertex {
-    int32_t word[10];
+    int32_t word[6];
 } KhrG3dPreVertex;
 
 typedef struct KhrG3dPreInfo {

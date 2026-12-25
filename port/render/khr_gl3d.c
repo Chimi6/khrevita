@@ -1190,14 +1190,27 @@ static inline float hud_x(float x, int hud)
     return hud ? (x + (float)hud) * (float)W / (float)(W + 2 * hud) : x;
 }
 
+#if HAVE_NEON
+/* A vertex's two words of attributes: its colours (and a 0), its texture coordinates, 32 bits each. */
+static inline uint32x4_t colors_wide(int32x2_t word)
+{
+    return vmovl_u16(vget_low_u16(vmovl_u8(vreinterpret_u8_s32(word))));
+}
+
+static inline int32x2_t st_wide(int32x2_t word)
+{
+    return vget_high_s32(vmovl_s16(vreinterpret_s16_s32(word)));
+}
+#endif
+
 static inline void add_vertex(GlVertex *o, const KhrG3dVertex *v, float alpha, int hud)
 {
 #if HAVE_NEON
     if (khr_g3d_neon) {
+        const int32x2_t word = vld1_s32((const int32_t *)(const void *)&v->r); /* r g b 0, s t */
         vst1q_f32(&o->x, vld1q_f32(&v->x));
-        vst1q_f32(&o->r, vld1q_f32(&v->r));
-        vst1_f32(&o->s, vld1_f32(&v->s));
-        o->a = alpha * v->a;
+        vst1q_f32(&o->r, vsetq_lane_f32(alpha, vcvtq_f32_u32(colors_wide(word)), 3));
+        vst1_f32(&o->s, vcvt_f32_s32(st_wide(word)));
         if (hud)
             o->x = hud_x(v->x, hud);
         return;
@@ -1210,7 +1223,7 @@ static inline void add_vertex(GlVertex *o, const KhrG3dVertex *v, float alpha, i
     o->r = v->r;
     o->g = v->g;
     o->b = v->b;
-    o->a = alpha * v->a;
+    o->a = alpha;
     o->s = v->s;
     o->t = v->t;
 }
@@ -1225,6 +1238,12 @@ static inline void add_vertex(GlVertex *o, const KhrG3dVertex *v, float alpha, i
  * linear across a band) shrinks with the band's height. Planar polygons (most) stay one fan. */
 #define BAND_ROWS 2.0f
 #define MAX_BAND_VERTS 4096 /* per polygon, beyond which it is drawn as a fan */
+
+
+/* A vertex between two others: colours and coordinates of any value. */
+typedef struct BandVertex {
+    float x, y, z, w, r, g, b, s, t;
+} BandVertex;
 
 static int affine(const KhrG3dVertex *v, int n)
 {
@@ -1242,7 +1261,7 @@ static int affine(const KhrG3dVertex *v, int n)
         float a, b, tol;
         for (k = 0; k < n; k++) {
             const KhrG3dVertex *p = &v[k];
-            q[k] = j == 0 ? iw[k] : (j == 1 ? p->s : j == 2 ? p->t : j == 3 ? p->r : j == 4 ? p->g : j == 5 ? p->b : p->a) * iw[k];
+            q[k] = j == 0 ? iw[k] : (j == 1 ? p->s : j == 2 ? p->t : j == 3 ? p->r : j == 4 ? p->g : j == 5 ? p->b : 1.0f) * iw[k];
         }
         a = ((q[1] - q[0]) * y2 - (q[2] - q[0]) * y1) * inv;
         b = ((q[2] - q[0]) * x1 - (q[1] - q[0]) * x2) * inv;
@@ -1259,7 +1278,7 @@ static int affine(const KhrG3dVertex *v, int n)
 
 /* The point of edge a-b at row y, interpolated as the DS does: 1/w and attributes over w linearly
  * in screen y, z linearly. */
-static void edge_at(const KhrG3dVertex *a, const KhrG3dVertex *b, float y, KhrG3dVertex *o)
+static void edge_at(const KhrG3dVertex *a, const KhrG3dVertex *b, float y, BandVertex *o)
 {
     const float f = b->y == a->y ? 0.0f : (y - a->y) / (b->y - a->y);
     const float ia = 1.0f / a->w, ib = 1.0f / b->w;
@@ -1274,22 +1293,33 @@ static void edge_at(const KhrG3dVertex *a, const KhrG3dVertex *b, float y, KhrG3
     o->b = PC(b);
     o->s = PC(s);
     o->t = PC(t);
-    o->a = PC(a);
 #undef PC
 }
 
 /* The polygon's left and right ends at row y (a convex polygon spans y). */
-static void section(const KhrG3dVertex *v, int n, float y, KhrG3dVertex *l, KhrG3dVertex *r)
+static BandVertex band_vertex(const KhrG3dVertex *v)
+{
+    const BandVertex o = {v->x, v->y, v->z, v->w, v->r, v->g, v->b, v->s, v->t};
+    return o;
+}
+
+static void add_band_vertex(GlVertex *o, const BandVertex *v, float alpha, int hud)
+{
+    const GlVertex to = {hud_x(v->x, hud), v->y, v->z, v->w, v->r, v->g, v->b, alpha, v->s, v->t};
+    *o = to;
+}
+
+static void section(const KhrG3dVertex *v, int n, float y, BandVertex *l, BandVertex *r)
 {
     int k, found = 0;
     for (k = 0; k < n; k++) {
         const KhrG3dVertex *a = &v[k], *b = &v[(k + 1) % n];
         const float lo = a->y < b->y ? a->y : b->y, hi = a->y < b->y ? b->y : a->y;
-        KhrG3dVertex p;
+        BandVertex p;
         if (y < lo || y > hi)
             continue;
         if (lo == hi)
-            p = *a;
+            p = band_vertex(a);
         else
             edge_at(a, b, y, &p);
         if (!found || p.x < l->x)
@@ -1298,9 +1328,9 @@ static void section(const KhrG3dVertex *v, int n, float y, KhrG3dVertex *l, KhrG
             *r = p;
         if (lo == hi) {
             if (b->x < l->x)
-                *l = *b;
+                *l = band_vertex(b);
             if (b->x > r->x)
-                *r = *b;
+                *r = band_vertex(b);
         }
         found = 1;
     }
@@ -1469,15 +1499,12 @@ static inline void to_ow(const KhrG3dVertex *v, Ow *o)
     o->ky = order_key(float_bits(&v->y));
 #if HAVE_NEON
     if (khr_g3d_neon) {
-        const float32x4_t place = vld1q_f32(&v->x), c = vmulq_n_f32(vld1q_f32(&v->r), iw); /* r g b s, over w */
+        const float32x4_t place = vld1q_f32(&v->x);
+        const int32x2_t word = vld1_s32((const int32_t *)(const void *)&v->r); /* r g b 0, s t */
         vst1q_f32(&o->px, place);
-        vst1q_f32(&o->r, c);
-        vst1q_lane_f32(&o->z, place, 2);
-        vst1q_lane_f32(&o->x, place, 0);
-        o->iw = iw;
-        vst1q_lane_f32(&o->s, c, 3);
-        o->t = v->t * iw;
-        o->a = v->a;
+        vst1q_f32(&o->r, vsetq_lane_f32(vgetq_lane_f32(place, 2), vmulq_n_f32(vcvtq_f32_u32(colors_wide(word)), iw), 3));
+        vst1q_f32(&o->x, vcombine_f32(vset_lane_f32(iw, vget_low_f32(place), 1), vmul_n_f32(vcvt_f32_s32(st_wide(word)), iw)));
+        o->a = 1.0f;
         return;
     }
 #endif
@@ -1491,7 +1518,7 @@ static inline void to_ow(const KhrG3dVertex *v, Ow *o)
     o->b = v->b * iw;
     o->z = o->pz = v->z;
     o->pw = v->w;
-    o->a = v->a;
+    o->a = 1.0f;
 }
 
 /* a 16th of a texel (s, t) or of a colour step, at the vertex's w */
@@ -2154,16 +2181,16 @@ static inline int build_polygon(const Build *how, const KhrG3dPolygon *p, const 
             add_vertex(&t->verts[t->nv++], &v[(k + 1) % p->count], 31.0f, hud);
         }
     } else if (banded) {
-        KhrG3dVertex l0, r0, l1, r1;
+        BandVertex l0, r0, l1, r1;
         section(v, p->count, band_ys[0], &l0, &r0);
         for (k = 1; k < rows; k++) {
             section(v, p->count, band_ys[k], &l1, &r1);
-            add_vertex(&t->verts[t->nv++], &l0, (float)alpha, hud);
-            add_vertex(&t->verts[t->nv++], &r0, (float)alpha, hud);
-            add_vertex(&t->verts[t->nv++], &r1, (float)alpha, hud);
-            add_vertex(&t->verts[t->nv++], &l0, (float)alpha, hud);
-            add_vertex(&t->verts[t->nv++], &r1, (float)alpha, hud);
-            add_vertex(&t->verts[t->nv++], &l1, (float)alpha, hud);
+            add_band_vertex(&t->verts[t->nv++], &l0, (float)alpha, hud);
+            add_band_vertex(&t->verts[t->nv++], &r0, (float)alpha, hud);
+            add_band_vertex(&t->verts[t->nv++], &r1, (float)alpha, hud);
+            add_band_vertex(&t->verts[t->nv++], &l0, (float)alpha, hud);
+            add_band_vertex(&t->verts[t->nv++], &r1, (float)alpha, hud);
+            add_band_vertex(&t->verts[t->nv++], &l1, (float)alpha, hud);
             l0 = l1;
             r0 = r1;
         }

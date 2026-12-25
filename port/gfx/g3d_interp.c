@@ -152,33 +152,30 @@ static int32_t between_fixed(int32_t a, int32_t b, double t)
     return (int32_t)llround((double)a + ((double)b - (double)a) * t); /* t = 1: b exactly */
 }
 
-/* `out` = the vertex between a (0) and b (1) at t: place (words 0-3), colour (4-6) and alpha (9); the texture
- * coordinates (7, 8) are b's. */
+/* `out` = the vertex between a (0) and b (1) at t: place (words 0-3) and colour (the bytes of word 4); the texture
+ * coordinates (word 5) are b's. */
 static void between_vertex(const KhrG3dPreVertex *a, const KhrG3dPreVertex *b, double t, KhrG3dPreVertex *out)
 {
     int w;
-    if (t == 0.5) {
 #if defined(__ARM_NEON)
+    if (t == 0.5) {
         /* between_fixed's halves: the floor of the half sum, and one more where the sum is odd and not negative */
         const int32x4_t a0 = vld1q_s32(a->word), b0 = vld1q_s32(b->word);
-        const int32x4_t a1 = vld1q_s32(a->word + 4), b1 = vld1q_s32(b->word + 4), one = vdupq_n_s32(1);
-        int32x4_t h0 = vhaddq_s32(a0, b0), h1 = vhaddq_s32(a1, b1);
-        h0 = vaddq_s32(h0, vbicq_s32(vandq_s32(veorq_s32(a0, b0), one), vshrq_n_s32(h0, 31)));
-        h1 = vaddq_s32(h1, vbicq_s32(vandq_s32(veorq_s32(a1, b1), one), vshrq_n_s32(h1, 31)));
+        const int32x2_t a1 = vld1_s32(a->word + 4), b1 = vld1_s32(b->word + 4);
+        const uint8x8_t c = vrhadd_u8(vreinterpret_u8_s32(a1), vreinterpret_u8_s32(b1));
+        int32x4_t h0 = vhaddq_s32(a0, b0);
+        h0 = vaddq_s32(h0, vbicq_s32(vandq_s32(veorq_s32(a0, b0), vdupq_n_s32(1)), vshrq_n_s32(h0, 31)));
         vst1q_s32(out->word, h0);
-        vst1q_s32(out->word + 4, h1);
-        out->word[7] = b->word[7];
-#else
-        for (w = 0; w < 7; ++w)
-            out->word[w] = between_fixed(a->word[w], b->word[w], t);
-        out->word[7] = b->word[7];
-#endif
-        out->word[8] = b->word[8];
-        out->word[9] = between_fixed(a->word[9], b->word[9], t);
+        vst1_s32(out->word + 4, vbsl_s32(vcreate_u32(0xffffffffu), vreinterpret_s32_u8(c), b1));
         return;
     }
-    for (w = 0; w < 10; ++w)
-        out->word[w] = w == 7 || w == 8 ? b->word[w] : between_fixed(a->word[w], b->word[w], t);
+#endif
+    for (w = 0; w < 4; ++w)
+        out->word[w] = between_fixed(a->word[w], b->word[w], t);
+    out->word[4] = 0;
+    for (w = 0; w < 24; w += 8)
+        out->word[4] |= between_fixed(a->word[4] >> w & 255, b->word[4] >> w & 255, t) << w;
+    out->word[5] = b->word[5];
 }
 
 /* --- The camera's way from the older list to the newer ----------------------------------------------------------------
