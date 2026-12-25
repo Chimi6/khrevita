@@ -17,7 +17,7 @@
  *   reads as "not touched" from the shared area; nothing else is modelled.
  * - FS (tag 11): the backup memory (khr_backup.c).
  * - RTC (tag 5): the real-time clock (khr_rtc.c).
- * - WM (tag 10): the wireless of a DS with nobody near (khr_wm.c).
+ * - WM (tag 10): the wireless, for Tag Mode (khr_wm.c).
  * Other tags are logged once and get no reply. */
 #include "khr_runtime.h"
 #include "khr_hw.h"

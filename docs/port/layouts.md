@@ -111,6 +111,7 @@ by the app when a setting changes; unknown keys are kept, so the format grows wi
 | `hud` | `edges` (default) or `middle`: Widescreen's commands, health and counters at the picture's edges, or where the DS has them (Display > HUD) |
 | `tag_letters` | seconds a balloon letter takes on average in Tag Mode with nobody near (50 at least); 0: the DS's odds, some 40 minutes; missing: 300 (0 in headless runs). Extras > Avatar letters: Original 0, Faster 300, Fast 60 (`docs/port/avatar_sector.md`) |
 | `cheat_god`, `cheat_strong`, `cheat_clock`, `cheat_sp`, `cheat_exp`, `cheat_munny` | 1: that cheat is on (Mods > Cheats; `runtime/khr_cheat.c`): no HP lost, 50 times the damage, the clock gauge filled a level a hit, SP prizes x10, EXP x4, munny prizes x10. Missing or 0: off. They count at once |
+| `tag_wifi` | 1: Tag Mode finds other copies of khReVita on the local network and swaps avatars with them; 0: it uses no network; missing: 1 (0 in headless runs). Extras > Tag Mode Wi-Fi (`docs/port/avatar_sector.md` "Over Wi-Fi") |
 | `player_name`, `player_message` | the DS owner's nickname (10 characters, default Sora) and message (26) |
 
 A tap in the rear touch pad's top right corner shows or hides the bottom screen (`bottom`).
@@ -179,7 +180,7 @@ only when the menu changes.
 |---|---|
 | Settings (main) | Resume; Display >; Controls >; Sound >; Performance >; Extras >; Mods >; Quit game |
 | Display | Layout mode (Auto / Locked); Field view (Widescreen / 4:3 centred / 4:3 + side screen / Stretch); HUD (At the edges / In the middle); Minimap >; Game menus (Big and small / Side by side); Swap screens (Off / On); Filter (Crisp / Smooth) |
-| Extras | Avatar letters (Original / Faster / Fast: how often Tag Mode finds a letter with nobody near; `tag_letters`); Game speed (Normal / 2x); Save backups > (the last 8, the newest first; choosing one asks first) |
+| Extras | Avatar letters (Original / Faster / Fast: how often Tag Mode finds a letter with nobody near; `tag_letters`); Tag Mode Wi-Fi (On / Off; `tag_wifi`); Game speed (Normal / 2x); Save backups > (the last 8, the newest first; choosing one asks first) |
 | Controls | Hot keys >; Buttons > (circle, cross, triangle, square, L, R; Reset buttons) |
 | Hot keys (under Controls) | Right stick up, down, left, right, and the same with Select held: Nothing / Swap screens / Next view / Minimap on/off / FPS counter / Power mode / Full screen / Speed 2x / Smooth or crisp / Interpolation / Layout mode / Game menus / Mute sound (not kept) |
 | Minimap (under Display) | Minimap (On / Off: `bottom` and `minimap` together); Move minimap (the D-pad moves the box 8 dots a press over the live picture, a gold frame round it and a small bar at the bottom; circle or cross when done); Reset position |

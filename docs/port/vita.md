@@ -1105,3 +1105,15 @@ VitaSDK's vitaGL and vitaShaRK are LGPL, but they bring two GPL parts along: Sce
 commit d3c83ef, and with a header of Sony's in it) and the GLSL preprocessor inside vitaGL. Our shaders need neither, so the link takes
 `port/host/vita/shacccg_ext.c` (two empty functions, and a helper of vitaGL's that needs an extension blanked from each shader) and `port/render/khr_glslpp.c` (a small preprocessor of our own, `glslpp_test`) in their place.
 The image is named by its digest in `tools/vita.sh`; after a change of it, look at the link map again (`-Wl,-Map`) and at `THIRD_PARTY.md`.
+
+### To try: Tag Mode over Wi-Fi (branch `tagwifi`)
+
+Written from the SDK's headers (`port/host/vita/net.c`), never run on a console. With a second copy on the same network (Linux, a window: `build/linux/khrevita <rom>`; the PC's
+firewall must let UDP 27259 in), both in Tag Mode:
+
+- the log: `Tag Mode: on the local network` as Tag Mode starts, then `came` or `found, joined` (a minute at most), `off the local network` on leaving. `network: sceNetInit 0x...`
+  means that 256 KiB are not enough for it or that the system had started it (`NET_MEMORY`); `no local network` with the Wi-Fi on, that `sceNetCtlInetGetState` does not say "connected";
+- a balloon on both, each with the other's avatar, name and message;
+- the frame time in Tag Mode with the fps counter, `tag_wifi` 1 against 0 (a scan asks the system for the address five times a second; expected: not to be seen);
+- flight mode turned on in Tag Mode, the console put to sleep and woken in it: it goes on, and finds the other again; leaving Tag Mode still works;
+- a second visit of Tag Mode in the same session.
