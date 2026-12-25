@@ -46,6 +46,12 @@ static void report(const struct film *f)
 
 static unsigned long film_at;
 static int film_on;
+static volatile unsigned int film_pictures;
+
+unsigned int khr_movie_pictures(void)
+{
+    return film_pictures;
+}
 
 int khr_movie_shown(void)
 {
@@ -57,6 +63,7 @@ void khr_movie_step(const void *timer)
     static const struct film *last;
     static unsigned int decoded;
     static double still, looked;
+    static unsigned int counted;
     static int told, slow = -1;
     const struct film *f = timer;
     double now, passed;
@@ -65,6 +72,9 @@ void khr_movie_step(const void *timer)
         return;
     film_at = khr_frame_number();
     film_on = f->state >= 1 && f->state < 5;
+    if (f->decoded > counted)
+        film_pictures += f->decoded - counted;
+    counted = f->decoded;
     if (f->state == 1) {
         noted = 0;
         fprintf(stderr, "khrevita: film starts at frame %lu\n", khr_frame_number());

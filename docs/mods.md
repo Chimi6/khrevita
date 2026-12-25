@@ -156,9 +156,16 @@ smaller. A replaced model must have the same bones for the game's animations to 
 | | |
 |---|---|
 | Mods at once | 64 |
-| 3D textures shown at once | 24 MiB on the Vita (six of 1024 x 1024, or 96 of 256 x 256), 128 MiB on Linux; past that the game's own show |
+| 3D textures shown at once | 24 MiB on the Vita, 128 MiB on Linux. On the Vita a texture of 1024 x 1024 takes 0.7 MiB, one with see-through parts 1.4 (some colours cannot be packed so: 5.3). Past the limit the largest are shown at half their size |
 | Sounds kept ready | up to 2 seconds long, 8 MiB together on the Vita; longer ones are read while they play |
 | The game's memory | 4 MiB more than on the DS when any mod is installed |
 
-Textures are read from the card when the game first draws them, so the original can show for a moment.
+Textures are read from the card when the game first draws them, so the original can show for a moment. On the Vita the first time takes longer (a
+second or so for each large one, while you play on): the game makes a packed copy with smaller sizes for things far away, and keeps it in
+`ux0:data/khrevita/textures` (at most 512 MiB; the oldest go first). You may delete that folder at any time while the game is closed.
+
+`mod_textures` in `settings.txt` says how textures larger than the original are shown: `auto` (what suits the machine), `light` (packed, with smaller
+sizes: what `auto` is on the Vita), `smooth` (all their colours, with smaller sizes: Linux) or `plain` (as the PNG is: the most work for the Vita, and far
+things flicker as they move). It counts from the next start.
+
 Models cannot be glTF or FBX, and mods cannot carry code.

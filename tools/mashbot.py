@@ -2,7 +2,7 @@
 """Random but repeatable button mashing over many saves, watched for crashes, hangs and blank screens.
 
     tools/container.sh run python3 tools/mashbot.py --out build/mash [--saves traverse5 islands ...] [--seeds 1-4]
-        [--frames 20000] [--jobs 4] [--build build/linux/khrevita] [--sticks]
+        [--frames 20000] [--jobs 4] [--build build/linux/khrevita] [--hotkeys] [--sticks]
 
 Each run loads a save (build/saves/NAME.sav, slot 1) in a live session (tools/storybot.py) and does what an impatient player does: walks,
 jumps, attacks, uses and turns the deck's commands, opens and closes the pause menu, the map and the matrices at any moment (in the
@@ -14,7 +14,11 @@ god and clock (overclocks and finish commands). A line per run says how it ended
   stop    the game ended: its last lines are in OUT/NAME_SEED/log.txt
   hang    no answer for two minutes
   blank   both screens of one colour for more than 900 frames
---sticks: the right stick is the camera and turns it now and then through the whole run, and photo mode is opened at any moment (docs/port/layouts.md).
+With --hotkeys the right stick is flicked too, with and without Select (every hot key there is), R is held for long stretches as a player
+going through a talk does, and the settings menu is opened and mashed, all by KHR_HOST_INPUT (OUT/NAME_SEED/host.txt). Other switches
+come from the environment (KHR_WIDE=2 KHR_RENDER2D=gpu KHR_INTERP=1: widescreen, drawn as in a window).
+With --sticks the right stick is the camera (docs/port/layouts.md) and turns it now and then through the whole run, and photo mode is opened at
+any moment. With both the hot keys are pushed as they are then, with Select held: on the stick and on the D-pad, photo mode among them.
 OUT/NAME_SEED/run.txt is the run as an input script: it plays the same without this tool. Pictures are game data."""
 import argparse
 import contextlib
@@ -188,13 +192,50 @@ class Mash:
         return 'odd'
 
 
-def one(name, seed, frames, work, build, sticks=False):
+def hotkeys(seed, frames, path, sticks=False):
+    """The player's own buttons for a run, as a script of host polls: flicks of the right stick, R held, the settings menu"""
+    r, at, lines = random.Random(seed), 2500, []
+    while at < frames + 3000:
+        at += r.randint(20, 400)
+        k = r.random()
+        if k < .7:
+            flick, held = r.choice(('RS_UP', 'RS_DOWN', 'RS_LEFT', 'RS_RIGHT')), r.randint(2, 12)
+            if r.random() < .6:
+                lines.append('%d-%d SELECT' % (at, at + held + 8))
+                at += 4
+            lines.append('%d-%d %s' % (at, at + held, flick))
+            at += held + 8
+        elif k < .95:
+            held = r.randint(10, 500)
+            lines.append('%d-%d R' % (at, at + held))
+            at += held
+        else:
+            lines.append('%d-%d START+SELECT' % (at, at + 4))
+            at += 10
+            for _ in range(r.randint(3, 25)):  # (never A: it might choose "Quit game")
+                lines.append('%d-%d %s' % (at, at + 2, r.choice(('UP', 'DOWN', 'LEFT', 'RIGHT'))))
+                at += r.randint(4, 10)
+            lines.append('%d-%d START' % (at, at + 2))
+            at += 8
+    if sticks:  # the stick alone is the camera then: its four hot keys are on Select + D-pad (the flicks above without Select turn it)
+        at, more = 2600, random.Random(seed + ' pad')
+        while at < frames + 3000:
+            at += more.randint(150, 900)
+            lines += ['%d-%d SELECT' % (at, at + 14), '%d-%d %s' % (at + 4, at + 10, more.choice(DIRS))]
+        lines += STICKS['KHR_HOST_INPUT'].split(';')
+    path.write_text('\n'.join(lines) + '\n')
+
+
+def one(name, seed, frames, work, build, keys, sticks=False):
     cheat = CHEATS[seed % 4]
     env = {'KHR_CHEAT': cheat}
     if sticks:
         settings = Path(work) / 'settings.txt'
-        settings.write_text('stick_camera=1\nstick_right=view\n')
+        settings.write_text('stick_camera=1\nstick_right=view\nstick_down=photo\n')
         env.update(STICKS, KHR_SETTINGS=str(settings.resolve()))
+    if keys:
+        hotkeys('%s/%d' % (name, seed), frames, Path(work) / 'host.txt', sticks)
+        env['KHR_HOST_INPUT'] = '@' + str((Path(work) / 'host.txt').resolve())
     s = storybot.S(R / 'build/saves' / (name + '.sav'), env, work=work, build=build)
     m, how = None, ''
     try:
@@ -225,7 +266,7 @@ def child(args):
     work = Path(args.out) / ('%s_%s' % (args.saves[0], args.seeds))
     work.mkdir(parents=True, exist_ok=True)
     with open(work / 'say.txt', 'w') as f, contextlib.redirect_stdout(f):
-        how, what = one(args.saves[0], int(args.seeds), args.frames, work, args.build, args.sticks)
+        how, what = one(args.saves[0], int(args.seeds), args.frames, work, args.build, args.hotkeys, args.sticks)
     print('RESULT', how, '|', what)
 
 
@@ -238,6 +279,7 @@ def main():
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--build', default='build/linux/khrevita')
     ap.add_argument('--sticks', action='store_true')
+    ap.add_argument('--hotkeys', action='store_true')
     ap.add_argument('--child', action='store_true')
     args = ap.parse_args()
     if args.child:
@@ -249,7 +291,7 @@ def main():
     def go(job):
         name, seed = job
         p = subprocess.Popen([sys.executable, __file__, '--child', '--out', args.out, '--saves', name, '--seeds', str(seed), '--frames',
-                              str(args.frames), '--build', args.build] + ['--sticks'] * args.sticks, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+                              str(args.frames), '--build', args.build] + ['--hotkeys'] * args.hotkeys + ['--sticks'] * args.sticks, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         try:
             out = p.communicate(timeout=120 + args.frames / 40)[0]
         except subprocess.TimeoutExpired:

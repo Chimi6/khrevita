@@ -194,6 +194,7 @@ set(KHR_PORT_SOURCES
   port/mods/khr_mods_sheet.c
   port/mods/khr_mods_sound.c
   port/mods/khr_mods_tex.c
+  port/mods/khr_mods_texmake.c
   port/mods/khr_mods_text.c
   port/movie/khr_movie.c
   port/movie/mobiclip_frame_core.cpp
@@ -302,7 +303,7 @@ endif()
 set_source_files_properties(port/gpu/gpu2d.c port/gpu/vram_map.c port/gfx/g3d_geometry.c port/gfx/g3d_queue.c port/gfx/g3d_interp.c port/gpu/gpu3d.c
   port/gpu/texdecode.c port/render/khr_gl3d.c port/render/khr_hud.c port/render/khr_gx.c port/render/khr_gl2d.c port/render/khr_layout.c
   port/movie/mobiclip_frame_core.cpp port/movie/mobiclip_reference.cpp
-  port/mods/khr_mods_sheet.c port/mods/khr_mods_sound.c port/mods/khr_mods_tex.c
+  port/mods/khr_mods_sheet.c port/mods/khr_mods_sound.c port/mods/khr_mods_tex.c port/mods/khr_mods_texmake.c
   port/sound/channels.c port/sound/snd7_channel.c port/sound/snd7_seq.c port/runtime/khr_sound.c
   port/runtime/khr_hw.c port/runtime/khr_vram.c port/hal/mi_copy.c port/hal/gx_mtx.c port/hal/os_cpu.c port/hal/os_irq.c
   PROPERTIES COMPILE_OPTIONS -O2)
@@ -407,7 +408,7 @@ if(VITA)
     set(khr_shaders FILE ${KHR_ROOT}/port/host/vita/shaders shaders)
   endif()
   vita_create_vpk(khrevita.vpk ${KHR_VITA_TITLEID} eboot.bin
-    VERSION 01.00
+    VERSION 01.10
     NAME "khReVita"
     FILE ${KHR_ROOT}/port/host/vita/sce_sys/icon0.png sce_sys/icon0.png
     FILE ${KHR_ROOT}/port/host/vita/sce_sys/livearea sce_sys/livearea
@@ -514,6 +515,14 @@ if(KHR_ARM_LINUX)
 endif()
 target_link_libraries(draw_replay PRIVATE ${KHR_GLES2_LIB} ${KHR_EGL_LIB} m)
 
+# What a pack of large textures costs the GPU's memory in a dumped frame, by a model (port/tests/texfetch.c).
+add_executable(texfetch port/tests/texfetch.c port/mods/khr_mods_texmake.c port/gfx/g3d_geometry.c port/gfx/g3d_queue.c port/gpu/texdecode.c
+  port/tests/threads_none.c port/runtime/khr_prof.c)
+target_compile_options(texfetch PRIVATE ${KHR_ARCH_FLAGS} -O2 -g -Wall)
+target_include_directories(texfetch PRIVATE port/include port/runtime)
+target_link_options(texfetch PRIVATE ${KHR_ARCH_FLAGS})
+target_link_libraries(texfetch PRIVATE m)
+
 # Recorded command streams (KHR_G3D_RECORD) replayed: NEON against plain C, bit for bit, and timed
 # (port/tests/g3d_replay.c; tools/arm.sh test runs it on build/g3d/*.g3d under qemu).
 add_executable(g3d_replay port/tests/g3d_replay.c port/gfx/g3d_geometry.c port/gfx/g3d_interp.c port/gfx/g3d_bench.c)
@@ -583,12 +592,27 @@ add_test(NAME battery_test COMMAND battery_test ${CMAKE_CURRENT_BINARY_DIR})
 
 # The mods' tests (port/tests/mods_test.c): a made-up card and mods, good and bad.
 add_executable(mods_test port/tests/mods_test.c port/gpu/texdecode.c port/mods/khr_mods.c port/mods/khr_mods_rom.c
-  port/mods/khr_mods_sheet.c port/mods/khr_mods_sound.c port/mods/khr_mods_tex.c port/mods/khr_mods_text.c)
+  port/mods/khr_mods_sheet.c port/mods/khr_mods_sound.c port/mods/khr_mods_tex.c port/mods/khr_mods_texmake.c port/mods/khr_mods_text.c)
 target_compile_options(mods_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall ${KHR_MODS_TEST_FLAGS})
 target_include_directories(mods_test PRIVATE port/include port/runtime)
 target_link_options(mods_test PRIVATE ${KHR_ARCH_FLAGS} ${KHR_MODS_TEST_FLAGS})
 target_link_libraries(mods_test PRIVATE m pthread)
 add_test(NAME mods_test COMMAND mods_test ${CMAKE_CURRENT_BINARY_DIR})
+
+# The mods' 3D textures from the file to the GPU (port/tests/modtex_test.c): the decoder's thread and the renderer, short of room.
+add_executable(modtex_test port/tests/modtex_test.c port/gpu/texdecode.c port/mods/khr_mods.c port/mods/khr_mods_rom.c
+  port/mods/khr_mods_sheet.c port/mods/khr_mods_sound.c port/mods/khr_mods_tex.c port/mods/khr_mods_texmake.c port/mods/khr_mods_text.c
+  port/gfx/g3d_geometry.c port/gfx/g3d_interp.c port/gfx/g3d_queue.c port/gpu/gpu3d.c port/render/khr_gl3d.c port/render/khr_hud.c
+  port/render/khr_glcache.c port/render/khr_gx.c port/runtime/khr_hw.c port/runtime/khr_prof.c port/runtime/khr_vram.c
+  port/gpu/vram_map.c port/host/linux/gl_offscreen.c)
+target_compile_options(modtex_test PRIVATE ${KHR_ARCH_FLAGS} -fno-pie -O1 -g -Wall)
+target_include_directories(modtex_test PRIVATE port/include port/runtime)
+target_link_options(modtex_test PRIVATE ${KHR_ARCH_FLAGS} -no-pie)
+if(KHR_ARM_LINUX)
+  target_link_options(modtex_test PRIVATE -Wl,-Ttext-segment=0x08100000) # as g3d_test
+endif()
+target_link_libraries(modtex_test PRIVATE ${KHR_GLES2_LIB} ${KHR_EGL_LIB} m pthread)
+add_test(NAME modtex_test COMMAND modtex_test ${CMAKE_CURRENT_BINARY_DIR})
 
 # The SDK quicksort's tests (port/tests/qsort_test.c).
 add_executable(qsort_test port/tests/qsort_test.c port/hal/math_qsort.c)

@@ -337,7 +337,8 @@ A live session's `state` also has `LNK <x> <y> <z>` (every actor in the world: a
 as a script (`--export`); usage in the file.
 
 `tools/mashbot.py` presses random buttons over many saves in live sessions and reports crashes, hangs and blank screens; each run
-is kept as an input script (`OUT/NAME_SEED/run.txt`). Usage in the file; do not rebuild while it runs.
+is kept as an input script (`OUT/NAME_SEED/run.txt`). `--hotkeys` adds the player's own shortcuts by `KHR_HOST_INPUT`: the right stick
+with and without Select, R held, the settings menu mashed. Usage in the file; do not rebuild while it runs.
 
 `tools/floorbot.py` clears system sector floors that way (run it in the container; usage in the file): rooms with bug baddies
 first, over levels, gaps and bounce blox, then the terminal. It is no player: it needs `KHR_CHEAT=god,strong`, cannot push blox or

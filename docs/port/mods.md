@@ -91,7 +91,41 @@ colours its texels use, in order. Neither its place nor unused colours count. Th
 uploaded, only with texture mods. The PNG is read and decoded (stb_image) on a thread of its own with the lowest priority,
 then sent to GL when the game's thread next prepares a list, at most 1 MiB of them a frame (one always goes). The GL texture
 is the mod's from then on; the DS's coordinates are fractions of its size, so any multiple fits. When 24 MiB (Vita) are in
-GL, the ones not drawn for longest make room; when all are in use the original stays.
+GL, the ones not drawn for longest make room; when all are in use the largest are sent again without their largest size, one at a time
+(`mod_room`); one that has no smaller size to give leaves the original.
+
+### Light textures (`khr_mods_texmake.c`)
+
+A pack of 8 times the size used to cost the Vita most by how it was read: 32-bit texels in rows, no smaller sizes, so a far wall jumped over the whole
+texture and nearly every dot went to memory. What the decoder's thread now makes of a picture larger than the original:
+
+- **Smaller sizes**, each the mean of four texels weighted by alpha. A texture whose format only knows on and off stays so in every size, as much of it on as at
+  first, and is read without smoothing where it is made smaller: its polygons are drawn without blending, and a half-seen edge was a dark line.
+- **DXT1** (4 bits a texel; no see-through ones) or **DXT5** (8 bits), of our own making. A picture in which more than one block in 200 is off by more than 8 of 255 a
+  colour keeps its 32 bits (`MODS_TEX_SEEN`, `MODS_TEX_BAD`): small sharp many-coloured things.
+- On the Vita, **the GPU's own order** (`mods_tex_place`), all sizes in one block: `vglSetupTexture` takes it as it is, so sending is one copy. Through
+  `glCompressedTexImage2D` vitaGL would move the block at each size, while the GPU may still be putting the one before in order.
+- **A file** of the result in `ux0:data/khrevita/textures` (`KHR_MODS_CACHE`; on Linux none unless that is set), named by what the PNG begins and ends with (its size,
+  palette and checksums; the picture data itself is not read), the original's size and the way it was made. It has a checksum; a damaged one is made anew. 512 MiB at most
+  (`KHR_MODS_CACHE_MB`), the oldest go first; when the card is full, nothing more is kept.
+
+The setting `mod_textures` (`KHR_MOD_TEXTURES` goes before it): `light`, `smooth` (no DXT), `plain` (as it was) or `auto`: light on the Vita, smooth in a window, plain headless, so that
+headless pictures stay as they were. A picture no list asked for in 120 frames is not decoded any more, and the decoder rests while 12 MiB (Vita) are ready and not yet sent:
+a room left early used to fill the memory. A picture that was made ready but finds no room in GL counts among those; when the decoder rests on their account the renderer gives
+them back (`mods_make_way`) and asks again half a second later, then one, two, up to 16 seconds: the decoder is what makes another texture smaller for them, and what reads the next room's. (They
+used to be kept, and with a pack too large for the room both waited for each other for good.) A texture whose smaller size cannot be had stays as it is and is not asked again. More switches: `KHR_TRACE_MODS=1` (a line for each picture: form, size, time; every 300 pictures the totals), `KHR_MODS_TEX_MB` (the 24 or 128 MiB), `KHR_MODS_AHEAD_MB` (the 12, on Linux 256),
+`KHR_MOD_TRILINEAR=0|1`.
+
+Measured on Linux with packs of `tools/texpack.py` for Castle Oblivion's Wonderland room (`oblivion1.txt`, 7,860 to 7,920; 67 textures drawn, 1,780 polygons):
+
+| | plain | light |
+|---|---|---|
+| bytes in GL for all 67 | 62.3 MiB (24 allowed: many stayed the original) | 15.7 to 16.6 MiB (all shown) |
+| read from memory for one 960 x 544 picture, all as solid (a model, `texfetch`: 16 KiB of cache; 4 to 64 KiB say the same) | 11.4 to 12.6 MiB | 0.12 (DXT1) to 0.21 MiB (DXT5) |
+| the decoder's thread for one of 1024 x 1024, armhf under qemu | 82 to 113 ms | 612 to 743 ms once, then 2 to 4 ms |
+| the picture (also Destiny Islands' beach) | | 1.9 to 3.4 of 255 a dot from plain in the mean, most of it the flicker of far things that is gone; `smooth` against `light` 1.2 to 1.6 |
+
+The memory for one of 1024 x 1024 on its way: about 9 MiB (the PNG, its rows, its texels) as before and 2 to 3 more when it is made ready; 0.7 or 1.4 MiB when it is read.
 
 The software 3D (`KHR_RENDER3D=soft`, and the reference side of `check`) draws the originals and says so at the start.
 `KHR_TEX_DUMP=<folder>` writes each texture as it is uploaded, under its number.
@@ -118,6 +152,10 @@ a thread of its own. Headless, it is all done at once on the game's thread, so t
   count). Each script's log is kept beside its pictures.
 - Every file of the game as a mod: `tools/mods.py dump --kinds files`, the `files` folder inside a mod, and the play tests with
   `--diff-against` a run without: 0 of 697 shots differ.
+- Textures short of room: `modtex_test` (also `ctest`) runs the decoder's thread and the renderer together with a made-up pack larger than GL's room: all shown once smaller, a next room,
+  no memory for the smaller ones, two mods switched meanwhile. In the game: `KHR_MODS_THREADS=1 KHR_TRACE_HUD=1 KHR_TRACE_MODS=1` with small `KHR_MODS_TEX_MB` and `KHR_MODS_AHEAD_MB`.
+- Textures made ready: `mods_test` decodes the DXT blocks again and compares, for every form, order and shape; `mods_test <folder> --time <picture.png>` times them.
+- `tools/texpack.py`: a pack of noise, flat colours or enlarged originals (these stay under `build/`) for the textures `KHR_TEX_DUMP` saw.
 
 ## Cost
 

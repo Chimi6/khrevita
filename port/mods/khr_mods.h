@@ -55,11 +55,34 @@ int khr_mods_tex_changed(void);
 KhrTexId khr_mods_tex_id(const KhrVramPages *vram, uint32_t param, uint32_t pltt);
 /* The replacement's number for it, -1 for none. */
 int khr_mods_tex_find(KhrTexId id);
-/* The replacement's picture (RGBA8 as glTexImage2D takes it) when it is decoded, else NULL: `*state` 0 not yet (asked
- * for by the first call), -1 it cannot be used. `width`, `height`, `alpha` (its format has more than on and off) are the
- * original's; the picture's go to *w, *h. The caller frees it with khr_mods_tex_done. */
-const uint8_t *khr_mods_tex_get(int n, int width, int height, int alpha, int *w, int *h, int *state);
+/* A replacement as it goes to the GPU: `levels` sizes, each half of the one before, one after the other. */
+enum { KHR_TEX_RGBA, KHR_TEX_DXT1, KHR_TEX_DXT5 };
+typedef struct KhrModPicture {
+    const uint8_t *data;
+    uint32_t bytes;
+    int form, levels, w, h;
+    int swizzled;            /* its texels (or blocks) lie as the Vita's GPU likes them */
+    int solid;               /* no texel is transparent */
+    int full, partial;       /* it has texels the DS would draw opaque; translucent ones */
+} KhrModPicture;
+int khr_mods_tex_level_bytes(int form, int w, int h);
+/* How replacements larger than the original are made ready; set by the drawing side before it asks for the first (0: one
+ * size, all its colours). */
+enum { KHR_TEX_MIPS = 1, KHR_TEX_SMALLER = 2, KHR_TEX_SWIZZLED = 4 };
+extern int khr_mods_tex_how;
+extern const char *khr_mods_tex_folder; /* where the host keeps what was made ready ($KHR_MODS_CACHE else); NULL: nowhere */
+extern volatile unsigned int khr_mods_tex_frame; /* the drawing side's count: a picture not asked for in the last ones is not decoded */
+
+/* The replacement's picture when it is ready, else NULL: `*state` 0 not yet (asked for by the first call), -1 it cannot
+ * be used. `width`, `height`, `alpha` (its format has more than on and off) are the original's. The caller frees it with
+ * khr_mods_tex_done. */
+const KhrModPicture *khr_mods_tex_get(int n, int width, int height, int alpha, int *state);
 void khr_mods_tex_done(int n);
+unsigned int khr_mods_tex_in_hand(void); /* bytes of pictures ready or handed out and not yet freed */
+/* So many of those that the decoder rests until some are freed: a picture handed out for which there is no room is to be
+ * given back then (khr_mods_tex_forget) and asked for again later, or it would wait for a room that only the decoder can make. */
+int khr_mods_tex_crowded(void);
+void khr_mods_tex_forget(int n); /* no longer wanted: freed if it was handed out */
 /* KHR_TEX_DUMP=<folder>: a texture the game draws, written under the name a mod gives it. */
 void khr_mods_tex_seen(KhrTexId id, const uint8_t *rgba, int width, int height);
 

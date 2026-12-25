@@ -962,6 +962,44 @@ static float lower_shown(void)
     return shown;
 }
 
+/* Whether a notice at the edge of the upper screen (khr_hud_notice) lies where the minimap is. */
+static int notice_on_map(void)
+{
+    const Layout *l = cur();
+    const int cols = khr_layout_wide_columns();
+    const KhrHudPlan *plan = khr_hud_now;
+    Shape upper, map;
+    int i, r, c, have = 0;
+    for (r = 0; r < KHR_HUD_ROWS && !khr_hud_notice[r]; r++)
+        ;
+    if (r == KHR_HUD_ROWS)
+        return 0;
+    for (i = 0; i < l->nshapes; i++)
+        if (l->shape[i].overlay) {
+            shape_drawn(l, &l->shape[i], &map); /* (its place, also while it is hidden) */
+            have |= 1;
+        } else if (!l->shape[i].lower) {
+            shape_drawn(l, &l->shape[i], &upper);
+            have |= 2;
+        }
+    if (have != 3 || upper.lower)
+        return 0;
+    for (; r < KHR_HUD_ROWS; r++) {
+        const uint32_t cells = khr_hud_notice[r];
+        const float dot_y = upper.dh / (float)upper.sh, y = upper.dy + (float)(8 * r - upper.sy) * dot_y;
+        if (!cells || y >= map.dy + map.dh || y + 8 * dot_y <= map.dy)
+            continue;
+        for (c = 0; c < KHR_HUD_COLS; c++) {
+            const float beside = upper.wide ? (float)cols : 0.0f, dot = upper.dw / ((float)upper.sw + 2 * beside);
+            const float moved = !plan->on ? 0.0f : c < KHR_HUD_COLS / 2 ? -beside : beside;
+            const float x = upper.dx + ((float)(8 * c - upper.sx) + beside + moved) * dot;
+            if ((cells >> c & 1) && x < map.dx + map.dw && x + 8 * dot > map.dx)
+                return 1;
+        }
+    }
+    return 0;
+}
+
 void khr_layout_update(void)
 {
     static int trace = -1, last_mask = -1;
@@ -972,7 +1010,7 @@ void khr_layout_update(void)
     overlay_fade = lower_shown();
     { /* gone in 8 VBlanks; back when no message has stood there for 20 (between the pages of a talk) */
         static int quiet;
-        quiet = khr_hud_message ? 0 : quiet < 20 ? quiet + 1 : 20;
+        quiet = khr_hud_message || (talk_hides && notice_on_map()) ? 0 : quiet < 20 ? quiet + 1 : 20;
         talk_fade += quiet < 20 ? -0.125f : 0.125f;
         talk_fade = talk_fade < 0 ? 0 : talk_fade > 1 ? 1 : talk_fade;
     }
