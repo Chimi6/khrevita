@@ -65,6 +65,7 @@ CHANGED_AFTER = 20 * 3600  # a player's card again for one who had it before: wh
 SAME_AFTER = 72 * 3600  # ... and when it does not (the letter may have been lost; the game passes over one it still has)
 ASK_AGAIN = 5  # the seconds a player is told to wait; the game goes by its own five
 USED_MAX = 4096
+QUIET_WORK, WAITING_MAX, WAITING_FROM_ONE = 20, 64, 8  # login()'s costly looks a second while it is quiet; logins that wait for one, and from one address
 BLOCKED_MAX = 1000
 
 # --- who is kept out, and when (why these numbers: docs/port/avatar_sector.md "Who is kept out") ---
@@ -521,6 +522,8 @@ class Server:
         self.tries = Allowance(6, 0.5, 65536)  # LOGINs with one cookie
         # Logins cost the server some milliseconds each: so many for each address and for all together. One that players came from has more, and its own only.
         self.logins, self.home_logins, self.all_logins = Allowance(100, 40) if shared else Allowance(20, 4), Allowance(60, 20), Bucket(100, 40, now)
+        # Right passwords met with silence for the moment (`login`): looked at one by one, at a pace that nobody's guesses change.
+        self.waiting, self.quiet_work = {}, Bucket(QUIET_WORK, QUIET_WORK, now)
         self.guessers, self.held = Watch(GUESSES, HOUR, a_day=GUESSES_A_DAY), Watch(HOLD, 10 * MINUTE)
         self.all_wrong = Bucket(100, 1 / 10, now) if shared else Bucket(300, 1 / 2, now)
         self.guessing = False  # so many that players who are new have to wait
@@ -592,27 +595,50 @@ class Server:
             self.counts["over a limit"] += 1
             return None
         # From a blocked address, or while very many passwords are tried, a right one is met with the same silence as a wrong one, or guessing would go on; but
-        # not from who has been here before: guessing does not lock those out, not even from the same address (a flood still can, while it lasts). Whether a
-        # password was right must not show in the time it takes either, so there a wrong one costs as much, and there are only so many a second.
+        # not from who has been here before: guessing does not lock those out, not even from the same address (a flood still can, while it lasts).
         blocked = not self.shared and self.guessers.left(address[0], now) > 0
         quiet = blocked or not self.all_wrong.any(now)
-        if quiet and not self.may_cost(address[0], now):
-            self.counts["over a limit"] += 1
-            return None
-        if not hmac.compare_digest(gate(self.room, data), data[128:]):
-            if quiet:
-                x25519(self.key, data[48:80])
+        right = hmac.compare_digest(gate(self.room, data), data[128:])
+        if not right:
             self.wrong(data, address, now, blocked)
+        if quiet:
+            return self.quietly(data, address, now, right)
+        if not right:
             return None
-        if not quiet and not self.may_cost(address[0], now):
+        if not self.may_cost(address[0], now):
             self.counts["over a limit"] += 1
             return None
+        return self.let_in(data, address, now)
+
+    def quietly(self, data, address, now, right):
+        """Who asks here must not learn from the time it takes whether the password was right, and must not use up what a friend's login needs. So a right one
+        waits, and each LOGIN, right or wrong, brings about one costly look as long as there are any left this second: at the login that has waited longest,
+        or at nothing. A friend's game says its LOGIN again after a second, and finds the answer."""
+        if right and data[32:48] not in self.waiting:
+            if len(self.waiting) < WAITING_MAX and sum(a[0] == address[0] for _, a in self.waiting.values()) < WAITING_FROM_ONE:
+                self.waiting[data[32:48]] = data, address
+            else:
+                self.counts["over a limit"] += 1
+        if not self.quiet_work.take(now):
+            return None
+        while self.waiting:
+            cookie = next(iter(self.waiting))
+            question, whose = self.waiting.pop(cookie)
+            if cookie not in self.used and (int(now) - struct.unpack("<I", question[24:28])[0]) & 0xFFFFFFFF <= COOKIE_LASTS:
+                reply = self.let_in(question, whose, now, only_known=True)
+                return reply if question == data and whose == address else None
+        x25519(self.key, data[48:80])
+        return None
+
+    def let_in(self, data, address, now, only_known=False):
+        """The costly part, for who knows the password: whose login it is, and the answer."""
+        cookie = data[32:48]
         shared = x25519(self.key, data[48:80])
         first = first_key(self.room, data, self.book.salt, self.public, shared)
         player = Keys(first, b"c").stream(data[80:112], 0)
         key = player.hex()
-        if quiet and self.book.name_of(key) not in self.book.players:
-            self.counts["from blocked addresses" if blocked else "over a limit"] += 1
+        if only_known and self.book.name_of(key) not in self.book.players:
+            self.counts["from blocked addresses" if not self.shared and self.guessers.left(address[0], now) > 0 else "over a limit"] += 1  # (somebody new)
             return None
         shared_lasting = x25519(self.key, player)
         second = second_key(first, data, shared_lasting)

@@ -424,6 +424,7 @@ def test_one_guesser_cannot_use_up_what_all_may_guess():
     assert w.server.all_wrong.left > 250 and Player(w, 1).login() == ts.OK
     for n in range(40):  # many can, and then those who were here still get in
         guess(w, "10.4.4.%d" % n, 19)
+    w.t += 1
     assert Player(w, 2).login() is None and Player(w, 1).login() == ts.OK
     assert not [ip for ip in w.server.guessers.who if ip.startswith("10.4") and w.server.guessers.left(ip, w.t)]
 
@@ -851,32 +852,69 @@ def test_a_login_changed_anywhere_is_refused(monkeypatch):
 
 
 def test_time_does_not_tell_a_right_password_while_blocked(monkeypatch):
-    """From a blocked address a right guess and a wrong one cost the server the same work, and there are few of either."""
-    w = World()
-    Player(w, 1, ip="10.0.0.2").login()
-    guess(w, "10.0.0.1", 20)
-    work, real = [], ts.x25519
-    p = Player(w, 5, ip="10.0.0.1")
-    for password in (PASSWORD, "wrong horse"):
+    """From a blocked address the server's work goes by the number of LOGINs and the clock alone, not by which of them was right; and there is little of it."""
+    real = ts.x25519
+
+    def works(passwords):
+        w = World()
+        Player(w, 1, ip="10.0.0.2").login()
+        guess(w, "10.0.0.1", 20)
         w.t += 100
-        p.password = password
-        p.knock()
-        packet = p.login_packet()
-        n = []
-        monkeypatch.setattr(ts, "x25519", lambda *a: n.append(1) or real(*a))
-        assert w.send(packet, p.address) is None
-        monkeypatch.setattr(ts, "x25519", real)
-        work.append(len(n))
-    assert work == [1, 1]
-    n = []
-    for port in range(100):
-        p.address = ("10.0.0.1", 7000 + port)
-        p.knock()
-        packet = p.login_packet()
-        monkeypatch.setattr(ts, "x25519", lambda *a: n.append(1) or real(*a))
-        w.send(packet, p.address)
-        monkeypatch.setattr(ts, "x25519", real)
-    assert len(n) <= 20
+        work = []
+        for i, password in enumerate(passwords):
+            p = Player(w, 5 + i % 3, password=password, ip="10.0.0.1")
+            p.address = ("10.0.0.1", 7000 + i)
+            assert p.knock()
+            packet = p.login_packet()
+            n = []
+            monkeypatch.setattr(ts, "x25519", lambda *a: n.append(1) or real(*a))
+            for _ in range(3):
+                assert w.send(packet, p.address) is None
+            monkeypatch.setattr(ts, "x25519", real)
+            work.append(len(n))
+            w.t += 0.01
+        return work
+    wrong, right, mixed = works(["wrong horse"] * 100), works([PASSWORD] * 100), works([PASSWORD, "wrong horse", "wrong horse"] * 33 + ["wrong horse"])
+    assert wrong == right == mixed and 20 <= sum(wrong) <= 41 and max(wrong) <= 3
+
+
+def test_guessers_at_a_friends_address_are_not_in_the_friends_way():
+    """A stranger in the same house or school, or anybody at all with a container, sends hundreds of wrong LOGINs a second, six for each cookie: the friend's
+    game, which says its LOGIN six times in twelve seconds, gets in each time. With and without --shared, and after a new start, when no address is known."""
+    for shared, stranger, forget in ((False, "10.0.0.9", False), (False, "10.0.0.8", True), (True, "10.0.0.8", False)):
+        for rate in (300,):
+            w = World(shared=shared, new_an_hour=1000)
+            friend = Player(w, 1, ip="10.0.0.9")
+            assert friend.login() == ts.OK
+            rng, n, guesser, inside, tries = random.Random(rate), 0, Player(w, 2, ip=stranger), 0, 8
+
+            def guesses(seconds):
+                nonlocal n
+                end = w.t + seconds
+                while w.t < end:
+                    if n % 6 == 0:
+                        guesser.address = (stranger, rng.randrange(1024, 65536))
+                        guesser.knock()
+                    n += 1
+                    w.send(ts.head(ts.LOGIN, 144) + guesser.nonce + guesser.stamp + bytes(4) + guesser.cookie + rng.randrange(1 << 768).to_bytes(96, "big"), guesser.address)
+                    w.t += rng.expovariate(rate)
+            guesses(5)
+            for i in range(tries):
+                if forget:
+                    w.server.homes.clear()
+                friend.address = ("10.0.0.9", 3000 + i)
+                while not friend.knock():
+                    guesses(1)
+                packet = friend.login_packet()
+                for wait in (0, 1, 1, 2, 2, 3):
+                    guesses(wait)
+                    r = w.send(packet, friend.address)
+                    if r:
+                        inside += friend.welcomed(r) == ts.OK
+                        break
+                guesses(3)
+            assert inside == tries, (shared, stranger, rate, inside)
+            assert Player(w, 3, ip=stranger).login() is None  # (and a right guess of the stranger's is met with silence)
 
 
 def test_the_servers_key_file(tmp_path, capsys):
