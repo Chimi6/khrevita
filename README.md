@@ -160,11 +160,13 @@ How well do mods run?
 
 I tested two heavy ones on a real Vita, in widescreen with 60 fps interpolation on:
 
-| Mod | Where | 1.1 | 1.2 |
-|---|---|---|---|
-| **Models:** *High Poly Models* by **SonicNerdLOL**, much more detailed models for Sora and the Kingdom Key | Castle Oblivion, a room full of enemies | 56 fps, down to 50 | **59.6 fps**, down to 58 |
-| | Destiny Islands, the beach | 60 fps | 60 fps |
-| **Textures:** my own test pack, 72 large textures in one room | Castle Oblivion, the same room | 59 to 60 fps | **59 to 60 fps** |
+| Mod | Where | 1.0 | 1.1 | 1.2 |
+|---|---|---|---|---|
+| **Models:** *High Poly Models* by **SonicNerdLOL**, much more detailed models for Sora and the Kingdom Key | Castle Oblivion, a room full of enemies | about 37 to 49 fps* | 56 fps, down to 50 | **59.6 fps**, down to 58 |
+| | Destiny Islands, the beach | about 60 fps* | 60 fps | 60 fps |
+| **Textures:** my own test pack, 72 large textures in one room | Castle Oblivion, the same room | only 34 of the 72 textures fit | 59 to 60 fps | **59 to 60 fps** |
+
+\* An estimate, from a test version made the night before 1.0.
 
 That's at the Vita's 444 MHz for the CPU and 222 MHz for the GPU, with up to a minute of play in each place. The first visit to a room prepares
 a pack's textures, so they take a while to appear that one time. Neither mod is part of khReVita. [How to use and make mods](docs/mods.md).
