@@ -10,8 +10,9 @@
  *
  * With the setting tag_wifi (on, but in headless runs) other copies of the port on the local network are there to be found
  * (khr_air.c): what the game asks of the wireless is done with them, and what comes from them is told as the ARM7 tells it,
- * in buffers of our own, which the game marks taken in its turn. Without it, or without a network, nobody is near: every
- * request succeeds, a scan finds no parent, a parent gets no child. Our own code; the numbers are the SDK's (nitro/wm.h). */
+ * in buffers of our own, which the game marks taken in its turn. A card from a server on the internet (khr_online.c, setting
+ * tag_online) comes the same way: as a parent the scan finds, which gives its card and says no more. Without either nobody is
+ * near: every request succeeds, a scan finds no parent, a parent gets no child. Our own code; the numbers are the SDK's (nitro/wm.h). */
 #include "khr_runtime.h"
 
 #include <stdint.h>
@@ -21,6 +22,7 @@
 
 #include "khr_air.h"
 #include "khr_hw.h"
+#include "khr_online.h"
 
 #define TAG_WM 10
 #define TAKEN 0x8000
@@ -69,11 +71,91 @@ int khr_tag_wifi(void)
     return khr_setting_int("tag_wifi", !khr_headless()) != 0;
 }
 
+/* --- somebody whose card a server handed over (khr_online.c) ------------------------------------------------------------ */
+
+enum { NOBODY, JOINING, LINKED };
+static struct {
+    int link, linked; /* linked: the game counts itself as linked with a caller, until it resets */
+    unsigned int ticks, told; /* since the link; times the card was told */
+    KhrAirEvent e;
+} caller;
+static int wireless_up; /* between the game's INITIALIZE and END: its own data stands */
+
+/* Tag Mode's data (ov015): what AddReceivedPlayerCard_020721ec goes by, and the buffer it sends its card from
+ * (InitShareBuffers_02072948). */
+extern uint8_t *data_ov015_0207e960, *data_ov015_0207e964;
+
+static int tag_mode_there(void)
+{
+    return wireless_up && khr_overlay_there(TAG_MODE) && data_ov015_0207e960 && data_ov015_0207e964;
+}
+
+static const uint8_t *my_card(void)
+{
+    return tag_mode_there() ? *(uint8_t **)(void *)(data_ov015_0207e964 + 0x94) : NULL;
+}
+
+static int balloons_free(void) /* not three of them yet, and none being opened */
+{
+    return data_ov015_0207e960[4] < 3 && !(data_ov015_0207e960[0xe0] & 4);
+}
+
+static int met_already(const KhrStation *s) /* one of the last 30 since Tag Mode began */
+{
+    int i;
+    for (i = 0; i < 30; i++)
+        if (memcmp(data_ov015_0207e960 + 6 + i * 6, s->id, 6) == 0)
+            return 1;
+    return 0;
+}
+
+/* The avatars of this visit to Tag Mode, by what the game knows them by (parts and name): a friend in the same room is met on
+ * the local network and through the server under two station numbers, and should hang on one balloon. */
+#define LOOK 0x26
+enum { NEAR = 1, FAR };
+static struct {
+    uint8_t look[LOOK], way;
+} seen[30];
+static unsigned int seen_next;
+
+static int seen_before(const uint8_t *card, int way)
+{
+    unsigned int i;
+    for (i = 0; i < sizeof seen / sizeof seen[0]; i++)
+        if (seen[i].way == way && memcmp(seen[i].look, card, LOOK) == 0)
+            return 1;
+    return 0;
+}
+
+static void see(const uint8_t *card, int way)
+{
+    if (seen_before(card, way))
+        return;
+    memcpy(seen[seen_next].look, card, LOOK);
+    seen[seen_next].way = (uint8_t)way;
+    seen_next = (seen_next + 1) % (sizeof seen / sizeof seen[0]);
+}
+
+/* A scan: is there a card to be met now? */
+static int caller_found(KhrStation *s)
+{
+    static uint8_t card[KHR_AIR_CARD];
+    if (!khr_online_waiting(s, card) || !tag_mode_there())
+        return 0;
+    if (met_already(s) || seen_before(card, NEAR)) {
+        khr_online_taken();
+        return 0;
+    }
+    return balloons_free();
+}
+
 /* Tag Mode comes and goes (khr_overlay.c). Its card carries the DS's MAC address, by which others know whom they have met:
  * here it stands for this run of the program and no longer, and nothing outside Tag Mode sees it (a new game's first avatar
  * parts depend on it). */
 void khr_wm_overlay(int id, int loaded)
 {
+    if (id == TAG_MODE && loaded)
+        memset(seen, 0, sizeof seen);
     if (id != TAG_MODE || (loaded && !khr_tag_wifi() && khr_headless()))
         return;
     if (loaded && !(station.id[0] | station.id[1] | station.id[2] | station.id[3] | station.id[4] | station.id[5])) {
@@ -184,6 +266,39 @@ static void air_close(void)
     }
 }
 
+/* The caller's side of the link: it takes us, then says its card a few times, as anybody on air does. Whether the game had it
+ * is seen by its list of those it met; when not, it holds that letter already, or the balloons were taken meanwhile. */
+static void caller_vblank(void)
+{
+    const uint8_t *s = caller.e.station.id;
+    int met;
+    if (caller.link == JOINING) {
+        caller.link = LINKED;
+        caller.ticks = caller.told = 0;
+        status[ST_STATE] = CHILD;
+        status[ST_NUMBER] = 1;
+        status[ST_POWER_SAVE] = 1;
+        tell_link(0, 0, CONNECTED, 1, &caller.e.station);
+        return;
+    }
+    if (caller.link != LINKED || status[ST_STATE] != MP_CHILD || !tag_mode_there())
+        return;
+    if (caller.ticks++ % 4 == 0 && caller.told < 15) {
+        caller.told++;
+        tell_card(&caller.e);
+    }
+    met = met_already(&caller.e.station);
+    if (!met && caller.ticks < 90)
+        return;
+    if (met || balloons_free()) {
+        khr_online_taken();
+        see(caller.e.card, FAR);
+        fprintf(stderr, "khrevita: Tag Mode: %02x%02x%02x %s through the server (frame %lu)\n", s[3], s[4], s[5],
+                met ? "met" : "known already", khr_frame_number());
+    }
+    caller.link = NOBODY; /* (the game stays in the link until its time is up, as with anybody who has gone quiet) */
+}
+
 static void air_vblank(void)
 {
     static KhrAirEvent e;
@@ -195,6 +310,7 @@ static void air_vblank(void)
         const uint16_t was = status[ST_STATE];
         int i;
         fprintf(stderr, "khrevita: Tag Mode: the local network is gone\n");
+        caller.link = NOBODY;
         if (was == CHILD || was == MP_CHILD) {
             unlinked(IDLE);
             tell_link(0, 0, DISCONNECTED, 0, &nobody);
@@ -231,8 +347,10 @@ static void air_vblank(void)
             tell_link(1, 0, DISCONNECTED, e.number, &e.station);
             break;
         case KHR_AIR_GOT:
-            if (status[ST_STATE] == MP_PARENT || status[ST_STATE] == MP_CHILD)
+            if ((status[ST_STATE] == MP_PARENT || status[ST_STATE] == MP_CHILD) && !seen_before(e.card, FAR)) {
+                see(e.card, NEAR);
                 tell_card(&e);
+            }
             continue;
         default:
             continue;
@@ -253,7 +371,7 @@ static void send_data(const uint16_t *r)
         memcpy(card, (const void *)(uintptr_t)arg[1], sizeof card);
         khr_air_send(&air, card);
     }
-    if (!(m = tell(PORT_SEND, air.net ? 0 : NOT_SENT)))
+    if (!(m = tell(PORT_SEND, air.net || caller.linked ? 0 : NOT_SENT)))
         return;
     m[2] = SENT;
     m[3] = (uint16_t)arg[4];
@@ -300,7 +418,7 @@ void khr_wm_request(void *request)
         head = tail = 0;
         memset(told, 0, sizeof told);
     }
-    if (command == SET_MP_DATA && air.net) {
+    if (command == SET_MP_DATA && (air.net || caller.linked)) {
         send_data(r);
         r[0] |= TAKEN;
         return;
@@ -319,8 +437,10 @@ void khr_wm_request(void *request)
 void khr_wm_vblank(void)
 {
     uint16_t command;
+    khr_online_step(my_card());
     if (!answer)
         return;
+    caller_vblank();
     air_vblank();
     if (head == tail)
         return;
@@ -336,15 +456,26 @@ void khr_wm_vblank(void)
     case END_PARENT:
         if (command == RESET && !khr_tag_wifi())
             air_close(); /* (turned off in the settings menu) */
-        if (command == INITIALIZE || command == RESET)
+        if (command == RESET && !khr_online_on())
+            khr_online_close();
+        if (command == INITIALIZE || command == RESET) {
+            wireless_up = 1;
             air_open();
+            khr_online_open();
+        }
         if (command != END_SCAN)
             khr_air_idle(&air);
+        caller.link = NOBODY;
+        caller.linked = 0;
         unlinked(IDLE);
         break;
     case END:
     case DISABLE:
         air_close();
+        khr_online_close();
+        wireless_up = 0;
+        caller.link = NOBODY;
+        caller.linked = 0;
         status[ST_STATE] = READY;
         break;
     case POWER_OFF:
@@ -357,7 +488,7 @@ void khr_wm_vblank(void)
         break;
     case START_MP:
         status[ST_STATE] = status[ST_STATE] == CHILD ? MP_CHILD : MP_PARENT;
-        status[ST_MP_FLAG] = air.net != NULL; /* (alone it stays 0, as before the port knew of others: ending takes a reset) */
+        status[ST_MP_FLAG] = air.net != NULL || caller.linked; /* (alone it stays 0, as before the port knew of others: ending takes a reset) */
         answer[2] = MP_STARTED;
         break;
     case END_MP:
@@ -370,7 +501,7 @@ void khr_wm_vblank(void)
         status[ST_STATE] = SCAN;
         answer[4] = PARENT_NOT_FOUND;
         khr_air_look(&air);
-        if (khr_air_found(&air, &parent) && describe(pending[head].found, pending[head].found_size, &parent)) {
+        if ((khr_air_found(&air, &parent) || caller_found(&parent)) && describe(pending[head].found, pending[head].found_size, &parent)) {
             answer[4] = PARENT_FOUND;
             answer[7] = 1;
             set32(&answer[8], pending[head].found);
@@ -381,6 +512,14 @@ void khr_wm_vblank(void)
         answer[4] = pending[head].channel; /* and [5], how busy it is: 0 */
         break;
     case START_CONNECT:
+        if (khr_online_waiting(&caller.e.station, caller.e.card) && memcmp(&caller.e.station, &pending[head].parent, sizeof(KhrStation)) == 0) {
+            khr_air_idle(&air);
+            caller.e.number = 0;
+            caller.link = JOINING; /* (the answer comes at the next VBlank) */
+            caller.linked = 1;
+            head = (head + 1) % PENDING;
+            return;
+        }
         if (air.net) {
             khr_air_join(&air, &pending[head].parent); /* the answer comes when the parent's does: air_vblank */
             head = (head + 1) % PENDING;
@@ -390,6 +529,7 @@ void khr_wm_vblank(void)
         break;
     case DISCONNECT:
         khr_air_drop(&air, pending[head].children);
+        caller.link = NOBODY;
         if (status[ST_STATE] == CHILD || status[ST_STATE] == MP_CHILD)
             unlinked(IDLE);
         else
