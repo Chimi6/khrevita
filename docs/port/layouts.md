@@ -168,10 +168,14 @@ the left edge, marks over people stay. The wipe the HUD comes with (a window ove
 
 **Text and HUD size** (`render/khr_hudsize.c`; test: `build/linux/hud_test`). A DS dot is 2.83 pixels of the Vita's screen. Large draws the HUD's dots 4 pixels large, Extra large 5: whole
 pixels, so every dot is as large as the next. Where only less fits a part takes 4 or 3.5.
-- *What grows.* The parts at the edges, from their own corner: commands (with the banner over them), health, an enemy's name and health, counters and gauges at the top left, notices, the party's
+- *What grows.* The parts at the edges, from their own corner: commands, health, an enemy's name and health, counters and gauges at the top left, notices, the party's
 box of turn battles. The partners' faces go beside the health, which grows into their place. The line of information across the top is 3.5 pixels a dot, all that fits across; the counters wait behind it
-at their normal size. A room's name stands between the commands and the health, or over the health. The minimap's box is 1.25 or 1.32 times as large and 14 pixels lower; a place the player gave it keeps
+at their normal size. A room's name stands between the commands and the health, or over the health. The minimap's box is 1.25 or 1.31 times as large and 14 pixels lower; a place the player gave it keeps
 its share of the room at each side. Marks over people, the reticles and what else belongs to a place in the 3D stay.
+- *What slides in from the left* (`slid_in`) has places of its own, so that the commands keep their size: "Obtained" (rows 5 to 8) and a counter command's name (rows 10 to 12) stand over
+the commands at Large; at Extra large, where nothing is free there, the name stands beside the commands and "Obtained" at the top beside the counters, at up to 3.5 and else their normal size.
+- *A floor challenge's gauge* pushes the points down (to dot 31, what they gain to 41), where Normal leaves them in the middle. With the gauge larger they go to the edge with it, 4 pixels a dot at Large
+and 3.5 at Extra large (there the commands leave no more).
 - *Nothing over another.* The parts are placed one after the other (the minimap, messages, commands, health, ...), each at the largest step at which it is inside the picture and over nothing it was not
 over before; where one finds no place, all go a step down. So Extra large is Large for a moment while a long room name shows.
 - *Bubbles* (Talk text) grow about the end of their tail (the narrow rows beyond the body, `bubble_tip`), without one about their middle, and are pushed back into the picture. Where that would push a
