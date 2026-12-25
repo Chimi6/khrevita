@@ -231,7 +231,7 @@ def one(name, seed, frames, work, build, keys, sticks=False):
     env = {'KHR_CHEAT': cheat}
     if sticks:
         settings = Path(work) / 'settings.txt'
-        settings.write_text('stick_camera=1\nstick_right=view\nstick_down=photo\n')
+        settings.write_text('stick_camera=1\nstick_right=view\nstick_down=photo\nmenus=one\n')
         env.update(STICKS, KHR_SETTINGS=str(settings.resolve()))
     if keys:
         hotkeys('%s/%d' % (name, seed), frames, Path(work) / 'host.txt', sticks)
