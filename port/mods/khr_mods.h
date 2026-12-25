@@ -88,7 +88,8 @@ void khr_mods_tex_forget(int n); /* no longer wanted: freed if it was handed out
 void khr_mods_tex_seen(KhrTexId id, const uint8_t *rgba, int width, int height);
 
 /* --- sound (khr_mods_sound.c); called by runtime/khr_sound.c with the driver's lock held --- */
-extern int khr_mods_sound; /* some mod has sounds */
+extern int khr_mods_sound; /* some mod has sounds (set by the game's thread) */
+#define KHR_MODS_SOUND() __atomic_load_n(&khr_mods_sound, __ATOMIC_ACQUIRE)
 enum { KHR_MODS_SEQ = 1, KHR_MODS_SEQARC = 2, KHR_MODS_STRM = 3 };
 /* The mods' file for a sequence (its number), a sequence archive's entry (the archive's number, the entry) or a stream,
  * -1 none (or not usable, or not looked at yet: the original is heard). */

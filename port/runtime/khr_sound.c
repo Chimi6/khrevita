@@ -279,7 +279,7 @@ static void update_gains(void)
         music = channel_music[n] < 0 ? n != 11 && n != 12 : channel_music[n];
         channel_gain[n] = music ? gain_music : gain_sfx;
     }
-    if (khr_mods_sound)
+    if (KHR_MODS_SOUND())
         mods_gains(player, archive);
 }
 
@@ -389,7 +389,7 @@ static void mix_block(int samples, uint32_t tail_counts)
         if (tail_counts)
             khr_sound_hw_step_channel(&hw, n, tail_counts);
     }
-    if (khr_mods_sound && samples)
+    if (KHR_MODS_SOUND() && samples)
         khr_mods_sound_mix(block_l, block_r, samples, rate);
 }
 
@@ -693,7 +693,7 @@ int khr_sound_word(uint32_t data)
         for (c = (const uint32_t *)(uintptr_t)data; c; c = (const uint32_t *)(uintptr_t)c[0])
             if (c[1] == 14 && (c[2] & 0xffff) < 16) /* SETUP_CHANNEL_PCM: the game's own channel */
                 channel_music[c[2] & 0xffff] = -1;
-        for (c = (const uint32_t *)(uintptr_t)data; c && khr_mods_sound; c = (const uint32_t *)(uintptr_t)c[0])
+        for (c = (const uint32_t *)(uintptr_t)data; c && KHR_MODS_SOUND(); c = (const uint32_t *)(uintptr_t)c[0])
             if (c[1] <= 3 && c[2] < 16) { /* START_SEQ, STOP_SEQ, PREPARE_SEQ, START_PREPARED_SEQ */
                 seq_starts[c[2]] += c[1] == 0 || c[1] == 2;
                 seq_stopped[c[2]] = c[1] == 1;

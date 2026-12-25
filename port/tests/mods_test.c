@@ -1147,6 +1147,66 @@ static size_t steps(uint8_t *out, uint32_t frames, int base)
     return n;
 }
 
+static int hear_done, hear_wrong, hear_started, hear_frames; /* the first two: atomics */
+static void *hear(void *arg) /* the audio thread: starts sounds, and each must be heard from its first frame with none left out */
+{
+    static float l[256], r[256];
+    int base[4] = {0}, now = -1, k, n, next = -1;
+    unsigned int serial = 0, seed = 7;
+    (void)arg;
+    while (!__atomic_load_n(&hear_done, __ATOMIC_ACQUIRE)) {
+        const int again = rand_r(&seed) % 60 == 0;
+        n = khr_mods_sound_find(KHR_MODS_SEQ, 0, 0);
+        if (n > 3)
+            break;
+        serial += (unsigned)again;
+        if (n >= 0 && (again || n != now))
+            next = 0;
+        now = n;
+        khr_mods_sound_drive(0, n, serial, 1, 0, 0, 1.0f);
+        memset(l, 0, sizeof l), memset(r, 0, sizeof r);
+        khr_mods_sound_mix(l, r, 256, 48000);
+        for (k = 0; k < 256 && l[k] != 0; k++) {
+            const int v = (int)(l[k] * 32768.0f + 0.5f);
+            if (next == 0 && n >= 0 && !base[n] && (v == 1000 || v == 11000))
+                base[n] = v;
+            if (n < 0 || v != base[n] + next % 8000)
+                __atomic_store_n(&hear_wrong, 1, __ATOMIC_RELEASE);
+            hear_started += next == 0;
+            next++;
+            hear_frames++;
+        }
+        for (; k < 256; k++) /* late: silence to the block's end */
+            if (l[k] != 0)
+                __atomic_store_n(&hear_wrong, 1, __ATOMIC_RELEASE);
+        if (rand_r(&seed) % 3 == 0)
+            usleep(300);
+    }
+    return NULL;
+}
+
+/* The game's thread switches mods, the audio thread starts and mixes, the third reads the files. */
+static void sound_threads(void)
+{
+    static uint8_t w[600000];
+    pthread_t t;
+    int i;
+    setenv("KHR_MODS_THREADS", "1", 1);
+    put_file("A/sounds/seq/tune.wav", w, steps(w, 200000, 1000));
+    put_file("B/sounds/seq/tune.wav", w, steps(w, 160000, 11000));
+    game_starts();
+    CHECK(pthread_create(&t, NULL, hear, NULL) == 0);
+    srand(3);
+    for (i = 0; i < 400; i++) {
+        press(rand() % 2);
+        usleep((unsigned)(rand() % 8000));
+    }
+    __atomic_store_n(&hear_done, 1, __ATOMIC_RELEASE);
+    pthread_join(t, NULL);
+    CHECK(!hear_wrong);
+    CHECK(hear_started > 20 && hear_frames > 200000);
+}
+
 /* Frames voice 0 still plays, asked for until nothing more comes for half a second. */
 static int frames_left(unsigned int serial)
 {
@@ -1455,7 +1515,7 @@ int main(int argc, char **argv)
     } tests[] = {T(no_mods), T(whole_file), T(entries), T(conflict), T(conflict_same_order), T(turned_off), T(broken_manifest),
                  T(wrong_sizes), T(wrong_kind), T(missing), T(outside), T(odd_names), T(text), T(text_nowhere),
                  T(compressed_already), T(textures), T(textures_made), T(textures_kept), T(sounds_play), T(threads), T(sounds_bad), T(switch_file),
-                 T(switch_held), T(switch_set), T(switch_resident), T(switch_new), T(switch_gone), T(switch_random), T(switch_threads), T(sound_after_music), T(sound_to_its_end), T(read_again), T(none_kept), T(look_while_reading)};
+                 T(switch_held), T(switch_set), T(switch_resident), T(switch_new), T(switch_gone), T(switch_random), T(switch_threads), T(sound_threads), T(sound_after_music), T(sound_to_its_end), T(read_again), T(none_kept), T(look_while_reading)};
     const int n = (int)(sizeof tests / sizeof *tests);
     int i, bad = 0;
     char scratch[256];
