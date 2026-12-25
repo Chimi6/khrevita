@@ -31,6 +31,7 @@ typedef struct {
     uint32_t look;                                /* the same for plans that move the 3D's parts alike; 0: none moved */
     uint8_t part[KHR_HUD_ROWS][KHR_HUD_COLS];     /* KHR_HUD_NONE to KHR_HUD_RIGHT */
     uint16_t left[KHR_HUD_ROWS], right[KHR_HUD_ROWS]; /* DS columns below `left` move left, from `right` on right (0, 256: none) */
+    uint8_t under[KHR_HUD_ROWS];                  /* the row's part at the left passes under a message that stays: drawn apart from it */
     KhrHudSizes size;
 } KhrHudPlan;
 

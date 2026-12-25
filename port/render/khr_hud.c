@@ -91,6 +91,69 @@ void khr_hud_find_notice(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS])
 #define SMALL_ONES 32
 #define BESIDE 3      /* cells between it and the part */
 #define BESIDE_FROM 13 /* the first row of the commands and of the health */
+
+/* A finish command's ring is a message to the plan, and touches the plates at the left edge ("Combo limit", an ability's
+ * name). They go to the edge all the same, from under it: the plates are the HUD's own BG. A balloon's body, which is on that
+ * BG too, has its text on it; the ring lies mostly on nothing. Where the plate would reach the ring in its new place, all
+ * stays. */
+#define RING 24      /* cells of a message with nothing under them, at least */
+#define SIDE (5 * 8) /* dots a part moves, at least */
+static void from_under(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *plan)
+{
+    uint8_t seen[KHR_HUD_ROWS][KHR_HUD_COLS];
+    uint16_t queue[KHR_HUD_ROWS * KHR_HUD_COLS];
+    int r, c, i, first_row;
+    memset(seen, 0, sizeof seen);
+    for (first_row = 0; first_row < KHR_HUD_ROWS; first_row++) {
+        int n = 0, plate, last = 0, bottom = first_row, fits = 1;
+        if (seen[first_row][0] || !(cells[first_row][0] & KHR_HUD_SHOWS) || plan->part[first_row][0] != KHR_HUD_STAYS)
+            continue;
+        seen[first_row][0] = 1;
+        queue[n++] = (uint16_t)(first_row * KHR_HUD_COLS);
+        for (plate = -1, i = 0; i < n || plate < 0; i++) { /* the plate, then the message's cells beyond it */
+            int y, x, y2, x2;
+            if (i == n) {
+                plate = n;
+                i = 0;
+            }
+            y = queue[i] / KHR_HUD_COLS;
+            x = queue[i] % KHR_HUD_COLS;
+            if (plate < 0) {
+                last = x > last ? x : last;
+                bottom = y > bottom ? y : bottom;
+            }
+            for (y2 = y - 1; y2 <= y + 1; y2++)
+                for (x2 = x - 1; x2 <= x + 1; x2++)
+                    if (y2 >= 0 && y2 < KHR_HUD_ROWS && x2 >= 0 && x2 < KHR_HUD_COLS && !seen[y2][x2] &&
+                        (cells[y2][x2] & (plate < 0 ? KHR_HUD_SHOWS : KHR_HUD_TEXT)) && plan->part[y2][x2] == KHR_HUD_STAYS) {
+                        seen[y2][x2] = plate < 0 ? 1 : 2;
+                        queue[n++] = (uint16_t)(y2 * KHR_HUD_COLS + x2);
+                    }
+        }
+        for (i = plate; i < n; i++)
+            seen[queue[i] / KHR_HUD_COLS][queue[i] % KHR_HUD_COLS] = 0; /* (the next plate may touch the same ring) */
+        if (n - plate < RING || last >= 12)
+            continue;
+        for (r = first_row; r <= bottom; r++) {
+            int end = 0;
+            for (c = 0; c < KHR_HUD_COLS; c++)
+                end = seen[r][c] == 1 && c <= last ? c + 1 : end;
+            for (c = 0; c < KHR_HUD_COLS; c++)
+                fits &= !((cells[r][c] & KHR_HUD_TEXT) && 8 * c + SIDE < 8 * end);
+        }
+        if (!fits)
+            continue;
+        for (i = 0; i < plate; i++) {
+            r = queue[i] / KHR_HUD_COLS;
+            c = queue[i] % KHR_HUD_COLS;
+            plan->part[r][c] = KHR_HUD_LEFT;
+            plan->under[r] = 1;
+            if (plan->left[r] < 8 * (c + 1))
+                plan->left[r] = (uint16_t)(8 * (c + 1));
+        }
+    }
+}
+
 void khr_hud_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *plan)
 {
     static const int8_t near[8][2] = {{-1, -1}, {-1, 0}, {-1, 1}, {0, -1}, {0, 1}, {1, -1}, {1, 0}, {1, 1}};
@@ -99,6 +162,7 @@ void khr_hud_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *plan)
     int r, c, i, k, nsmall = 0;
     plan->look = 0;
     memset(plan->part, KHR_HUD_NONE, sizeof plan->part);
+    memset(plan->under, 0, sizeof plan->under);
     for (r = 0; r < KHR_HUD_ROWS; r++) {
         plan->left[r] = 0;
         plan->right[r] = 256;
@@ -155,6 +219,7 @@ void khr_hud_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *plan)
                     plan->right[y] = (uint16_t)(8 * x);
             }
         }
+    from_under(cells, plan);
     for (i = 0; i < nsmall; i++) {
         const int first = small[i][2], last = small[i][3];
         int left = 0, right = 256, to_left, clear = 1;
@@ -184,7 +249,7 @@ void khr_hud_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *plan)
     /* a row is cut at one place each side: with something else beyond the cut, all stays */
     for (r = 0; r < KHR_HUD_ROWS; r++)
         for (c = 0; c < KHR_HUD_COLS; c++)
-            if ((8 * c < plan->left[r] && plan->part[r][c] && plan->part[r][c] != KHR_HUD_LEFT) ||
+            if ((8 * c < plan->left[r] && plan->part[r][c] && plan->part[r][c] != KHR_HUD_LEFT && !plan->under[r]) ||
                 (8 * c >= plan->right[r] && plan->part[r][c] && plan->part[r][c] != KHR_HUD_RIGHT)) {
                 plan->on = 0;
                 return;

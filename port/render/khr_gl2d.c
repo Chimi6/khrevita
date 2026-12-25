@@ -2014,21 +2014,34 @@ void khr_gl2d_plan_hud(const uint8_t *io, int cols)
     then = sync_count;
 }
 
+/* Engine A's BGs of `shown` (a bit each) in the composition's texture units from 1 on, by `layer` (-1: none); nothing for the others. */
+static void bind_layers(const int layer[4], unsigned shown)
+{
+    int i;
+    for (i = 0; i < 4; i++) {
+        glActiveTexture(GL_TEXTURE1 + (GLenum)i);
+        glBindTexture(GL_TEXTURE_2D, layer[i] >= 0 && (shown >> layer[i] & 1) ? layer_tex[0][layer[i]] : clear_tex);
+    }
+    glActiveTexture(GL_TEXTURE0);
+}
+
 /* The composition with the HUD at the edges: the same program over the whole picture in pieces, each reading the 2D
  * from another place (`span`: its u_span; `p3d`, if any, its u_3dp, which keeps the 3D where it is). What was moved out
- * leaves its old place empty. */
-static void draw_pieces(const KhrHudPlan *plan, int cols, GLint span, GLint p3d, float hofs)
+ * leaves its old place empty. A part that passes under a message (`under`) is drawn without the message BGs, and what
+ * the message has at its old place without the HUD's; `layer`: see bind_layers. */
+static void draw_pieces(const KhrHudPlan *plan, const int layer[4], int cols, GLint span, GLint p3d, float hofs)
 {
-    static float v[4][KHR_HUD_ROWS * 2 * 12];
+    static float v[6][KHR_HUD_ROWS * 2 * 12];
     const int total = W + 2 * cols;
-    const float from[4] = {(float)-cols, 0, (float)(-2 * cols), 16384.0f}; /* in place, to the left, to the right, empty */
-    int n[4] = {0, 0, 0, 0}, r, r2, k, i;
+    /* in place, to the left, to the right, empty; in place without the HUD, to the left without messages */
+    const float from[6] = {(float)-cols, 0, (float)(-2 * cols), 16384.0f, (float)-cols, 0};
+    int n[6] = {0, 0, 0, 0, 0, 0}, r, r2, k, i;
     for (r = 0; r < KHR_HUD_ROWS; r = r2) {
-        const int l = plan->left[r], rt = plan->right[r];
+        const int l = plan->left[r], rt = plan->right[r], under = plan->under[r];
         const int l2 = l ? l + cols : 0, rt2 = rt < W ? rt + cols : total;
-        const struct { int x0, x1, kind; } piece[5] = {{0, l, 1}, {l, l2, 3}, {l2, rt2, 0}, {rt2, rt < W ? rt + 2 * cols : total, 3},
+        const struct { int x0, x1, kind; } piece[5] = {{0, l, under ? 5 : 1}, {l, l2, under ? 4 : 3}, {l2, rt2, 0}, {rt2, rt < W ? rt + 2 * cols : total, 3},
                                                         {rt < W ? rt + 2 * cols : total, total, 2}};
-        for (r2 = r + 1; r2 < KHR_HUD_ROWS && plan->left[r2] == l && plan->right[r2] == rt; r2++)
+        for (r2 = r + 1; r2 < KHR_HUD_ROWS && plan->left[r2] == l && plan->right[r2] == rt && plan->under[r2] == under; r2++)
             ;
         for (i = 0; i < 5; i++) {
             const float x0 = (float)piece[i].x0 / (float)total, x1 = (float)piece[i].x1 / (float)total;
@@ -2041,15 +2054,19 @@ static void draw_pieces(const KhrHudPlan *plan, int cols, GLint span, GLint p3d,
         }
     }
     glBindBuffer(GL_ARRAY_BUFFER, 0);
-    for (k = 0; k < 4; k++) {
+    for (k = 0; k < 6; k++) {
         if (!n[k])
             continue;
+        if (k >= 4)
+            bind_layers(layer, k == 4 ? ~(1u << 3) : 1u << 3);
         glUniform4f(span, from[k], (float)total, 0, 0);
         if (p3d >= 0)
             glUniform4f(p3d, hofs, -from[k], (float)total, 0);
         glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, v[k]);
         glDrawArrays(GL_TRIANGLES, 0, n[k] / 2);
     }
+    if (n[4] || n[5])
+        bind_layers(layer, ~0u);
     glBindBuffer(GL_ARRAY_BUFFER, quad_vbo);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (void *)0);
 }
@@ -2383,7 +2400,10 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     if (edges) {
         const int general = !hud && !fast;
         const GLint *cu = apart ? scus[0] : cus[plain];
-        draw_pieces(khr_hud_now, cols, general ? cu[U_SPAN] : apart ? (hud ? split_hud_span : split_fast_span) : hud ? hud_span : fast_span,
+        int layer[4];
+        for (b = 0; b < 4; b++)
+            layer[b] = !hud ? b : b >= 1 && fast_keys[order[b - 1]] < 98.0f ? order[b - 1] : -1;
+        draw_pieces(khr_hud_now, layer, cols, general ? cu[U_SPAN] : apart ? (hud ? split_hud_span : split_fast_span) : hud ? hud_span : fast_span,
                     general ? cu[U_3DP] : -1, (float)(rd16(io + 0x10) & 0x1ff));
     } else {
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);

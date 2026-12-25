@@ -409,6 +409,9 @@ void khr_hudsize_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *pla
         return;
     if (room->w <= 0 || room->h <= 0)
         return;
+    for (r = 0; r < KHR_HUD_ROWS; r++)
+        if (plan->on && plan->under[r])
+            return; /* a finish command's ring, which takes the whole height: all at its normal size */
     memset(&w, 0, sizeof w);
     w.room = room;
     w.ux = room->w / (float)(256 + 2 * room->cols);

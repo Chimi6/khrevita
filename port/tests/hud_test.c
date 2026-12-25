@@ -177,6 +177,28 @@ static void sizes(void)
         CHECK(p.size.n == 3 && SIZE_OF(0) == 0 && p.size.move[0].dy == 3.5f);
         check_sizes(&p, &room, __LINE__);
     }
+    /* a finish command's ring touches the plates at the left edge: they go to it all the same, each row's from under the ring */
+    khr_hudsize_hud = 2;
+    room = wide_room();
+    memset(c, 0, sizeof c);
+    put(c, 0, 80, 87, 103, KHR_HUD_SHOWS);   /* an ability's name */
+    put(c, 0, 128, 79, 167, KHR_HUD_SHOWS);  /* "Combo limit" */
+    put(c, 56, 24, 71, 143, KHR_HUD_TEXT);   /* the ring's left side, below and right */
+    put(c, 64, 136, 183, 159, KHR_HUD_TEXT);
+    put(c, 184, 24, 199, 143, KHR_HUD_TEXT);
+    put(c, 208, 136, 255, 191, KHR_HUD_SHOWS); /* the health */
+    PLAN();
+    CHECK(p.on && p.part[11][2] == KHR_HUD_LEFT && p.part[18][2] == KHR_HUD_LEFT && p.part[11][24] == KHR_HUD_STAYS);
+    CHECK(p.under[11] && p.left[11] == 88 && p.under[18] && p.left[18] == 80 && !p.under[14] && p.left[14] == 0 && p.right[18] == 208);
+    CHECK(p.size.n == 0);
+    put(c, 32, 80, 47, 103, KHR_HUD_TEXT); /* a message the plate would lie on at the edge: both stay */
+    PLAN();
+    CHECK(!p.under[11] && p.part[11][2] == KHR_HUD_STAYS && p.under[18]);
+    memset(c, 0, sizeof c);
+    put(c, 0, 24, 95, 79, KHR_HUD_SHOWS); /* a balloon at the left edge */
+    put(c, 8, 32, 87, 63, KHR_HUD_TEXT);
+    PLAN();
+    CHECK(p.part[4][0] == KHR_HUD_STAYS && !p.under[4]);
     /* bubbles: about the tail's end, inside the picture, clear of the commands */
     khr_hudsize_hud = 0;
     khr_hudsize_talk = 1;
