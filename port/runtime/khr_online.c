@@ -257,13 +257,13 @@ static void timed_step(void)
 {
     static unsigned int steps;
     static unsigned long long sum, longest;
-    const int costly = (line.state == KHR_POST_MAKING_KEY && line.have_room) || (line.state == KHR_POST_LOGGING_IN && line.part);
+    const int part = line.part;
     const unsigned long long begun = khr_host_counter();
     unsigned long long took;
     if (line.state == KHR_POST_KNOCKING)
         steps = 0, sum = longest = 0;
     khr_post_step(&line);
-    if (!costly)
+    if (line.part == part) /* (no part of a login was done) */
         return;
     took = (khr_host_counter() - begun) * 1000000 / khr_host_counter_hz();
     steps++;
