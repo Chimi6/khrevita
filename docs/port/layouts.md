@@ -107,6 +107,7 @@ by the app when a setting changes; unknown keys are kept, so the format grows wi
 | `button_circle`, `button_cross`, `button_triangle`, `button_square`, `button_l`, `button_r` | the DS button it presses: `a`, `b`, `x`, `y`, `l`, `r`, `start`, `select`, `none`; missing or unknown: `a`, `b`, `x`, `y`, `l`, `r` |
 | `interp` | 1 (default) or 0: 60 fps interpolation (`KHR_INTERP` overrides it) |
 | `fps` | 0 (default) or 1: the fps counter |
+| `hud` | `edges` (default) or `middle`: Widescreen's commands, health and counters at the picture's edges, or where the DS has them (Display > HUD) |
 | `tag_letters` | seconds a balloon letter takes on average in Tag Mode with nobody near (50 at least); 0: the DS's odds, some 40 minutes; missing: 300 (0 in headless runs). Extras > Avatar letters: Original 0, Faster 300, Fast 60 (`docs/port/avatar_sector.md`) |
 | `cheat_god`, `cheat_strong`, `cheat_clock`, `cheat_sp`, `cheat_exp`, `cheat_munny` | 1: that cheat is on (Mods > Cheats; `runtime/khr_cheat.c`): no HP lost, 50 times the damage, the clock gauge filled a level a hit, SP prizes x10, EXP x4, munny prizes x10. Missing or 0: off. They count at once |
 | `player_name`, `player_message` | the DS owner's nickname (10 characters, default Sora) and message (26) |
@@ -146,6 +147,12 @@ plays at its own speed. Not kept in the settings. "2x" stands in a corner meanwh
 the last 8, none twice in a row, no blank one. Going back keeps the present save first and starts the program again. Headless runs only with `KHR_SAVE_BACKUPS=1`. Test: `build/linux/saves_test`. The save itself is written once, six frames after the last of the
 game's 122 writes (`khr_backup_flush`), or before the program ends; a file written after each held the Vita's picture for 8 seconds.
 
+**The HUD at the edges** (`render/khr_hud.c`, `khr_gl2d_plan_hud`; Widescreen only). In fields and battles the HUD is engine A's BG3, messages are BG1 and BG2, and the plates behind the
+commands, their recharge bars and the counters at the top left are flat 3D of the game's own (the same w, 1024.0, at every vertex). Before a picture is drawn the 32x24 cells of the
+screen that hold anything are gathered into parts that touch: one at the left edge moves out by the picture's extra columns with it, one at the right edge likewise, one in the middle or
+with a message in it stays. The 2D is composed by the same programs in pieces, each reading the layers from its place (`draw_pieces`); the 3D's plates go with the part they lie under, its counters with
+the left edge, marks over people stay. Scenes with sprites, windows or a see-through rear plane are left as they are. Test: `build/linux/hud_test`.
+
 After a change to or from Widescreen the 3D may stand squeezed or stretched for about three VBlanks, until the pictures the
 game had under way are through.
 
@@ -169,14 +176,14 @@ only when the menu changes.
 | Page | Items (value, what the description line says) |
 |---|---|
 | Settings (main) | Resume; Display >; Controls >; Sound >; Performance >; Extras >; Mods >; Quit game |
-| Display | Layout mode (Auto / Locked); Field view (Widescreen / 4:3 centred / 4:3 + side screen / Stretch); Minimap >; Game menus (Big and small / Side by side); Swap screens (Off / On); Filter (Crisp / Smooth) |
+| Display | Layout mode (Auto / Locked); Field view (Widescreen / 4:3 centred / 4:3 + side screen / Stretch); HUD (At the edges / In the middle); Minimap >; Game menus (Big and small / Side by side); Swap screens (Off / On); Filter (Crisp / Smooth) |
 | Extras | Avatar letters (Original / Faster / Fast: how often Tag Mode finds a letter with nobody near; `tag_letters`); Game speed (Normal / 2x); Save backups > (the last 8, the newest first; choosing one asks first) |
 | Controls | Hot keys >; Buttons > (circle, cross, triangle, square, L, R; Reset buttons) |
 | Hot keys (under Controls) | Right stick up, down, left, right, and the same with Select held: Nothing / Swap screens / Next view / Minimap on/off / FPS counter / Power mode / Full screen / Speed 2x / Smooth or crisp / Interpolation / Layout mode / Game menus / Mute sound (not kept) |
 | Minimap (under Display) | Minimap (On / Off: `bottom` and `minimap` together); Move minimap (the D-pad moves the box 8 dots a press over the live picture, a gold frame round it and a small bar at the bottom; circle or cross when done); Reset position |
 | Sound | Master volume, Music, Effects and voices (0-100 %, steps of 10; `volume`, `volume_music`, `volume_sfx` in `settings.txt`; greyed with the sound off; heard when the menu closes: the game, and so its sound, is held while it is open; docs/port/sound.md "Volumes") |
 | Performance | Power (Sharp Auto / Auto / Battery Saver / Max Performance; `power`, docs/port/vita.md "Four modes"; the 3D's sharpness goes with it, seen at once behind the menu); 60 fps interpolation (On / Off; greyed in the Battery Saver modes); FPS counter (Off / Top right / Top left / Bottom right / Bottom left: drawn and game frames a second; it moves off the minimap's box) |
-| Mods | Each mod found, by name: On / Off (`mod:<folder>` in `settings.txt`; docs/mods.md). Below: its description, or once something was changed "Start khReVita again to use the changes." Seven rows, scrolling, with the place in the list in the title band; "No mods found" when there is none |
+| Mods | Cheats > (No damage, Strong attacks, Fast clock gauge, Extra SP, EXP x4, Munny x10; all off); each mod found, by name: On / Off (`mod:<folder>` in `settings.txt`; docs/mods.md). Below: its description, or once something was changed "Start khReVita again to use the changes." Seven rows, scrolling, with the place in the list in the title band; "No mods found" when there is none |
 | Quit game | "Quit Kingdom Hearts Re:coded?": No, keep playing (first) / Yes, quit |
 
 **Which button selects** is the console's own setting (`SCE_SYSTEM_PARAM_ID_ENTER_BUTTON`): cross in America and Europe, circle in Japan; the legend

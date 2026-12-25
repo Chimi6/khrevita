@@ -25,6 +25,7 @@
 #include "khr_glcache.h"
 #include "../runtime/khr_prof.h"
 #include "../runtime/khr_runtime.h"
+#include "khr_hud.h"
 #include "khr_hw.h"
 
 unsigned long khr_frame_number(void); /* render/khr_display.c */
@@ -135,6 +136,7 @@ static LayerCache layer_cache[2][5];
 static struct {
     int valid, scale, cols, blank, soft;
     int split, back; /* composed apart from the 3D; with what is behind it */
+    const void *plan; /* the HUD's places (khr_hud_now), NULL: all in the middle */
     unsigned int version3d; /* the 3D picture composed in (khr_gl3d_version) */
     Rec rec;
     uint8_t lines[W][2];
@@ -1712,9 +1714,133 @@ static int behind_3d(const uint8_t *io, int cols, const float *keys, const float
     return 1;
 }
 
+/* What a text BG shows, for the HUD's plan: the cells of the DS's screen its tiles with any dot in them lie on. */
+static void bg_cells(const uint8_t *io, int bg, int bpp8, int what, uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS])
+{
+    const uint32_t dispcnt = rd32(io), size = khr_vram_area_size[KHR_AREA_ABG];
+    const uint16_t cnt = rd16(io + 0x08 + 2 * bg);
+    const uint8_t *vram = mem + area_offset[KHR_AREA_ABG];
+    const uint32_t chars = ((dispcnt >> 24) & 7) * 0x10000u + ((cnt >> 2) & 15) * 0x4000u;
+    const uint32_t screen = ((dispcnt >> 27) & 7) * 0x10000u + ((cnt >> 8) & 31) * 0x800u;
+    const uint32_t w = cnt & 0x4000 ? 512 : 256, h = cnt & 0x8000 ? 512 : 256, bytes = bpp8 ? 64 : 32;
+    const uint32_t hofs = rd16(io + 0x10 + 4 * bg) & 0x1ff, vofs = rd16(io + 0x12 + 4 * bg) & 0x1ff;
+    const int dx = (int)(hofs & 7), dy = (int)(vofs & 7);
+    int x, y, known = -1, shows = 0;
+    for (y = 0; y <= KHR_HUD_ROWS; y++)
+        for (x = 0; x <= KHR_HUD_COLS; x++) {
+            const uint32_t sx = ((uint32_t)x * 8 + hofs) & (w - 1), sy = ((uint32_t)y * 8 + vofs) & (h - 1);
+            const uint32_t at = screen + (sy >> 8) * (w >> 8) * 2048u + ((sy & 255) >> 3) * 64u + (sx >> 8) * 2048u +
+                                ((sx & 255) >> 3) * 2u;
+            const int tile = rd16(vram + (at & (size - 1))) & 1023;
+            if (tile != known) {
+                const uint8_t *t = vram + ((chars + (uint32_t)tile * bytes) & (size - 1));
+                uint32_t i, any = 0;
+                for (i = 0; i < bytes; i += 4)
+                    any |= rd32(t + i);
+                known = tile;
+                shows = any != 0;
+            }
+            if (!shows)
+                continue;
+            /* (scrolled by part of a tile it lies on two cells each way) */
+            if (x < KHR_HUD_COLS && y < KHR_HUD_ROWS)
+                cells[y][x] |= (uint8_t)what;
+            if (dx && x > 0 && y < KHR_HUD_ROWS)
+                cells[y][x - 1] |= (uint8_t)what;
+            if (dy && y > 0 && x < KHR_HUD_COLS)
+                cells[y - 1][x] |= (uint8_t)what;
+            if (dx && dy && x > 0 && y > 0)
+                cells[y - 1][x - 1] |= (uint8_t)what;
+        }
+}
+
+void khr_gl2d_plan_hud(const uint8_t *io, int cols)
+{
+    static int planned;
+    static uint32_t then, regs_then[5];
+    const uint32_t dispcnt = rd32(io), size = khr_vram_area_size[KHR_AREA_ABG], base = area_offset[KHR_AREA_ABG];
+    const uint32_t regs[5] = {dispcnt, rd32(io + 0x08), rd32(io + 0x0c), rd32(io + 0x14), rd32(io + 0x18) ^ rd32(io + 0x1c) * 31u};
+    unsigned kinds[4];
+    int b, changed;
+    for (b = 0; b < 4; b++)
+        kinds[b] = bg_kind(io, 0, b, 1);
+    /* fields and battles: the 3D, opaque behind, text BGs, no sprites and no windows */
+    if (!khr_hud_edges || cols <= 0 || state != 1 || ((dispcnt >> 16) & 3) != 1 || (dispcnt & 0xf080) || kinds[0] != K_3D ||
+        ((rd32(io + 0x350) >> 16) & 31) != 31) {
+        planned = 0;
+        khr_hud_set(NULL);
+        return;
+    }
+    for (b = 1; b < 4; b++)
+        if (kinds[b] != K_NONE && kinds[b] != K_TEXT4 && kinds[b] != K_TEXT8) {
+            planned = 0;
+            khr_hud_set(NULL);
+            return;
+        }
+    changed = !planned || memcmp(regs, regs_then, sizeof regs) != 0;
+    for (b = 1; b < 4 && !changed; b++) {
+        const uint16_t cnt = rd16(io + 0x08 + 2 * b);
+        if (kinds[b] != K_NONE)
+            changed = region_changed(base, size, ((dispcnt >> 27) & 7) * 0x10000u + ((cnt >> 8) & 31) * 0x800u, 2048u << ((cnt >> 14 & 1) + (cnt >> 15)), then) ||
+                      region_changed(base, size, ((dispcnt >> 24) & 7) * 0x10000u + ((cnt >> 2) & 15) * 0x4000u, 1024u * (kinds[b] == K_TEXT8 ? 64u : 32u), then);
+    }
+    if (changed) {
+        uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS];
+        memset(cells, 0, sizeof cells);
+        for (b = 1; b < 4; b++)
+            if (kinds[b] != K_NONE)
+                bg_cells(io, b, kinds[b] == K_TEXT8, b == 3 ? KHR_HUD_SHOWS : KHR_HUD_TEXT, cells);
+        khr_hud_set(cells);
+        planned = 1;
+        memcpy(regs_then, regs, sizeof regs);
+    }
+    then = sync_count;
+}
+
+/* The composition with the HUD at the edges: the same program over the whole picture in pieces, each reading the 2D
+ * from another place (`span`: its u_span; `p3d`, if any, its u_3dp, which keeps the 3D where it is). What was moved out
+ * leaves its old place empty. */
+static void draw_pieces(const KhrHudPlan *plan, int cols, GLint span, GLint p3d, float hofs)
+{
+    static float v[4][KHR_HUD_ROWS * 2 * 12];
+    const int total = W + 2 * cols;
+    const float from[4] = {(float)-cols, 0, (float)(-2 * cols), 16384.0f}; /* in place, to the left, to the right, empty */
+    int n[4] = {0, 0, 0, 0}, r, r2, k, i;
+    for (r = 0; r < KHR_HUD_ROWS; r = r2) {
+        const int l = plan->left[r], rt = plan->right[r];
+        const int l2 = l ? l + cols : 0, rt2 = rt < W ? rt + cols : total;
+        const struct { int x0, x1, kind; } piece[5] = {{0, l, 1}, {l, l2, 3}, {l2, rt2, 0}, {rt2, rt < W ? rt + 2 * cols : total, 3},
+                                                        {rt < W ? rt + 2 * cols : total, total, 2}};
+        for (r2 = r + 1; r2 < KHR_HUD_ROWS && plan->left[r2] == l && plan->right[r2] == rt; r2++)
+            ;
+        for (i = 0; i < 5; i++) {
+            const float x0 = (float)piece[i].x0 / (float)total, x1 = (float)piece[i].x1 / (float)total;
+            const float y0 = (float)r / KHR_HUD_ROWS, y1 = (float)r2 / KHR_HUD_ROWS;
+            const float corner[12] = {x0, y0, x1, y0, x0, y1, x0, y1, x1, y0, x1, y1};
+            if (piece[i].x0 >= piece[i].x1)
+                continue;
+            memcpy(v[piece[i].kind] + n[piece[i].kind], corner, sizeof corner);
+            n[piece[i].kind] += 12;
+        }
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    for (k = 0; k < 4; k++) {
+        if (!n[k])
+            continue;
+        glUniform4f(span, from[k], (float)total, 0, 0);
+        if (p3d >= 0)
+            glUniform4f(p3d, hofs, -from[k], (float)total, 0);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, v[k]);
+        glDrawArrays(GL_TRIANGLES, 0, n[k] / 2);
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, quad_vbo);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (void *)0);
+}
+
 static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigned int tex3d, int w3d, int h3d,
                     int scale, int cols)
 {
+    int edges;     /* the HUD at the edges */
     int plain = 0; /* the plain composition will do (compose_tail_plain) */
     int fast = 0;  /* fast_fs will */
     int flat = 0;  /* flat_fs will */
@@ -1869,6 +1995,7 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     }
 
     part_done();
+    edges = engine == 0 && cols > 0 && khr_hud_now->on; /* (khr_gl2d_plan_hud, before the 3D was drawn) */
     khr_prof_end(KHR_PROF_2D_LAYERS);
 
     /* the composition: its uniforms first (recorded), then drawn unless nothing it uses changed */
@@ -1938,6 +2065,7 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
         int same = caching && compose_cache[engine].valid && !compose_cache[engine].blank && !redrawn &&
                    !showing_soft[engine] && compose_cache[engine].scale == scale && compose_cache[engine].cols == cols &&
                    compose_cache[engine].split == apart && compose_cache[engine].back == back &&
+                   compose_cache[engine].plan == (edges ? khr_hud_now : NULL) &&
                    (apart || !(engine == 0 && (dispcnt & 8) && tex3d) || compose_cache[engine].version3d == version3d) &&
                    rec_same(&compose_cache[engine].rec);
         for (y = 0; y < H && same; y++)
@@ -1956,6 +2084,7 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
         compose_cache[engine].cols = cols;
         compose_cache[engine].split = apart;
         compose_cache[engine].back = back;
+        compose_cache[engine].plan = edges ? khr_hud_now : NULL;
         compose_cache[engine].rec = rec;
         compose_cache[engine].version3d = version3d;
         for (y = 0; y < H; y++) {
@@ -2034,7 +2163,14 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     glBindTexture(GL_TEXTURE_2D, apart ? clear_tex : tex3d);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, mem_tex);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    if (edges) {
+        const int general = !hud && !fast;
+        const GLint *cu = apart ? scus[0] : cus[plain];
+        draw_pieces(khr_hud_now, cols, general ? cu[U_SPAN] : apart ? (hud ? split_hud_span : split_fast_span) : hud ? hud_span : fast_span,
+                    general ? cu[U_3DP] : -1, (float)(rd16(io + 0x10) & 0x1ff));
+    } else {
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
     if (back && !behind_3d(io, cols, fast && !hud ? fast_keys : NULL, fast_backs, engine))
         split.back = 0;
     part_done();

@@ -27,6 +27,7 @@
 #include "khr_gl2d.h"
 #include "khr_menu.h"
 #include "khr_glcache.h"
+#include "khr_hud.h"
 #include "khr_hw.h"
 #include "khr_runtime.h"
 
@@ -152,6 +153,7 @@ static void settings(void)
     bottom_on = strcmp(khr_setting("bottom", khr_setting_int("overlay", 1) ? "overlay" : "hidden"), "hidden") != 0;
     minimap_on = khr_setting_int("minimap", 1) != 0;
     smooth_on = !strcmp(khr_setting("filter", "sharp"), "smooth");
+    khr_hud_edges = strcmp(khr_setting("hud", "edges"), "middle") != 0;
     swap_on = khr_setting_int("swap", 0) != 0;
     v = khr_setting("layout", "auto");
     auto_on = !strcmp(v, "auto");
@@ -320,6 +322,19 @@ void khr_layout_set_smooth(int on)
     settings();
     smooth_on = on != 0;
     khr_setting_set("filter", smooth_on ? "smooth" : "sharp");
+}
+
+int khr_layout_hud_edges(void)
+{
+    settings();
+    return khr_hud_edges;
+}
+
+void khr_layout_set_hud_edges(int on)
+{
+    settings();
+    khr_hud_edges = on != 0;
+    khr_setting_set("hud", khr_hud_edges ? "edges" : "middle");
 }
 
 int khr_layout_swap(void)

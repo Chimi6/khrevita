@@ -1,0 +1,31 @@
+/* The HUD at the edges of the wider picture (Widescreen; docs/port/layouts.md "The HUD at the edges"): which parts of
+ * engine A's 2D, and of the flat 3D drawn with it, move out with the edge they stand at. */
+#ifndef KHR_HUD_H
+#define KHR_HUD_H
+
+#include <stdint.h>
+
+#define KHR_HUD_ROWS 24 /* tiles of 8 dots */
+#define KHR_HUD_COLS 32
+enum { KHR_HUD_SHOWS = 1, KHR_HUD_TEXT = 2 };              /* what a cell given to khr_hud_plan holds: anything; a message */
+enum { KHR_HUD_NONE, KHR_HUD_STAYS, KHR_HUD_LEFT, KHR_HUD_RIGHT }; /* what becomes of it */
+
+typedef struct {
+    int on;                                       /* 0: all in the middle */
+    uint32_t look;                                /* the same for plans that move the 3D's parts alike; 0: none moved */
+    uint8_t part[KHR_HUD_ROWS][KHR_HUD_COLS];     /* KHR_HUD_NONE to KHR_HUD_RIGHT */
+    uint16_t left[KHR_HUD_ROWS], right[KHR_HUD_ROWS]; /* DS columns below `left` move left, from `right` on right (0, 256: none) */
+} KhrHudPlan;
+
+extern int khr_hud_edges;       /* the setting (khr_layout_set_hud_edges) */
+extern const KhrHudPlan *khr_hud_now; /* the picture's being drawn (never NULL); what it points at stays as it is for some pictures more */
+
+/* The plan for the next picture, from its cells (NULL: nothing moves). */
+void khr_hud_set(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS]);
+
+void khr_hud_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *plan);
+
+/* Where a flat 3D polygon of the HUD goes, from its bounds on the DS's screen. */
+int khr_hud_polygon(const KhrHudPlan *plan, float x0, float y0, float x1, float y1, int textured);
+
+#endif

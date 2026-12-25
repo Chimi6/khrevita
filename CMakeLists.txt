@@ -202,7 +202,7 @@ set(KHR_PORT_SOURCES
   port/render/khr_script.c
   port/render/khr_gl2d.c
   port/render/khr_glcache.c
-  port/render/khr_gl3d.c
+  port/render/khr_gl3d.c port/render/khr_hud.c
   port/render/khr_gl_present.c
   port/render/khr_layout.c
   port/render/khr_menu.c
@@ -295,7 +295,7 @@ elseif(KHR_ARM_LINUX AND KHR_ARM_HIGH)
 endif()
 # the 2D engines, the 3D and the movie decoder run every frame
 set_source_files_properties(port/gpu/gpu2d.c port/gpu/vram_map.c port/gfx/g3d_geometry.c port/gfx/g3d_queue.c port/gfx/g3d_interp.c port/gpu/gpu3d.c
-  port/gpu/texdecode.c port/render/khr_gl3d.c port/render/khr_gx.c port/render/khr_gl2d.c port/render/khr_layout.c
+  port/gpu/texdecode.c port/render/khr_gl3d.c port/render/khr_hud.c port/render/khr_gx.c port/render/khr_gl2d.c port/render/khr_layout.c
   port/movie/mobiclip_frame_core.cpp port/movie/mobiclip_reference.cpp
   port/mods/khr_mods_sheet.c port/mods/khr_mods_sound.c port/mods/khr_mods_tex.c
   port/sound/channels.c port/sound/snd7_channel.c port/sound/snd7_seq.c port/runtime/khr_sound.c
@@ -464,7 +464,7 @@ add_executable(g3d_test
   port/gfx/g3d_queue.c
   port/gpu/gpu3d.c
   port/gpu/texdecode.c
-  port/render/khr_gl3d.c
+  port/render/khr_gl3d.c port/render/khr_hud.c
   port/render/khr_glcache.c
   port/render/khr_gx.c
   port/runtime/khr_hw.c
@@ -492,7 +492,7 @@ add_executable(draw_replay
   port/gpu/gpu2d.c
   port/gpu/gpu3d.c
   port/gpu/texdecode.c
-  port/render/khr_gl3d.c
+  port/render/khr_gl3d.c port/render/khr_hud.c
   port/render/khr_glcache.c
   port/render/khr_gx.c
   port/runtime/khr_hw.c
@@ -541,6 +541,11 @@ target_compile_options(shortcuts_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
 target_include_directories(shortcuts_test PRIVATE port/include port/runtime)
 target_link_options(shortcuts_test PRIVATE ${KHR_ARCH_FLAGS})
 add_test(NAME shortcuts_test COMMAND shortcuts_test)
+# The HUD at the edges (port/tests/hud_test.c).
+add_executable(hud_test port/tests/hud_test.c port/render/khr_hud.c)
+target_compile_options(hud_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
+target_link_options(hud_test PRIVATE ${KHR_ARCH_FLAGS})
+add_test(NAME hud_test COMMAND hud_test)
 
 # The save's backups (port/tests/saves_test.c), in a folder of its own.
 add_executable(saves_test port/tests/saves_test.c port/runtime/khr_saves.c)

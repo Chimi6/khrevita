@@ -16,6 +16,7 @@ What you get
 - Real widescreen, with the bottom screen as a small map you can move or hide.
 - 3D at up to the Vita's full 960x544.
 - Mods: textures, music, text. [How to use and make them](docs/mods.md).
+- Widescreen fields with the commands and health out in the corners (or in the middle like the DS, your pick).
 - Built-in cheats, all off until you want them: no damage, strong attacks, EXP x4, munny x10 and more. They're under Mods > Cheats.
 - The 100-floor Avatar Sector, [no DS friends required](#the-avatar-menu-floors-without-streetpass).
 

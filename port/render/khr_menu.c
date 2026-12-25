@@ -38,7 +38,7 @@ enum {
     IT_BUTTON, IT_BUTTON_LAST = IT_BUTTON + KHR_BUTTONS - 1, IT_BUTTONS_RESET, /* buttons */
     IT_NO_SAVES, IT_SAVE, IT_SAVE_LAST = IT_SAVE + KHR_SAVES - 1,         /* save backups */
     IT_KEEP, IT_GO_BACK,                                                  /* going back to one */
-    IT_MODE, IT_VIEW, IT_FILTER, IT_SWAP, IT_MENUS,                 /* display */
+    IT_MODE, IT_VIEW, IT_FILTER, IT_SWAP, IT_MENUS, IT_HUD,         /* display */
     IT_STICK, IT_STICK_LAST = IT_STICK + KHR_FLICK_COUNT - 1,             /* hot keys: a direction each */
     IT_MINIMAP, IT_MOVE, IT_RESET,                                        /* overlays */
     IT_POWER, IT_INTERP, IT_FPS,                                                 /* performance */
@@ -52,7 +52,7 @@ enum {
 #define ROWS 8 /* the most rows a page shows (the Mods page scrolls, at seven) */
 static const int page_items[PAGE_COUNT][ROWS + 1] = {
     {IT_RESUME, IT_DISPLAY, IT_CONTROLS, IT_SOUND, IT_PERF, IT_EXTRAS, IT_MODS, IT_QUIT, -1},
-    {IT_MODE, IT_VIEW, IT_OVERLAYS, IT_MENUS, IT_SWAP, IT_FILTER, -1},
+    {IT_MODE, IT_VIEW, IT_HUD, IT_OVERLAYS, IT_MENUS, IT_SWAP, IT_FILTER, -1},
     {IT_MINIMAP, IT_MOVE, IT_RESET, -1},
     {IT_POWER, IT_INTERP, IT_FPS, -1},
     {IT_NO, IT_YES, -1},
@@ -244,6 +244,7 @@ static int change(int item, int dir)
         return 1;
     }
     case IT_FILTER: khr_layout_set_smooth(!khr_layout_smooth()); return 1;
+    case IT_HUD: khr_layout_set_hud_edges(!khr_layout_hud_edges()); return 1;
     case IT_SWAP: khr_layout_set_sides(!khr_layout_sides()); return 1;
     case IT_MENUS: khr_layout_set_menus_side(!khr_layout_menus_side()); return 1;
     case IT_MINIMAP: {
@@ -483,10 +484,15 @@ static void item_text(int item, const char **label, const char **value, const ch
     case IT_VIEW:
         *label = "Field view";
         *value = khr_layout_view_title(v);
-        *desc = v == KHR_VIEW_WIDE    ? "The 3D fills the wide screen; the HUD stays in the middle."
+        *desc = v == KHR_VIEW_WIDE    ? "The 3D fills the wide screen."
                 : v == KHR_VIEW_43    ? "The DS's own shape in the middle, black bars at both sides."
                 : v == KHR_VIEW_43SIDE ? "The DS's shape at the left, the bottom screen small at the right."
                                        : "The DS's picture stretched over the whole screen.";
+        break;
+    case IT_HUD:
+        *label = "HUD";
+        *value = khr_layout_hud_edges() ? "At the edges" : "In the middle";
+        *desc = khr_layout_hud_edges() ? "Widescreen: commands and health in the corners." : "Widescreen: commands and health where the DS has them.";
         break;
     case IT_FILTER:
         *label = "Filter";

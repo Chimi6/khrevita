@@ -40,6 +40,7 @@
 #include "../mods/khr_mods.h"
 #include "../runtime/khr_prof.h"
 #include "../runtime/khr_runtime.h"
+#include "khr_hud.h"
 #include "khr_hw.h"
 
 #define W 256
@@ -1016,9 +1017,16 @@ static inline float edge_x(float x, float c)
 }
 
 /* Screen x of a polygon of the HUD in widescreen (`hud` the columns drawn on each side; 0: not of the HUD; below 0: those of what
- * belongs at the edges). */
+ * belongs at the edges). HUD_TO_LEFT, HUD_TO_RIGHT with it: a part of the HUD that goes with that edge (khr_hud.h). */
+#define HUD_TO_LEFT 0x1000
+#define HUD_TO_RIGHT 0x2000
 static inline float hud_x(float x, int hud)
 {
+    if (hud >= HUD_TO_LEFT) {
+        const int cols = hud & (HUD_TO_LEFT - 1);
+        x += hud & HUD_TO_LEFT ? (float)-cols : (float)cols;
+        hud = cols;
+    }
     if (hud < 0) {
         x = edge_x(x, (float)-hud);
         hud = -hud;
@@ -1235,6 +1243,7 @@ struct KhrGl3dBuilt {
     int nb, nv, nq, nqi;
     uint32_t serial;         /* the list's (0: nothing built) */
     int textures_on, cols;   /* what it was built for */
+    uint32_t hud_look;       /* (KhrHudPlan) */
     float row_scale;
     int polygons;            /* of its list */
     uint32_t places;         /* a hash of its polygons' places (khr_gl3d_hash_places) */
@@ -1833,6 +1842,7 @@ int khr_gl3d_hash_places;
 typedef struct Build {
     struct KhrGl3dBuilt *t;
     int textures_on, cols, shadows;
+    const KhrHudPlan *plan;
     float scale;
 } Build;
 
@@ -1926,6 +1936,18 @@ static inline int build_polygon(const Build *how, const KhrG3dPolygon *p, const 
         for (k = 1; k < p->count && hud; k++)
             if (float_bits(&v[k].w) != w)
                 hud = 0;
+        if (hud && w == 0x4a800000 && how->plan->on) {
+            float x0 = v[0].x, x1 = x0, y0 = v[0].y, y1 = y0;
+            int to;
+            for (k = 1; k < p->count; k++) {
+                x0 = v[k].x < x0 ? v[k].x : x0;
+                x1 = v[k].x > x1 ? v[k].x : x1;
+                y0 = v[k].y < y0 ? v[k].y : y0;
+                y1 = v[k].y > y1 ? v[k].y : y1;
+            }
+            to = khr_hud_polygon(how->plan, x0, y0, x1, y1, ((p->tex >> 26) & 7) != 0);
+            hud |= to == KHR_HUD_LEFT ? HUD_TO_LEFT : to == KHR_HUD_RIGHT ? HUD_TO_RIGHT : 0;
+        }
     }
     if (quad) {
         const Ow *l, *r, *above_l = NULL, *above_r = NULL;
@@ -2010,6 +2032,7 @@ static void build_begin(Build *how, struct KhrGl3dBuilt *t, const KhrG3dList *li
     t->before = NULL;
     how->textures_on = textures_on;
     how->cols = cols;
+    how->plan = khr_hud_now;
     how->shadows = (like_ds & DS_OWN_SHADOW) && has_shadows(list);
     how->scale = row_scale;
     t->nb = t->nv = t->nq = t->nqi = 0;
@@ -2022,6 +2045,7 @@ static int build_end(const Build *how, uint32_t serial)
     t->serial = serial;
     t->textures_on = how->textures_on;
     t->cols = how->cols;
+    t->hud_look = how->plan->look;
     t->row_scale = how->scale;
     return 1;
 }
@@ -2207,7 +2231,7 @@ int khr_gl3d_built_fits(const struct KhrGl3dBuilt *t, const uint8_t *io, int sca
 {
     /* (its other half was built with it) */
     const int h = want_w ? want_h : H * (scale < 1 ? 1 : scale);
-    return t->serial != 0 && t->textures_on == (io[0x60] & 1) && t->cols == want_cols && t->row_scale == (float)h / (float)H;
+    return t->serial != 0 && t->textures_on == (io[0x60] & 1) && t->cols == want_cols && t->hud_look == khr_hud_now->look && t->row_scale == (float)h / (float)H;
 }
 
 int khr_gl3d_places(const KhrG3dList *list, uint32_t *hash)
@@ -2337,7 +2361,7 @@ static int draw_list(const KhrG3dList *list, const uint8_t *io, const KhrVramPag
     cur_io = io;
     band_mode();
     khr_prof_begin(KHR_PROF_VERTICES);
-    if (!t || t->serial == 0 || t->serial != list->serial || t->textures_on != (int)(disp3dcnt & 1) || t->cols != fb_cols ||
+    if (!t || t->serial == 0 || t->serial != list->serial || t->textures_on != (int)(disp3dcnt & 1) || t->cols != fb_cols || t->hud_look != khr_hud_now->look ||
         t->row_scale != row_scale) {
         t = &own;
         t->before = NULL;
@@ -2532,11 +2556,12 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
         unsigned long uploads;
         unsigned int map;
         int scale, cols;
+        uint32_t hud_look;
         uint8_t cnt[2], regs[0x90]; /* DISP3DCNT; 0x04000330-0x040003bf */
     } last;
     int ok;
     if (state == 1 && prepared && !out && list->serial != 0 && list->serial == last.serial &&
-        last.uploads == uploads && last.map == map_serial && last.scale == scale && last.cols == want_cols &&
+        last.uploads == uploads && last.map == map_serial && last.scale == scale && last.cols == want_cols && last.hud_look == khr_hud_now->look &&
         size_is(scale) && memcmp(last.cnt, io + 0x60, 2) == 0 &&
         memcmp(last.regs, io + 0x330, sizeof last.regs) == 0) {
         prepared = 0;
@@ -2551,6 +2576,7 @@ int khr_gl3d_draw(const KhrG3dList *list, const uint8_t *io, const KhrVramPages 
     last.map = map_serial;
     last.scale = scale;
     last.cols = want_cols;
+    last.hud_look = khr_hud_now->look;
     memcpy(last.cnt, io + 0x60, 2);
     memcpy(last.regs, io + 0x330, sizeof last.regs);
     return ok;
