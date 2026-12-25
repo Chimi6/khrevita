@@ -583,6 +583,12 @@ target_compile_options(post_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
 target_include_directories(post_test PRIVATE port/include port/runtime)
 target_link_options(post_test PRIVATE ${KHR_ARCH_FLAGS})
 add_test(NAME post_test COMMAND post_test)
+# Its settings: the servers' keys that are remembered, no random numbers (port/tests/online_test.c).
+add_executable(online_test port/tests/online_test.c port/runtime/khr_post.c port/runtime/khr_air.c port/runtime/khr_settings.c port/runtime/khr_sha256.c port/third_party/monocypher.c)
+target_compile_options(online_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
+target_include_directories(online_test PRIVATE port/include port/runtime)
+target_link_options(online_test PRIVATE ${KHR_ARCH_FLAGS})
+add_test(NAME online_test COMMAND online_test)
 # Players for the real server, over the real network code (port/tests/post_peer.c; tools/tagservertest.py starts it).
 add_executable(post_peer port/tests/post_peer.c port/runtime/khr_post.c port/runtime/khr_air.c port/runtime/khr_sha256.c port/third_party/monocypher.c port/host/linux/net.c)
 target_compile_options(post_peer PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
