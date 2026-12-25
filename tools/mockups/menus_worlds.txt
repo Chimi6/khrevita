@@ -1,0 +1,12 @@
+#! screen Config, quests, tutorials, worlds | One panel | Select a World: the worlds and the records of the chosen one.
+#! from quest1_03660
+shape upper 0 0 256 20 to 0 0 960 40 only bg3 slice 80 20 1 0 2
+shape lower 0 0 256 145 to -14 40 988 414 only bg3 slice 60 69 60 73 2
+shape lower 0 145 256 47 to 0 450 960 94 only bg3 slice 92 47 1 0 2
+shape lower 0 148 84 44 to 0 456 168 88 without bg3
+shape upper 80 0 176 16 to 608 0 352 32 only bg2
+shape upper 0 24 256 168 to 0 78 512 336
+shape lower 0 0 110 20 to 524 52 220 40 without bg3
+shape lower 190 0 60 20 to 836 52 120 40 without bg3
+shape lower 30 20 200 125 to 536 100 400 250 without bg3
+shape lower 92 148 164 36 to 188 464 328 72 without bg3

@@ -1,0 +1,13 @@
+#! screen Stat, Command and Gear Matrix | One screen | Stat Matrix: the whole board at 2x, the page beside it, the help text at 3x.
+#! from awakening_27600 awakening_27100 matrix1_12910 matrix1_21658
+shape upper 0 0 256 145 to 500 0 468 352 only bg3 slice 60 69 60 73 2
+shape lower 0 0 256 176 to 0 0 512 352
+shape upper 2 0 106 20 to 520 16 212 40 without bg3
+shape upper 152 0 92 20 to 770 16 184 40 without bg3
+shape upper 16 20 226 122 to 508 64 452 244 without bg3
+shape lower 0 176 256 16 to 0 352 512 32
+shape lower 255 176 1 16 to 512 352 448 32
+shape upper 100 145 100 4 to 0 390 960 8 only bg3
+shape upper 0 149 256 43 to 12 410 768 129 without bg3
+shape upper 0 149 1 43 to 0 410 12 129 without bg3
+shape upper 252 149 2 43 to 780 410 180 129 without bg3

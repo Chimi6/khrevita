@@ -1,0 +1,6 @@
+#! screen Title | B: the people large | The people at 2.5x, the logo at 2x over the white beside them.
+#! from continue_awakening_01500
+fill ffffff
+shape lower 0 92 1 100 to 0 294 320 250
+shape lower to 320 64 640 480 smooth
+shape upper 20 26 216 146 to 6 2 432 292

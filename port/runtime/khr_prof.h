@@ -47,11 +47,20 @@ enum {
     KHR_COUNT_KEPT,       /* frames with nothing new on the screen, not presented (total) */
     KHR_COUNT_POLYS,      /* 3D polygons drawn */
     KHR_COUNT_BATCHES,    /* 3D draw calls */
+    /* Dots drawn by the 2D and the picture put together from it, in thousands a frame (what it costs the GPU): */
+    KHR_COUNT_LAYER_KPX,  /* layers and sprites from the DS's memory (the dearest) */
+    KHR_COUNT_COMPOSE_KPX, /* screens and parts composed in full */
+    KHR_COUNT_FLAT_KPX,   /* parts composed the short way */
+    KHR_COUNT_GROUND_KPX, /* grounds by themselves */
+    KHR_COUNT_LAID_KPX,   /* laid on the picture, opaque */
+    KHR_COUNT_BLENDED_KPX, /* ... and see-through */
+    KHR_COUNT_GROUNDS,    /* grounds found among those kept (total) */
     KHR_COUNT_N
 };
 
 int khr_prof_on(void);
 void khr_prof_count(int what, unsigned long n);
+unsigned long long khr_prof_counted(int what); /* since the last report (KHR_PROF) or ever */
 void khr_prof_begin(int what);
 void khr_prof_end(int what);
 /* VBlank ticks delivered (several at once when the host falls behind). */

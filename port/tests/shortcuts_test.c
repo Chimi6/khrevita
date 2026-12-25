@@ -29,8 +29,9 @@ void khr_layout_set_swap(int on) { swap = on; }
 int khr_layout_shows_both(void) { return both; }
 static int kind, side, full;
 int khr_layout_kind(void) { return kind; }
-int khr_layout_menus_side(void) { return side; }
-void khr_layout_set_menus_side(int on) { side = on; }
+int khr_layout_menus(void) { return side; }
+void khr_layout_set_menus(int m) { side = m; }
+const char *khr_layout_menus_title(int m) { return m == KHR_MENUS_ONE ? "One screen" : m == KHR_MENUS_SIDE ? "Side by side" : "Big and small"; }
 int khr_layout_full(void) { return full; }
 void khr_layout_set_full(int on) { full = on; }
 int khr_layout_lower_dark(void) { return dark; }
@@ -224,7 +225,7 @@ int main(void)
     khr_shortcuts_do(KHR_ACT_FULL);
     CHECK(full && !strcmp(noted, "Full screen"));
     khr_shortcuts_do(KHR_ACT_VIEW);
-    CHECK(side && !full && view == KHR_VIEW_43 && !strcmp(noted, "Side by side"));
+    CHECK(side == KHR_MENUS_SIDE && !full && view == KHR_VIEW_43 && !strcmp(noted, "Side by side"));
     kind = KHR_LAYOUT_MOVIE;
     khr_shortcuts_do(KHR_ACT_VIEW);
     CHECK(full && !strcmp(noted, "Full screen"));
@@ -282,7 +283,7 @@ int main(void)
     CHECK(!automatic && !strcmp(noted, "Layout: Locked"));
     i = side;
     khr_shortcuts_do(KHR_ACT_MENUS);
-    CHECK(side == !i);
+    CHECK(side == (i + 1) % KHR_MENUS_COUNT && !strncmp(noted, "Menus: ", 7));
     khr_shortcuts_do(KHR_ACT_MUTE);
     CHECK(muted && !strcmp(noted, "Sound off"));
     khr_shortcuts_do(KHR_ACT_MUTE);

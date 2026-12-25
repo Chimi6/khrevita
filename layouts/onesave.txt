@@ -1,0 +1,6 @@
+# The save and load screens as one designed screen (docs/port/one_screen_menus.md): the slots with their questions at the left at 2x, the status
+# at the right.
+include onestatus
+if
+shape upper 2 22 110 20 to 24 56 220 40 without bg3
+shape upper 20 42 224 118 to 20 116 448 236 without bg3

@@ -22,6 +22,7 @@
  * Not modelled, as in the reference: OBJ mosaic, a bitmap OBJ's alpha. The VRAM and main-memory
  * display modes go to the software engine (khr_gl2d_frame returns 0). */
 #include "khr_gl2d.h"
+#include "../gpu/parts.h"
 #include "khr_glcache.h"
 #include "../runtime/khr_prof.h"
 #include "../runtime/khr_runtime.h"
@@ -123,18 +124,68 @@ static void rec_apply(void)
         glUniform4fv(rec.loc[i], 1, rec.v[i]);
 }
 
+/* A rectangle of a screen's dots: x0, y0, and the first outside x1, y1; empty when x1 <= x0. */
+typedef int Box[4];
+
+static int box_empty(const int *b)
+{
+    return b[2] <= b[0] || b[3] <= b[1];
+}
+
+static void box_set(int *b, int x0, int y0, int x1, int y1)
+{
+    b[0] = x0 < 0 ? 0 : x0;
+    b[1] = y0 < 0 ? 0 : y0;
+    b[2] = x1 > W ? W : x1;
+    b[3] = y1 > H ? H : y1;
+    if (box_empty(b))
+        b[0] = b[1] = b[2] = b[3] = 0;
+}
+
+static void box_add(int *b, const int *with)
+{
+    if (box_empty(with))
+        return;
+    if (box_empty(b)) {
+        memcpy(b, with, sizeof(Box));
+        return;
+    }
+    b[0] = with[0] < b[0] ? with[0] : b[0];
+    b[1] = with[1] < b[1] ? with[1] : b[1];
+    b[2] = with[2] > b[2] ? with[2] : b[2];
+    b[3] = with[3] > b[3] ? with[3] : b[3];
+}
+
+static unsigned long box_dots(const int *b)
+{
+    return box_empty(b) ? 0 : (unsigned long)(b[2] - b[0]) * (unsigned long)(b[3] - b[1]);
+}
+
+static const Box whole_box = {0, 0, W, H};
+
+/* A text BG's picture cell by cell (33 x 25 tiles reach into the screen), a hash each of the map entry, its tile and its palette: from
+ * two of them, where the picture changed. */
+enum { CELLS_X = 33, CELLS_Y = 25 };
+typedef uint32_t Cells[CELLS_Y][CELLS_X][2];
+static uint32_t empty_tile[2]; /* the hash of a tile with nothing in it (bg_content) */
+
 typedef struct LayerCache {
     int valid, prog;
+    int tex_there;           /* (BG) layer_tex holds it (not when it came from the grounds kept) */
+    int ground;              /* (BG) 1 + its place in grounds; 0: none */
     Rec rec;
     uint32_t drawn;          /* sync_count when drawn */
     uint8_t oam[0x400];      /* (OBJ) */
     uint32_t obj_bits;       /* (OBJ) DISPCNT's OBJ bits, on */
     uint32_t content[2];     /* (BG) what it showed (bg_content), when `known` */
+    Box shown;               /* (BG) no dot of it is outside */
     int known;
 } LayerCache;
 static LayerCache layer_cache[2][5];
+static Cells layer_cells[2][4];
 static struct {
     int valid, scale, cols, blank, soft;
+    int alone; /* only the parts were drawn: the whole is an older one */
     int split, back; /* composed apart from the 3D; with what is behind it */
     const void *plan; /* the HUD's places (khr_hud_now), NULL: all in the middle */
     unsigned int version3d; /* the 3D picture composed in (khr_gl3d_version) */
@@ -142,12 +193,13 @@ static struct {
     uint8_t lines[W][2];
 } compose_cache[2];
 static void view_scissor(int screen);
+static void box_scissor(const int *box, int screen);
 
 static void invalidate(int engine)
 {
     int b;
     for (b = 0; b < 5; b++)
-        layer_cache[engine][b].valid = 0;
+        layer_cache[engine][b].valid = layer_cache[engine][b].tex_there = layer_cache[engine][b].ground = 0;
     compose_cache[engine].valid = 0;
 }
 static int caching = -1; /* KHR_2D_CACHE=0: every pass every frame (to measure) */
@@ -322,7 +374,7 @@ static const char *obj_vs =
     "attribute vec4 a_pos;\n"   /* DS x, y; the dot inside the sprite's box */
     "attribute vec4 a_shape;\n" /* w, h, box w, box h */
     "attribute vec4 a_aff;\n"   /* pa, pb, pc, pd */
-    "attribute vec4 a_mem;\n"   /* base, stride, kind (0 16 colours, 1 256, 2 bitmap), palette address */
+    "attribute vec4 a_mem;\n"   /* base / 16, stride / 16, kind (0 16 colours, 1 256, 2 bitmap), palette (its number, 16 more: an extended one) */
     "attribute vec4 a_fl;\n"    /* h flip, v flip, affine, priority + 4 x mode */
     "varying vec2 v_loc;\n"
     "varying vec4 v_shape;\n"
@@ -334,8 +386,19 @@ static const char *obj_vs =
     "    gl_Position = vec4(a_pos.x / 128.0 - 1.0, a_pos.y / 96.0 - 1.0, 0.0, 1.0);\n"
     "}\n";
 
+/* What passes from the corners to the dots, as it is; or, with KHR_GL_COARSE=1 (a check), a hair too small and cut to 16 bits, as the Vita's GPU
+ * hands it on in some triangles, though all three corners say the same. */
+static const char *obj_exact = "#define COARSE(v) (v)\n";
+static const char *obj_coarse =
+    "vec4 coarse(vec4 v) {\n"
+    "    vec4 a = abs(v) * 0.9999999 + 1.0e-9;\n"
+    "    vec4 u = exp2(floor(log2(a)) - 15.0);\n"
+    "    return sign(v) * floor(a / u) * u;\n"
+    "}\n"
+    "#define COARSE(v) coarse(v)\n";
+
 static const char *obj_fs =
-    "uniform vec4 u_area;\n" /* the OBJ area's start and size in the memory texture */
+    "uniform vec4 u_area;\n" /* the OBJ area's start and size in the memory texture, where the palettes and the extended ones are */
     "varying vec2 v_loc;\n"
     "varying vec4 v_shape;\n"
     "varying vec4 v_aff;\n"
@@ -343,10 +406,12 @@ static const char *obj_fs =
     "varying vec4 v_fl;\n"
     "void main() {\n"
     "    vec2 l = floor(v_loc);\n"
-    "    vec4 sh = floor(v_shape + 0.5);\n"
-    "    vec4 af = floor(v_aff + 0.5);\n"
-    "    vec4 mm = floor(v_mem + 0.5);\n"
-    "    vec4 fl = floor(v_fl + 0.5);\n"
+    "    vec4 sh = floor(COARSE(v_shape) + 0.5);\n"
+    "    vec4 af = floor(COARSE(v_aff) + 0.5);\n"
+    "    vec4 mm = floor(COARSE(v_mem) + 0.5);\n"
+    "    vec4 fl = floor(COARSE(v_fl) + 0.5);\n"
+    "    float base = mm.x * 16.0, stride = mm.y * 16.0;\n"
+    "    float pal = mix(u_area.z + mm.w * 32.0, u_area.w + (mm.w - 16.0) * 512.0, step(15.5, mm.w));\n"
     "    vec2 r = l - sh.zw * 0.5;\n"
     "    float atx = floor((af.x * r.x + af.y * r.y) / 256.0) + sh.x * 0.5;\n"
     "    float aty = floor((af.z * r.x + af.w * r.y) / 256.0) + sh.y * 0.5;\n"
@@ -356,15 +421,15 @@ static const char *obj_fs =
     "    float k8 = 1.0 - step(0.5, abs(mm.z - 1.0));\n"
     "    float kb = step(1.5, mm.z);\n"
     "    float tb = 32.0 + 32.0 * k8;\n"
-    "    float ta = mm.x + floor(ty / 8.0) * mm.y + floor(tx / 8.0) * tb + mod(ty, 8.0) * tb / 8.0\n"
+    "    float ta = base + floor(ty / 8.0) * stride + floor(tx / 8.0) * tb + mod(ty, 8.0) * tb / 8.0\n"
     "             + mix(floor(mod(tx, 8.0) / 2.0), mod(tx, 8.0), k8);\n"
-    "    float ba = mm.x + ty * mm.y + tx * 2.0;\n"
+    "    float ba = base + ty * stride + tx * 2.0;\n"
     "    float addr = u_area.x + mod(mix(ta, ba, kb), u_area.y);\n"
     "    vec4 v = mem(addr);\n"
     "    float byte = mix(v.r, v.a, addr - 2.0 * floor(addr * 0.5));\n"
     "    float word = v.r + v.a * 256.0;\n"
     "    float idx = mix(mix(mod(byte, 16.0), floor(byte / 16.0), mod(tx, 2.0)), byte, k8);\n"
-    "    float col = mix(rd16(mm.w + idx * 2.0), word, kb);\n"
+    "    float col = mix(rd16(pal + idx * 2.0), word, kb);\n"
     "    float op = mix(step(0.5, idx), floor(word / 32768.0), kb) * inside;\n"
     "    if (op < 0.5) discard;\n"
     "    vec3 c = c555(col);\n"
@@ -624,6 +689,54 @@ static const char *flat_fs =
     "    gl_FragColor = vec4((c * 8.0 + step(vec3(0.5), c) * (4.0 + floor(c / 8.0))) / 255.0, 1.0);\n"
     "}\n";
 
+/* Some layers by themselves (khr_gl2d_set_parts) where there are no windows and nothing blends but semi-transparent sprites over a second
+ * target: what flat_fs makes, with the 3D as fast_fs reads it, premultiplied and empty where only the backdrop is. */
+static const char *part_plain_fs =
+    "precision highp float;\n"
+    "uniform sampler2D u_bg0, u_bg1, u_bg2, u_bg3, u_obj;\n"
+    "uniform sampler2D u_3d;\n"
+    "uniform vec4 u_key;\n"   /* as flat_fs's */
+    "uniform vec4 u_key3d;\n" /* the 3D's; y: OBJ shown; z: how far BG0 is scrolled, in screens */
+    "uniform vec4 u_back;\n"
+    "uniform vec4 u_t2;\n"
+    "uniform vec4 u_eva;\n"
+    "varying vec2 v_dot;\n"
+    "varying vec2 v_3d;\n"
+    "void main() {\n"
+    "    float x = v_3d.x + u_key3d.z;\n" /* (BG0 scrolled) */
+    "    vec4 t = floor(texture2D(u_3d, vec2(x, v_3d.y)) * 255.0 + 0.5);\n"
+    "    float a = floor((t.a * 31.0 + 127.0) / 255.0 + 0.001);\n"
+    "    vec3 c6 = min(vec3(63.0), floor((t.rgb * 63.0 + floor(t.a / 2.0)) / max(t.a, 1.0) + 0.001));\n"
+    "    float k = step(0.5, a) * step(u_key3d.x, 98.0) * step(0.0, x) * (1.0 - step(1.0, x));\n"
+    "    vec4 v = mix(vec4(u_back.rgb, 98.0), vec4(floor(c6 / 2.0), u_key3d.x), k);\n"
+    "    float t2 = mix(u_eva.z, u_t2.x, k);\n"
+    "    t = texture2D(u_bg0, v_dot); k = t.a * step(u_key.x, v.w); v = mix(v, vec4(t.rgb * 31.875, u_key.x), k); t2 = mix(t2, u_t2.x, k);\n"
+    "    t = texture2D(u_bg1, v_dot); k = t.a * step(u_key.y, v.w); v = mix(v, vec4(t.rgb * 31.875, u_key.y), k); t2 = mix(t2, u_t2.y, k);\n"
+    "    t = texture2D(u_bg2, v_dot); k = t.a * step(u_key.z, v.w); v = mix(v, vec4(t.rgb * 31.875, u_key.z), k); t2 = mix(t2, u_t2.z, k);\n"
+    "    t = texture2D(u_bg3, v_dot); k = t.a * step(u_key.w, v.w); v = mix(v, vec4(t.rgb * 31.875, u_key.w), k); t2 = mix(t2, u_t2.w, k);\n"
+    "    vec4 o = floor(texture2D(u_obj, v_dot) * 255.0 + 0.5);\n"
+    "    float ko = mix(99.0, mod(o.r, 8.0) * 8.0, step(4.0, mod(o.b, 8.0)) * u_key3d.y);\n"
+    "    vec3 under = floor(v.rgb + 0.5);\n"
+    "    vec3 co = floor(o.rgb / 8.0);\n"
+    "    vec3 blended = min(vec3(31.0), floor((co * u_eva.x + under * u_eva.y) / 16.0));\n"
+    "    co = mix(co, blended, mod(mod(o.g, 8.0), 2.0) * t2);\n"
+    "    float front = step(ko, v.w);\n"
+    "    vec3 c = mix(under, co, front);\n"
+    "    gl_FragColor = vec4((c * 8.0 + step(vec3(0.5), c) * (4.0 + floor(c / 8.0))) / 255.0, 1.0) * max(front, 1.0 - step(97.5, v.w));\n"
+    "}\n";
+
+/* One BG layer by itself, where neither a window nor an effect touches it */
+static const char *part_ground_fs =
+    "precision highp float;\n"
+    "uniform sampler2D u_layer;\n"
+    "varying vec2 v_dot;\n"
+    "varying vec2 v_3d;\n"
+    "void main() {\n"
+    "    vec4 t = texture2D(u_layer, v_dot);\n"
+    "    vec3 c = floor(t.rgb * 31.875 + 0.5);\n"
+    "    gl_FragColor = vec4((c * 8.0 + step(vec3(0.5), c) * (4.0 + floor(c / 8.0))) / 255.0, 1.0) * step(0.5, t.a);\n"
+    "}\n";
+
 /* The same where, besides, the 3D is behind the three BGs, opaque everywhere (its rear plane is, and what blends is
  * blended over it) and there is no OBJ: a field's HUD over the 3D. u_l1-u_l3 are the BGs from the back to the front;
  * a dot of a layer is its 5-bit colour times 8/255 with alpha 1, or alpha 0. The 3D's 8 bits become 5 as in bg_3d with
@@ -829,6 +942,42 @@ static struct {
     float shift;
 } split;
 
+/* The parts of the screens (khr_gl2d_set_parts): the full composition with the layers left out empty, and with where the backdrop
+ * shows as its alpha. Its program is made when a layout first asks for it. */
+static struct {
+    int n, there; /* `there`: drawn with the screen that shows */
+    int alone;    /* nobody looks at the whole screen (khr_gl2d_parts_alone) */
+    unsigned char mask[KHR_GL2D_PARTS];
+    int ground[KHR_GL2D_PARTS]; /* 1 + where among the grounds kept its picture is; 0: in its own texture */
+    GLuint fbo[KHR_GL2D_PARTS], tex[KHR_GL2D_PARTS];
+} parts[2];
+/* What changed of each engine's screen [0] and its parts [1..] since somebody asked (khr_gl2d_take_changed) */
+static Box pending[2][1 + KHR_GL2D_PARTS];
+static int boxed;   /* a screen composed again only where it changed (khr_gl2d_set_boxed) */
+static int unfaded; /* the master brightness left out (khr_gl2d_set_unfaded) */
+static int busy[2]; /* khr_gl2d_busy */
+
+/* The menus' grounds: a layer shown by itself (`only bg3`) is the same picture every time its menu opens, so the last ones are kept, known
+ * by a hash of all that makes them (the map, the tiles and the palettes as the game loaded them: another language or a mod is another
+ * picture). One that is there needs neither the layer's pass nor the part's. */
+#define GROUNDS 12
+static struct {
+    uint32_t key[3];
+    int ready;
+    unsigned int used; /* ground_clock when wanted last */
+    GLuint fbo, tex;
+} grounds[GROUNDS];
+static unsigned int ground_clock;
+static int keep_grounds = -1; /* KHR_LAYOUT_GROUNDS=0: none is kept (to compare) */
+static int part_state; /* 0 not made, 1 ready, -1 not to be had */
+static GLuint part_prog;
+static GLint part_us[U_COUNT];
+static GLuint part_plain, part_ground;
+static GLint part_plain_span, part_plain_key, part_plain_key3d, part_plain_t2, part_plain_eva, part_plain_back, part_ground_span;
+/* the order in which frame_gl records the composition's uniforms */
+static const unsigned char part_order[U_COUNT] = {U_WIN0, U_WIN1, U_WINM, U_WINF, U_PRIO, U_T1A, U_T1B, U_T2A,
+                                                  U_T2B,  U_EFF,  U_MISC, U_BACK, U_3DP,  U_SPAN, U_ON,  U_3D0};
+
 static int split_setup(void)
 {
     const char *const vs[] = {compose_vs, NULL}, *const fvs[] = {fast_vs, NULL}, *const lvs[] = {lay_vs, NULL};
@@ -920,6 +1069,52 @@ void khr_gl2d_lay(const float *v, int smooth, int w, int h)
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     if (how2d != GL_NEAREST)
         filter(GL_NEAREST);
+}
+
+static int part_setup(void)
+{
+    static const char *const samplers[8] = {"u_mem", "u_bg0", "u_bg1", "u_bg2", "u_bg3", "u_obj", "u_lines", "u_3d"};
+    static char tail[4096]; /* compose_tail with another last line */
+    const char *const vs[] = {compose_vs, NULL}, *const fs[] = {common_source, compose_head, compose_main, tail, NULL};
+    const char *end = strstr(compose_tail, "    gl_FragColor");
+    int i;
+    part_state = -1;
+    if (!end || (size_t)(end - compose_tail) + 200 > sizeof tail)
+        return 0;
+    memcpy(tail, compose_tail, (size_t)(end - compose_tail));
+    strcpy(tail + (end - compose_tail),
+           "    gl_FragColor = vec4((c6 * 4.0 + floor(c6 / 16.0)) / 255.0, 1.0) * (1.0 - r1.y);\n}\n");
+    if (!(part_prog = khr_gl_program("2D layers by themselves", vs, fs, compose_attribs)))
+        return 0;
+    for (i = 0; i < U_COUNT; i++)
+        part_us[i] = glGetUniformLocation(part_prog, uniform_names[i]);
+    glUseProgram(part_prog);
+    for (i = 0; i < 8; i++)
+        glUniform1i(glGetUniformLocation(part_prog, samplers[i]), i);
+    {
+        const char *const fvs[] = {fast_vs, NULL}, *ffs[] = {part_plain_fs, NULL};
+        static const char *const plain_samplers[6] = {"u_bg0", "u_bg1", "u_bg2", "u_bg3", "u_obj", "u_3d"};
+        static const int units[6] = {1, 2, 3, 4, 5, 7};
+        if (!(part_plain = khr_gl_program("2D layers by themselves, nothing blended", fvs, ffs, compose_attribs)))
+            return 0;
+        glUseProgram(part_plain);
+        for (i = 0; i < 6; i++)
+            glUniform1i(glGetUniformLocation(part_plain, plain_samplers[i]), units[i]);
+        part_plain_span = glGetUniformLocation(part_plain, "u_span");
+        part_plain_key = glGetUniformLocation(part_plain, "u_key");
+        part_plain_key3d = glGetUniformLocation(part_plain, "u_key3d");
+        part_plain_t2 = glGetUniformLocation(part_plain, "u_t2");
+        part_plain_eva = glGetUniformLocation(part_plain, "u_eva");
+        part_plain_back = glGetUniformLocation(part_plain, "u_back");
+        ffs[0] = part_ground_fs;
+        if (!(part_ground = khr_gl_program("2D layer by itself", fvs, ffs, compose_attribs)))
+            return 0;
+        glUseProgram(part_ground);
+        glUniform1i(glGetUniformLocation(part_ground, "u_layer"), 1);
+        part_ground_span = glGetUniformLocation(part_ground, "u_span");
+    }
+    part_state = 1;
+    return 1;
 }
 
 static int make_programs(void)
@@ -1132,7 +1327,7 @@ static int setup(void)
     }
     {
         const char *const vs[] = {obj_vs, NULL};
-        const char *const fs[] = {common_source, obj_fs, NULL};
+        const char *const fs[] = {common_source, getenv("KHR_GL_COARSE") && atoi(getenv("KHR_GL_COARSE")) ? obj_coarse : obj_exact, obj_fs, NULL};
         obj_prog = khr_gl_program("2D OBJ", vs, fs, obj_attribs);
     }
     if (!obj_prog || !make_programs())
@@ -1163,6 +1358,7 @@ static int setup(void)
     glBindBuffer(GL_ARRAY_BUFFER, quad_vbo);
     glBufferData(GL_ARRAY_BUFFER, sizeof quad, quad, GL_STATIC_DRAW);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
+    part_setup(); /* now, with the other programs, and not as the first menu opens (without it the menus are side by side) */
     state = 1;
     return 1;
 }
@@ -1235,8 +1431,9 @@ static int add_sprite(int n, const float *attr16, float x, float y, float bw, fl
 
 /* The engine's sprites as vertices, the normal ones first (in reverse priority order) and the OBJ
  * window's after them (`*nwin` of the vertices). */
-static int build_sprites(const uint8_t *oam, uint32_t dispcnt, int engine, uint32_t obj_pal, uint32_t obj_ext,
-                         int *nwin)
+/* What a sprite's dots have to know goes with its corners, and all of it has to be small: the Vita's GPU hands a corner's number on with some 16
+ * bits only. An address of the palettes (21 bits) came out a whole palette too low in some triangles (white marks in the menus' TIME). */
+static int build_sprites(const uint8_t *oam, uint32_t dispcnt, int engine, int *nwin)
 {
     int order[128], count = 0, i, j, n = 0, pass;
     for (i = 0; i < 128; i++)
@@ -1309,7 +1506,7 @@ static int build_sprites(const uint8_t *oam, uint32_t dispcnt, int engine, uint3
                     attr[9] = (float)(width * 2);
                 }
                 attr[10] = 2;
-                attr[11] = (float)obj_pal;
+                attr[11] = 0;
             } else {
                 const int c256 = (a0 & 0x2000) != 0;
                 const uint32_t tb = c256 ? 64 : 32;
@@ -1321,11 +1518,10 @@ static int build_sprites(const uint8_t *oam, uint32_t dispcnt, int engine, uint3
                     attr[9] = 1024;
                 }
                 attr[10] = c256 ? 1.0f : 0.0f;
-                if (c256)
-                    attr[11] = (float)((dispcnt & (1u << 31)) ? obj_ext + (a2 >> 12) * 512u : obj_pal);
-                else
-                    attr[11] = (float)(obj_pal + (a2 >> 12) * 32u);
+                attr[11] = !c256 ? (float)(a2 >> 12) : (dispcnt & (1u << 31)) ? (float)(16 + (a2 >> 12)) : 0.0f;
             }
+            attr[8] /= 16;
+            attr[9] /= 16;
             attr[12] = (!affine && (a1 & 0x1000)) ? 1.0f : 0.0f;
             attr[13] = (!affine && (a1 & 0x2000)) ? 1.0f : 0.0f;
             attr[14] = affine ? 1.0f : 0.0f;
@@ -1340,19 +1536,55 @@ static int build_sprites(const uint8_t *oam, uint32_t dispcnt, int engine, uint3
     return n;
 }
 
-static void draw_sprites(int engine, int n, int nwin, uint32_t area, uint32_t area_size, int on)
+/* Where the sprites of `now` differ from those of `then` (their memory, palettes and mapping the same) */
+static void sprites_box(const uint8_t *then, const uint8_t *now, int *box)
+{
+    int i, k;
+    box_set(box, 0, 0, 0, 0);
+    for (i = 0; i < 128; i++) {
+        int differs = memcmp(then + 8 * i, now + 8 * i, 6) != 0;
+        for (k = 0; k < 2; k++) { /* one that turns: its matrix, which lies between four entries */
+            const uint8_t *oam = k ? now : then, *e = oam + 8 * i;
+            if (rd16(e) & 0x100) {
+                const uint32_t group = 32u * ((rd16(e + 2) >> 9) & 31);
+                differs |= rd16(then + group + 6) != rd16(now + group + 6) || rd16(then + group + 14) != rd16(now + group + 14) ||
+                           rd16(then + group + 22) != rd16(now + group + 22) || rd16(then + group + 30) != rd16(now + group + 30);
+            }
+        }
+        for (k = 0; k < 2 && differs; k++) {
+            const uint8_t *e = (k ? now : then) + 8 * i;
+            const uint16_t a0 = rd16(e), a1 = rd16(e + 2);
+            const int twice = (a0 & 0x300) == 0x300;
+            int x = a1 & 0x1ff, y = a0 & 0xff, w, h;
+            Box b;
+            if ((a0 & 0x300) == 0x200 || a0 >> 14 == 3)
+                continue;
+            w = obj_w[a0 >> 14][a1 >> 14] << twice;
+            h = obj_h[a0 >> 14][a1 >> 14] << twice;
+            x = x >= 256 ? x - 512 : x;
+            box_set(b, x, y, x + w, y + h);
+            box_add(box, b);
+            if (y + h > 256) {
+                box_set(b, x, y - 256, x + w, y - 256 + h);
+                box_add(box, b);
+            }
+        }
+    }
+}
+
+static void draw_sprites(int engine, int n, int nwin, uint32_t area, uint32_t area_size, uint32_t pal, uint32_t ext, int on, const int *box)
 {
     int i;
     glBindFramebuffer(GL_FRAMEBUFFER, layer_fbo[engine][4]);
     glViewport(0, 0, W, H);
-    view_scissor(0);
+    box_scissor(box, 0);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glClearColor(0, 0, 0, 0);
     glClear(GL_COLOR_BUFFER_BIT);
     if (!on || n == 0)
         return;
     glUseProgram(obj_prog);
-    glUniform4f(glGetUniformLocation(obj_prog, "u_area"), (float)area, (float)area_size, 0, 0);
+    glUniform4f(glGetUniformLocation(obj_prog, "u_area"), (float)area, (float)area_size, (float)pal, (float)ext);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     for (i = 0; i < 5; i++) {
         glEnableVertexAttribArray((GLuint)i);
@@ -1531,7 +1763,8 @@ static int layer_memory_changed(const Rec *r, int l, uint32_t since)
 /* A hash of what a BG layer pass (`l`, its uniforms in `r`) can show, from the CPU's copy of the memory: the map
  * entries in view, the tiles they name and the palettes these use. The memory a layer reads from is shared (a map's
  * tiles animated elsewhere, a palette's other colours), so most of its changes leave the layer's picture as it was;
- * finding that out costs a tenth of a millisecond, the pass ~2.8 of the Vita's GPU. 0: not worked out for this kind. */
+ * finding that out costs a tenth of a millisecond, the pass ~2.8 of the Vita's GPU. For a 16-colour text layer `cells` gets the same
+ * cell by cell. `shown`: no dot of the layer is outside. 0: not worked out for this kind. */
 static inline void content_add(uint32_t h[2], const uint8_t *p, uint32_t bytes)
 {
     const uint32_t *w = (const uint32_t *)(const void *)p;
@@ -1544,38 +1777,61 @@ static inline void content_add(uint32_t h[2], const uint8_t *p, uint32_t bytes)
     h[1] = b;
 }
 
-static int bg_content(const Rec *r, int l, uint32_t h[2])
+static int bg_content(const Rec *r, int l, uint32_t h[2], Cells cells, int *shown)
 {
     const float *a = r->v[0], *b = r->v[1], *c = r->v[2], *d = r->v[3];
     const uint32_t area = (uint32_t)c[0], size = (uint32_t)c[1], pal = (uint32_t)c[2];
     uint32_t used[32], pals = 0, i, k;
+    memcpy(shown, whole_box, sizeof(Box));
     h[0] = 0x811c9dc5u;
     h[1] = 1;
     memset(used, 0, sizeof used);
     if ((size & (size - 1)) != 0)
         return 0;
     if (l == L_TEXT && d[0] < 0.5f) { /* 16 colours */
+        static uint32_t tile[1024][2];
+        uint32_t colours[16][2];
         const uint32_t screen = (uint32_t)a[0], chars = (uint32_t)a[1], hofs = (uint32_t)a[2], vofs = (uint32_t)a[3];
         const uint32_t w = (uint32_t)b[0], ht = (uint32_t)b[1], row = (uint32_t)b[2];
         uint32_t x, y;
-        for (y = 0; y <= 24; y++)
-            for (x = 0; x <= 32; x++) {
+        if (!empty_tile[1]) {
+            static const uint32_t none[8];
+            empty_tile[0] = 0x811c9dc5u;
+            empty_tile[1] = 1;
+            content_add(empty_tile, (const uint8_t *)none, 32);
+        }
+        box_set(shown, 0, 0, 0, 0);
+        for (y = 0; y < CELLS_Y; y++)
+            for (x = 0; x < CELLS_X; x++) {
                 const uint32_t sx = (x * 8 + hofs) & (w - 1), sy = (y * 8 + vofs) & (ht - 1);
                 const uint32_t at = screen + (sy >> 8) * row * 2048u + ((sy & 255) >> 3) * 64u + (sx >> 8) * 2048u +
                                     ((sx & 255) >> 3) * 2u;
-                const uint16_t e = rd16(mem + area + (at & (size - 1)));
-                h[0] = (h[0] ^ e) * 0x01000193u;
-                h[1] = (h[1] << 5 | h[1] >> 27) + e;
-                used[(e & 1023) >> 5] |= 1u << (e & 31);
-                pals |= 1u << (e >> 12);
+                const uint32_t e = rd16(mem + area + (at & (size - 1))), n = e & 1023, p = e >> 12;
+                uint32_t *cell = cells[y][x];
+                if (!(used[n >> 5] >> (n & 31) & 1)) {
+                    used[n >> 5] |= 1u << (n & 31);
+                    tile[n][0] = 0x811c9dc5u;
+                    tile[n][1] = 1;
+                    content_add(tile[n], mem + area + ((chars + n * 32u) & (size - 1)), 32);
+                }
+                if (!(pals >> p & 1)) {
+                    pals |= 1u << p;
+                    colours[p][0] = 0x811c9dc5u;
+                    colours[p][1] = 1;
+                    content_add(colours[p], mem + pal + p * 32, 32);
+                }
+                if (tile[n][0] != empty_tile[0] || tile[n][1] != empty_tile[1]) {
+                    Box at_cell;
+                    box_set(at_cell, (int)(x * 8) - (int)(hofs & 7), (int)(y * 8) - (int)(vofs & 7), (int)(x * 8) + 8 - (int)(hofs & 7),
+                            (int)(y * 8) + 8 - (int)(vofs & 7));
+                    box_add(shown, at_cell);
+                }
+                /* (not the number of the tile or palette, only how it lies: the same picture from elsewhere in memory is the same) */
+                cell[0] = ((tile[n][0] ^ (e & 0xc00)) * 0x01000193u ^ colours[p][0]) * 0x01000193u;
+                cell[1] = ((tile[n][1] << 7 | tile[n][1] >> 25) + (e & 0xc00) + colours[p][1]) * 0x9e3779b1u;
+                h[0] = (h[0] ^ cell[0]) * 0x01000193u;
+                h[1] = (h[1] << 5 | h[1] >> 27) + cell[1];
             }
-        for (i = 0; i < 32; i++)
-            for (k = 0; k < 32 && used[i] >> k; k++)
-                if (used[i] >> k & 1)
-                    content_add(h, mem + area + ((chars + (i * 32 + k) * 32u) & (size - 1)), 32);
-        for (i = 0; i < 16; i++)
-            if (pals >> i & 1)
-                content_add(h, mem + pal + i * 32, 32);
         return 1;
     }
     if (l == L_AFFINE) {
@@ -1629,6 +1885,22 @@ static void view_scissor(int screen)
         glScissor(v[0], v[1], v[2], v[3]);
 }
 
+/* ... and to where it changed */
+static void box_scissor(const int *box, int screen)
+{
+    const int *v = view[view_engine];
+    int x0 = box[0] > v[0] ? box[0] : v[0], y0 = box[1] > v[1] ? box[1] : v[1];
+    int x1 = box[2] < v[0] + v[2] ? box[2] : v[0] + v[2], y1 = box[3] < v[1] + v[3] ? box[3] : v[1] + v[3];
+    if (!memcmp(box, whole_box, sizeof whole_box)) {
+        view_scissor(screen);
+        return;
+    }
+    x1 = x1 < x0 ? x0 : x1;
+    y1 = y1 < y0 ? y0 : y1;
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(x0, y0, x1 - x0, y1 - y0);
+}
+
 int khr_gl2d_drew(int engine)
 {
     return drew[engine & 1];
@@ -1645,10 +1917,48 @@ static void part_done(void)
 }
 
 static unsigned int version3d;
+static Box box3d = {0, 0, W, H}; /* where it differs from the one before */
 
 void khr_gl2d_set_3d_version(unsigned int version)
 {
     version3d = version;
+}
+
+void khr_gl2d_set_3d_box(int x0, int y0, int x1, int y1)
+{
+    box_set(box3d, x0, y0, x1, y1);
+}
+
+void khr_gl2d_set_boxed(int on)
+{
+    if (on && !boxed) /* what the 3D changed was not followed until now */
+        compose_cache[0].valid = compose_cache[1].valid = 0;
+    boxed = on;
+}
+
+void khr_gl2d_set_unfaded(int on)
+{
+    unfaded = on;
+}
+
+int khr_gl2d_busy(int engine)
+{
+    return busy[engine & 1];
+}
+
+int khr_gl2d_take_changed(int engine, unsigned int mask, int box[4])
+{
+    int i = 0;
+    engine &= 1;
+    if (mask) {
+        for (i = 0; i < parts[engine].n && parts[engine].mask[i] != mask; i++)
+            ;
+        if (i++ == parts[engine].n)
+            return 0;
+    }
+    memcpy(box, pending[engine][i], sizeof(Box));
+    memset(pending[engine][i], 0, sizeof(Box));
+    return !box_empty(box);
 }
 
 static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigned int tex3d, int w3d, int h3d,
@@ -1665,6 +1975,189 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
     ok = frame_gl(in, st, engine, tex3d, w3d, h3d, scale, cols);
     glDisable(GL_SCISSOR_TEST);
     return ok;
+}
+
+int khr_gl2d_set_parts(int engine, int n, const unsigned char *masks)
+{
+    int i;
+    engine &= 1;
+    if (parts[engine].n == n && (n == 0 || memcmp(parts[engine].mask, masks, (size_t)n) == 0))
+        return 0;
+    parts[engine].n = n;
+    parts[engine].there = 0;
+    if (n)
+        memcpy(parts[engine].mask, masks, (size_t)n);
+    if (state == 0)
+        setup();
+    for (i = 0; i < n && state == 1 && part_state == 1; i++) /* (so that the first picture needs no whole either) */
+        if (!parts[engine].fbo[i])
+            parts[engine].fbo[i] = target(&parts[engine].tex[i], W, H);
+    return 1;
+}
+
+void khr_gl2d_parts_alone(int engine, int on)
+{
+    parts[engine & 1].alone = on;
+}
+
+/* The whole is left out only where the parts are sure to be there: their targets and program made, by the first picture with them. */
+static int alone(int engine)
+{
+    int i;
+    if (!parts[engine].alone || !parts[engine].n || part_state != 1)
+        return 0;
+    for (i = 0; i < parts[engine].n; i++)
+        if (!parts[engine].fbo[i])
+            return 0;
+    return 1;
+}
+
+unsigned int khr_gl2d_part(int engine, unsigned int mask)
+{
+    int i;
+    engine &= 1;
+    if (state != 1 || !parts[engine].there || showing_soft[engine])
+        return 0;
+    for (i = 0; i < parts[engine].n; i++)
+        if (parts[engine].mask[i] == mask)
+            return parts[engine].ground[i] ? grounds[parts[engine].ground[i] - 1].tex : parts[engine].tex[i];
+    return 0;
+}
+
+/* How the parts are drawn (draw_parts) */
+typedef struct Parts {
+    const Rec *r;     /* the composition's uniforms as just recorded; NULL: the screen is blank, white, which only the ground, a layer alone, takes on */
+    int dark;         /* khr_part_dark */
+    int plain;        /* part_plain will do (then the next four) */
+    const float *key; /* the layers' keys (fast_keys) */
+    const float *back; /* the backdrop */
+    int is3d, sprites;
+    float shift; /* the 3D's, of the screen's width */
+    uint16_t bldcnt, bldalpha;
+    const Box *box;   /* what each layer changed (4: OBJ, 5: BG0 as the 3D); NULL: all of it is drawn */
+} Parts;
+
+/* The parts wanted of a screen, with the layers' textures and the quad */
+static void draw_parts(int engine, const Parts *how, GLuint tex3d)
+{
+    const Rec *r = how->r;
+    const Box *box = parts[engine].there ? how->box : NULL;
+    int i, b, k;
+    parts[engine].there = 0;
+    if (!parts[engine].n || part_state != 1)
+        return;
+    glActiveTexture(GL_TEXTURE0);
+    for (i = 0; i < parts[engine].n; i++) /* (making one binds it: not in the 3D's place) */
+        if (!parts[engine].fbo[i] && !(parts[engine].fbo[i] = target(&parts[engine].tex[i], W, H)))
+            return;
+    if (r) {
+        glActiveTexture(GL_TEXTURE7);
+        glBindTexture(GL_TEXTURE_2D, tex3d);
+    }
+    glViewport(0, 0, W, H);
+    for (i = 0; i < parts[engine].n; i++) {
+        const unsigned mask = parts[engine].mask[i];
+        const int kept = parts[engine].ground[i] - 1;
+        Box to;
+        if (box) {
+            box_set(to, 0, 0, 0, 0);
+            for (b = 0; b < 6; b++)
+                if ((b == 5 ? mask : mask >> b) & 1)
+                    box_add(to, box[b]);
+            if (box_empty(to))
+                continue;
+        } else {
+            memcpy(to, whole_box, sizeof to);
+        }
+        box_add(pending[engine][1 + i], to);
+        if (kept >= 0) {
+            if (!grounds[kept].ready) {
+                grounds[kept].ready = 1;
+                for (b = 0; !(mask >> b & 1); b++)
+                    ;
+                glBindFramebuffer(GL_FRAMEBUFFER, grounds[kept].fbo);
+                glDisable(GL_SCISSOR_TEST);
+                glUseProgram(part_ground);
+                glUniform4f(part_ground_span, 0, (float)W, 0, 0);
+                glActiveTexture(GL_TEXTURE1);
+                glBindTexture(GL_TEXTURE_2D, layer_tex[engine][b]);
+                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                khr_prof_count(KHR_COUNT_GROUND_KPX, W * H);
+            }
+            continue;
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, parts[engine].fbo[i]);
+        glDisable(GL_SCISSOR_TEST);
+        if (!r || (how->dark && (mask & (mask - 1)))) {
+            const float white = (mask & (mask - 1)) ? 0.0f : 1.0f;
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            glClearColor(white, white, white, white);
+            glClear(GL_COLOR_BUFFER_BIT);
+            continue;
+        }
+        if (box) {
+            glEnable(GL_SCISSOR_TEST);
+            glScissor(to[0], to[1], to[2] - to[0], to[3] - to[1]);
+        }
+        if (how->plain) {
+            glUseProgram(part_plain);
+            glUniform4f(part_plain_span, 0, (float)W, 0, 0);
+            glUniform4f(part_plain_key, how->is3d ? 99.0f : how->key[0], how->key[1], how->key[2], how->key[3]);
+            glUniform4f(part_plain_key3d, how->is3d && (mask & 1) ? how->key[0] : 99.0f, how->sprites ? 1.0f : 0.0f, how->shift, 0);
+            glUniform4f(part_plain_back, how->back[0], how->back[1], how->back[2], 0);
+            glUniform4f(part_plain_t2, (float)(how->bldcnt >> 8 & 1), (float)(how->bldcnt >> 9 & 1), (float)(how->bldcnt >> 10 & 1),
+                        (float)(how->bldcnt >> 11 & 1));
+            glUniform4f(part_plain_eva, (float)coefficient(how->bldalpha), (float)coefficient(how->bldalpha >> 8), (float)(how->bldcnt >> 13 & 1), 0);
+        } else {
+            glUseProgram(part_prog);
+            for (k = 0; k < r->n && k < U_COUNT; k++)
+                glUniform4fv(part_us[part_order[k]], 1, r->v[k]);
+            if (!(mask & 1)) /* (BG0 may be the 3D) */
+                glUniform4f(part_us[U_3D0], 0, 0, 0, 0);
+        }
+        khr_prof_count(how->plain ? KHR_COUNT_FLAT_KPX : KHR_COUNT_COMPOSE_KPX, box_dots(to));
+        for (b = 0; b < 5; b++) {
+            glActiveTexture(GL_TEXTURE1 + (GLenum)b);
+            glBindTexture(GL_TEXTURE_2D, (mask >> b) & 1 && !(how->plain && b < 4 && how->key[b] > 98.0f) ? layer_tex[engine][b] : clear_tex);
+        }
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+    glDisable(GL_SCISSOR_TEST);
+    glActiveTexture(GL_TEXTURE0);
+    parts[engine].there = 1;
+}
+
+/* A place among the grounds kept for the picture `key` names (1 + its number; its `ready` says whether it is there), in place of `was`
+ * where the layer changes from frame to frame; 0: none. */
+static int ground_place(const uint32_t key[3], int was)
+{
+    int i, e, b, best = -1;
+    ground_clock++;
+    for (i = 0; i < GROUNDS; i++)
+        if (grounds[i].tex && !memcmp(grounds[i].key, key, sizeof grounds[i].key)) {
+            grounds[i].used = ground_clock;
+            return 1 + i;
+        }
+    for (i = 0; i < GROUNDS; i++) {
+        int shown = 0;
+        for (e = 0; e < 2; e++)
+            for (b = 0; b < 4; b++)
+                shown |= layer_cache[e][b].ground == 1 + i; /* (not the asking layer's own: it has let go of it) */
+        if (shown)
+            continue;
+        if (i + 1 == was && ground_clock - grounds[i].used < 4) { /* one that moves: not one after the other of its pictures */
+            best = i;
+            break;
+        }
+        if (best < 0 || grounds[i].used < grounds[best].used)
+            best = i;
+    }
+    if (best < 0 || (!grounds[best].fbo && !(grounds[best].fbo = target(&grounds[best].tex, W, H))))
+        return 0;
+    memcpy(grounds[best].key, key, sizeof grounds[best].key);
+    grounds[best].ready = 0;
+    grounds[best].used = ground_clock;
+    return 1 + best;
 }
 
 /* What is behind the 3D into back_tex (the layers' textures, the quad and the uniforms are the front's, just drawn).
@@ -1844,6 +2337,31 @@ static void draw_pieces(const KhrHudPlan *plan, int cols, GLint span, GLint p3d,
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (void *)0);
 }
 
+/* Whether the composition's uniforms (just recorded) differ from `old` only in the blending's weights (a cursor's row that glows), and only
+ * layers that are first targets take part in that: these then changed wherever they have dots. */
+static int effect_box(int engine, const Rec *old, const uint8_t *io, unsigned kinds, const uint8_t *oam, Box *changed)
+{
+    enum { EFFECT = 9 }; /* U_EFF's place in part_order */
+    const uint16_t bldcnt = rd16(io + 0x50);
+    int i, b;
+    if (old->n != rec.n || memcmp(old->loc, rec.loc, sizeof(GLint) * (size_t)rec.n) || old->v[EFFECT][3] != rec.v[EFFECT][3])
+        return 0;
+    for (i = 0; i < rec.n; i++)
+        if (i != EFFECT && memcmp(old->v[i], rec.v[i], sizeof rec.v[i]))
+            return 0;
+    if ((bldcnt & 0x30) || ((bldcnt & 1) && (kinds & 15) == K_3D)) /* sprites, the backdrop, the 3D */
+        return 0;
+    for (i = 0; i < 128; i++) { /* a see-through sprite is one without being named */
+        const uint16_t a0 = rd16(oam + 8 * i);
+        if ((a0 & 0x300) != 0x200 && (a0 & 0x400) && (rd32(io) & 0x1000))
+            return 0;
+    }
+    for (b = 0; b < 4; b++)
+        if ((bldcnt >> b & 1) && ((kinds >> (4 * b)) & 15) != K_NONE)
+            box_add(changed[b], layer_cache[engine][b].known ? layer_cache[engine][b].shown : whole_box);
+    return 1;
+}
+
 static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigned int tex3d, int w3d, int h3d,
                     int scale, int cols)
 {
@@ -1858,7 +2376,11 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     const uint32_t dispcnt = rd32(io);
     unsigned display = (dispcnt >> 16) & 3, kinds = 0;
     uint8_t flags[H][2];
-    int b, n, nwin, y, redrawn;
+    int b, n, nwin, y, redrawn, only = 0;
+    Box changed[6]; /* where each layer's picture did (4: OBJ, 5: the 3D) */
+    Box changed_all; /* and the screen's */
+    Parts how;
+    unsigned grounded = 0; /* BGs that show only as a part by themselves, untouched by windows and effects */
     if (engine == 0)
         split.on = 0;
     if (engine == 1)
@@ -1897,18 +2419,22 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, mem_tex);
 
+    memset(changed, 0, sizeof changed);
+    busy[engine] = 0;
     if (caching < 0)
         caching = !getenv("KHR_2D_CACHE") || atoi(getenv("KHR_2D_CACHE")) != 0;
     khr_gpu2d_window_lines(in, st, engine, flags);
     if (display == 0 || (dispcnt & 0x80)) { /* display off, or forced blank: white */
         if (caching && compose_cache[engine].valid && compose_cache[engine].blank && !showing_soft[engine] &&
-            compose_cache[engine].scale == scale && compose_cache[engine].cols == cols) {
+            compose_cache[engine].scale == scale && compose_cache[engine].cols == cols && compose_cache[engine].alone <= alone(engine) &&
+            (parts[engine].there || !parts[engine].n || part_state < 0)) {
             drew[engine] = 0;
             return 1;
         }
         showing_soft[engine] = 0;
         compose_cache[engine].valid = 1;
         compose_cache[engine].blank = 1;
+        compose_cache[engine].alone = 0;
         compose_cache[engine].scale = scale;
         compose_cache[engine].cols = cols;
         glBindFramebuffer(GL_FRAMEBUFFER, scr_fbo[engine]);
@@ -1917,6 +2443,14 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glClearColor(1, 1, 1, 1);
         glClear(GL_COLOR_BUFFER_BIT);
+        busy[engine] = 1;
+        memcpy(pending[engine][0], whole_box, sizeof(Box));
+        memset(parts[engine].ground, 0, sizeof parts[engine].ground);
+        {
+            Parts how;
+            memset(&how, 0, sizeof how);
+            draw_parts(engine, &how, 0);
+        }
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         return 1;
     }
@@ -1931,11 +2465,19 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
         const uint32_t bits = (dispcnt & 0x80f01070u) | ((dispcnt & 0x1000) ? 1u : 0u);
         LayerCache *lc = &layer_cache[engine][4];
         khr_prof_begin(KHR_PROF_SPRITES);
-        if (!caching || !lc->valid || lc->obj_bits != bits || memcmp(lc->oam, oam, 0x400) != 0 ||
+        if (!caching || !lc->valid || lc->obj_bits != bits ||
             region_changed(area_offset[area], khr_vram_area_size[area], 0, khr_vram_area_size[area], lc->drawn) ||
-            region_changed(obj_pal, 0x200, 0, 0x200, lc->drawn) || region_changed(obj_ext, 0x2000, 0, 0x2000, lc->drawn)) {
-            n = build_sprites(oam, dispcnt, engine, obj_pal, obj_ext, &nwin);
-            draw_sprites(engine, n, nwin, area_offset[area], khr_vram_area_size[area], (dispcnt & 0x1000) != 0);
+            region_changed(obj_pal, 0x200, 0, 0x200, lc->drawn) || region_changed(obj_ext, 0x2000, 0, 0x2000, lc->drawn))
+            memcpy(changed[4], whole_box, sizeof(Box));
+        else if (memcmp(lc->oam, oam, 0x400) != 0) {
+            if (dispcnt & 0x1000)
+                sprites_box(lc->oam, oam, changed[4]);
+            memcpy(lc->oam, oam, 0x400);
+        }
+        if (!box_empty(changed[4])) {
+            n = build_sprites(oam, dispcnt, engine, &nwin);
+            draw_sprites(engine, n, nwin, area_offset[area], khr_vram_area_size[area], obj_pal, obj_ext, (dispcnt & 0x1000) != 0, changed[4]);
+            khr_prof_count(KHR_COUNT_LAYER_KPX, (dispcnt & 0x1000) ? box_dots(changed[4]) : 0);
             lc->valid = 1;
             lc->obj_bits = bits;
             memcpy(lc->oam, oam, 0x400);
@@ -1953,6 +2495,18 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (void *)0);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, mem_tex);
+    if (keep_grounds < 0)
+        keep_grounds = !getenv("KHR_LAYOUT_GROUNDS") || atoi(getenv("KHR_LAYOUT_GROUNDS")) != 0;
+    if (keep_grounds && boxed && alone(engine) && !(dispcnt >> 13 & 7) && (unfaded || !coefficient(rd16(io + 0x6c)))) {
+        const uint16_t bldcnt = rd16(io + 0x50);
+        for (b = 0; b < 4; b++) {
+            int by = 0, i;
+            for (i = 0; i < parts[engine].n; i++)
+                by += (parts[engine].mask[i] >> b & 1) * (parts[engine].mask[i] == 1u << b ? 1 : 2);
+            if (by == 1 && !((bldcnt & 0x80) && (bldcnt >> b & 1)))
+                grounded |= 1u << b;
+        }
+    }
     {
         const uint16_t mosaic = rd16(io + 0x4c);
         for (b = 0; b < 4; b++) {
@@ -1971,24 +2525,68 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
             put4(lu[l][4], (float)((mosaic & 15) + 1), (float)(((mosaic >> 4) & 15) + 1),
                  (rd16(io + 0x08 + 2 * b) & 0x40) ? 1.0f : 0.0f, 0);
             put4(lu[l][5], 0, (float)W, 0, 0);
+            if (lc->valid && !lc->tex_there && !(lc->ground && (grounded >> b & 1)))
+                lc->valid = 0; /* it was only a ground kept, and is wanted as a layer now */
             if (caching && lc->valid && lc->prog == l && rec_same(&lc->rec) && !layer_memory_changed(&rec, l, lc->drawn))
                 continue; /* its picture is the one drawn before */
             {
+                static Cells cells;
+                const int in_cells = l == L_TEXT && k == K_TEXT4;
                 uint32_t content[2] = {0, 0};
-                const int known = bg_content(&rec, l, content);
-                const int same = caching && known && lc->valid && lc->known && lc->prog == l && rec_same(&lc->rec) &&
-                                 content[0] == lc->content[0] && content[1] == lc->content[1];
-                lc->known = known;
-                lc->content[0] = content[0];
-                lc->content[1] = content[1];
+                Box shown;
+                const int known = bg_content(&rec, l, content, cells, shown);
+                const int before = caching && lc->valid && lc->prog == l && rec_same(&lc->rec);
+                const int same = before && known && lc->known && content[0] == lc->content[0] && content[1] == lc->content[1];
+                int x, there;
                 if (same) { /* the memory changed, not what it shows */
                     lc->drawn = sync_count;
                     continue;
                 }
+                memcpy(changed[b], whole_box, sizeof(Box));
+                if (before && known && lc->known && in_cells && !(rd16(io + 0x08 + 2 * b) & 0x40)) {
+                    int x0 = CELLS_X, y0 = CELLS_Y, x1 = 0, y1 = 0;
+                    for (y = 0; y < CELLS_Y; y++)
+                        for (x = 0; x < CELLS_X; x++)
+                            if (cells[y][x][0] != layer_cells[engine][b][y][x][0] || cells[y][x][1] != layer_cells[engine][b][y][x][1]) {
+                                x0 = x < x0 ? x : x0;
+                                y0 = y < y0 ? y : y0;
+                                x1 = x + 1 > x1 ? x + 1 : x1;
+                                y1 = y + 1;
+                            }
+                    x = rd16(io + 0x10 + 4 * b) & 7;
+                    y = rd16(io + 0x12 + 4 * b) & 7;
+                    box_set(changed[b], x0 * 8 - x, y0 * 8 - y, x1 * 8 - x, y1 * 8 - y);
+                }
+                if (in_cells)
+                    memcpy(layer_cells[engine][b], cells, sizeof cells);
+                lc->known = known;
+                memcpy(lc->shown, (rd16(io + 0x08 + 2 * b) & 0x40) ? whole_box : shown, sizeof(Box));
+                lc->content[0] = content[0];
+                lc->content[1] = content[1];
+                redrawn = busy[engine] = 1;
+                there = lc->ground;
+                lc->ground = 0;
+                if ((grounded >> b & 1) && known && in_cells) {
+                    const uint32_t key[3] = {content[0], content[1], (rd16(io + 0x10 + 4 * b) & 7u) | (rd16(io + 0x12 + 4 * b) & 7u) << 3 |
+                                                                         ((rd16(io + 0x08 + 2 * b) & 0x40) ? 0x100u + ((uint32_t)(mosaic & 0xff) << 16) : 0)};
+                    lc->ground = ground_place(key, there);
+                    glBindTexture(GL_TEXTURE_2D, mem_tex); /* (making a place binds its own) */
+                    if (lc->ground && grounds[lc->ground - 1].ready) {
+                        lc->valid = 1;
+                        lc->tex_there = 0;
+                        lc->prog = l;
+                        lc->rec = rec;
+                        lc->drawn = sync_count;
+                        khr_prof_count(KHR_COUNT_GROUNDS, 1);
+                        continue;
+                    }
+                }
             }
             glBindFramebuffer(GL_FRAMEBUFFER, layer_fbo[engine][b]);
             glViewport(0, 0, W, H);
-            view_scissor(0);
+            box_scissor(lc->tex_there ? changed[b] : whole_box, 0);
+            khr_prof_count(KHR_COUNT_LAYER_KPX, lc->tex_there ? box_dots(changed[b]) : W * H);
+            lc->tex_there = 1;
             glUseProgram(layer_prog[l]);
             rec_apply();
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -1999,6 +2597,15 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
             redrawn = 1;
             khr_prof_count(KHR_COUNT_PASSES, 1);
         }
+    }
+    for (b = 0; b < parts[engine].n; b++) { /* which parts are grounds kept */
+        int i, was = parts[engine].ground[b];
+        parts[engine].ground[b] = 0;
+        for (i = 0; i < 4; i++)
+            if (parts[engine].mask[b] == 1u << i && (grounded >> i & 1) && layer_cache[engine][i].valid && ((kinds >> (4 * i)) & 15) != K_NONE)
+                parts[engine].ground[b] = layer_cache[engine][i].ground;
+        if (!was != !parts[engine].ground[b])
+            parts[engine].there = 0; /* from its own texture to one of them, or back: drawn anew */
     }
 
     part_done();
@@ -2011,7 +2618,7 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
         const uint16_t winin = rd16(io + 0x48), winout = rd16(io + 0x4a);
         const int windows = (dispcnt >> 13) & 7;
         const uint16_t bldcnt = rd16(io + 0x50), bldalpha = rd16(io + 0x52);
-        const uint16_t master = rd16(io + 0x6c);
+        const uint16_t master = unfaded ? 0 : rd16(io + 0x6c);
         const GLint *cu;
         if (full_compose < 0)
             full_compose = getenv("KHR_2D_PLAIN") && atoi(getenv("KHR_2D_PLAIN")) == 0;
@@ -2069,16 +2676,23 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
         lines[engine][y][1] = flags[y][1] ? 255 : 0;
     }
     {
-        int same = caching && compose_cache[engine].valid && !compose_cache[engine].blank && !redrawn &&
+        const int was = caching && compose_cache[engine].valid && !compose_cache[engine].blank;
+        int same = was &&
                    !showing_soft[engine] && compose_cache[engine].scale == scale && compose_cache[engine].cols == cols &&
-                   compose_cache[engine].split == apart && compose_cache[engine].back == back &&
+                   compose_cache[engine].alone <= alone(engine) && compose_cache[engine].split == apart && compose_cache[engine].back == back &&
                    compose_cache[engine].plan == (edges ? khr_hud_now : NULL) &&
-                   (apart || !(engine == 0 && (dispcnt & 8) && tex3d) || compose_cache[engine].version3d == version3d) &&
-                   rec_same(&compose_cache[engine].rec);
+                   (rec_same(&compose_cache[engine].rec) || (boxed && effect_box(engine, &compose_cache[engine].rec, io, kinds, in->oam + (engine ? 0x400 : 0), changed))) &&
+                   (parts[engine].there || !parts[engine].n || part_state < 0);
         for (y = 0; y < H && same; y++)
             same = compose_cache[engine].lines[y][0] == lines[engine][y][0] &&
                    compose_cache[engine].lines[y][1] == lines[engine][y][1];
-        if (same) {
+        busy[engine] |= !same;
+        if (!apart && engine == 0 && (dispcnt & 8) && tex3d && compose_cache[engine].version3d != version3d)
+            memcpy(changed[5], boxed ? box3d : whole_box, sizeof(Box));
+        only = same && boxed && !edges && scale == 1 && !cols && !apart; /* the same but for some layers: drawn again only there */
+        for (b = 0; b < 4; b++)
+            redrawn |= !box_empty(changed[b]); /* (effect_box) */
+        if (same && !redrawn && box_empty(changed[5])) {
             glDisableVertexAttribArray(0);
             glBindBuffer(GL_ARRAY_BUFFER, 0);
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -2087,6 +2701,7 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
         }
         compose_cache[engine].valid = 1;
         compose_cache[engine].blank = 0;
+        compose_cache[engine].alone = alone(engine);
         compose_cache[engine].scale = scale;
         compose_cache[engine].cols = cols;
         compose_cache[engine].split = apart;
@@ -2102,14 +2717,48 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     showing_soft[engine] = 0;
     khr_prof_begin(engine ? KHR_PROF_2D_B : KHR_PROF_2D_A);
     khr_prof_count(KHR_COUNT_COMPOSED, 1);
-    if ((!fast && !flat) || back) {
+    if ((!fast && !flat) || back || parts[engine].n) {
         glActiveTexture(GL_TEXTURE6);
         glBindTexture(GL_TEXTURE_2D, lines_tex);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, 2, GL_RGBA, GL_UNSIGNED_BYTE, lines);
     }
+    {
+        const uint16_t bldcnt = rd16(io + 0x50);
+        const int is3d = (kinds & 15) == K_3D;
+        how.r = &rec;
+        how.dark = unfaded ? (bldcnt & 0xff) == 0xff && (rd16(io + 0x54) & 31) >= 16 : khr_part_dark(io);
+        /* (as `flat`: no windows, no first target but what a sprite brings, and the 3D over no second one) */
+        how.plain = !(dispcnt >> 13 & 7) && (!(bldcnt & 0x3f) || !(bldcnt & 0xc0)) && (unfaded || !coefficient(rd16(io + 0x6c)) || !(rd16(io + 0x6c) >> 14) || rd16(io + 0x6c) >> 14 == 3) &&
+                    (!is3d || !(bldcnt & 0x3f00)) && !full_compose;
+        how.key = fast_keys;
+        how.back = fast_backs;
+        how.is3d = is3d;
+        how.shift = (float)((rd16(io + 0x10) & 0x1ff) > 255 ? (rd16(io + 0x10) & 0x1ff) - 512 : rd16(io + 0x10) & 0x1ff) / (float)W;
+        how.sprites = (dispcnt & 0x1000) != 0;
+        how.bldcnt = bldcnt;
+        how.bldalpha = rd16(io + 0x52);
+        how.box = only ? (const Box *)changed : NULL;
+    }
+    if (compose_cache[engine].alone) {
+        draw_parts(engine, &how, tex3d);
+        goto drawn;
+    }
+    if (only) { /* where it changed */
+        Box to;
+        box_set(to, 0, 0, 0, 0);
+        for (b = 0; b < 6; b++)
+            box_add(to, changed[b]);
+        box_add(pending[engine][0], to);
+        khr_prof_count(KHR_COUNT_COMPOSE_KPX, box_dots(to));
+        memcpy(changed_all, to, sizeof(Box));
+    } else {
+        memcpy(changed_all, whole_box, sizeof(Box));
+        memcpy(pending[engine][0], whole_box, sizeof(Box));
+        khr_prof_count(KHR_COUNT_COMPOSE_KPX, (unsigned long)((W + 2 * cols) * scale * H * scale));
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, scr_fbo[engine]);
     glViewport(0, 0, (W + 2 * cols) * scale, H * scale);
-    view_scissor(1);
+    box_scissor(changed_all, 1);
     if (fast) {
         /* the BGs from the back: their place after the 3D's, if it is behind them all */
         const uint32_t clear = rd32(io + 0x350);
@@ -2180,6 +2829,9 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     }
     if (back && !behind_3d(io, cols, fast && !hud ? fast_keys : NULL, fast_backs, engine))
         split.back = 0;
+    if (parts[engine].n)
+        draw_parts(engine, &how, tex3d);
+drawn:
     part_done();
     khr_prof_end(engine ? KHR_PROF_2D_B : KHR_PROF_2D_A);
     glDisableVertexAttribArray(0);
@@ -2193,6 +2845,7 @@ void khr_gl2d_set_pixels(int engine, const uint32_t *pixels)
 {
     static uint8_t rgba[W * H * 4];
     int i;
+    memcpy(pending[engine & 1][0], whole_box, sizeof(Box));
     if (state == 0 && !setup())
         return;
     if (state != 1)

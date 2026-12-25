@@ -240,8 +240,8 @@ void khr_shortcuts_do(int action)
     case KHR_ACT_VIEW:
         if (khr_layout_kind() == KHR_LAYOUT_MENUS) {
             khr_layout_set_full(0);
-            khr_layout_set_menus_side(!khr_layout_menus_side());
-            khr_menu_note(khr_layout_menus_side() ? "Side by side" : "Big and small");
+            khr_layout_set_menus((khr_layout_menus() + 1) % KHR_MENUS_COUNT);
+            khr_menu_note(khr_layout_menus_title(khr_layout_menus()));
             break;
         }
         if (khr_layout_kind() == KHR_LAYOUT_MOVIE) {
@@ -290,8 +290,9 @@ void khr_shortcuts_do(int action)
         khr_menu_note(khr_layout_auto() ? "Layout: Auto" : "Layout: Locked");
         break;
     case KHR_ACT_MENUS:
-        khr_layout_set_menus_side(!khr_layout_menus_side());
-        khr_menu_note(khr_layout_menus_side() ? "Menus: Side by side" : "Menus: Big and small");
+        khr_layout_set_menus((khr_layout_menus() + 1) % KHR_MENUS_COUNT);
+        snprintf(s, sizeof s, "Menus: %s", khr_layout_menus_title(khr_layout_menus()));
+        khr_menu_note(s);
         break;
     case KHR_ACT_TREE:
         if (khr_layout_kind() != KHR_LAYOUT_OTHER || !(khr_overlay_there(23) || khr_overlay_there(24) || khr_overlay_there(25))) {

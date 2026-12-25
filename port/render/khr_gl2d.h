@@ -46,6 +46,27 @@ void khr_gl2d_set_split(int on);
 int khr_gl2d_split(int engine);
 void khr_gl2d_lay(const float *v, int smooth, int w, int h);
 
+/* Some layers of a screen by themselves, for layouts that take the two screens apart (docs/port/one_screen_menus.md). Before
+ * khr_gl2d_frame: the sets of layers wanted of engine `engine` (bit 0-3: BG0-BG3, 4: OBJ), at most KHR_GL2D_PARTS; 1 when they are others
+ * than before. khr_gl2d_part: the picture of one of them, 256x192 like the screen's, premultiplied: alpha 0 where none of its layers shows;
+ * the DS's windows, blending and fades as in the whole. 0 when it is not there (the screen came from the software engine). */
+#define KHR_GL2D_PARTS 4
+int khr_gl2d_set_parts(int engine, int n, const unsigned char *masks);
+unsigned int khr_gl2d_part(int engine, unsigned int mask);
+/* Before khr_gl2d_frame: nobody looks at the whole screen, only at its parts, so its pass is left out where they can be drawn. */
+void khr_gl2d_parts_alone(int engine, int on);
+
+/* For whoever keeps a picture made of the screens (the one-screen menus, render/khr_layout.c). With `boxed` a screen of which only some
+ * layers changed is composed again only there. khr_gl2d_take_changed: what changed since it was asked last (x0, y0, and the first dot outside
+ * x1, y1) of the screen (`mask` 0) or of a part; 0: nothing. With `unfaded` the master brightness is left out, for them to put on at the end.
+ * The 3D's box: outside it the 3D picture of this version is the same as the one before. */
+void khr_gl2d_set_boxed(int on);
+void khr_gl2d_set_unfaded(int on);
+void khr_gl2d_set_3d_box(int x0, int y0, int x1, int y1);
+int khr_gl2d_take_changed(int engine, unsigned int mask, int box[4]);
+/* Whether the last frame changed more of the engine's screen than its sprites and the 3D (a page drawn, a fade): khr_menu_watch */
+int khr_gl2d_busy(int engine);
+
 /* Whether engine `engine`'s last khr_gl2d_frame drew anything (0: its layers and composition were all as before). */
 int khr_gl2d_drew(int engine);
 

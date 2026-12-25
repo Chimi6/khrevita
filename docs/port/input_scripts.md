@@ -61,11 +61,12 @@ in a window, after the settings menu's chord handling (the game gets them as the
 headless. Its numbers count host polls: the frame number until the settings menu first opens, then also one per
 poll of the open menu (every 16 ms) and one as it closes. It also knows the right stick's four directions, `RS_UP RS_DOWN
 RS_LEFT RS_RIGHT` (the shortcuts, docs/port/layouts.md "Shortcuts"; in `KHR_INPUT` they do nothing), and both sticks: `RS@X,Y` and `LS@X,Y`, or
-`RS@X,Y>X2,Y2` from one place to the other over the step (-128 to 127, y down). With `KHR_MENU_DUMP=N,...` the picture with the menu is
+`RS@X,Y>X2,Y2` from one place to the other over the step (-128 to 127, y down). Its `TOUCH@X,Y` is a
+finger on the 960x544 picture, mapped by the layout as on the console. With `KHR_MENU_DUMP=N,...` the picture with the menu is
 written at those polls (`menu_<N>.ppm`; docs/port/layouts.md "Settings menu").
 
 `KHR_PHOTO=FRAME:POLLS[+FRAME:POLLS...]` opens photo mode at those frames, moves its camera at random for so many polls and leaves
-(docs/port/layouts.md "Photo mode"); a live session's `photo POLLS` does it at once. `KHR_TRACE_PHOTO=1` prints the stage's kind of camera as it is asked for.
+(docs/port/layouts.md "Photo mode"); a live session's `photo POLLS` does it at once. `KHR_TRACE_PHOTO=1` prints the stage's kind of camera as it is asked for, and each change of its line of help.
 
 ## Checked-in scripts (`tools/input/`)
 

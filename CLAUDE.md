@@ -374,11 +374,16 @@ then ask the user what to start.
   direction to be set in Display > Shortcuts. The 3D's width now follows a change of the view at once, not at the next room. Not yet tried on the console.
 - Controls and backups (branch `release`; `docs/port/layouts.md` "Shortcuts"): a Controls page (hot keys on the right stick, four more with Select held; what each button presses), the game at twice its speed,
   the last 8 saves kept and gone back to from Extras. Fixed: choosing "Right stick left" in the shortcuts' page read a missing text. An even 30 where a scene is too much for 60 (`docs/port/vita.md`).
+- Menus as one screen (branch `onemenu`, `docs/port/one_screen_menus.md`): what every menu is made of, mockups of each (`tools/layers.py`, `tools/mockup.py`; the owner chose main menu A, shop B, title B). Built, and the
+  default (`menus=one`; Side by side and Big and small stay): main menu, save point's menu, save and load, the three matrices, shop, config, tutorials, quests, worlds,
+  rewards, title. The finished picture and the grounds are kept and only what changed is drawn again ("What they cost"). White marks over TIME on the console came from the
+  sprites' shader (`docs/port/render.md`, `sprite_test`). In 1.2 without Tag Mode, the Avatar Menu and the Avatar Sector's floors, which are built on the branch `onemenu` for 1.3.
 - Toward 1.1 (branch `release`; `docs/port/layouts.md`): the player's cheats (Mods > Cheats), the HUD at the edges in Widescreen, a minimap that goes while people talk, R held to go through a talk, a hot key for the
   bottom screen's map and tree, a build with git and podman or docker alone (`tools/vita.sh`; Windows through WSL, not tried on a real one).
 - Tag Mode over Wi-Fi (branch `tagwifi`; `docs/port/avatar_sector.md` "On air", "Over Wi-Fi"): two copies on the same local network meet in the game's own Tag Mode and swap avatar cards: the wireless manager
   (`runtime/khr_wm.c`) answers with what happens over UDP (`runtime/khr_air.c`, `host/net.h`). Setting `tag_wifi`, off in headless runs. `air_test` and `tools/tagtest.py` (two copies at once, losses, one that dies). A console and a PC met and saved each other's letter.
 - Lighter mod textures (branch `modspeed`; `docs/port/mods.md` "Light textures"): compressed, with smaller sizes, kept on the card; setting `mod_textures`. On the Vita a pack of 72 textures shows whole at the cost of no mods (`docs/port/vita.md`).
+- Many polygons (branch `hipoly`; `docs/port/vita.md` "Many polygons: to measure"): the CPU's work for each polygon and vertex of the 3D is a fifth to a quarter less, counted under qemu, no picture changed. Not yet measured on the Vita.
 - The right stick as the camera, and photo mode (branch `stickcam`; `docs/port/layouts.md`): Controls > Right stick: Camera (off by default) turns the game's own camera by the stick's amount, the hot keys then
   need Select (its four on the D-pad); Extras > Photo mode or a hot key: the game stands still and a free camera looks round its last 3D list (`render/khr_photo.c`). `tools/mashbot.py --sticks`. Not yet tried on the console.
 - Next: the owner's own play-through on the console; whether to offer a ready package. Fair play from the genie's second stage (`fair20.txt`) and Hollow Bastion's Waterway (`fair21.txt`) on.

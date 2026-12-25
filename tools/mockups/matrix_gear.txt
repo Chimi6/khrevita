@@ -1,0 +1,12 @@
+#! screen Stat, Command and Gear Matrix | One screen, the Overclocks page | The Gear Matrix with the Overclocks beside it (layouts chosen by the page: `status:4`): their ground is their own, their help text stands lower.
+#! from matrix1_07458
+shape upper 0 0 256 160 to 484 0 512 320 only bg3
+shape upper 0 16 256 16 to 484 320 512 32 only bg3
+shape lower 2 0 242 176 to 0 0 484 352
+shape lower 174 0 82 16 to 320 0 164 32
+shape upper 0 0 246 20 to 480 16 492 40 without bg3
+shape upper 0 20 240 140 to 480 56 480 280 without bg3
+shape lower 2 176 254 16 to 0 352 508 32
+shape lower 255 176 1 16 to 508 352 452 32
+shape upper 0 159 256 5 to 0 388 960 10 without bg3
+shape upper 0 164 256 28 to 12 416 768 84 without bg3

@@ -1,0 +1,7 @@
+# The logos and notices before the title's menu: both screens on one sheet of paper (a dot of it, so that it fades with them).
+designed
+shape upper 0 0 1 1 to 0 0 480 544
+shape lower 255 0 1 1 to 480 0 480 544
+# (A tenth aside: no pixel falls just between two dots, where GPUs round either way.)
+shape upper to 0.1 92.1 480 360
+shape lower to 480.1 92.1 480 360

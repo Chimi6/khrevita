@@ -1,0 +1,5 @@
+# The main menu as one designed screen: the list at 3x, Sora, the status at the right.
+include onestatus
+if
+shape upper 160 40 56 100 to 346 150 112 200 without bg3
+shape upper 4 22 120 130 to 14 52 360 390 without bg3

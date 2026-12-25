@@ -1,0 +1,12 @@
+# The shop's ground, header and bar. Its frame has another shape than the other menus' (cut elsewhere), and stands lower: there is a band over it for the
+# title, the categories and the hint.
+# (Where the fps counter is in nobody's way.)
+counter 600 6
+shape upper 0 0 256 20 to 0 0 960 40 only bg3 slice 80 20 1 0 2
+shape lower 0 0 256 1 to 0 40 960 22 only bg3
+shape lower 0 0 256 145 to -14.1 62 988 392 only bg3 slice 60 56 60 85 2
+shape lower 0 145 256 47 to 0 450 960 94 only bg3 slice 92 47 1 0 2
+shape upper 80 0 176 16 to 608 0 352 32 without bg3
+shape lower 0 148 84 44 to 0 456 168 88 without bg3
+shape upper 0 164 256 28 to 188 460 768 84 without bg3
+shape lower 92 160 164 22 to 628 42 328 44 without bg3

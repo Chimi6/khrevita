@@ -64,7 +64,9 @@ class S:
                 s.names[i]=st; continue
             if not l.startswith(('FLR','MFC')): s.log.write(l)
             if l.startswith('POS'):
-                p=l.split(); n=tuple(map(float,p[2:5])); 
+                p=l.split()
+                try: n=tuple(map(float,p[2:5]))
+                except ValueError: continue  # a sanitizer's report broke into the line
                 s.pos=n; s.posf=int(p[1])
                 if len(p)>6: s.up=(float(p[6]),float(p[7]))
             elif l.startswith('FLD'): s.fld=int(l.split()[1])
