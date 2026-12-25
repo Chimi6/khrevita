@@ -11,6 +11,11 @@
 
 unsigned char khr_hw_io[KHR_IO_SIZE], data_0205a8c0[4], data_02056e90[4];
 unsigned int data_020569cc[4];
+int data_0205a924[0x240 / 4];                       /* the camera: its place and target from 0x218 on */
+static unsigned char session[0x2880];
+unsigned char *data_0205fe0c;                      /* the game's options at 0x2878 */
+static unsigned int stage_camera;
+unsigned int *data_ov021_020b56a0 = &stage_camera; /* 1: the side-scrolling one */
 int khr_hud_edges, khr_hud_message;
 static const KhrHudPlan hud_plan;
 const KhrHudPlan *volatile khr_hud_now = &hud_plan;
@@ -79,7 +84,7 @@ int main(int argc, char **argv)
 {
     static uint32_t upper[256 * 192], lower[256 * 192], part[256 * 192], out[KHR_LAYOUT_W * KHR_LAYOUT_H];
     unsigned char m[KHR_LAYOUT_PARTS];
-    int i;
+    int i, x, y, w, h;
     memcpy(state + 0xc99c, &status_at, sizeof status_at);
     khr_hw_io[0x305] = 0x80;
     data_0205a8c0[0] = 2;
@@ -192,6 +197,29 @@ int main(int argc, char **argv)
     scene(74, 0);
     frames(20);
     CHECK(touch(632 + 2 * 30, 362 + 2 * 20) == 122176);
+
+    /* photo mode shows the field's 3D by itself, whatever lies over it: no touch lands on the lower screen */
+    khr_layout_set_photo(1);
+    frames(2);
+    CHECK(khr_layout_parts(0, m) == 0 && khr_layout_parts(1, m) == 0);
+    CHECK(!khr_layout_screen_view(1, &x, &y, &w, &h) && khr_layout_screen_view(0, &x, &y, &w, &h));
+    khr_layout_set_photo(0);
+    frames(2);
+    CHECK(khr_layout_parts(0, m) == 2 && khr_layout_parts(1, m) == 2); /* and the menu is as it was */
+
+    /* the game's own options for its camera: bit 5 turns up and down round, bit 6 left and right */
+    CHECK(khr_camera_inverted() == 0);
+    data_0205fe0c = session;
+    CHECK(khr_camera_inverted() == 0);
+    session[0x2878] = 0x9f;
+    CHECK(khr_camera_inverted() == 0);
+    session[0x2878] = 1 << 5;
+    CHECK(khr_camera_inverted() == 1);
+    session[0x2878] = 1 << 6;
+    CHECK(khr_camera_inverted() == 2);
+    data_0205a924[0x218 / 4] = 3 * 4096;
+    data_0205a924[0x218 / 4 + 8] = 4 * 4096;
+    CHECK(khr_camera_look() == 5 * 4096);
 
     if (!failed)
         printf("layout_test: ok\n");
