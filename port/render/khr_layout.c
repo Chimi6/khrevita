@@ -1160,10 +1160,24 @@ int khr_layout_paused(void)
 
 extern unsigned char *data_ov039_020bea00; /* the menus' state */
 
+/* The menus give their state back some VBlanks before their overlay goes (ShutdownOverlay, a port patch): from then on it is not read
+ * any more, as something else may lie there. The menu that was open counts until the overlay goes. */
+static unsigned int menus_left; /* the load of the overlay that has done so (khr_overlay_loaded) */
+static int menus_left_mode;
+
 /* Which of its menus the game has open (InitOverlayState: the main menu 0, the save point's 1, CONTINUE, the shop, ...); -1: none */
 static int menus_mode(void)
 {
-    return khr_overlay_there(39) && data_ov039_020bea00 ? *(const int *)(data_ov039_020bea00 + 0xc994) : -1;
+    if (!khr_overlay_there(39) || !data_ov039_020bea00)
+        return -1;
+    return khr_overlay_loaded(39) == menus_left ? menus_left_mode : *(const int *)(data_ov039_020bea00 + 0xc994);
+}
+
+void khr_layout_menus_leave(void)
+{
+    const int mode = menus_mode();
+    menus_left_mode = mode;
+    menus_left = khr_overlay_loaded(39);
 }
 
 extern unsigned char *data_ov034_020c0f80[2]; /* the screen after a system sector's floor: its parameters and its state */
@@ -1234,7 +1248,7 @@ static const unsigned char *status_menu(void)
 {
     static const unsigned char over[] = { 82, 83, 86, 90, 92, 94, 96, 98, 100, 102 }; /* other menus' lower screens, which take its place: nobody unloads it */
     int i;
-    if (menus_mode() < 0 || !khr_overlay_there(73))
+    if (menus_mode() < 0 || khr_overlay_loaded(39) == menus_left || !khr_overlay_there(73))
         return NULL;
     for (i = 0; i < (int)sizeof over; i++)
         if (khr_overlay_newer(over[i], 73))
@@ -1293,7 +1307,8 @@ int khr_layout_in_field(void)
         return 0; /* (a see-through rear plane: people over a painted room) */
     if (getenv("KHR_TRACE_PHOTO"))
         fprintf(stderr, "khrevita: photo: camera %u\n", *data_ov021_020b56a0);
-    return *data_ov021_020b56a0 != 1 && cond_holds(C_3D_UPPER) && cond_holds(C_PLAYABLE) && !cond_holds(C_CUTSCENE) && !cond_holds(C_PAUSE) && !cond_holds(C_MOVIE);
+    /* (the camera's last: as a room goes its block is given back, and the others say so) */
+    return cond_holds(C_3D_UPPER) && cond_holds(C_PLAYABLE) && !cond_holds(C_CUTSCENE) && !cond_holds(C_PAUSE) && !cond_holds(C_MOVIE) && *data_ov021_020b56a0 != 1;
 }
 
 void khr_layout_set_photo(int on)

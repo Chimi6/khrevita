@@ -1,0 +1,19 @@
+# the layouts (port/render/khr_layout.c) look at the menus' state at every VBlank; its overlay counts as loaded for some more frames after the state is given back here, and by then the memory may be something else's: they are told before it goes.
+--- a/src/ov039/overlay_lifecycle/ShutdownOverlay_020bbe60.c
++++ b/src/ov039/overlay_lifecycle/ShutdownOverlay_020bbe60.c
+@@ -47,6 +47,7 @@
+ extern char OVERLAY_27_ID_0000001b[];
+ extern void func_02050a44(void);
+ extern void func_02004a60(u32 newSlot0);
++extern void khr_layout_menus_leave(void);
+ 
+ void ShutdownOverlay_020bbe60(void)
+ {
+@@ -79,6 +80,7 @@
+     func_0202a638(state->sharedResource);
+     func_ov039_020bb824(state, 0);
+     func_ov039_020bb824(state, 2);
++    khr_layout_menus_leave();
+     if (state != NULL) {
+         NNSi_FndFreeFromDefaultHeap_0202a1c4(state);
+     }
