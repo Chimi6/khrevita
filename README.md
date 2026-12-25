@@ -125,8 +125,34 @@ So khReVita speeds that up. Pick under **Start + Select > Extras > Avatar letter
 avatars the way two DS systems did. Only your avatar, its name and its message are sent, only on your own network, only while you're in
 Tag Mode. Off switch: **Extras > Tag Mode Wi-Fi**. (On a PC, the firewall has to allow UDP port 27259.)
 
-**Friends far away count too**, if one of you runs a small server at home and forwards one port. Everybody else types in an address and a password, and you don't
-have to be playing at the same time. [How to set it up](docs/tag_server.md).
+**Friends far away count too**, if one of you hosts a Tag Mode server. That's the next part.
+
+Host a Tag Mode server
+----------------------
+
+One person runs a small server at home, everybody drops their avatar card on it, and you all get each other's. It keeps everyone's last
+card, so you don't have to be on at the same time. There's no official server: it's off until you set one up with friends.
+
+**If you're hosting**, you need a computer that stays on and [Python](https://www.python.org/downloads/) 3.8 or newer:
+
+1. Download [khrevita_tag_server.py](https://github.com/Chimi6/khrevita/blob/main/server/khrevita_tag_server.py) (the download button is
+   at the top right of the file) and put it in a folder of its own.
+2. Open a terminal in that folder and start it: `python3 khrevita_tag_server.py` (on Windows: `py khrevita_tag_server.py`). If the
+   firewall asks, allow it.
+3. The first start makes `khrevita_tag_server.ini` next to it. Your **password** is in there.
+4. In your router's settings, forward **UDP port 27260** to that computer. Only the host does this.
+5. Give your friends your public IP address (search "what is my IP") and the password.
+
+**If you're joining**, or playing on your own server, go to **Start + Select > Extras > Tag Mode online**:
+
+1. **Server**: the address you were given. You only need to add a port if the host changed it, like `203.0.113.7:27261`. In the same
+   house as the server? Use the computer's local address, like `192.168.1.20`.
+2. **Password**: the one you were given.
+3. **Online**: On. Then go to Tag Mode, and the first balloon usually shows up within half a minute.
+
+Only do this with people you know. Your friends learn your home's IP address, and you can see theirs and read every card.
+[The full guide](docs/tag_server.md) has the rest: what the error messages mean, blocking someone, running it in a container, and what to do
+if your internet provider won't let you forward a port.
 
 Seeing flickers?
 ----------------
