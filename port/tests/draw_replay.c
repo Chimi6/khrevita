@@ -1,6 +1,10 @@
 /* Draws dumped frames again (KHR_DUMP_STATE=1 KHR_DUMP_GX=8, docs/port/oracle.md) with this build's renderers, without the
  * game: a change to the drawing is seen over all the play tests' frames in seconds (tools/oracle.py redraw).
  *   draw_replay gl|soft < list      a line per frame: state_N.bin gx_N.bin out.ppm (both screens, 256x384)
+ *   draw_replay layers < list       the same lines, but out.ppm names a folder: each screen's layers by themselves, `upper_bg1.pam`
+ *                                   (RGB and whether the layer has a dot there; windows, blending and fades left out), the screen
+ *                                   without each of them, `upper_no_bg1.pam` (windows and blending as they are), and
+ *                                   `layers.txt`, what each engine shows and its sprites (docs/port/one_screen_menus.md)
  * Prints a line per frame: the 3D list's polygons, the batches GL drew in two parts. */
 #include <stdint.h>
 #include <stdio.h>
@@ -10,6 +14,7 @@
 #include "../gfx/g3d.h"
 #include "../gpu/gpu2d.h"
 #include "../gpu/gpu3d.h"
+#include "../gpu/parts.h"
 #include "../render/khr_gl3d.h"
 #include "../render/khr_render3d.h"
 #include "khr_hw.h"
@@ -103,15 +108,67 @@ static const KhrG3dList *load_lists(const char *path)
     return khr_g3d_shown();
 }
 
+static int write_part(const char *path, const KhrGpuInput *in, int e, unsigned mask, int how)
+{
+    static uint32_t part[W * H];
+    static uint8_t rgba[W * H * 4];
+    KhrGpu2dState st;
+    int i;
+    FILE *f;
+    memset(&st, 0, sizeof st);
+    khr_gpu2d_part(in, &st, e, mask, how | KHR_PART_UNFADED, part);
+    for (i = 0; i < W * H; i++) {
+        rgba[i * 4] = (uint8_t)(part[i] >> 16);
+        rgba[i * 4 + 1] = (uint8_t)(part[i] >> 8);
+        rgba[i * 4 + 2] = (uint8_t)part[i];
+        rgba[i * 4 + 3] = (uint8_t)(part[i] >> 24);
+    }
+    if (!(f = fopen(path, "wb")))
+        return 0;
+    fprintf(f, "P7\nWIDTH %d\nHEIGHT %d\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n", W, H);
+    fwrite(rgba, 1, sizeof rgba, f);
+    fclose(f);
+    return 1;
+}
+
+static int write_layers(const char *folder, const KhrGpuInput *in, int top_is_a)
+{
+    static const char *const names[5] = {"bg0", "bg1", "bg2", "bg3", "obj"};
+    char path[1200];
+    int e, l;
+    FILE *f;
+    snprintf(path, sizeof path, "%s/layers.txt", folder);
+    if (!(f = fopen(path, "w")))
+        return 0;
+    for (e = 0; e < 2; e++) {
+        fprintf(f, "%s screen, engine %c\n", (e == 0) == top_is_a ? "upper" : "lower", 'A' + e);
+        khr_gpu2d_describe(in, e, f);
+    }
+    fclose(f);
+    for (e = 0; e < 2; e++)
+        for (l = 0; l < 5; l++) {
+            const char *screen = (e == 0) == top_is_a ? "upper" : "lower";
+            if (!(in->io[(e ? 0x1000 : 0) + 1] & (1 << l)))
+                continue;
+            snprintf(path, sizeof path, "%s/%s_%s.pam", folder, screen, names[l]);
+            if (!write_part(path, in, e, 1u << l, KHR_PART_ALONE))
+                return 0;
+            snprintf(path, sizeof path, "%s/%s_no_%s.pam", folder, screen, names[l]);
+            if (!write_part(path, in, e, 0x1fu & ~(1u << l), 0))
+                return 0;
+        }
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     static uint32_t layer[W * H], out[2 * W * H], blank[W * H];
     static uint8_t rgb[2 * W * H * 3];
     unsigned long twice = 0;
     char state[1024], gx[1024], ppm[1024];
-    const int gl = argc > 1 && strcmp(argv[1], "gl") == 0;
-    if (argc != 2 || (!gl && strcmp(argv[1], "soft") != 0)) {
-        fprintf(stderr, "usage: draw_replay gl|soft < list of: state_N.bin gx_N.bin out.ppm\n");
+    const int gl = argc > 1 && strcmp(argv[1], "gl") == 0, layers = argc > 1 && strcmp(argv[1], "layers") == 0;
+    if (argc != 2 || (!gl && !layers && strcmp(argv[1], "soft") != 0)) {
+        fprintf(stderr, "usage: draw_replay gl|soft|layers < list of: state_N.bin gx_N.bin out.ppm\n");
         return 2;
     }
     if (gl && !khr_gl_offscreen_current()) {
@@ -147,6 +204,14 @@ int main(int argc, char **argv)
             in.layer3d = layer;
         }
         top_is_a = (khr_hw_io[0x305] & 0x80) != 0;
+        if (layers) {
+            if (!write_layers(ppm, &in, top_is_a)) {
+                fprintf(stderr, "draw_replay: cannot write into %s\n", ppm);
+                return 1;
+            }
+            printf("%s polys %d\n", ppm, list ? list->npolys : 0);
+            continue;
+        }
         khr_gpu2d_frame(&in, &st[0], 0, out + (top_is_a ? 0 : W * H), NULL);
         khr_gpu2d_frame(&in, &st[1], 1, out + (top_is_a ? W * H : 0), NULL);
         for (i = 0; i < 2 * W * H; i++) {

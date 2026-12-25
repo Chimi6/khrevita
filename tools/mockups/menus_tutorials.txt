@@ -1,0 +1,8 @@
+#! screen Config, quests, tutorials, worlds | One panel | The tutorials: the list and the text beside each other, both at 2x.
+#! from matrix1_23064
+shape upper 0 0 256 20 to 0 0 960 40 only bg3 slice 80 20 1 0 2
+shape lower 0 0 256 192 to 0 40 960 504 only bg3 slice 20 20 20 40 2
+shape upper 80 0 176 16 to 608 0 352 32 without bg3
+shape upper 10 30 234 156 to 20 84 468 312 without bg3
+shape lower 170 0 78 21 to 780 52 156 42 without bg3
+shape lower 14 21 232 140 to 488 104 464 280 without bg3

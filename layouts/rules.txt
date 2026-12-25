@@ -1,10 +1,26 @@
 # Which layout each scene gets in the Auto layout mode (docs/port/layouts.md): the first rule whose conditions
 # all hold. Fields and battles: the field view (the `view` setting picks field.txt, field43.txt, field43side.txt or
 # fieldstretch.txt), also while paused (the game's Pause box, a scene's Continue / Skip, stands on the upper screen); cutscenes over the field: the same, full screen (no overlays); menus, the Stat Matrix, shops,
-# saves: a big and a small screen, or side by side (the `menus` setting picks menubig.txt or menu.txt); the title, whose
+# saves: with the `menus` setting "one" (`one-menus`) a designed screen of their own where there is one (docs/port/one_screen_menus.md),
+# else side by side (menu.txt), or a big and a small screen (`menus=big`, menubig.txt); the title, whose
 # picture spans both screens: side by side; films: one screen, large (movie.txt, moviefull.txt). In the Locked mode the field view is shown
 # everywhere.
 rule movie if movie
+rule onesave if one-menus overlay:80 !3d-upper
+rule oneshopfront if one-menus overlay:84
+rule oneshop if one-menus overlay:85
+rule onematrix if one-menus overlay:75
+rule onematrix if one-menus overlay:76
+rule onematrix if one-menus overlay:77
+rule onesavemenu if one-menus overlay:74 menus:1
+rule onemain if one-menus overlay:74 menus:0
+rule oneconfig if one-menus overlay:79
+rule onetutorials if one-menus overlay:81
+rule onequests if one-menus overlay:78
+rule oneworlds if one-menus world-select overlay:86
+rule onerewards if one-menus overlay:34
+rule onetitle if one-menus title-menu 3d-upper
+rule onelogos if one-menus title !title-menu !overlay:39
 rule title if title 3d-upper
 rule field if 3d-upper playable !cutscene
 rule field if 3d-upper cutscene hide-overlays

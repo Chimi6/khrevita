@@ -30,6 +30,15 @@ void khr_projection_set_columns(int cols);
  * the DS's, 2 one 3D pixel for each of the picture's. 0: the layout shows it no larger, or through a key or see-through. */
 int khr_layout_sharp_size(int lower, int cols, int level, int *w, int *h);
 
+/* Layouts that take the screens apart (`only`, `without`: docs/port/one_screen_menus.md): the sets of layers the active layout shows of
+ * a DS screen by themselves (bit 0-3: BG0-BG3, 4: OBJ) into `masks`, and how many. In software their pictures (0xAARRGGBB, alpha 0 or
+ * 255) are given before khr_layout_render; by GL they are khr_gl2d_part's. */
+#define KHR_LAYOUT_PARTS 4
+int khr_layout_parts(int lower, unsigned char masks[KHR_LAYOUT_PARTS]);
+/* Whether it also shows that screen, or a piece of it, with all its layers. */
+int khr_layout_shows_whole(int lower);
+void khr_layout_set_part(int lower, unsigned int mask, const uint32_t *argb);
+
 /* The active layout in software: `upper`, `lower` 256x192 (0x00RRGGBB) to `out`, 960x544. */
 void khr_layout_render(const uint32_t *upper, const uint32_t *lower, uint32_t *out);
 
@@ -39,13 +48,27 @@ void khr_layout_render(const uint32_t *upper, const uint32_t *lower, uint32_t *o
  * the engine the DS shows on its upper screen. Returns 0 when GL could not be set up. */
 int khr_layout_present_gl(int upper_engine, const uint32_t *pixels, int dw, int dh);
 
+/* A layout that takes the screens apart is kept as a picture of its own size: each frame lays it down whole and has drawn again only where
+ * something changed (docs/port/one_screen_menus.md "What it costs"). khr_layout_keeps: whether the active layout is drawn so, by GL; its screens
+ * then come without their master brightness, which khr_layout_set_fade gives (each engine's: 0 none, 1 up, 2 down; 0-16). */
+int khr_layout_keeps(void);
+/* Whether a kept layout also puts the screens' fades on at the end. One that multiplies does not: two pictures fading to white and then
+ * multiplied are not their product fading to white, so its screens come with their fades and are laid anew while they last. */
+int khr_layout_fades(void);
+void khr_layout_set_fade(int engine, int mode, int coefficient);
+/* The place the layout keeps clear for the fps counter in a top corner: its right end and top; 0: it has none. */
+int khr_layout_counter(int *right, int *top);
+/* Which menu shows, for the measurements of KHR_PROF: -1 none, else a number that changes with the menu and its page. */
+int khr_layout_place(void);
+
 /* The same drawn into a 960x544 target of its own and read back into `out` (0x00RRGGBB, rows top down):
  * the one-screen view as the host shows it, for frame dumps. 0 when GL could not be set up. */
 int khr_layout_read_gl(int upper_engine, uint32_t *out);
 
 /* A touch at (x, y) of the 960x544 picture to the DS's lower screen: 1 and the dot in (*dsx, *dsy)
- * when a shape of the lower screen shows there (the topmost one). */
-int khr_layout_touch(int x, int y, int *dsx, int *dsy);
+ * when a shape of the lower screen shows there (the topmost one). `held`: the same touch goes on, and
+ * stays with the shape it began on wherever it slides. */
+int khr_layout_touch(int x, int y, int held, int *dsx, int *dsy);
 
 /* The display settings (docs/port/layouts.md "Settings"), each kept in the settings file when set. */
 /* F1 on Linux: the next (`dir` +1) or previous field view. */
@@ -87,8 +110,15 @@ int khr_layout_sides(void);
 enum { KHR_LAYOUT_OTHER, KHR_LAYOUT_MENUS, KHR_LAYOUT_MOVIE };
 int khr_layout_kind(void);
 /* The menus: both screens side by side (1), or one big and one small */
-int khr_layout_menus_side(void);
-void khr_layout_set_menus_side(int on);
+enum { KHR_MENUS_ONE, KHR_MENUS_SIDE, KHR_MENUS_BIG, KHR_MENUS_COUNT };
+int khr_layout_menus(void);
+void khr_layout_set_menus(int m);
+const char *khr_layout_menus_title(int m);
+
+/* The layout the scene asks for is the one drawn from here on: called as a frame is handed over, when nothing is being drawn. */
+void khr_layout_latch(void);
+/* The picture before should stay (a page of a menu is half drawn): the frame of this VBlank is not drawn. */
+int khr_layout_frozen(void);
 /* Full screen: the menus' big screen alone (for this run), a film without its black bars (kept) */
 int khr_layout_full(void);
 void khr_layout_set_full(int on);

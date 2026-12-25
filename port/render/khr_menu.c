@@ -255,7 +255,7 @@ static int change(int item, int dir)
         return 1;
     case IT_TALK_SIZE: khr_layout_set_talk_size(!khr_layout_talk_size()); return 1;
     case IT_SWAP: khr_layout_set_sides(!khr_layout_sides()); return 1;
-    case IT_MENUS: khr_layout_set_menus_side(!khr_layout_menus_side()); return 1;
+    case IT_MENUS: khr_layout_set_menus((khr_layout_menus() + KHR_MENUS_COUNT + dir) % KHR_MENUS_COUNT); return 1;
     case IT_MINIMAP: {
         /* always, but in talks, never */
         const int now = !minimap_on() ? 2 : khr_layout_talk_hides() ? 1 : 0, next = (now + 3 + (dir < 0 ? -1 : 1)) % 3, on = next != 2;
@@ -537,8 +537,9 @@ static void item_text(int item, const char **label, const char **value, const ch
         break;
     case IT_MENUS:
         *label = "Game menus";
-        *value = khr_layout_menus_side() ? "Side by side" : "Big and small";
-        *desc = khr_layout_menus_side() ? "Both screens at the same size." : "One screen large, the other beside it. Swap: right stick up.";
+        *value = khr_layout_menus_title(khr_layout_menus());
+        *desc = khr_layout_menus() == KHR_MENUS_ONE ? "Both screens' contents laid out as one."
+                : khr_layout_menus() == KHR_MENUS_SIDE ? "Both screens at the same size." : "One screen large, the other beside it. Swap: right stick up.";
         break;
     case IT_CONTROLS: *label = "Controls"; *desc = "Hot keys on the right stick, and what each button does."; break;
     case IT_SHORTCUTS: *label = "Hot keys"; *desc = "The right stick, alone and with Select held."; break;
@@ -1076,6 +1077,11 @@ static void fps_place(int w, int *x, int *y)
     int bx, by, bw, bh;
     *x = right ? CW - FPS_EDGE - w : FPS_EDGE;
     *y = top ? FPS_EDGE : CH - FPS_EDGE - FPS_H;
+    if (top && khr_layout_counter(&bx, &by)) { /* a menu as one screen has words in its corners */
+        *x = bx - w;
+        *y = by;
+        return;
+    }
     if (!khr_layout_overlay_shown(&bx, &by, &bw, &bh) || *x >= bx + bw + 4 || bx - 4 >= *x + w || *y >= by + bh + 4 ||
         by - 4 >= *y + FPS_H)
         return;

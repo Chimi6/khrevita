@@ -1,0 +1,3 @@
+#! screen Layer Review | One screen | The game leaves the lower screen black here: the review alone, as high as the screen allows (the text's own black goes on at both sides).
+#! from traverse18_26550
+shape upper to 118 0 725 544

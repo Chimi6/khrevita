@@ -27,7 +27,7 @@ void (*khr_gl_making)(int before, int total);
 
 #define FORMAT_VERSION "khr-glcache-1"
 #define MAX_BINARY (512 * 1024)
-#define PROGRAMS 39 /* asked for by a run (khr_gl_making) */
+#define PROGRAMS 44 /* asked for by a run (khr_gl_making) */
 
 static uint64_t fnv(uint64_t h, const char *s)
 {

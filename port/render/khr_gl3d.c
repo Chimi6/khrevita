@@ -1111,6 +1111,11 @@ unsigned long khr_gl3d_twice(void)
     return twice;
 }
 
+unsigned int khr_gl3d_prepared(uint32_t tex, uint32_t pltt)
+{
+    return ((tex >> 26) & 7) == 0 ? 0 : (unsigned int)(uintptr_t)prepared_find(tex, pltt);
+}
+
 unsigned long khr_gl3d_uploads(void)
 {
     return uploads;
