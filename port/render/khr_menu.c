@@ -18,6 +18,7 @@
 #include "khr_font.h"
 #include "khr_layout.h"
 #include "../mods/khr_mods.h"
+#include "khr_photo.h"
 #include "khr_power.h"
 #include "khr_runtime.h"
 #include "../runtime/khr_saves.h"
@@ -33,8 +34,8 @@ enum { PAGE_MAIN, PAGE_DISPLAY, PAGE_OVERLAYS, PAGE_PERF, PAGE_QUIT, PAGE_MOVE, 
 
 enum {
     IT_RESUME, IT_DISPLAY, IT_CONTROLS, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_EXTRAS, IT_MODS, IT_QUIT, /* main */
-    IT_LETTERS, IT_TAG_WIFI, IT_SPEED, IT_SAVES,                          /* extras */
-    IT_SHORTCUTS, IT_BUTTONS,                                             /* controls */
+    IT_LETTERS, IT_TAG_WIFI, IT_SPEED, IT_PHOTO, IT_SAVES,                /* extras */
+    IT_SHORTCUTS, IT_BUTTONS, IT_STICK_CAMERA,                            /* controls */
     IT_BUTTON, IT_BUTTON_LAST = IT_BUTTON + KHR_BUTTONS - 1, IT_BUTTONS_RESET, /* buttons */
     IT_NO_SAVES, IT_SAVE, IT_SAVE_LAST = IT_SAVE + KHR_SAVES - 1,         /* save backups */
     IT_KEEP, IT_GO_BACK,                                                  /* going back to one */
@@ -63,8 +64,8 @@ static const int page_items[PAGE_COUNT][ROWS + 1] = {
     {IT_STICK + KHR_FLICK_UP, IT_STICK + KHR_FLICK_DOWN, IT_STICK + KHR_FLICK_LEFT, IT_STICK + KHR_FLICK_RIGHT,
      IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_UP, IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_DOWN, IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_LEFT,
      IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_RIGHT, -1},
-    {IT_LETTERS, IT_TAG_WIFI, IT_SPEED, IT_SAVES, -1},
-    {IT_SHORTCUTS, IT_BUTTONS, -1},
+    {IT_LETTERS, IT_TAG_WIFI, IT_SPEED, IT_PHOTO, IT_SAVES, -1},
+    {IT_STICK_CAMERA, IT_SHORTCUTS, IT_BUTTONS, -1},
     {IT_BUTTON, IT_BUTTON + 1, IT_BUTTON + 2, IT_BUTTON + 3, IT_BUTTON + 4, IT_BUTTON + 5, IT_BUTTONS_RESET, -1},
     {IT_NO_SAVES, -1}, /* or the backups there are: item_at */
     {IT_KEEP, IT_GO_BACK, -1},
@@ -235,6 +236,7 @@ static int change(int item, int dir)
         return 1;
     }
     switch (item) {
+    case IT_STICK_CAMERA: khr_stick_camera_set(!khr_stick_camera_on()); return 1;
     case IT_SPEED: khr_fast_play_set(!khr_fast_play()); return 1;
     case IT_MODE: khr_layout_set_auto(!khr_layout_auto()); return 1;
     case IT_VIEW: khr_layout_set_view((khr_layout_view() + KHR_VIEW_COUNT + dir) % KHR_VIEW_COUNT); return 1;
@@ -299,6 +301,10 @@ static void select_item(int item)
             go(PAGE_SAVES);
         break;
     case IT_RESUME: close_menu(); break;
+    case IT_PHOTO:
+        close_menu();
+        khr_photo_request();
+        break;
     case IT_DISPLAY: go(PAGE_DISPLAY); break;
     case IT_SHORTCUTS: go(PAGE_SHORTCUTS); break;
     case IT_OVERLAYS: go(PAGE_OVERLAYS); break;
@@ -427,6 +433,9 @@ static void item_text(int item, const char **label, const char **value, const ch
         static const char *const labels[KHR_FLICK_COUNT] = {"Right stick up", "Right stick down", "Right stick left",
                                                             "Right stick right", "Select + up", "Select + down",
                                                             "Select + left", "Select + right"};
+        static const char *const with_camera[KHR_FLICK_COUNT] = {"Select + pad up", "Select + pad down", "Select + pad left",
+                                                                 "Select + pad right", "Select + stick up", "Select + stick down",
+                                                                 "Select + stick left", "Select + stick right"};
         static const char *const descs[KHR_ACT_COUNT] = {
             "Does nothing.", "Fields: the bottom screen instead of the top one, and back.",
             "Goes round the field views: Widescreen, 4:3 centred, 4:3 + side screen, Stretch.",
@@ -439,9 +448,10 @@ static void item_text(int item, const char **label, const char **value, const ch
             "Auto shows both screens in menus, Locked keeps the field view everywhere.",
             "The game's menus: side by side, or one big and one small.",
             "All sound off, and on again. Never stays off for the next start.",
-            "Fields: the bottom screen shows the map, or the Overclock tree."};
+            "Fields: the bottom screen shows the map, or the Overclock tree.",
+            "Fields: the game stands still and a free camera looks round."};
         const int a = khr_shortcuts_action(item - IT_STICK);
-        *label = labels[item - IT_STICK];
+        *label = (khr_stick_camera_on() ? with_camera : labels)[item - IT_STICK];
         *value = khr_shortcuts_title(a);
         *desc = descs[a];
         return;
@@ -463,7 +473,7 @@ static void item_text(int item, const char **label, const char **value, const ch
     case IT_RESUME: *label = "Resume"; *desc = "Back to the game."; break;
     case IT_DISPLAY: *label = "Display"; *desc = "How the two DS screens fill the Vita's screen."; break;
     case IT_OVERLAYS: *label = "Minimap"; *desc = "The map box over the field: show, hide or move it."; break;
-    case IT_EXTRAS: *label = "Extras"; *desc = "Avatar letters, Tag Mode, game speed and save backups."; break;
+    case IT_EXTRAS: *label = "Extras"; *desc = "Avatar letters, game speed, photo mode and save backups."; break;
     case IT_TAG_WIFI:
         *label = "Tag Mode Wi-Fi";
         *value = khr_tag_wifi() ? "On" : "Off";
@@ -518,12 +528,19 @@ static void item_text(int item, const char **label, const char **value, const ch
         *label = "Game menus";
         *value = khr_layout_menus_title(khr_layout_menus());
         *desc = khr_layout_menus() == KHR_MENUS_ONE ? "Both screens' contents laid out as one."
-                : khr_layout_menus() == KHR_MENUS_SIDE ? "Both screens at the same size." : "One screen large, the other beside it. Swap: right stick up.";
+                : khr_layout_menus() == KHR_MENUS_SIDE ? "Both screens at the same size." : "One screen large, the other beside it. Swap: a hot key.";
         break;
-    case IT_CONTROLS: *label = "Controls"; *desc = "Hot keys on the right stick, and what each button does."; break;
-    case IT_SHORTCUTS: *label = "Hot keys"; *desc = "The right stick, alone and with Select held."; break;
+    case IT_CONTROLS: *label = "Controls"; *desc = "The right stick, the hot keys, and what each button does."; break;
+    case IT_SHORTCUTS: *label = "Hot keys"; *desc = khr_stick_camera_on() ? "Select held, and the D-pad or the right stick." : "The right stick, alone and with Select held."; break;
     case IT_BUTTONS: *label = "Buttons"; *desc = "Which DS button each of the Vita's presses."; break;
     case IT_BUTTONS_RESET: *label = "Reset buttons"; *desc = "Each button as it was at first. This menu's buttons never change."; break;
+    case IT_STICK_CAMERA:
+        *label = "Right stick";
+        *value = khr_stick_camera_on() ? "Camera" : "Hot keys";
+        *desc = khr_stick_camera_on() ? "Turns the camera in fields. Its four hot keys are on Select + D-pad now."
+                                      : "Four hot keys, and four more with Select held.";
+        break;
+    case IT_PHOTO: *label = "Photo mode"; *desc = "The game stands still, and a free camera looks round. Also to choose as a hot key."; break;
     case IT_SPEED:
         *label = "Game speed";
         *value = khr_fast_play() ? "2x" : "Normal";
@@ -948,7 +965,7 @@ static void render_menu(void)
                 arrow(vx - 14, y + row_h / 2, -1, GOLD);
                 arrow(px + PANEL_W - 38, y + row_h / 2, 1, GOLD);
             }
-        } else if (it == IT_RESTART || it == IT_CHEATS || it == IT_SHORTCUTS || it == IT_BUTTONS || it == IT_SAVES || it == IT_OVERLAYS || (page == PAGE_MAIN && it != IT_RESUME && it != IT_QUIT)) {
+        } else if (it == IT_RESTART || it == IT_CHEATS || it == IT_SHORTCUTS || it == IT_BUTTONS || it == IT_SAVES || it == IT_PHOTO || it == IT_OVERLAYS || (page == PAGE_MAIN && it != IT_RESUME && it != IT_QUIT)) {
             arrow(px + PANEL_W - 38, y + row_h / 2, 1, chosen ? WHITE : SOFT);
         }
     }
@@ -1009,6 +1026,13 @@ void khr_menu_set_fps(int drawn, int game, int film)
     }
 }
 
+static volatile int photo; /* photo mode: KHR_MENU_PHOTO_* */
+void khr_menu_photo(int state)
+{
+    photo = state;
+    note_until = 0;
+}
+
 static int fps_shown(void) /* the corner */
 {
     static int corner = -1, last_version = -1;
@@ -1016,7 +1040,7 @@ static int fps_shown(void) /* the corner */
         corner = fps_setting();
         last_version = (int)version;
     }
-    return corner;
+    return photo ? FPS_OFF : corner;
 }
 
 static int note_shown(void)
@@ -1036,12 +1060,12 @@ void khr_menu_note(const char *text)
 enum { SPEED_W = 48, SPEED_H = 28 };
 static int speed_shown(void)
 {
-    return !active && khr_speed() > 1;
+    return !active && !photo && khr_speed() > 1;
 }
 
 unsigned int khr_menu_look(void)
 {
-    return (speed_shown() ? 0x8000u : 0) + (active || fps_shown() ? version * 65536u : 0) + (fps_shown() ? fps_version + 1u : 0) +
+    return (unsigned int)photo * 0x2000u + (speed_shown() ? 0x8000u : 0) + (active || fps_shown() ? version * 65536u : 0) + (fps_shown() ? fps_version + 1u : 0) +
            (note_shown() ? 0x10000000u + note_version * 0x1000000u : 0);
 }
 
@@ -1091,6 +1115,7 @@ static void render_fps(int x, int y)
 }
 
 enum { NOTE_W = 320, NOTE_H = 40 };
+#define HELP_TEXT "Left stick: move    Right stick: turn    L, R: down, up    Square: back    Triangle: hide this    "
 
 static int note_width(void)
 {
@@ -1110,6 +1135,23 @@ static void render_speed(int x, int y)
     text(&khr_font_small, x + (SPEED_W - text_width(&khr_font_small, "2x")) / 2, y + 4, "2x", GOLD, 255);
 }
 
+/* what the buttons do, at the bottom */
+enum { HELP_W = 840, HELP_H = 32 };
+static int help_width(void)
+{
+    return text_width(&khr_font_small, HELP_TEXT) + 22 * 2 + 12 + text_width(&khr_font_small, "Leave") + 40;
+}
+
+static void render_help(int x, int y)
+{
+    panel(x, y, help_width(), HELP_H, 10, 0x15307a, 0x081544, 200, 0x8fb8ff, 200);
+    x += 16;
+    x += text(&khr_font_small, x, y + 6, HELP_TEXT, 0xe6ecff, 255) + 4;
+    x += button(x, y + 6, 'o') + 2;
+    x += button(x, y + 6, 'x') + 6;
+    text(&khr_font_small, x, y + 6, "Leave", 0xe6ecff, 255);
+}
+
 static int speed_y(void) /* at the left edge; the bottom, but for the counter */
 {
     return fps_shown() == FPS_BOTTOM_LEFT ? FPS_EDGE : CH - FPS_EDGE - SPEED_H;
@@ -1124,6 +1166,8 @@ static void render(void)
         render_menu();
     if (note_shown())
         render_note((CW - note_width()) / 2, CH - NOTE_H - 12);
+    if (photo == KHR_MENU_PHOTO_HELP)
+        render_help((CW - help_width()) / 2, CH - HELP_H - 12);
     if (speed_shown())
         render_speed(FPS_EDGE, speed_y());
     if (fps_shown()) {
@@ -1138,7 +1182,7 @@ static void render(void)
  * their size (the menu's picture is the whole screen, which would be blended over every frame). */
 static void small_picture(GLuint *tex, int w, int h, void (*render_at)(int x, int y))
 {
-    static uint8_t rows[NOTE_W * NOTE_H * 4];
+    static uint8_t rows[HELP_W * HELP_H * 4]; /* (the largest) */
     int k;
     if (!*tex) {
         glGenTextures(1, tex);
@@ -1214,6 +1258,16 @@ static void draw_note_gl(int u_opacity, int u_tex, const int u_key[4])
     small_quad((CW - w) / 2, CH - NOTE_H - 12, w, NOTE_W, NOTE_H, u_opacity, u_tex, u_key);
 }
 
+static void draw_help_gl(int u_opacity, int u_tex, const int u_key[4])
+{
+    static GLuint tex;
+    glActiveTexture(GL_TEXTURE0);
+    if (!tex)
+        small_picture(&tex, HELP_W, HELP_H, render_help);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    small_quad((CW - help_width()) / 2, CH - HELP_H - 12, help_width(), HELP_W, HELP_H, u_opacity, u_tex, u_key);
+}
+
 static void draw_speed_gl(int u_opacity, int u_tex, const int u_key[4])
 {
     static GLuint tex;
@@ -1233,10 +1287,12 @@ void khr_menu_draw_gl(unsigned int prog, int u_opacity, int u_tex, const int u_k
     static int empty = 1;
     static const float v[16] = {-1, 1, 0, 0, 1, 1, 1, 0, -1, -1, 0, 1, 1, -1, 1, 1};
     int k;
-    if (!active && !fps_shown() && !note_shown() && !speed_shown())
+    if (!active && !fps_shown() && !note_shown() && !speed_shown() && photo != KHR_MENU_PHOTO_HELP)
         return;
     if (!active) {
         glUseProgram(prog);
+        if (photo == KHR_MENU_PHOTO_HELP)
+            draw_help_gl(u_opacity, u_tex, u_key);
         if (fps_shown())
             draw_fps_gl(u_opacity, u_tex, u_key);
         if (note_shown())

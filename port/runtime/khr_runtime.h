@@ -191,6 +191,11 @@ void khr_gxdump_write(const char *dir, unsigned long frame);
 #define KHR_KEY_RS_LEFT 0x4000u
 #define KHR_KEY_RS_RIGHT 0x8000u
 #define KHR_KEYS_RS 0xf000u
+/* Both sticks as the host last read them, -128 to 127, y down (the left one is also the D-pad's keys, the right one the KHR_KEY_RS_* ones). */
+typedef struct {
+    int lx, ly, rx, ry;
+} KhrSticks;
+extern KhrSticks khr_sticks;
 /* At each VBlank: input in, both screens rendered, presented and/or dumped. */
 void khr_display_vblank(void);
 /* The game has loaded what it loads in this VBlank: the 3D of the VBlank's picture is drawn, with the textures and palettes

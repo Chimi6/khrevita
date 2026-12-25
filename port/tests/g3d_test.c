@@ -20,6 +20,7 @@
 #include "../gpu/gpu3d.h"
 #include "../render/khr_gl3d.h"
 #include "../render/khr_hud.h"
+#include "../render/khr_photo.h"
 #include "../render/khr_render3d.h"
 #include "khr_hw.h"
 
@@ -1135,6 +1136,59 @@ static void test_known_camera(void)
     khr_g3d_list_free(&middle);
 }
 
+/* Photo mode (render/khr_photo.c): the list held, seen by a camera elsewhere, is the list the game would have drawn from there. */
+static void test_photo(void)
+{
+    static KhrG3dList held, there;
+    static const int32_t plate[9] = {-ONE / 2, -ONE / 2, 0, ONE / 2, -ONE / 2, 0, 0, ONE / 2, 0};
+    KhrPhotoView v;
+    const KhrG3dList *l;
+    double worst = 0.0;
+    int i, k, n = 0;
+    blox_row(0.0, 0, 0);
+    khr_g3d_list_copy(&held, swap_and_show(0));
+    CHECK(khr_photo_begin(&held, 4.0), "photo: no camera found");
+    v = *khr_photo_view();
+    CHECK(!v.moved && fabs(v.eye[2] - 4.0) < 0.01 && fabs(v.eye[0]) + fabs(v.eye[1]) + fabs(v.yaw) + fabs(v.pitch) < 0.01,
+          "photo: begins at %.2f %.2f %.2f, %.2f %.2f", v.eye[0], v.eye[1], v.eye[2], v.yaw, v.pitch);
+    l = khr_photo_list(&held, &v);
+    CHECK(l && l->npolys == held.npolys && l->nverts == held.nverts && !memcmp(l->verts, held.verts, sizeof *l->verts * (size_t)held.nverts),
+          "photo: not the game's picture before the camera moves");
+    /* swung round by 30 degrees */
+    blox_row(30.0, 0, 0);
+    khr_g3d_list_copy(&there, swap_and_show(0));
+    v.moved = 1;
+    v.yaw = 30.0 * 3.14159265358979 / 180.0;
+    v.eye[0] = 4.0 * sin(v.yaw);
+    v.eye[2] = 4.0 * cos(v.yaw);
+    l = khr_photo_list(&held, &v);
+    CHECK(l && l->npolys == there.npolys && l->nverts == there.nverts, "photo: %d polygons from there, %d of the game's", l ? l->npolys : -1,
+          there.npolys);
+    for (i = 0; l && i < l->nverts && i < there.nverts; i++)
+        if (there.verts[i].w > ONE / 2) {
+            worst = fmax(worst, hypot(l->verts[i].x - there.verts[i].x, l->verts[i].y - there.verts[i].y));
+            n++;
+        }
+    CHECK(n > 20 && worst < 0.25, "photo: %.2f pixels off (%d corners)", worst, n);
+    /* it stays near, and not under the ground */
+    CHECK(khr_photo_begin(&held, 4.0), "photo: no camera found");
+    for (k = 0; k < 600; k++)
+        khr_photo_move(1.0 / 60, 0.3, 1, -1, 0.1, 1);
+    v = *khr_photo_view();
+    CHECK(v.moved && sqrt(v.eye[0] * v.eye[0] + v.eye[1] * v.eye[1] + v.eye[2] * v.eye[2]) < 12.1 && v.eye[1] > -1.01 && v.pitch > -1.51,
+          "photo: went to %.2f %.2f %.2f", v.eye[0], v.eye[1], v.eye[2]);
+    khr_photo_reset();
+    CHECK(!khr_photo_view()->moved, "photo: not back where it began");
+    /* a screen's plate alone has no camera to move, and beside a world it is left out */
+    khr_g3d_reset();
+    identity_all();
+    triangle(ATTR(31, 0, CULL_NONE), RGB5(31, 0, 0), plate);
+    khr_g3d_list_copy(&there, swap_and_show(0));
+    CHECK(!khr_photo_begin(&there, 4.0), "photo: a flat picture taken for a world");
+    khr_g3d_list_free(&held);
+    khr_g3d_list_free(&there);
+}
+
 int main(void)
 {
     test_triangle();
@@ -1154,6 +1208,7 @@ int main(void)
     test_lent_memory();
     test_halves_apart();
     test_known_camera();
+    test_photo();
     test_hook();
     test_arithmetic();
     test_thread(); /* last: the engine stays on its thread */

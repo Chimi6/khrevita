@@ -1,0 +1,18 @@
+# photo mode (port/render/khr_photo.c): for the few frames before it stops the game everything counts as in view, so that the 3D list it then looks round in holds what lies beside and behind the camera too. khr_view_all is 0 at all other times.
+--- a/src/ov021/reviewed_helpers/func_ov021_020af738.c
++++ b/src/ov021/reviewed_helpers/func_ov021_020af738.c
+@@ -5,8 +5,14 @@
+ extern unsigned int func_0203eab0();
+ extern unsigned int func_ov043_020bd1ec();
+ 
++extern int khr_view_all;
++
+ int func_ov021_020af738(void *point,int planes) {
+   int result;
++
++  if (khr_view_all) {
++    return 1;
++  }
+ 
+   switch(*data_ov021_020b56a0) {
+   case 0:

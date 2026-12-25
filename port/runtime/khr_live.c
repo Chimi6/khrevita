@@ -7,6 +7,7 @@
  *     warp X Y Z              put Sora there (not a play-through from then on: a script cannot do it)
  *     teleport WARP           a warp as KHR_TELEPORT writes it (FRAME:X,Y,Z): a script with that # env line plays the same
  *     bits B/W                session bits (hexadecimal number, width) as "BITS <b>/<w> <value>"
+ *     photo POLLS             photo mode, its camera moved at random for so many polls (as KHR_PHOTO=FRAME:POLLS)
  *     dump                    this frame's picture (to KHR_DUMP_DIR)
  *     quit                    leave (so does the end of stdin)
  * Only "hold" moves time on. The buttons add to KHR_INPUT's, so a script can lead up to the place, and on the fast
@@ -18,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../render/khr_photo.h"
 #include "../render/khr_script.h"
 
 int khr_live_on(void)
@@ -59,6 +61,9 @@ unsigned int khr_live_keys(unsigned long frame)
             khr_trace_teleport(word);
         } else if (sscanf(line, "bits %x/%u", &bit, &width) == 2) {
             fprintf(stderr, "BITS %x/%u %u\n", bit, width, ReadSessionPackedBits_02064574((int)bit, width));
+        } else if (sscanf(line, "photo %lu", &n) == 1) {
+            snprintf(word, sizeof word, "%lu:%lu", frame + 1, n);
+            khr_photo_add(word);
         } else if (!strncmp(line, "dump", 4)) {
             khr_display_dump_now();
         } else {

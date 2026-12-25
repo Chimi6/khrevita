@@ -336,6 +336,16 @@ static int inverse(const double *a, double *out)
     return 1;
 }
 
+void khr_g3d_matrix_product(const double *a, const double *b, double *out)
+{
+    product(a, b, out);
+}
+
+int khr_g3d_matrix_inverse(const double *a, double *out)
+{
+    return inverse(a, out);
+}
+
 /* work->back and work->camera from the pairs of polygons in work->match. */
 static void find_camera(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer)
 {

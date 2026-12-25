@@ -209,6 +209,7 @@ set(KHR_PORT_SOURCES
   port/render/khr_layout.c
   port/render/khr_menu.c
   port/render/khr_shortcuts.c
+  port/render/khr_photo.c
   port/render/khr_power.c
   port/render/khr_battery.c
   port/render/khr_gx.c
@@ -464,6 +465,7 @@ endif()
 enable_testing()
 add_executable(g3d_test
   port/tests/g3d_test.c
+  port/render/khr_photo.c
   port/tests/mods_none.c
   port/gfx/g3d_geometry.c
   port/gfx/g3d_interp.c
@@ -583,6 +585,7 @@ add_executable(shortcuts_test port/tests/shortcuts_test.c port/render/khr_shortc
 target_compile_options(shortcuts_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
 target_include_directories(shortcuts_test PRIVATE port/include port/runtime)
 target_link_options(shortcuts_test PRIVATE ${KHR_ARCH_FLAGS})
+target_link_libraries(shortcuts_test PRIVATE m)
 add_test(NAME shortcuts_test COMMAND shortcuts_test)
 # The HUD at the edges (port/tests/hud_test.c).
 add_executable(hud_test port/tests/hud_test.c port/render/khr_hud.c)

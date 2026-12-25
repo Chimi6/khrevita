@@ -127,6 +127,14 @@ int khr_layout_auto(void);
 void khr_layout_set_auto(int on);
 /* While on, the field view is shown whatever the scene (the settings menu, moving the overlay box). */
 void khr_layout_preview_field(int on);
+/* Photo mode: the field view with the 3D's screen alone, nothing over or beside it. */
+void khr_layout_set_photo(int on);
+/* 1: a field or a battle in 3D is played: no menu, event, pause or film, nor one of the stages before a painted background. */
+int khr_layout_in_field(void);
+/* How far the game's camera is from what it looks at, in 1/4096. */
+int khr_camera_look(void);
+/* The game's own options for its camera: 1 up and down the other way round, 2 left and right. */
+int khr_camera_inverted(void);
 /* 0 where the 3D cannot be widened (headless runs, KHR_WIDE=0): the wide display mode shows as 4:3. */
 extern int khr_layout_can_widen;
 /* The part of a DS screen (`lower` 1: the lower one) the active layout shows, in its dots (with a dot

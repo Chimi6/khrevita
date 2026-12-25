@@ -59,6 +59,11 @@ int main(int argc, char **argv)
         khr_script_parse(&sc, "5 B");
         CHECK(!khr_script_has_touch(&sc, 5));
         khr_script_free(&sc);
+        khr_script_parse(&sc, "5-15 RS@-100,0>0,50;8 LS@3,-4;9 A"); /* the sticks */
+        CHECK(khr_script_stick(&sc, 10, 2, &x, &y) && x == -50 && y == 25 && !khr_script_stick(&sc, 10, 1, &x, &y));
+        CHECK(khr_script_stick(&sc, 8, 1, &x, &y) && x == 3 && y == -4 && !khr_script_stick(&sc, 16, 2, &x, &y));
+        CHECK(!khr_script_has_touch(&sc, 5) && !khr_script_touch(&sc, 8, &x, &y) && khr_script_keys(&sc, 9) == KHR_KEY_A);
+        khr_script_free(&sc);
     }
 
     /* far more than 512 steps */

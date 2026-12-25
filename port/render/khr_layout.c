@@ -162,6 +162,7 @@ static int title_index = -1, title_big; /* the title screen: side by side unless
 static int view = -1, bottom_on, minimap_on, smooth_on, swap_on, auto_on;
 static int preview_field; /* the settings menu shows the field view whatever the scene (moving the box) */
 int khr_layout_can_widen = 1;
+static int photo;         /* photo mode: the 3D alone (khr_layout_set_photo) */
 static int lower_dark;    /* the game shows nothing on the bottom screen (khr_layout_settle) */
 static int talk_hides;    /* the minimap goes while a message stands over the field (khr_hud_message) */
 static float talk_fade = 1;
@@ -207,7 +208,7 @@ static int effective(int i)
         return film_full && movie_full > 0 ? movie_full : i;
     if (i != field_index || field_index < 0)
         return i;
-    m = view == KHR_VIEW_WIDE && !khr_layout_can_widen ? KHR_VIEW_43 : view;
+    m = (view == KHR_VIEW_WIDE && !khr_layout_can_widen) || (photo && view == KHR_VIEW_43SIDE) ? KHR_VIEW_43 : view;
     return variant[m] > 0 ? variant[m] : i;
 }
 
@@ -243,7 +244,7 @@ static int alone(const Layout *l)
 static int swapped(const Layout *l)
 {
     int i;
-    if (preview_field || l->designed || khr_layout_kind() == KHR_LAYOUT_MOVIE || !(alone(l) ? field_swap : swap_on))
+    if (preview_field || photo || l->designed || khr_layout_kind() == KHR_LAYOUT_MOVIE || !(alone(l) ? field_swap : swap_on))
         return 0;
     if (lower_dark && field_index > 0)
         for (i = 0; i < KHR_VIEW_COUNT; i++)
@@ -292,7 +293,7 @@ static int shape_drawn(const Layout *l, const Shape *in, Shape *out)
     }
     if (!in->overlay)
         return 1;
-    if (!bottom_on || !minimap_on || drawn_scene.hide || overlay_fade <= 0.0f)
+    if (photo || !bottom_on || !minimap_on || drawn_scene.hide || overlay_fade <= 0.0f)
         return 0;
     {
         char key[64];
@@ -1172,6 +1173,35 @@ static int cond_holds(int c)
     }
 }
 
+extern int data_0205a924[]; /* the camera in use; its place, up and target at +0x218 */
+int khr_camera_look(void)
+{
+    const int *at = data_0205a924 + 0x218 / 4;
+    const double x = at[0] - at[6], y = at[1] - at[7], z = at[2] - at[8];
+    return (int)__builtin_sqrt(x * x + y * y + z * z);
+}
+
+extern unsigned char *data_0205fe0c; /* the session's work; its options at 0x2878, as Camera_LoadOptionFlags_020c2ae0 reads them */
+int khr_camera_inverted(void)
+{
+    return data_0205fe0c ? (data_0205fe0c[0x2878] >> 5) & 3 : 0;
+}
+
+extern unsigned int *data_ov021_020b56a0; /* which camera the stage has (func_ov021_020af738): 1 the side-scrolling one */
+int khr_layout_in_field(void)
+{
+    if (((io32(0x350) >> 16) & 31) == 0 || !khr_overlay_there(21) || !data_ov021_020b56a0)
+        return 0; /* (a see-through rear plane: people over a painted room) */
+    if (getenv("KHR_TRACE_PHOTO"))
+        fprintf(stderr, "khrevita: photo: camera %u\n", *data_ov021_020b56a0);
+    return *data_ov021_020b56a0 != 1 && cond_holds(C_3D_UPPER) && cond_holds(C_PLAYABLE) && !cond_holds(C_CUTSCENE) && !cond_holds(C_PAUSE) && !cond_holds(C_MOVIE);
+}
+
+void khr_layout_set_photo(int on)
+{
+    photo = on;
+}
+
 /* How much of the bottom screen shows (1 all, 0 none): 0 when its engine shows nothing (display off,
  * forced blank) or the game has faded it to black (master brightness or a darkening of every layer);
  * overlays of it fade with it rather than copy a black box over the picture. */
@@ -1410,7 +1440,7 @@ void khr_layout_update(void)
 
 static int shown_index(void)
 {
-    return preview_field && field_index > 0 ? field_index : drawn_scene.layout;
+    return (preview_field || photo) && field_index > 0 ? field_index : drawn_scene.layout;
 }
 
 const char *khr_layout_name(void)

@@ -22,11 +22,11 @@ volumes in the settings menu's Sound page). The save is `ux0:data/khrevita/recod
 
 The settings menu (docs/port/layouts.md "Settings menu"): up/down to choose, left/right to change, circle to select,
 cross to go back, Start to close. Pages: Display (layout mode Auto/Locked, field view Widescreen / 4:3 centred / 4:3 +
-side screen / Stretch, the minimap, the game menus' view, swap screens, filter Crisp/Smooth), Controls (hot keys, buttons), Extras (avatar letters, game speed, save backups), the minimap's page (on/off,
+side screen / Stretch, the minimap, the game menus' view, swap screens, filter Crisp/Smooth), Controls (the right stick, hot keys, buttons), Extras (avatar letters, game speed, photo mode, save backups), the minimap's page (on/off,
 moved with the D-pad over the live picture, reset), Sound, Performance (power mode, 60 fps interpolation, fps counter:
 "Power modes" below) and Quit game
 (asks again). Choices are kept in `ux0:data/khrevita/settings.txt`; the default is Auto, Widescreen, the overlay on.
-The right stick has the port's shortcuts (docs/port/layouts.md "Shortcuts") and no camera: the game has no free camera
+The right stick has the port's shortcuts (docs/port/layouts.md "Shortcuts"), or turns the camera (settings menu > Controls > Right stick: Camera; off by default): the game has no free camera
 on its buttons (L is the shortcut modifier, R puts the camera behind Sora).
 
 Start reaches the game at once. Select reaches it 15 VBlanks (a quarter of a second) late, so that Start joining it makes the

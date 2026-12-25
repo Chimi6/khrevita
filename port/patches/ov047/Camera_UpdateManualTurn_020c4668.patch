@@ -1,0 +1,21 @@
+# the right stick as the camera (the setting stick_camera, off by default): the height the player gave the camera is kept as Sora walks on, where the game goes back to its own at each step. With the setting off khr_stick_camera_height gives the game's.
+--- a/src/ov047/camera/Camera_UpdateManualTurn_020c4668.c
++++ b/src/ov047/camera/Camera_UpdateManualTurn_020c4668.c
+@@ -71,6 +71,8 @@
+ extern fx32 func_ov046_020c19f0(int mode);
+ extern fx32 func_ov046_020c19b4(void);
+ 
++extern fx32 khr_stick_camera_height(fx32 games, fx32 now);
++
+ void Camera_UpdateManualTurn_020c4668(void)
+ {
+     CameraManager *camera = g_cameraManager_020c34e0;
+@@ -82,7 +84,7 @@
+         int timer;
+         u32 angle;
+ 
+-        tracking->savedHeight = func_ov046_020c1a48(camera->mode);
++        tracking->savedHeight = khr_stick_camera_height(func_ov046_020c1a48(camera->mode), tracking->savedHeight);
+         tracking->savedUnk18 = func_ov046_020c19f0(camera->mode);
+         tracking->savedDistance = func_ov046_020c1a70(camera->mode);
+         tracking->unk_C4 = func_ov046_020c19b4();

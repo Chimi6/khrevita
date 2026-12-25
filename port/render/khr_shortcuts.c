@@ -6,14 +6,15 @@
 
 #include "khr_layout.h"
 #include "khr_menu.h"
+#include "khr_photo.h"
 #include "khr_power.h"
 #include "khr_runtime.h"
 
 static const char *const names[KHR_ACT_COUNT] = {"none", "swap", "view", "minimap", "fps", "power", "full", "speed",
-                                                "filter", "interp", "layout", "menus", "mute", "tree"};
+                                                "filter", "interp", "layout", "menus", "mute", "tree", "photo"};
 static const char *const titles[KHR_ACT_COUNT] = {"Nothing",        "Swap screens", "Next view",
                                                   "Minimap on/off", "FPS counter",  "Power mode", "Full screen", "Speed 2x",
-                                                  "Smooth / crisp", "Interpolation", "Layout mode", "Game menus", "Mute sound", "Map / tree"};
+                                                  "Smooth / crisp", "Interpolation", "Layout mode", "Game menus", "Mute sound", "Map / tree", "Photo mode"};
 static const char *const keys_of[KHR_FLICK_COUNT] = {"stick_up", "stick_down", "stick_left", "stick_right",
                                                    "select_up", "select_down", "select_left", "select_right"};
 static const int defaults[KHR_FLICK_COUNT] = {KHR_ACT_SWAP, KHR_ACT_MINIMAP, KHR_ACT_FULL, KHR_ACT_VIEW,
@@ -34,11 +35,133 @@ unsigned int khr_stick_flick(int x, int y, unsigned int *held)
     return *held;
 }
 
+/* --- The right stick as the camera --- */
+KhrSticks khr_sticks;
+
+#define DPAD (KHR_KEY_UP | KHR_KEY_DOWN | KHR_KEY_LEFT | KHR_KEY_RIGHT)
+enum { STICK_REST = 24, STICK_FULL = 116 }; /* of 128: nothing up to the first, everything from the second on */
+static int camera_on = -1;    /* the setting; -1: not read yet */
+static int stick_hot;         /* this push of the stick is a hot key's (or was under way as a menu closed), not the camera's */
+static float turn_x, turn_y;  /* what the stick asks of the camera, -1 to 1 */
+
+int khr_stick_camera_on(void)
+{
+    if (camera_on < 0)
+        camera_on = khr_setting_int("stick_camera", 0) != 0;
+    return camera_on;
+}
+
+void khr_stick_camera_set(int on)
+{
+    camera_on = on != 0;
+    khr_setting_set_int("stick_camera", camera_on);
+}
+
+void khr_stick_camera_rest(void)
+{
+    stick_hot = 1;
+    turn_x = turn_y = 0;
+}
+
+void khr_stick_shape(int x, int y, float *fx, float *fy)
+{
+    const float r = __builtin_sqrtf((float)(x * x + y * y));
+    float t, k;
+    *fx = *fy = 0;
+    if (r <= STICK_REST)
+        return;
+    t = (r - STICK_REST) / (STICK_FULL - STICK_REST);
+    t = t > 1 ? 1 : t;
+    k = t * (0.35f + 0.65f * t) / r; /* a small push turns slowly, and the way to full speed is even */
+    *fx = (float)x * k;
+    *fy = (float)y * k;
+}
+
+unsigned int khr_shortcuts_own(unsigned int raw)
+{
+    static unsigned int pad_last;
+    static int pad_hot;
+    const int left_out = khr_sticks.lx * khr_sticks.lx + khr_sticks.ly * khr_sticks.ly > 40 * 40;
+    const unsigned int pad = raw & DPAD;
+    if (!khr_stick_camera_on()) {
+        pad_last = pad;
+        pad_hot = 0;
+        turn_x = turn_y = 0;
+        return raw & KHR_KEYS_RS;
+    }
+    /* what a push is, it is from its start on: a hot key's with Select held, else the camera's, so that neither becomes the other halfway */
+    if (khr_sticks.rx * khr_sticks.rx + khr_sticks.ry * khr_sticks.ry <= STICK_REST * STICK_REST)
+        stick_hot = (raw & KHR_KEY_SELECT) != 0;
+    khr_stick_shape(stick_hot ? 0 : khr_sticks.rx, stick_hot ? 0 : khr_sticks.ry, &turn_x, &turn_y);
+    /* the D-pad's: pressed while Select is held. Not the left stick, which gives the same keys: Sora may be walking as Select is pressed */
+    if (!pad)
+        pad_hot = 0;
+    else if (!pad_last && (raw & KHR_KEY_SELECT) && !left_out)
+        pad_hot = 1;
+    pad_last = pad;
+    return (stick_hot ? raw & KHR_KEYS_RS : 0) | (pad_hot ? pad : 0);
+}
+
+/* What the game's follow camera asks once a frame of its own, 30 a second (the port patch of Camera_UpdateFollowInput_020c3b5c): `mask` is which
+ * ways it turns, as a drag over the touch screen or the D-pad with R held set it (1 the camera up, 2 down, 4 the view right, 8 left, before the
+ * game's inverted axes), the steps how far this time, at first the game's own by its speed setting. The stick gives a part of those. 1: it turns. */
+static float asked = 1; /* how much of the way up or down the stick asks for (khr_stick_camera_climb) */
+int khr_stick_camera(unsigned int *mask, int *turn_step, int *height_step, int *turn_timer)
+{
+    const float ax = turn_x < 0 ? -turn_x : turn_x, ay = turn_y < 0 ? -turn_y : turn_y;
+    asked = 1;
+    if (camera_on <= 0 || (ax == 0 && ay == 0))
+        return 0;
+    /* (a push to one side is never quite level: a tenth of the other way is none) */
+    *mask = 0;
+    if (ax > 0.1f * ay) {
+        *mask |= turn_x > 0 ? 4 : 8;
+        *turn_step = (int)((float)*turn_step * ax) + 1;
+    }
+    if (ay > 0.1f * ax) {
+        *mask |= turn_y > 0 ? 1 : 2;
+        *height_step = (int)((float)*height_step * ay) + 1;
+        asked = ay;
+    }
+    *turn_timer = 0; /* (the game eases into its own turning as Sora walks sideways: not into this) */
+    return 1;
+}
+
+/* The aiming view of a finish command (the port patch of UpdateOrbitCameraInput_020c3530): the way to go, x right and y up in 1/4096, as the
+ * D-pad gave it, and how far this time. */
+void khr_stick_aim(int *x, int *y, int *step)
+{
+    const float ax = turn_x < 0 ? -turn_x : turn_x, ay = turn_y < 0 ? -turn_y : turn_y;
+    if (camera_on <= 0 || (ax == 0 && ay == 0))
+        return;
+    *x = ax > 0.1f * ay ? (int)(turn_x * 4096.0f) : 0;
+    *y = ay > 0.1f * ax ? (int)(turn_y * -4096.0f) : 0;
+    *step = (int)((float)*step * (ax > ay ? ax : ay)) + 1;
+}
+
+/* Up and down the game adds a tenth of the height to each step: as much of it as of the step. */
+int khr_stick_camera_climb(int climb)
+{
+    return (int)((float)climb * asked);
+}
+
+/* As Sora walks the game's camera goes back to its own height (Camera_UpdateManualTurn_020c4668): not from where the stick has put it. */
+int khr_stick_camera_height(int games, int now)
+{
+    return camera_on > 0 ? now : games;
+}
+
 int khr_shortcuts_push(unsigned int keys)
 {
     static int out; /* pushed, not back in the centre yet */
-    const int more = keys & KHR_KEY_SELECT ? KHR_FLICK_SELECT : 0;
+    int more = keys & KHR_KEY_SELECT ? KHR_FLICK_SELECT : 0;
     int i;
+    if (camera_on > 0 && (keys & DPAD)) { /* the stick's own four, on the D-pad */
+        keys = keys & KHR_KEY_UP ? KHR_KEY_RS_UP : keys & KHR_KEY_DOWN ? KHR_KEY_RS_DOWN : keys & KHR_KEY_LEFT ? KHR_KEY_RS_LEFT : KHR_KEY_RS_RIGHT;
+        more = 0;
+    } else if (camera_on > 0) {
+        more = KHR_FLICK_SELECT; /* (Select may be let go of first) */
+    }
     keys &= KHR_KEYS_RS;
     if (!keys || out) {
         out = keys != 0;
@@ -182,6 +305,7 @@ void khr_shortcuts_do(int action)
         }
         tap_left = 6; /* (no note: the game answers with its sound, and in a talk it does not switch) */
         break;
+    case KHR_ACT_PHOTO: khr_photo_request(); break;
     case KHR_ACT_MUTE:
         khr_sound_mute(!khr_sound_muted());
         khr_menu_note(khr_sound_muted() ? "Sound off" : "Sound on");

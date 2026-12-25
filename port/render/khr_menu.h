@@ -25,6 +25,9 @@ void khr_menu_set_fps(int drawn, int game, int film); /* film: a film's own pict
 void khr_menu_toggle_fps(void);
 /* A few words at the bottom of the picture for about a second (what a shortcut did). While nothing is being drawn. */
 void khr_menu_note(const char *text);
+/* Photo mode's line of help in place of the notes, the counter and the rest: 0 as ever, or nothing at all over the picture. */
+enum { KHR_MENU_PHOTO_HELP = 1, KHR_MENU_PHOTO_BARE = 2 };
+void khr_menu_photo(int state);
 /* A number that changes when the menu, a note or the counter would be drawn otherwise. */
 unsigned int khr_menu_look(void);
 /* The `interp` setting: 60 fps interpolation on (default) or off. */
