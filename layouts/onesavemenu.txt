@@ -1,0 +1,5 @@
+# The save point's menu as one designed screen: its picture (it is the ground there) in the panel, the choices over it, the status at the right.
+include onestatus
+if
+shape upper 8 20 242 145 to 24 56 424 254 only bg3
+shape upper 8 22 114 130 to 28 64 228 260 without bg3

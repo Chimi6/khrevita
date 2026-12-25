@@ -1,0 +1,6 @@
+# Config: the options at 2x beside the status page (docs/port/one_screen_menus.md).
+include onestatus
+if
+shape upper 2 22 124 18 to 12 60 248 36 without bg3
+shape upper 178 22 78 18 to 290 60 156 36 without bg3
+shape upper 14 40 224 124 to 14 108 448 248 without bg3

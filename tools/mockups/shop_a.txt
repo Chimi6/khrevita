@@ -1,0 +1,11 @@
+#! screen Shop | A: both at 2x | The goods and what the chosen one would change side by side.
+#! from shop1_03348 shop1_10654 shop1_02900
+shape upper 0 0 256 20 to 0 0 960 40 only bg3 slice 80 20 1 0 2
+shape lower 0 0 256 145 to -14 40 988 414 only bg3 slice 60 69 60 73 2
+shape lower 0 145 256 47 to 0 450 960 94 only bg3 slice 92 47 1 0 2
+shape upper 80 0 176 16 to 608 0 352 32 without bg3
+shape lower 0 148 84 44 to 0 456 168 88 without bg3
+shape upper 0 164 256 28 to 188 460 768 84 without bg3
+shape upper 4 22 246 142 to 10 60 492 284 without bg3
+shape lower 16 24 226 100 to 504 88 452 200 without bg3
+shape lower 92 156 164 32 to 624 362 328 64 without bg3

@@ -175,6 +175,7 @@ set(KHR_PORT_SOURCES
   port/gfx/g3d_interp.c
   port/gfx/g3d_bench.c
   port/gpu/gpu2d.c
+  port/gpu/parts.c
   port/gpu/gpu3d.c
   port/gpu/texdecode.c
   port/gpu/vram_map.c
@@ -407,7 +408,7 @@ if(VITA)
     set(khr_shaders FILE ${KHR_ROOT}/port/host/vita/shaders shaders)
   endif()
   vita_create_vpk(khrevita.vpk ${KHR_VITA_TITLEID} eboot.bin
-    VERSION 01.10
+    VERSION 01.20
     NAME "khReVita"
     FILE ${KHR_ROOT}/port/host/vita/sce_sys/icon0.png sce_sys/icon0.png
     FILE ${KHR_ROOT}/port/host/vita/sce_sys/livearea sce_sys/livearea
@@ -486,6 +487,28 @@ endif()
 target_link_libraries(g3d_test PRIVATE ${KHR_GLES2_LIB} ${KHR_EGL_LIB} m pthread)
 add_test(NAME g3d_test COMMAND g3d_test)
 
+# The sprites on the GPU against the software engine, also with the Vita's coarse interpolation (port/tests/sprite_test.c).
+add_executable(sprite_test
+  port/tests/sprite_test.c
+  port/gpu/gpu2d.c
+  port/gpu/parts.c
+  port/render/khr_gl2d.c
+  port/render/khr_glcache.c
+  port/render/khr_hud.c
+  port/runtime/khr_hw.c
+  port/runtime/khr_prof.c
+  port/runtime/khr_vram.c
+  port/gpu/vram_map.c
+  port/host/linux/gl_offscreen.c)
+target_compile_options(sprite_test PRIVATE ${KHR_ARCH_FLAGS} -fno-pie -O1 -g -Wall)
+target_include_directories(sprite_test PRIVATE port/include port/runtime)
+target_link_options(sprite_test PRIVATE ${KHR_ARCH_FLAGS} -no-pie)
+if(KHR_ARM_LINUX)
+  target_link_options(sprite_test PRIVATE -Wl,-Ttext-segment=0x08100000)
+endif()
+target_link_libraries(sprite_test PRIVATE ${KHR_GLES2_LIB} ${KHR_EGL_LIB} m)
+add_test(NAME sprite_test COMMAND sprite_test)
+
 # Dumped frames drawn again by either renderer, without the game (port/tests/draw_replay.c, tools/oracle.py redraw).
 add_executable(draw_replay
   port/tests/draw_replay.c
@@ -495,6 +518,7 @@ add_executable(draw_replay
   port/gfx/g3d_interp.c
   port/gfx/g3d_queue.c
   port/gpu/gpu2d.c
+  port/gpu/parts.c
   port/gpu/gpu3d.c
   port/gpu/texdecode.c
   port/render/khr_gl3d.c port/render/khr_hud.c
@@ -565,6 +589,16 @@ add_executable(hud_test port/tests/hud_test.c port/render/khr_hud.c)
 target_compile_options(hud_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
 target_link_options(hud_test PRIVATE ${KHR_ARCH_FLAGS})
 add_test(NAME hud_test COMMAND hud_test)
+
+# The one-screen layouts (port/tests/layout_test.c), with the shipped files.
+add_executable(layout_test port/tests/layout_test.c port/render/khr_layout.c)
+target_compile_options(layout_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
+target_include_directories(layout_test PRIVATE port/include port/runtime)
+target_link_options(layout_test PRIVATE ${KHR_ARCH_FLAGS})
+target_link_libraries(layout_test PRIVATE ${KHR_GLES2_LIB})
+add_test(NAME layout_test COMMAND layout_test WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME layout_test_side COMMAND layout_test side WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME layout_test_big COMMAND layout_test big WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
 # Tag Mode over the local network (port/tests/air_test.c): two and more copies on a made-up network, losses, hostile packets.
 add_executable(air_test port/tests/air_test.c port/runtime/khr_air.c)

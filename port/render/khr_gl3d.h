@@ -80,6 +80,8 @@ void khr_gl3d_sources(const char **vertex, const char **fragment);
 
 /* Textures decoded and uploaded so far (for the tests and traces). */
 unsigned long khr_gl3d_uploads(void);
+/* A number for the texture khr_gl3d_prepare found for these parameters: another when they name another picture now, unless one was uploaded. */
+unsigned int khr_gl3d_prepared(uint32_t tex, uint32_t pltt);
 
 /* Batches drawn in two parts (a texture with opaque and translucent texels), so far: a draw call more each. */
 unsigned long khr_gl3d_twice(void);

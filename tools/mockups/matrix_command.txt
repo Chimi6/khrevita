@@ -1,0 +1,13 @@
+#! screen Stat, Command and Gear Matrix | One screen | Command and Gear Matrix: the board and the page beside it at 2x (it was 0.9x); the help text at 3x below both.
+#! from matrix1_04858 matrix1_05188 sector1_22157
+shape upper 0 0 256 145 to 484 0 484 352 only bg3 slice 60 69 60 73 2
+shape lower 2 0 242 176 to 0 0 484 352
+shape lower 174 0 82 16 to 320 0 164 32
+shape upper 4 0 240 20 to 482 16 480 40 without bg3
+shape upper 4 20 240 122 to 482 64 480 244 without bg3
+shape lower 2 176 254 16 to 0 352 508 32
+shape lower 255 176 1 16 to 508 352 452 32
+shape upper 100 145 100 4 to 0 390 960 8 only bg3
+shape upper 0 149 256 43 to 12 410 768 129 without bg3
+shape upper 0 149 1 43 to 0 410 12 129 without bg3
+shape upper 252 149 2 43 to 780 410 180 129 without bg3

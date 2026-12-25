@@ -14,15 +14,25 @@ touch mapping). Files: `layouts/` (the Vita's package has them as `app0:layouts`
 |---|---|
 | `fill <rrggbb>` | the picture's ground (default black) |
 | `shape <upper\|lower> [<sx> <sy> <sw> <sh>] to <dx> <dy> <dw> <dh> [options]` | a rectangle of a DS screen (DS dots; the whole screen when left out) into a rectangle of the 960x544 picture; later shapes are drawn over earlier ones |
+| `if [<condition> ...]` | the shapes from here to the next `if` are drawn only while the conditions (those of the rules, below) hold; `if` alone: always again. At most 15 with conditions |
+| `include <layout>` | the lines of that file, here |
+| `designed` | Swap leaves this layout as it is, though it has no parts |
+| `counter <right> <top>` | where the fps counter goes instead of a top corner, so that it covers no words |
+| `columns <x> <y0> <y1>` | in the shapes after it, "Swap screens" exchanges what stands left and right of `x` between the heights `y0` and `y1` |
 
 Options: `fit` (the source's aspect kept, centred in the rectangle), `smooth` (linear filtering, else
 nearest), `opacity <0-1>`, `key <rrggbb>` (up to 4: texels of that colour, compared in the DS's 5 bits a
 channel, are left out), `wide` (upper screen only: the 3D is drawn wider than the DS's to fill the
 rectangle's aspect, the 2D stays at its DS place in the middle; below), `overlay` (the bottom screen's box over
-the picture: shown or hidden and placed by the settings, faded out with the lower screen; below).
+the picture: shown or hidden and placed by the settings, faded out with the lower screen; below), `only <layer>` and
+`without <layer>` (`bg0` to `bg3` or `obj`: that layer of the screen by itself, or the screen without it, see-through where nothing of it shows; at most
+4 different ones a screen), `slice <l> <t> <r> <b> <n>` (that many dots at the source's edges are drawn at `n` times their size and only what is
+between them is stretched: a frame keeps its corners). `multiply` (its colours times what lies there, so white paper vanishes: the title's logo), `feather <dots>` (that many dots at its left edge
+come in by steps). A layout file holds up to 96 shapes, a sliced one counting as nine. How the menus use them:
+`docs/port/one_screen_menus.md`.
 
 `layouts/rules.txt`: `rule <layout> [if <condition> ...] [hide-overlays]` lines; the first whose conditions all hold picks
-the layout. A new choice is taken once it has held 8 frames. Conditions (`!` negates):
+the layout. A new choice is taken once it has held 8 frames (2 between layouts made of parts; 1 while both screens are dark, so a menu that fades in has its layout from its first lit frame). Conditions (`!` negates):
 
 | Condition | Holds when |
 |---|---|
@@ -34,6 +44,14 @@ the layout. A new choice is taken once it has held 8 frames. Conditions (`!` neg
 | `world-select` | that byte is 3 |
 | `cutscene` | 0x02056e90 is 3 |
 | `pause` | 0x020569d0 is 1 |
+| `one-menus` | the setting `menus` is `one` |
+| `overlay:<n>` | that overlay of the game is loaded (80: the save and load screens, 74: the main menu, 73: the status page) |
+| `menus:<n>` | the menus' state says which was opened: 0 the main menu, 1 the save point's (both are overlay 74) |
+| `status:<n>` | the menus' status page shows page n: 0 Stats, 1 Command Deck, 2 Abilities, 3 Cheats, 4 Overclocks |
+| `title-menu` | the title's menu shows (`khr_layout.c`) |
+| `results:<n>` | the screens after a system sector's floor are at state n (3: the rewards; others: wager, outcome, questions) |
+| `status-focus` | a list on that page has the buttons ("Toggle screens") |
+| `lower-dark` | the game leaves the lower screen black beside a lit upper one (the rewards after a floor of the Avatar Sector) |
 | `always`, `never` | a rule with `never` only loads a layout (for `KHR_LAYOUT`) |
 
 The bytes are read from the game's data image (`data_0205a8c0` etc.); `KHR_TRACE_LAYOUT=1` logs each scene
@@ -59,11 +77,12 @@ side at 2.5x (480x360 each), the upper on the left. Built in (no files found): b
 Rules (`rules.txt`), used in the Auto layout mode: fields and battles (`3d-upper playable !cutscene`)
 get the field view, also while paused (the Pause box is on the upper screen); cutscenes over the field (`3d-upper cutscene`) the field view full screen (the rule option
 `hide-overlays`: no overlay box); films one screen, large; the title, whose picture spans both screens, side by side; everything else (menus,
-the Stat Matrix, shops, saves) one screen big and the other small beside it.
+the Stat Matrix, shops, saves) what the setting `menus` says.
 
 | Layout | Files | Chosen by |
 |---|---|---|
-| menus | `menubig.txt` (725x544 and 235x176, the default), `menu.txt` (side by side), `menufull.txt` (one alone) | the setting `menus` = `big` or `side` (Display > Game menus; "Next view" there); "Full screen" for this run |
+| menus | `menu.txt` (side by side), `menubig.txt` (725x544 and 235x176), `menufull.txt` (one alone) | the setting `menus` = `one` (the default: side by side for a menu without a designed screen), `side` or `big` (Display > Game menus; "Next view" there); "Full screen" for this run |
+| designed menus (`docs/port/one_screen_menus.md`) | `onemain.txt`, `onesavemenu.txt`, `onesave.txt`, `onematrix.txt`; `onestatus.txt` is what the first three include | `menus` = `one`, by the overlay loaded |
 | films | `movie.txt` (4:3, whole), `moviefull.txt` (the film's own 256x160 at 870x544: no black bars, "START Skip" cut off) | the setting `movie` = `whole` or `full` ("Full screen" or "Next view" while one plays) |
  In the Locked mode the field view is shown everywhere. `KHR_LAYOUT=<name>` forces
 one layout (tests); F1 on Linux and the shortcut "Next view" step through the field views.
@@ -74,6 +93,9 @@ out with the lower screen: when its engine shows nothing (display off, forced bl
 black (master brightness, or a darkening of every layer by BLDY), so an event that blanks the bottom screen no
 longer leaves a black box over the picture. A screen the layout does not show is not drawn; one shown only in
 an overlay box is drawn every fourth frame (`KHR_2D_OVERLAY_EVERY`), and only the part the layout shows.
+
+A touch stays with the shape it began on until the finger is lifted, also where it slides out of it (a scroll bar, a dial, the board pulled past
+the edge); there it goes on to the DS screen's edge.
 
 Swap screens: every shape shows the other screen in its place, whole and at its aspect, or stretched where the
 layout stretches its own (Stretch); a `wide` shape loses its widening, and the overlay box is left out. So a field
@@ -101,7 +123,7 @@ by the app when a setting changes; unknown keys are kept, so the format grows wi
 | `overlay_pos_<layout file>` | `x,y`: the box's place in that file's picture (empty or missing: the file's own, top right) |
 | `filter` | `sharp` (default) or `smooth` |
 | `swap` | 0 (default) or 1: the menus' two screens change places |
-| `menus` | `big` (default) or `side` |
+| `menus` | `one` (default), `side` or `big` (the default of headless runs, whose pictures stay as they were) |
 | `movie` | `whole` (default) or `full` |
 | `stick_up`, `stick_down`, `stick_left`, `stick_right` | what a push of the right stick does ("Shortcuts" below): `none`, `swap`, `view`, `minimap`, `fps`, `power`, `full`, `speed`, `filter`, `interp`, `layout`, `menus`, `mute`; missing or unknown: `swap`, `minimap`, `full`, `view` |
 | `select_up`, `select_down`, `select_left`, `select_right` | the same with Select held; missing or unknown: `speed`, `fps`, `tree`, `power` |
@@ -187,7 +209,7 @@ only when the menu changes.
 | Page | Items (value, what the description line says) |
 |---|---|
 | Settings (main) | Resume; Display >; Controls >; Sound >; Performance >; Extras >; Mods >; Quit game |
-| Display | Layout mode (Auto / Locked); Field view (Widescreen / 4:3 centred / 4:3 + side screen / Stretch); HUD (At the edges / In the middle); Minimap >; Game menus (Big and small / Side by side); Swap screens (Off / On); Filter (Crisp / Smooth) |
+| Display | Layout mode (Auto / Locked); Field view (Widescreen / 4:3 centred / 4:3 + side screen / Stretch); HUD (At the edges / In the middle); Minimap >; Game menus (One screen / Side by side / Big and small); Swap screens (Off / On); Filter (Crisp / Smooth) |
 | Extras | Avatar letters (Original / Faster / Fast: how often Tag Mode finds a letter with nobody near; `tag_letters`); Tag Mode Wi-Fi (On / Off; `tag_wifi`); Game speed (Normal / 2x); Save backups > (the last 8, the newest first; choosing one asks first) |
 | Controls | Hot keys >; Buttons > (circle, cross, triangle, square, L, R; Reset buttons) |
 | Hot keys (under Controls) | Right stick up, down, left, right, and the same with Select held: Nothing / Swap screens / Next view / Minimap on/off / FPS counter / Power mode / Full screen / Speed 2x / Smooth or crisp / Interpolation / Layout mode / Game menus / Mute sound (not kept) |

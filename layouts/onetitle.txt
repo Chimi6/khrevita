@@ -1,0 +1,9 @@
+# The title's menu (docs/port/one_screen_menus.md): the people with the menu at 2.5x, the logo at 2x on the white beside them. The menu's bars
+# and the line at the bottom go on to the left edge; the white is a dot of the screen's own, so that it fades with it. (The tenths keep
+# every pixel's middle off the line between two dots, where graphics chips round differently.)
+designed
+shape lower 110 0 1 1 to 0 0 960 304
+shape lower 1 96 1 96 to 0 304.1 323 240
+shape lower 1 0 255 96 to 322.6 64.1 637.5 240 feather 32
+shape lower 1 96 255 96 to 322.6 304.1 637.5 240
+shape upper 17 26 220 151 to 0 2 440 302 multiply

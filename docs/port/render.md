@@ -184,6 +184,9 @@ the fade-in (frames ~1100-1220) a few hundred pixels differ by rounding of trans
 The software engines (`gpu/gpu2d.c`) took 98-115 ms a frame on the Vita; the 2D is now composed with GL ES 2
 from the same register, palette, OAM and VRAM model, following the reference's rules step by step:
 
+- What a sprite's corners hand to its dots has to be small numbers: the Vita's GPU seems to pass them on with some 16 bits (inferred from
+  pictures of the console). A palette's address (21 bits) came out a whole palette too low in some triangles: white marks over TIME in the menus.
+  `KHR_GL_COARSE=1` cuts them so on the PC, and `sprite_test` compares random sprites with the software engine both ways.
 - Memory: every 2D VRAM area as the engines see it through VRAMCNT's page tables, the extended palettes and
   the standard palettes, end to end in one LUMINANCE_ALPHA texture of 512 x 1122 (two bytes a texel, 1 KiB
   a row; the OBJ extended palettes take a 16 KiB page as in `vram_map.c`). Each frame only the 16 KiB pages

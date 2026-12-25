@@ -1,0 +1,12 @@
+#! screen Save and load | One panel | The slots and the status side by side at 2x in one panel; the help line at 3x.
+#! from awakening_30260 continue_awakening_01900 continue_awakening_02050 matrix1_23886
+shape upper 0 0 256 20 to 0 0 960 40 only bg3 slice 80 20 1 0 2
+shape lower 0 0 256 145 to -14 40 988 414 only bg3 slice 60 69 60 73 2
+shape lower 0 145 256 47 to 0 450 960 94 only bg3 slice 92 47 1 0 2
+shape upper 80 0 176 16 to 608 0 352 32 without bg3
+shape lower 0 148 84 44 to 0 456 168 88 without bg3
+shape upper 0 164 256 28 to 188 460 768 84 without bg3
+shape upper 2 22 110 20 to 24 56 220 40 without bg3
+shape upper 20 42 224 118 to 20 116 448 236 without bg3
+shape lower 0 0 256 145 to 448 52 512 290 without bg3
+shape lower 92 156 164 32 to 632 362 328 64 without bg3
