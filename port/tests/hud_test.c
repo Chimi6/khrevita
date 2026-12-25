@@ -129,9 +129,29 @@ static void sizes(void)
         PLAN();
         CHECK(SIZE_OF(2) >= 4);
         check_sizes(&p, &room, __LINE__);
-        put(c, 0, 80, 87, 104, KHR_HUD_SHOWS); /* a banner over the commands */
+        put(c, 0, 80, 87, 103, KHR_HUD_SHOWS), put(c, 0, 104, 23, 111, KHR_HUD_SHOWS); /* a banner over the commands */
         PLAN();
-        CHECK(SIZE_OF(1) >= 3.5f);
+        CHECK(SIZE_OF(1) == 3 + size && SIZE_OF(6) > 2.8f && SIZE_OF(6) <= 3 + size); /* the commands keep their size */
+        CHECK(khr_hudsize_polygon(&p, KHR_HUD_LEFT, 90, m) && !khr_hud_gauge(&p));
+        check_sizes(&p, &room, __LINE__);
+        put(c, 0, 40, 100, 71, KHR_HUD_SHOWS); /* and "Obtained" over that */
+        PLAN();
+        CHECK(SIZE_OF(1) == 3 + size && SIZE_OF(7) > 2.8f);
+        check_sizes(&p, &room, __LINE__);
+        memset(c[10], 0, 4 * sizeof c[0]);
+        PLAN();
+        CHECK(SIZE_OF(1) == 3 + size && SIZE_OF(7) >= (size == 1 ? 3.5f : 2.8f) && khr_hudsize_polygon(&p, KHR_HUD_LEFT, 56, m)); /* (an enemy is named) */
+        check_sizes(&p, &room, __LINE__);
+        memset(c[5], 0, 4 * sizeof c[0]);
+        put(c, 0, 80, 87, 103, KHR_HUD_SHOWS), put(c, 0, 104, 23, 111, KHR_HUD_SHOWS);
+        put(c, 8, 8, 111, 15, KHR_HUD_SHOWS); /* a challenge's gauge: the points under it go with it when it grows */
+        PLAN();
+        CHECK(khr_hud_gauge(&p) && SIZE_OF(1) == 3 + size);
+        CHECK(khr_hud_polygon(&p, 5, 19, 12, 31, 1) == (SIZE_OF(0) > 0 ? KHR_HUD_LEFT : KHR_HUD_STAYS));
+        check_sizes(&p, &room, __LINE__);
+        memset(c[10], 0, 4 * sizeof c[0]);
+        PLAN();
+        CHECK(SIZE_OF(0) >= 3.5f && khr_hud_polygon(&p, 5, 19, 12, 31, 1) == KHR_HUD_LEFT);
         check_sizes(&p, &room, __LINE__);
         memset(c, 0, sizeof c);
         put(c, 0, 112, 87, 191, KHR_HUD_SHOWS);

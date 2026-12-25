@@ -32,7 +32,7 @@ void khr_hud_set(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], const KhrHudRoom *ro
         khr_hud_plan(cells, p);
     if (cells && room)
         khr_hudsize_plan(cells, p, room, tip, ctx);
-    for (i = 0; i < 6; i++) /* the 3D's parts are built again when they change size */
+    for (i = 0; i < KHR_HUD_ZONES; i++) /* the 3D's parts are built again when they change size */
         if (p->size.zone[i]) {
             const float *m = &p->size.move[p->size.zone[i] - 1].ax;
             int k;
@@ -204,7 +204,7 @@ int khr_hud_polygon(const KhrHudPlan *plan, float x0, float y0, float x1, float 
     if (!plan->on)
         return KHR_HUD_STAYS;
     if (textured)
-        return x1 <= 124 && y1 <= 30 ? KHR_HUD_LEFT : KHR_HUD_STAYS;
+        return x1 <= 124 && (y1 <= 30 || (plan->size.zone[0] && y0 >= 16 && y1 <= KHR_HUD_UNDER_GAUGE + 4 && khr_hud_gauge(plan))) ? KHR_HUD_LEFT : KHR_HUD_STAYS;
     {
         const int r = (int)((y0 + y1) / 16), c = (int)((x0 + x1) / 16);
         const int p = r >= 0 && r < KHR_HUD_ROWS && c >= 0 && c < KHR_HUD_COLS ? plan->part[r][c] : 0;

@@ -12,7 +12,8 @@ enum { KHR_HUD_SHOWS = 1, KHR_HUD_TEXT = 2, KHR_HUD_NAME = 4, KHR_HUD_APART = 8 
 enum { KHR_HUD_NONE, KHR_HUD_STAYS, KHR_HUD_LEFT, KHR_HUD_RIGHT }; /* what becomes of it */
 
 /* Parts drawn larger (khr_hudsize.h). */
-#define KHR_HUD_MOVES 12
+#define KHR_HUD_MOVES 16
+#define KHR_HUD_ZONES 8
 typedef struct {
     float x0, y0, x1, y1; /* the dots of the 2D picture it is read from; none (x0 = x1) for the 3D's parts alone */
     float ax, ay, dx, dy; /* dot (x, y) stands at pixel (ax + x * dx, ay + y * dy) */
@@ -21,7 +22,7 @@ typedef struct {
     int map_small; /* the minimap's box stays at its normal size: a bubble needs the room */
     int n, scene, cols, blank_x, blank_y; /* blank: a dot with nothing on it */
     float w, h;                    /* the picture's pixels */
-    int zone[6];                   /* the move + 1 of the 3D's parts: left top, left bottom, right top, notices, partners, right bottom */
+    int zone[KHR_HUD_ZONES];       /* the move + 1 of the 3D's parts: left top, left bottom, right top, notices, partners, right bottom, banner, found */
     KhrHudMove move[KHR_HUD_MOVES];
 } KhrHudSizes;
 
@@ -52,5 +53,12 @@ void khr_hud_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *plan);
 
 /* Where a flat 3D polygon of the HUD goes, from its bounds on the DS's screen. */
 int khr_hud_polygon(const KhrHudPlan *plan, float x0, float y0, float x1, float y1, int textured);
+
+/* The gauge of a floor challenge at the top left: the points stand under it then, not at its place. */
+#define KHR_HUD_UNDER_GAUGE 41 /* the last of the dots they use, with what they gain */
+static inline int khr_hud_gauge(const KhrHudPlan *plan)
+{
+    return plan->on && plan->left[1] >= 96 && plan->left[1] <= 120;
+}
 
 #endif

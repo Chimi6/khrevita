@@ -7,17 +7,27 @@ int khr_hudsize_hud, khr_hudsize_talk;
 
 /* The heights (rows of 8 dots) that tell the parts at an edge apart: at the left the counters and gauges above the commands; at the
  * right an enemy's name and health, a notice, the partners, and the health. */
-enum { LEFT_TOP, LEFT_BOTTOM, RIGHT_TOP, NOTICE, PARTNERS, RIGHT_BOTTOM, ZONES };
-static int zone_of(int to, int row)
+enum { LEFT_TOP, LEFT_BOTTOM, RIGHT_TOP, NOTICE, PARTNERS, RIGHT_BOTTOM, BANNER, FOUND, ZONES };
+/* What slides in from the left over the commands has places of its own: what was found ("Obtained"), under the counters, and
+ * a counter command's name. */
+#define FOUND_TOP 5
+#define FOUND_END 9
+#define BANNER_TOP 10
+#define BANNER_END 14
+static int zone_of(const KhrHudPlan *plan, int to, int row)
 {
-    if (to == KHR_HUD_LEFT)
-        return row < 9 ? LEFT_TOP : LEFT_BOTTOM;
-    return row < 4 ? RIGHT_TOP : row < 9 ? NOTICE : row < 17 ? PARTNERS : RIGHT_BOTTOM;
+    if (to != KHR_HUD_LEFT)
+        return row < 4 ? RIGHT_TOP : row < 9 ? NOTICE : row < 17 ? PARTNERS : RIGHT_BOTTOM;
+    if (row >= FOUND_TOP && row < FOUND_END && !(plan->left[FOUND_TOP - 1] && plan->left[FOUND_TOP]))
+        return FOUND;
+    if (row >= BANNER_TOP && row < BANNER_END && !(plan->left[BANNER_END - 1] > 32 && plan->left[BANNER_END])) /* (not a taller part) */
+        return BANNER;
+    return row < 9 ? LEFT_TOP : LEFT_BOTTOM;
 }
 
 /* The parts change as the game plays (a chosen command stands out, a gauge fills): they count for at least this much, dots from
  * their corner, so that the size does not follow. */
-static const uint8_t zone_least[ZONES][2] = {{124, 32}, {88, 80}, {0, 0}, {0, 0}, {0, 0}, {82, 56}};
+static const uint8_t zone_least[ZONES][2] = {{124, 32}, {88, 80}, {0, 0}, {0, 0}, {0, 0}, {82, 56}, {88, 32}, {104, 32}};
 
 /* Pixels a dot takes. Whole ones, so that every dot is as large as the next; 3.5 where only that fits. (Normal: 2.83.) */
 #define STEPS 3
@@ -207,15 +217,45 @@ static void bubble(Work *w, KhrHudSizes *s, const Part *p, KhrHudTip tip, void *
     put(w, &home, &home);
 }
 
+/* What slides in over the commands: over them still (`floor_`: where they, or what stands on them, begin) if that leaves the
+ * counters their normal size; else a banner beside the commands and a find at the top, beside the counters. As large as there
+ * is room for; the commands keep their size. */
+static int slid_in(Work *w, KhrHudSizes *s, int zone, const KhrRect *home, const KhrRect *dots, const KhrRect *commands, float *floor_,
+                   const KhrRect *counters, int named, int most)
+{
+    const int has_counters = counters->x1 > counters->x0;
+    int k;
+    for (k = 2 * most + 3; k >= 0; k--) { /* (the last two: normal size) */
+        const int over_them = k & 1;
+        KhrHudMove m;
+        KhrRect now;
+        m.dy = k >= 2 ? steps[k / 2 - 1] : w->uy;
+        m.dx = k >= 2 ? across(w, m.dy) : w->ux;
+        m.ax = over_them ? 0 : whole(zone == BANNER ? commands->x1 : has_counters ? counters->x1 * w->ux + 1 : 0);
+        m.ay = whole(over_them ? *floor_ - dots->y1 * m.dy : (zone == BANNER ? commands->y0 : 8) - dots->y0 * m.dy);
+        now = at(&m, dots);
+        if (zone == FOUND && !over_them && k >= 2 && named)
+            continue; /* (an enemy's name comes from the other side) */
+        if ((over_them && has_counters && now.y0 < counters->y1 * w->uy) || !fits(w, home, &now))
+            continue;
+        add(s, dots, &m, zone);
+        put(w, home, &now);
+        if (over_them)
+            *floor_ = now.y0;
+        return 1;
+    }
+    return 0;
+}
+
 /* All that is there, no part above step `most` (-1: the HUD as it is). 0: something cannot stand anywhere. */
 static int arrange(Work *w, KhrHudPlan *plan, const Part *parts, int nparts, const KhrRect *zones, const KhrRect *marks, KhrHudTip tip, void *ctx, int most)
 {
-    static const int8_t order[ZONES] = {LEFT_BOTTOM, RIGHT_BOTTOM, RIGHT_TOP, NOTICE, PARTNERS, LEFT_TOP};
+    static const int8_t order[ZONES] = {LEFT_BOTTOM, RIGHT_BOTTOM, BANNER, FOUND, RIGHT_TOP, NOTICE, PARTNERS, LEFT_TOP};
     KhrHudSizes *s = &plan->size;
     const KhrHudRoom *room = w->room;
     const float cols = (float)room->cols, span = 256.0f + 2.0f * cols;
-    float gap0 = 0, gap1 = room->w, health = room->w, floor_ = room->h; /* between the commands and the health; its left edge; above it */
-    KhrRect name = {0, 0, 0, 0};
+    float gap0 = 0, gap1 = room->w, health = room->w, floor_ = room->h, on_top; /* between the commands and the health; its left edge; above it */
+    KhrRect name = {0, 0, 0, 0}, commands;
     int i, k, hud0, hud1, information = 0;
     s->n = 0;
     memset(s->zone, 0, sizeof s->zone);
@@ -273,6 +313,8 @@ static int arrange(Work *w, KhrHudPlan *plan, const Part *parts, int nparts, con
     w->n -= hud1 - hud0;
     if (room->has_map)
         put(w, &room->map_normal, &room->map);
+    commands.x0 = commands.x1 = 0;
+    on_top = commands.y0 = commands.y1 = room->h - 80 * steps[most];
     for (i = 0; i < ZONES; i++) {
         const int z = order[i];
         const KhrRect *dots = &zones[z];
@@ -280,6 +322,11 @@ static int arrange(Work *w, KhrHudPlan *plan, const Part *parts, int nparts, con
         if (dots->x1 <= dots->x0)
             continue;
         now = home = home_of(w, dots);
+        if (z == BANNER || z == FOUND) {
+            if (!slid_in(w, s, z, &home, dots, &commands, &on_top, &zones[LEFT_TOP], zones[RIGHT_TOP].x1 > 0, most))
+                return 0;
+            continue;
+        }
         for (k = z == LEFT_TOP && information ? -1 : most; k >= 0; k--) {
             KhrHudMove m;
             m.dy = steps[z == PARTNERS && k > 1 ? 1 : k];
@@ -304,8 +351,11 @@ static int arrange(Work *w, KhrHudPlan *plan, const Part *parts, int nparts, con
                 return 0;
         }
         put(w, &home, &now);
-        if (z == LEFT_BOTTOM)
+        if (z == LEFT_BOTTOM) {
+            commands = now;
+            on_top = now.y0;
             gap0 = now.x1;
+        }
         if (z == RIGHT_BOTTOM) {
             gap1 = health = now.x0;
             floor_ = now.y0;
@@ -384,7 +434,7 @@ void khr_hudsize_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *pla
             }
             if (part != KHR_HUD_LEFT && part != KHR_HUD_RIGHT)
                 continue;
-            q = &(mark ? marks : zones)[zone_of(part, r)];
+            q = &(mark ? marks : zones)[zone_of(plan, part, r)];
             if (q->x1 == 0) {
                 q->x0 = x;
                 q->y0 = 8.0f * (float)r;
@@ -403,7 +453,7 @@ void khr_hudsize_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *pla
         const float wide = zone_least[z][0], high = zone_least[z][1], span = (float)(256 + 2 * room->cols);
         if (q->x1 <= q->x0)
             continue;
-        if (z == LEFT_TOP || z == LEFT_BOTTOM) {
+        if (z == LEFT_TOP || z == LEFT_BOTTOM || z == BANNER || z == FOUND) {
             q->x0 = 0;
             q->x1 = q->x1 < wide ? wide : q->x1;
         } else {
@@ -413,6 +463,14 @@ void khr_hudsize_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *pla
         if (z == LEFT_TOP || z == RIGHT_TOP) {
             q->y0 = 0;
             q->y1 = q->y1 < high ? high : q->y1;
+            if (z == LEFT_TOP && khr_hud_gauge(plan)) /* the points under it, and what they gain under them */
+                q->y1 = q->y1 < KHR_HUD_UNDER_GAUGE ? KHR_HUD_UNDER_GAUGE : q->y1;
+        } else if (z == BANNER) {
+            q->y0 = 8 * BANNER_TOP;
+            q->y1 = 8 * BANNER_END;
+        } else if (z == FOUND) {
+            q->y0 = 8 * FOUND_TOP;
+            q->y1 = 8 * FOUND_END;
         } else if (z == LEFT_BOTTOM || z == RIGHT_BOTTOM) {
             q->y1 = 192;
             q->y0 = q->y0 > 192 - high ? 192 - high : q->y0;
@@ -536,7 +594,7 @@ int khr_hudsize_pieces(const KhrHudPlan *plan, KhrHudPiece *out, int most)
 int khr_hudsize_polygon(const KhrHudPlan *plan, int to, float yc, float m[4])
 {
     const KhrHudSizes *s = &plan->size;
-    const int i = to == KHR_HUD_LEFT || to == KHR_HUD_RIGHT ? s->zone[zone_of(to, (int)(yc / 8))] : 0;
+    const int i = to == KHR_HUD_LEFT || to == KHR_HUD_RIGHT ? s->zone[zone_of(plan, to, (int)(yc / 8))] : 0;
     float across_;
     if (!i)
         return 0;
@@ -550,7 +608,7 @@ int khr_hudsize_polygon(const KhrHudPlan *plan, int to, float yc, float m[4])
 
 void khr_hudsize_map(float *x, float *y, float *w, float *h, int own_place, float picture_w, float picture_h)
 {
-    static const float times[3] = {1.0f, 1.25f, 1.32f}; /* (the larger one ends where the health begins) */
+    static const float times[3] = {1.0f, 1.25f, 1.31f}; /* (the larger one ends where the health begins, and leaves a banner room beside the commands) */
     const float wide = whole(*w * times[khr_hudsize_hud]), high = whole(*h * times[khr_hudsize_hud]);
     if (!khr_hudsize_hud || wide > picture_w || high > picture_h)
         return;
