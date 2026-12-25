@@ -19,6 +19,7 @@
 #include "../gfx/g3d_queue.h"
 #include "../gpu/gpu3d.h"
 #include "../render/khr_gl3d.h"
+#include "../render/khr_hud.h"
 #include "../render/khr_render3d.h"
 #include "khr_hw.h"
 
@@ -861,11 +862,20 @@ static void lent_back(void *memory)
     free((unsigned int *)memory - 4);
 }
 
+static int on_screen; /* many_quads as the game's HUD has its plates: flat, w 1024 */
+
 static void many_quads(int32_t shift)
 {
     int k;
     khr_g3d_reset();
     identity_all();
+    if (on_screen) {
+        uint32_t m[16] = {0};
+        m[0] = m[5] = m[10] = m[15] = 1024 * ONE;
+        cmd1(0x10, 0);
+        cmd(0x16, 16, m);
+        cmd1(0x10, 2);
+    }
     cmd1(0x2a, 0);
     for (k = 0; k < 1000; k++) {
         const int32_t x = -ONE + (k % 40) * 200 + shift, y = -ONE + (k / 40) * 300;
@@ -918,6 +928,71 @@ static void test_lent_memory(void)
     CHECK(!khr_gl3d_built_fits(b, io, 1), "lent memory: built for other columns, yet it fits");
     khr_gl3d_set_columns(0);
     khr_gl3d_stream_alloc = NULL;
+}
+
+#define WIDE (256 + 2 * 41)
+/* The last picture with the columns beside the DS's, which khr_gl3d_draw does not give back. */
+static void read_wide(uint32_t *to)
+{
+    int w = 0, h = 0;
+    unsigned int fbo;
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, khr_gl3d_texture(&w, &h), 0);
+    CHECK(w == WIDE && h == 192, "a picture of %d x %d", w, h);
+    if (w == WIDE && h == 192)
+        glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, to);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDeleteFramebuffers(1, &fbo);
+}
+
+/* The HUD goes to the picture's edges between the two threads' halves of a picture: what they made is not put together. */
+static void test_halves_apart(void)
+{
+    static KhrG3dList older, newer, spare, spare2, between;
+    static KhrG3dInterp work;
+    static uint32_t want[WIDE * 192], got[WIDE * 192];
+    static uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS];
+    KhrGl3dBuilt *b[2];
+    KhrGl3dHalf half[2];
+    int pass, k, differ, shown;
+    if (have_gl != 1)
+        return;
+    on_screen = 1;
+    many_quads(0);
+    khr_g3d_list_copy(&older, swap_and_show(0));
+    many_quads(20);
+    khr_g3d_list_copy(&newer, swap_and_show(0));
+    on_screen = 0;
+    setup_render(0, 0);
+    khr_gl3d_set_columns(41);
+    cells[20][0] = KHR_HUD_SHOWS;
+    khr_hud_set(cells);
+    CHECK(khr_g3d_interpolate(&work, &older, &newer, 0.5f, &between) && between.npolys == 1000, "halves: %d polygons", between.npolys);
+    between.serial = 0x7100;
+    khr_gl3d_draw(&between, io, &vram, 1, NULL);
+    read_wide(want);
+    b[0] = khr_gl3d_built_new();
+    b[1] = khr_gl3d_built_new();
+    for (pass = 0; pass < 2; pass++) { /* the HUD as it was for both, then changed after the first */
+        khr_hud_set(pass ? NULL : cells);
+        CHECK(khr_g3d_between_plan(&work, &older, &newer), "halves: no plan");
+        khr_gl3d_between_half(b[0], &work, &older, &newer, 0, &spare, 0, 41, &half[0]);
+        khr_hud_set(cells);
+        khr_gl3d_between_half(b[1], &work, &older, &newer, 1, &spare2, 0, 41, &half[1]);
+        CHECK(khr_gl3d_between_end(&work, &older, &newer, &spare, &spare2, &half[0], &half[1], 0x7101u + (uint32_t)pass), "halves: no picture");
+        CHECK(khr_gl3d_built_fits(b[1], io, 1) == !pass, "halves: pass %d %s", pass, pass ? "fits" : "does not fit");
+        khr_gl3d_use_built(b[1]);
+        khr_gl3d_draw(&spare, io, &vram, 1, NULL);
+        read_wide(got);
+        for (k = differ = shown = 0; k < WIDE * 192; k++) {
+            differ += got[k] != want[k];
+            shown += got[k] != 0;
+        }
+        CHECK(differ == 0 && shown > 10000, "halves: %d pixels differ in pass %d", differ, pass);
+    }
+    khr_hud_set(NULL);
+    khr_gl3d_set_columns(0);
 }
 
 /* The camera before a model, as the game loads it: the projection, then the view as the position matrix (or multiplied into the projection). It swings
@@ -1031,6 +1106,7 @@ int main(void)
     test_own_shadow();
     test_twisted_quad();
     test_lent_memory();
+    test_halves_apart();
     test_known_camera();
     test_hook();
     test_arithmetic();

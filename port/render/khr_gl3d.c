@@ -2135,6 +2135,8 @@ int khr_gl3d_between_end(KhrG3dInterp *work, const KhrG3dList *older, const KhrG
                          KhrGl3dHalf *half, KhrGl3dHalf *half2, uint32_t serial)
 {
     BuildBetween *a = (BuildBetween *)(void *)half, *b = (BuildBetween *)(void *)half2;
+    if (a->how.plan->look != b->how.plan->look || a->how.scale != b->how.scale)
+        a->ok = 0; /* the HUD's places or the picture's size changed as the second thread began: the halves do not go together */
     if (a->ok > 0 && b->ok > 0 && khr_g3d_between_end(spare, spare2, build_one, b) && b->ok > 0) {
         if (a->polygons + b->polygons == 0)
             return 0;
