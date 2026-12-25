@@ -39,7 +39,7 @@ int khr_gl3d_build_between(KhrGl3dBuilt *built, KhrG3dInterp *work, const KhrG3d
  * from the list, which must then have its polygons). */
 /* The same by two threads, each a half (khr_g3d_between_plan before, _end when both are done; `second` is the one to use) */
 typedef struct KhrGl3dHalf {
-    void *room[12];
+    void *room[24];
 } KhrGl3dHalf;
 void khr_gl3d_between_half(KhrGl3dBuilt *built, KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, int second,
                            KhrG3dList *spare, int textures_on, int columns, KhrGl3dHalf *half);
@@ -80,6 +80,8 @@ void khr_gl3d_sources(const char **vertex, const char **fragment);
 
 /* Textures decoded and uploaded so far (for the tests and traces). */
 unsigned long khr_gl3d_uploads(void);
+/* A number for the texture khr_gl3d_prepare found for these parameters: another when they name another picture now, unless one was uploaded. */
+unsigned int khr_gl3d_prepared(uint32_t tex, uint32_t pltt);
 
 /* Batches drawn in two parts (a texture with opaque and translucent texels), so far: a draw call more each. */
 unsigned long khr_gl3d_twice(void);

@@ -332,9 +332,14 @@ unsigned int khr_host_poll(void)
                 back_corner = 0; /* slid out of the corner: not a tap */
             back_down = t.reportNum > 0;
         }
-        khr_touch.down = 0;
-        if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) >= 0 && t.reportNum > 0)
-            last_input = sceKernelGetProcessTimeWide(), khr_touch.down = khr_layout_touch(t.report[0].x / 2, t.report[0].y / 2, &khr_touch.x, &khr_touch.y);
+        {
+            const int held = khr_touch.down;
+            khr_touch.down = 0;
+            if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) >= 0 && t.reportNum > 0) {
+                last_input = sceKernelGetProcessTimeWide();
+                khr_touch.down = khr_layout_touch(t.report[0].x / 2, t.report[0].y / 2, held, &khr_touch.x, &khr_touch.y);
+            }
+        }
     }
     keys |= stick_keys(pad.lx, pad.ly);
     {

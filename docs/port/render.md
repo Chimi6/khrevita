@@ -62,6 +62,9 @@ Commands run at once (no FIFO, never busy). Each SwapBuffers closes a list:
   (material hash and place among that material's polygons), so that a picture between two lists
   can be made by placing vertices between them and finishing again (`khr_g3d_finish`).
 
+A vertex is 24 bytes in either list (four floats or integers for its place, a byte for each colour, 16 bits for each texel coordinate), a polygon 28: 7,500 to 15,000 vertices a
+list pass through the A9's caches several times, and what is not in them is what costs most. `khr_g3d_list_hash` hashes them as they lay before (40 and 36 bytes), so that old hashes still hold.
+
 At VBlank the oldest closed list becomes the one shown (`khr_g3d_shown`), and the one shown before
 is kept (`khr_g3d_previous`): the last two frames' lists for 60 fps interpolation (milestone 5;
 khdays-port's `gfx/g3d_interp.c` is the model, not ported yet).
@@ -181,6 +184,9 @@ the fade-in (frames ~1100-1220) a few hundred pixels differ by rounding of trans
 The software engines (`gpu/gpu2d.c`) took 98-115 ms a frame on the Vita; the 2D is now composed with GL ES 2
 from the same register, palette, OAM and VRAM model, following the reference's rules step by step:
 
+- What a sprite's corners hand to its dots has to be small numbers: the Vita's GPU seems to pass them on with some 16 bits (inferred from
+  pictures of the console). A palette's address (21 bits) came out a whole palette too low in some triangles: white marks over TIME in the menus.
+  `KHR_GL_COARSE=1` cuts them so on the PC, and `sprite_test` compares random sprites with the software engine both ways.
 - Memory: every 2D VRAM area as the engines see it through VRAMCNT's page tables, the extended palettes and
   the standard palettes, end to end in one LUMINANCE_ALPHA texture of 512 x 1122 (two bytes a texel, 1 KiB
   a row; the OBJ extended palettes take a 16 KiB page as in `vram_map.c`). Each frame only the 16 KiB pages

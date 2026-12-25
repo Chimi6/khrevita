@@ -1173,3 +1173,41 @@ walls that repeat or mirror go on doing so (vitaGL's "arbitrary" order with thos
 
 Also: a pack whose scene is left while it is still being made ready, twice; the sound underruns meanwhile; no mods at all against the release (nothing should differ).
 The High Poly Models' 30 (the table above) is the CPU's work on polygons, not textures': this changes it only as far as the GPU was behind.
+
+## Many polygons: to measure (branch `hipoly`)
+
+Models with many more polygons hold the game at 30 pictures a second because of the CPU's work for each polygon and vertex. That work is a fifth to a quarter less now, and no picture changes:
+
+- **Smaller lists**: a vertex takes 24 bytes instead of 40, a polygon 28 instead of 36 (docs/port/render.md).
+- **Geometry engine**: groups of packed commands run from where they lie; the strip's vertices are not copied from polygon to polygon; the clip matrix, colour and texture coordinate are kept as the
+  list wants them; a polygon inside the view is recorded and finished in one go.
+- **Picture between**: where the older list's partner begins is looked up once, not in each step; corners that cannot touch a lone polygon are told by their distance alone.
+- **Vertices for the GPU**: what follows from a material is worked out once for a run of polygons; a quad that begins or ends in one point has one vertex there, not two, and no empty triangle.
+
+**Counted, not measured**: million cycles a list on a model of the A9 (instructions under qemu, with its two caches). The scenes are recorded; "cut in four" has every polygon of the characters
+(the hall: of everything) divided into four, with a script:
+
+| Scene | polygons | before | now |
+|---|---|---|---|
+| Forest | 582 | 7.0 | 5.5 |
+| Hall | 732 | 8.4 | 6.7 |
+| Field | 864 | 11.8 | 8.9 |
+| Camera turning | 984 | 9.6 | 7.4 |
+| Castle Oblivion, Wonderland | 1,759 | 15.5 | 11.9 |
+| Field, characters cut in four | 1,441 | 20.1 | 15.2 |
+| Hall, everything cut in four | 2,363 | 29.1 | 21.1 |
+| Castle Oblivion, characters cut in four | 3,105 | 28.3 | 21.2 |
+
+All threads' work together. By stage in the last scene: geometry engine 9.0 to 5.6, its commands followed on the game's thread 1.4 to 0.9, plan of the picture between 3.7 to 2.5, that picture 9.3 to 7.6, newer list's vertices 5.0 to 4.6.
+Tried and dropped: keeping a strip's shared corners through the viewport and between the lists. It cost more than it saved, also with everything in strips.
+
+**On the console**: the same place, settings and mods with the build before and with this one, real clock, widescreen, Sharp Auto, `KHR_PROF=1 KHR_TRACE_MOTION=1`, 20 s standing and 20 s turning:
+
+| Scene | Before (the heaviest views, above) | Look at |
+|---|---|---|
+| Castle Oblivion's Wonderland room, High Poly Models | 186 to 244 of 300; cores 85 / 74 / 81 % | pictures in 5 s, cores 0 / 1 / 2, the helper's `ahead` |
+| the same with `KHR_3D_REST=0` | | the same: without the pictures between resting, so the two builds do the same work |
+| Destiny Islands' beach, High Poly Models | 298 to 300; 55 / 82 / 52 % | cores, and whether 333 MHz (`KHR_VITA_CLOCKS`) holds it now |
+| both without mods | 299 to 300; 58 / 82 / 56 % (Castle Oblivion) | cores no higher, the pictures the same by eye |
+
+`KHR_G3D_BENCH=<recording>` times the geometry engine and the vertices alone, free of the game.
