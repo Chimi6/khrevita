@@ -4,6 +4,7 @@
 #include "../mods/mods_int.h"
 
 #include <dirent.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -1237,6 +1238,39 @@ static int times(const char *folder, const char *png_file)
     return 0;
 }
 
+/* The Mods page looks for new folders while the textures' and the music's threads open the mods' files. */
+static int reading; /* a thread is at work */
+static void *reader(void *arg)
+{
+    const ModFile *f = arg;
+    int i, bad = 0;
+    for (i = 0; i < 20000; i++) {
+        uint32_t size = 0;
+        uint8_t *data = mods_load(f, &size);
+        bad += !data || size != 5;
+        free(data);
+    }
+    __atomic_store_n(&reading, 0, __ATOMIC_RELEASE);
+    return (void *)(intptr_t)bad;
+}
+
+static void look_while_reading(void)
+{
+    pthread_t t;
+    void *bad = NULL;
+    int looks = 0;
+    put_text("A/textures/00000001.png", "bytes");
+    begin();
+    CHECK(mods_count == 1 && mods_list[0]->file_count == 1);
+    reading = 1;
+    CHECK(pthread_create(&t, NULL, reader, &mods_list[0]->files[0]) == 0);
+    for (; __atomic_load_n(&reading, __ATOMIC_ACQUIRE); looks++)
+        khr_mods_look();
+    pthread_join(t, &bad);
+    printf("  %d of 20000 not read, %d looks meanwhile\n", (int)(intptr_t)bad, looks);
+    CHECK(!bad && looks > 100);
+}
+
 static int run(const char *name, void (*test)(void))
 {
     char log[400];
@@ -1273,7 +1307,7 @@ int main(int argc, char **argv)
     } tests[] = {T(no_mods), T(whole_file), T(entries), T(conflict), T(conflict_same_order), T(turned_off), T(broken_manifest),
                  T(wrong_sizes), T(wrong_kind), T(missing), T(outside), T(odd_names), T(text), T(text_nowhere),
                  T(compressed_already), T(textures), T(textures_made), T(textures_kept), T(sounds_play), T(threads), T(sounds_bad), T(switch_file),
-                 T(switch_held), T(switch_set), T(switch_resident), T(switch_new), T(switch_gone), T(switch_random), T(switch_threads)};
+                 T(switch_held), T(switch_set), T(switch_resident), T(switch_new), T(switch_gone), T(switch_random), T(switch_threads), T(look_while_reading)};
     const int n = (int)(sizeof tests / sizeof *tests);
     int i, bad = 0;
     char scratch[256];
