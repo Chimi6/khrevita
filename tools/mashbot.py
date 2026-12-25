@@ -2,7 +2,7 @@
 """Random but repeatable button mashing over many saves, watched for crashes, hangs and blank screens.
 
     tools/container.sh run python3 tools/mashbot.py --out build/mash [--saves traverse5 islands ...] [--seeds 1-4]
-        [--frames 20000] [--jobs 4] [--build build/linux/khrevita]
+        [--frames 20000] [--jobs 4] [--build build/linux/khrevita] [--sticks]
 
 Each run loads a save (build/saves/NAME.sav, slot 1) in a live session (tools/storybot.py) and does what an impatient player does: walks,
 jumps, attacks, uses and turns the deck's commands, opens and closes the pause menu, the map and the matrices at any moment (in the
@@ -14,6 +14,7 @@ god and clock (overclocks and finish commands). A line per run says how it ended
   stop    the game ended: its last lines are in OUT/NAME_SEED/log.txt
   hang    no answer for two minutes
   blank   both screens of one colour for more than 900 frames
+--sticks: the right stick is the camera and turns it now and then through the whole run, and photo mode is opened at any moment (docs/port/layouts.md).
 OUT/NAME_SEED/run.txt is the run as an input script: it plays the same without this tool. Pictures are game data."""
 import argparse
 import contextlib
@@ -35,12 +36,18 @@ CHEATS = ["", "god", "god,strong", "god,clock"]
 DIRS = ["UP", "DOWN", "LEFT", "RIGHT"]
 
 
+STICKS = {'KHR_WIDE': '2', 'KHR_RENDER2D': 'gpu',  # photo mode needs the picture that the GPU makes
+          'KHR_HOST_INPUT': '1800-9999999/190*60 RS@127,0;1870-9999999/310*50 RS@-60,-90;1950-9999999/530*80 RS@20,127;'
+                            '1990-9999999/770*9 SELECT+RIGHT;2010-9999999/970*9 SELECT'}
+
+
 class Blank(Exception):
     pass
 
 
 class Mash:
-    def __init__(self, s, seed, frames):
+    def __init__(self, s, seed, frames, sticks=False):
+        self.sticks, self.photos = sticks, random.Random(str(seed) + ' photos')
         self.s, self.r, self.end = s, random.Random(seed), s.frame + frames
         self.blanks = 0
         self.count, self.blank, self.rooms, self.last_dump = {}, None, set(), 0
@@ -155,6 +162,11 @@ class Mash:
                 a = r.choices([self.talk, self.menu, self.touch], [8, .7, .5])[0]
             self.count[a.__name__] = self.count.get(a.__name__, 0) + 1
             a()
+            if self.sticks and self.photos.random() < .3:
+                n = self.photos.randint(5, 200)
+                s.env['KHR_PHOTO'] = '+'.join(filter(None, (s.env.get('KHR_PHOTO'), '%d:%d' % (s.frame + 1, n))))
+                s.ask('photo %d' % n)
+                s.hold(self.photos.choice((1, 6, 12, 40)))
             self.look()
         # does it still play?
         for i in range(60):
@@ -176,14 +188,18 @@ class Mash:
         return 'odd'
 
 
-def one(name, seed, frames, work, build):
+def one(name, seed, frames, work, build, sticks=False):
     cheat = CHEATS[seed % 4]
     env = {'KHR_CHEAT': cheat}
+    if sticks:
+        settings = Path(work) / 'settings.txt'
+        settings.write_text('stick_camera=1\nstick_right=view\n')
+        env.update(STICKS, KHR_SETTINGS=str(settings.resolve()))
     s = storybot.S(R / 'build/saves' / (name + '.sav'), env, work=work, build=build)
     m, how = None, ''
     try:
         s.title()
-        m = Mash(s, '%s/%d' % (name, seed), frames)
+        m = Mash(s, '%s/%d' % (name, seed), frames, sticks)
         how = m.run()
     except storybot.Stop as x:
         how = 'stop ' + str(x)
@@ -209,7 +225,7 @@ def child(args):
     work = Path(args.out) / ('%s_%s' % (args.saves[0], args.seeds))
     work.mkdir(parents=True, exist_ok=True)
     with open(work / 'say.txt', 'w') as f, contextlib.redirect_stdout(f):
-        how, what = one(args.saves[0], int(args.seeds), args.frames, work, args.build)
+        how, what = one(args.saves[0], int(args.seeds), args.frames, work, args.build, args.sticks)
     print('RESULT', how, '|', what)
 
 
@@ -221,6 +237,7 @@ def main():
     ap.add_argument('--frames', type=int, default=20000)
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--build', default='build/linux/khrevita')
+    ap.add_argument('--sticks', action='store_true')
     ap.add_argument('--child', action='store_true')
     args = ap.parse_args()
     if args.child:
@@ -232,7 +249,7 @@ def main():
     def go(job):
         name, seed = job
         p = subprocess.Popen([sys.executable, __file__, '--child', '--out', args.out, '--saves', name, '--seeds', str(seed), '--frames',
-                              str(args.frames), '--build', args.build], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+                              str(args.frames), '--build', args.build] + ['--sticks'] * args.sticks, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         try:
             out = p.communicate(timeout=120 + args.frames / 40)[0]
         except subprocess.TimeoutExpired:
