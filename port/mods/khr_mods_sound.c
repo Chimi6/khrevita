@@ -19,6 +19,7 @@
 #include <psp2/kernel/threadmgr.h>
 #else
 #include <pthread.h>
+#include <semaphore.h>
 #endif
 
 #define STB_VORBIS_NO_PUSHDATA_API
@@ -42,7 +43,7 @@
 #define VOICES 20
 
 /* What the threads share (the game's switches mods, the audio side finds and mixes, a third reads the files) is put after
- * what it stands for and got before it. Nothing here makes the audio side wait. */
+ * what it stands for and got before it. The audio side takes no lock and frees nothing. */
 #define GET(x) __atomic_load_n(&(x), __ATOMIC_ACQUIRE)
 #define PUT(x, v) __atomic_store_n(&(x), v, __ATOMIC_RELEASE)
 
@@ -62,11 +63,13 @@ static Sound **sounds; /* every one there ever was, by number; a longer list tak
 static int sound_count; /* PUT after the sound is there */
 static int sound_room, threaded;
 typedef struct Index {
+    struct Index *under; /* in the pile of those done with */
     int count;
     int n[]; /* in order of kind, number and entry */
 } Index;
 static Index *index_now;           /* the mixing side's, under the driver's lock */
 static Index *index_next;          /* put there by the game's thread */
+static Index *index_done;          /* a pile of those the mixing side has done with, for the game's thread to free */
 
 /* What reads a file as it plays (the thread's). */
 typedef struct Reader {
@@ -113,11 +116,15 @@ static int by_number(const void *a, const void *b)
 
 int khr_mods_sound_find(int kind, int number, int entry)
 {
-    Index *next = GET(index_next);
     int lo = 0, hi;
-    if (next && __sync_bool_compare_and_swap(&index_next, next, NULL)) {
-        free(index_now);
-        index_now = next;
+    if (GET(index_next)) {
+        Index *before = index_now;
+        index_now = __atomic_exchange_n(&index_next, NULL, __ATOMIC_ACQ_REL); /* (only this side empties it) */
+        if (before) { /* freed by the game's thread: the heap has a lock */
+            before->under = GET(index_done);
+            while (!__atomic_compare_exchange_n(&index_done, &before->under, before, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+                ;
+        }
     }
     hi = index_now ? index_now->count : 0;
     while (lo < hi) {
@@ -444,13 +451,12 @@ static void work(void)
                 again |= fill(&voices[i]);
 }
 
-static void *sound_wake;
+/* What wakes the thread: a semaphore, since the audio side posts it and must not wait for a lock another thread has. */
 #ifdef __vita__
+static void *sound_wake;
 static int sound_thread(SceSize size, void *arg)
 #else
-static pthread_mutex_t sound_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t sound_cond = PTHREAD_COND_INITIALIZER;
-static volatile int sound_asked;
+static sem_t sound_wake;
 static void *sound_thread(void *arg)
 #endif
 {
@@ -471,11 +477,9 @@ static void *sound_thread(void *arg)
 #ifdef __vita__
         khr_host_sem_wait(sound_wake, 0);
 #else
-        pthread_mutex_lock(&sound_lock);
-        while (!sound_asked)
-            pthread_cond_wait(&sound_cond, &sound_lock);
-        sound_asked = 0;
-        pthread_mutex_unlock(&sound_lock);
+        sem_wait(&sound_wake);
+        while (sem_trywait(&sound_wake) == 0) /* asked several times: looked at once */
+            ;
 #endif
     }
     return 0;
@@ -490,10 +494,7 @@ static void ask(void)
 #ifdef __vita__
     khr_host_sem_post(sound_wake);
 #else
-    pthread_mutex_lock(&sound_lock);
-    sound_asked = 1;
-    pthread_cond_signal(&sound_cond);
-    pthread_mutex_unlock(&sound_lock);
+    sem_post(&sound_wake);
 #endif
 }
 
@@ -508,8 +509,7 @@ static int begin_thread(void)
     return t >= 0 && sceKernelStartThread(t, 0, NULL) >= 0;
 #else
     pthread_t t;
-    (void)sound_wake;
-    return pthread_create(&t, NULL, sound_thread, NULL) == 0;
+    return sem_init(&sound_wake, 0, 0) == 0 && pthread_create(&t, NULL, sound_thread, NULL) == 0;
 #endif
 }
 
@@ -741,6 +741,10 @@ void mods_sound_update(KhrRomRead read, unsigned int size)
     fprintf(stderr, "khrevita: mods: %d sounds\n", next->count);
     old = __atomic_exchange_n(&index_next, next, __ATOMIC_ACQ_REL);
     free(old); /* one the mixing side never took */
+    for (next = __atomic_exchange_n(&index_done, NULL, __ATOMIC_ACQ_REL); next; next = old) {
+        old = next->under;
+        free(next);
+    }
     PUT(khr_mods_sound, 1); /* from now on: what plays must end when its mod is switched off */
     if (threaded)
         ask(); /* the new files are looked at */
