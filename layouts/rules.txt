@@ -7,6 +7,8 @@
 # everywhere.
 rule movie if movie
 rule onesave if one-menus overlay:80 !3d-upper
+rule onesavemenu if one-menus overlay:74 menus:1
+rule onemain if one-menus overlay:74 menus:0
 rule title if title 3d-upper
 rule field if 3d-upper playable !cutscene
 rule field if 3d-upper cutscene hide-overlays
