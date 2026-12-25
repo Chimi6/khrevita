@@ -2,20 +2,20 @@
 # beside it; a letter beside its scratch card, what came with it along the bottom.
 designed
 if tag:0
-shape upper 90 0 113 192 to 0 0 320 544 only bg1
-shape upper 8 54 14 70 to 0 202 14 140 without bg1
-shape upper 53 54 150 70 to 14 202 292 140 without bg1
-shape upper 234 54 14 70 to 306 202 14 140 without bg1
-shape lower to 320 0 640 480
-shape lower 0 191 256 1 to 320 480 640 64
+shape upper 90 0 113 192 to 0.08 0.08 320.1667 544 only bg1
+shape upper 8 54 10 70 to 0 202 10 140 without bg1
+shape upper 53 54 150 70 to 10 202 300 140 without bg1
+shape upper 238 54 10 70 to 310 202 10 140 without bg1
+shape lower to 320.2 0.2 640 480
+shape lower 0 191 256 1 to 320.2 480 640 64
 if tag:1
 include onecard
-shape lower to 234.7 0 725.3 544
+shape lower to 234.75 0.08 725.3333 544
 if tag:2
 shape upper 250 20 1 1 to 0 0 384 432
 shape upper 250 20 1 1 to 0 432 960 112
 shape upper 4 2 156 40 to 36 2 312 80
-shape upper 166 8 88 112 to 104 84 165 210
+shape upper 166 8 88 112 to 104.06 84.06 165 210
 shape upper 0 46 160 67 to 32 297 320 134
-shape upper 4 134 248 52 to 213 432 533 112 without bg1
-shape lower to 384 0 576 432
+shape upper 4 135 248 50 to 207 433 545.6 110 without bg1
+shape lower to 384.12 0.12 576 432

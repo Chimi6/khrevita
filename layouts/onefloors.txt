@@ -3,13 +3,13 @@
 designed
 if sector:0
 include onecard
-shape lower to 234.7 0 725.3 544
+shape lower to 234.75 0.08 725.3333 544
 if sector:2
 shape upper 128 10 1 1 to 0 0 235 544
-shape upper 0 0 83 56 to 0 0 235 158.7
-shape upper 0 134 83 58 to 0 379.7 235 164.3
-shape upper 30 60 196 72 to 0 226 235 86.3
-shape lower to 234.7 0 725.3 544
+shape upper 0 0 83 56 to 0.08 0.08 235.1667 158.6667
+shape upper 0 134 83 58 to 0.08 379.75 235.1667 164.3333
+shape upper 30 60 196 72 to 0 226 235.2 86.4
+shape lower to 234.75 0.08 725.3333 544
 if sector:1
-shape upper to 0 0 725.3 544
-shape lower 0 0 82.8 192 to 725.3 0 234.7 544
+shape upper to 0.08 0.08 725.3333 544
+shape lower 0 0 82.8 192 to 725.4167 0.08 234.6 544

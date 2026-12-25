@@ -155,8 +155,8 @@ buttons, entering and leaving frame by frame); fingers on the 960x544 picture (`
 categories, a scroll bar, the difficulty dial; hot keys (Next view, Full screen, Swap) and the settings menu over them; GPU and software alike, 0 pixels.
 
 Two things to mind in a layout: a part of a screen faded to black altogether is empty, not black (`khr_part_dark`: the text of the menu before
-stood as black dots on the other screen's ground); and a source of 256 dots over 448 pixels has pixels exactly between two dots, which GPUs round either way: 255 has none, and
-putting a piece a tenth of a pixel aside (`-14.1`) helps at 2.5x or 5.5x.
+stood as black dots on the other screen's ground); and a source of 256 dots over 448 pixels has pixels exactly between two dots, which GPUs round either way: 255 has none. At 2.5x, 2.25x,
+1.25x or 17/6x every few pixels are such ties unless the piece is moved by less than half a step (`0.2`, `0.12`, `0.1`, `0.08`): the picture kept and the one drawn afresh differed there.
 
 Touch by finger against the DS's stylus: Tag Mode from its settings to "Exit Tag Mode?" and a whole scratch card, each finger put where a layout shows the dot
 that a stylus step of a second run touches: the same DS pictures in every frame compared (12 and 4). The Avatar Menu's rows, Customize Avatar's arrows, R and the
