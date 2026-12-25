@@ -291,8 +291,10 @@ static void make_room(void)
 {
     while (in_hand > AHEAD) {
         const int count = picture_count;
-        Picture **list = pictures;
+        Picture **list;
         int i, before = in_hand;
+        __sync_synchronize(); /* the count before the list: ARM may read them the other way round, a shorter list than counted */
+        list = pictures;
         for (i = 0; i < count; i++)
             if (list[i]->state == READY && stale(list[i]) && __sync_bool_compare_and_swap(&list[i]->state, READY, ASKED))
                 let_go(list[i]);
