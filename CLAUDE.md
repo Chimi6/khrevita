@@ -381,6 +381,7 @@ then ask the user what to start.
 - Tag Mode over the internet (branch `tagserver`; `docs/tag_server.md` for hosts and players, `docs/port/avatar_sector.md` "Over the internet"): `server/khrevita_tag_server.py` (Python alone, one UDP port, a room password) keeps each
   player's latest card, and the game (`runtime/khr_post.c`, `khr_online.c`; off by default, Extras > Tag Mode online) makes ordinary meetings of them. `post_test`, `tools/tests/test_tag_server.py`, `tools/tagservertest.py`. Not yet tried on the console,
   nor over a real router.
+- Lighter mod textures (branch `modspeed`; `docs/port/mods.md` "Light textures"): compressed, with smaller sizes, kept on the card; setting `mod_textures`. On the Vita a pack of 72 textures shows whole at the cost of no mods (`docs/port/vita.md`).
 - Next: the owner's own play-through on the console; whether to offer a ready package. Fair play from the genie's second stage (`fair20.txt`) and Hollow Bastion's Waterway (`fair21.txt`) on.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,

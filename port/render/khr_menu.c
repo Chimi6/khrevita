@@ -1085,12 +1085,17 @@ static void render_move(void)
 
 /* --- The fps counter ---------------------------------------------------------------------------------- */
 
-static volatile int fps_drawn, fps_game;
+static volatile int fps_drawn, fps_game, fps_film = -1;
 static volatile unsigned int fps_version;
 
-void khr_menu_set_fps(int drawn, int game)
+void khr_menu_set_fps(int drawn, int game, int film)
 {
-    if (drawn != fps_drawn || game != fps_game) {
+    if (film >= 13 && film <= 17)
+        film = 15; /* every film of the game has 14.985 a second: a whole second holds one more or less */
+    if (film >= 0 && film == fps_film)
+        return; /* how often the screen is drawn meanwhile says nothing about a film */
+    if (drawn != fps_drawn || game != fps_game || film != fps_film) {
+        fps_film = film;
         fps_drawn = drawn;
         fps_game = game;
         fps_version++;
@@ -1157,7 +1162,10 @@ static void fps_place(int w, int *x, int *y)
 
 static int fps_text(char *s, size_t n)
 {
-    snprintf(s, n, "%d fps  (game %d)", fps_drawn, fps_game);
+    if (fps_film >= 0)
+        snprintf(s, n, "movie %d fps", fps_film);
+    else
+        snprintf(s, n, "%d fps  (game %d)", fps_drawn, fps_game);
     return text_width(&khr_font_small, s) + 20;
 }
 
@@ -1166,7 +1174,8 @@ static void render_fps(int x, int y)
     char s[48];
     const int w = fps_text(s, sizeof s);
     panel(x, y, w, FPS_H, 8, 0x081544, 0x081544, 170, 0, 0);
-    text(&khr_font_small, x + 10, y + 4, s, fps_drawn >= 55 ? 0x9cff9c : fps_drawn >= 28 ? GOLD : 0xff9c9c, 255);
+    const int good = fps_film >= 0 ? fps_film * 4 : fps_drawn; /* (a film's 15 are all it has) */
+    text(&khr_font_small, x + 10, y + 4, s, good >= 55 ? 0x9cff9c : good >= 28 ? GOLD : 0xff9c9c, 255);
 }
 
 enum { NOTE_W = 320, NOTE_H = 40 };

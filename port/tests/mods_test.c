@@ -8,6 +8,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 /* --- what the port would give --- */
@@ -535,8 +536,8 @@ static int texture_state(uint32_t texels, uint32_t palette)
 {
     const KhrTexId id = {texels, palette};
     const int n = khr_mods_tex_find(id);
-    int w, h, state = -2;
-    if (n >= 0 && khr_mods_tex_get(n, 16, 16, 0, &w, &h, &state))
+    int state = -2;
+    if (n >= 0 && khr_mods_tex_get(n, 16, 16, 0, &state))
         khr_mods_tex_done(n);
     return state;
 }
@@ -565,6 +566,198 @@ static void textures(void)
     CHECK(texture_state(5, 0) == -1);
     CHECK(texture_state(6, 0) == -1);
     CHECK(texture_state(7, 0) == -1);
+}
+
+/* --- textures made ready for the GPU (khr_mods_texmake.c) --- */
+
+/* One texel of what was made, as the GPU reads it. */
+static void texel(const KhrModPicture *p, const uint8_t *level, int w, int h, int x, int y, int out[4])
+{
+    const uint8_t *b;
+    int c[4][3], k, i = (y & 3) * 4 + (x & 3), at;
+    if (p->form == KHR_TEX_RGBA) {
+        b = level + mods_tex_place(x, y, w, h, p->swizzled) * 4;
+        for (k = 0; k < 4; k++)
+            out[k] = b[k];
+        return;
+    }
+    b = level + mods_tex_place(x / 4, y / 4, (w + 3) / 4, (h + 3) / 4, p->swizzled) * (p->form == KHR_TEX_DXT5 ? 16 : 8);
+    out[3] = 255;
+    if (p->form == KHR_TEX_DXT5) {
+        const int a0 = b[0], a1 = b[1];
+        uint64_t bits = 0;
+        for (k = 0; k < 6; k++)
+            bits |= (uint64_t)b[2 + k] << (8 * k);
+        at = (int)(bits >> (3 * i) & 7);
+        out[3] = at == 0 ? a0 : at == 1 ? a1 : a0 > a1 ? ((8 - at) * a0 + (at - 1) * a1) / 7 : at < 6 ? ((6 - at) * a0 + (at - 1) * a1) / 5 : at == 6 ? 0 : 255;
+        b += 8;
+    }
+    for (k = 0; k < 2; k++) {
+        const int v = (int)mods_u16(b + 2 * k), r = v >> 11, g = v >> 5 & 63, bl = v & 31;
+        c[k][0] = r << 3 | r >> 2, c[k][1] = g << 2 | g >> 4, c[k][2] = bl << 3 | bl >> 2;
+    }
+    CHECK(mods_u16(b) > mods_u16(b + 2) || (mods_u16(b) == mods_u16(b + 2) && mods_u32(b + 4) == 0)); /* never the form with a hole */
+    for (k = 0; k < 3; k++)
+        c[2][k] = (2 * c[0][k] + c[1][k]) / 3, c[3][k] = (c[0][k] + 2 * c[1][k]) / 3;
+    at = (int)(mods_u32(b + 4) >> (2 * i) & 3);
+    for (k = 0; k < 3; k++)
+        out[k] = c[at][k];
+}
+
+enum { SMOOTH, FLAT, CUT_OUT, SOFT, NOISE };
+static uint8_t *drawn(int kind, int w, int h)
+{
+    uint8_t *t = malloc((size_t)(w * h) * 4), *p = t;
+    int x, y;
+    for (y = 0; y < h; y++)
+        for (x = 0; x < w; x++, p += 4) {
+            const int in = (x % 32 - 16) * (x % 32 - 16) + (y % 32 - 16) * (y % 32 - 16) < 144;
+            p[0] = (uint8_t)(kind == FLAT ? 200 : kind == NOISE ? rand() : 40 + x * 160 / w);
+            p[1] = (uint8_t)(kind == FLAT ? 90 : kind == NOISE ? rand() : 60 + y * 120 / h);
+            p[2] = (uint8_t)(kind == FLAT ? 17 : kind == NOISE ? rand() : 120);
+            p[3] = (uint8_t)(kind == CUT_OUT ? (in ? 255 : 0) : kind == SOFT ? x * 255 / (w - 1) : 255);
+        }
+    return t;
+}
+
+static void make(int kind, int w, int h, int how, int alpha, int form)
+{
+    uint8_t *want = drawn(kind, w, h), *in, *data;
+    const uint8_t *level;
+    KhrModPicture p = {0};
+    int x, y, k, i, a = w, b = h;
+    in = malloc((size_t)(w * h) * 4);
+    memcpy(in, want, (size_t)(w * h) * 4);
+    p.w = w;
+    p.h = h;
+    level = data = mods_tex_make(&p, in, how, alpha, 8);
+    CHECK(p.form == form && p.levels == mods_tex_levels(w, h, how & KHR_TEX_SWIZZLED ? 8 : 1));
+    CHECK(p.solid == (kind != CUT_OUT && kind != SOFT) && p.full);
+    for (k = 0; k < p.levels; k++) {
+        double sum = 0;
+        int on = 0, most = 0;
+        for (y = 0; y < b; y++)
+            for (x = 0; x < a; x++) {
+                int got[4];
+                const uint8_t *o = want + ((y * h / b) * w + x * w / a) * 4;
+                texel(&p, level, a, b, x, y, got);
+                on += got[3] >= 128;
+                if (kind == CUT_OUT)
+                    CHECK(got[3] == 0 || got[3] == 255);
+                if (kind != NOISE && !(kind == CUT_OUT && !got[3]) && !(kind == SOFT && got[3] < 8))
+                    for (i = 0; i < 3; i++) {
+                        const int d = abs(got[i] - o[i]);
+                        most = d > most ? d : most;
+                        sum += d * d;
+                    }
+                if (k == 0)
+                    CHECK(abs(got[3] - o[3]) <= (kind == SOFT ? 4 : 0));
+                if (k == 0 && form == KHR_TEX_RGBA)
+                    CHECK(!memcmp((uint8_t[4]){(uint8_t)got[0], (uint8_t)got[1], (uint8_t)got[2], (uint8_t)got[3]}, o, 4));
+            }
+        CHECK(kind != FLAT || most <= 3); /* one colour stays one */
+        CHECK(k > 1 || sum / (a * b * 3) < 20); /* (a small size's texel is the mean of many: its place is off) */
+        if (kind == CUT_OUT && a >= 32 && b >= 32) /* as much of it stays */
+            CHECK(abs(on * 1000 / (a * b) - 430) < 60);
+        level += khr_mods_tex_level_bytes(p.form, a, b);
+        a = a > 1 ? a / 2 : 1;
+        b = b > 1 ? b / 2 : 1;
+    }
+    CHECK(level == data + p.bytes);
+    free(data);
+    free(want);
+}
+
+static void textures_made(void)
+{
+    static const int sizes[][2] = {{64, 64}, {256, 64}, {64, 512}, {128, 128}};
+    static uint8_t seen[64 * 256];
+    size_t i;
+    int x, y, s;
+    for (i = 0; i < sizeof sizes / sizeof *sizes; i++)
+        for (s = 0; s < 2; s++) {
+            const int w = sizes[i][0], h = sizes[i][1], how = KHR_TEX_MIPS | KHR_TEX_SMALLER | (s ? KHR_TEX_SWIZZLED : 0);
+            make(SMOOTH, w, h, how, 0, KHR_TEX_DXT1);
+            make(FLAT, w, h, how, 0, KHR_TEX_DXT1);
+            make(CUT_OUT, w, h, how, 0, KHR_TEX_DXT5);
+            make(SOFT, w, h, how, 1, KHR_TEX_DXT5);
+            make(NOISE, w, h, how, 0, KHR_TEX_RGBA); /* (it would show) */
+            make(SMOOTH, w, h, how & ~KHR_TEX_SMALLER, 0, KHR_TEX_RGBA);
+        }
+    /* the Vita's order: every place once, y before x, square after square */
+    for (y = 0; y < 64; y++)
+        for (x = 0; x < 256; x++)
+            seen[mods_tex_place(x, y, 256, 64, 1)]++;
+    for (i = 0; i < sizeof seen; i++)
+        CHECK(seen[i] == 1);
+    CHECK(mods_tex_place(0, 1, 8, 8, 1) == 1 && mods_tex_place(1, 0, 8, 8, 1) == 2 && mods_tex_place(8, 0, 16, 8, 1) == 64);
+}
+
+static int cache_files(const char *path, char *one, size_t size)
+{
+    DIR *d = opendir(path);
+    struct dirent *e;
+    int n = 0;
+    while (d && (e = readdir(d)) != NULL)
+        if (strstr(e->d_name, ".tex")) {
+            snprintf(one, size, "%s/%s", path, e->d_name);
+            n++;
+        }
+    if (d)
+        closedir(d);
+    return n;
+}
+
+static uint32_t made_crc(void)
+{
+    const int n = khr_mods_tex_find((KhrTexId){1, 0});
+    const KhrModPicture *p;
+    uint32_t crc = 0;
+    int state;
+    if (n >= 0 && (p = khr_mods_tex_get(n, 16, 16, 0, &state)) != NULL) {
+        crc = mods_crc((uint32_t)p->form, p->data, p->bytes);
+        khr_mods_tex_done(n);
+    }
+    return crc;
+}
+
+static void textures_kept(void)
+{
+    static uint8_t p[80000];
+    char folder[320], one[600];
+    uint32_t first;
+    struct stat st;
+    FILE *f;
+    size_t n = png(p, 64, 0);
+    snprintf(folder, sizeof folder, "%s/../kept", root);
+    while (cache_files(folder, one, sizeof one)) /* another run's */
+        remove(one);
+    setenv("KHR_MODS_CACHE", folder, 1);
+    khr_mods_tex_how = KHR_TEX_MIPS | KHR_TEX_SMALLER | KHR_TEX_SWIZZLED;
+    put_file("A/textures/00000001.png", p, n);
+    begin();
+    first = made_crc();
+    CHECK(first != 0 && cache_files(folder, one, sizeof one) == 1);
+    CHECK(made_crc() == first && cache_files(folder, one, sizeof one) == 1); /* read back */
+    f = fopen(one, "r+b"); /* damaged: made anew */
+    fseek(f, 100, SEEK_SET);
+    fputc(0x5a, f);
+    fputc(0xa5, f);
+    fclose(f);
+    CHECK(made_crc() == first && made_crc() == first);
+    CHECK(truncate(one, 70) == 0);
+    CHECK(made_crc() == first && stat(one, &st) == 0 && st.st_size > 1000);
+    p[n - 17] ^= 1; /* (the file's end: another picture of the same length; this one is damaged, which the name does not know) */
+    put_file("A/textures/00000001.png", p, n);
+    made_crc();
+    p[n - 17] ^= 1;
+    put_file("A/textures/00000001.png", p, n);
+    CHECK(made_crc() == first);
+    setenv("KHR_MODS_CACHE_MB", "0", 1); /* nothing more is kept */
+    while (cache_files(folder, one, sizeof one))
+        remove(one);
+    CHECK(made_crc() == first && !cache_files(folder, one, sizeof one));
+    rmdir(folder);
 }
 
 static size_t wav(uint8_t *out, uint32_t frames, int bits)
@@ -626,15 +819,16 @@ static void threads(void)
     static uint8_t p[40000], w[600000];
     static float l[512], r[512];
     const KhrTexId id = {1, 10};
-    int i, k, n, width, height, state = 0, heard = 0;
+    const KhrModPicture *made = NULL;
+    int i, k, n, state = 0, heard = 0;
     setenv("KHR_MODS_THREADS", "1", 1);
     put_file("A/textures/wall-00000001_0000000a.png", p, png(p, 32, 0));
     put_file("A/sounds/seq/tune.wav", w, wav(w, 200000, 16));
     begin();
     n = khr_mods_tex_find(id);
-    for (i = 0; i < 2000 && !khr_mods_tex_get(n, 16, 16, 0, &width, &height, &state) && !state; i++)
+    for (i = 0; i < 2000 && !(made = khr_mods_tex_get(n, 16, 16, 0, &state)) && !state; i++)
         usleep(1000);
-    CHECK(state == 1 && width == 32);
+    CHECK(state == 1 && made && made->w == 32);
     khr_mods_tex_done(n);
     for (i = 0; i < 2000 && (n = khr_mods_sound_find(KHR_MODS_SEQ, 0, 0)) < 0; i++)
         usleep(1000);
@@ -910,13 +1104,14 @@ static void switch_threads(void)
     srand(2);
     for (i = 0; i < 6000; i++) {
         const KhrTexId id = {(uint32_t)(rand() % 20), 5};
-        int n, width, height, state;
+        const KhrModPicture *made;
+        int n, state;
         if (rand() % 4 == 0)
             press(rand() % 3);
         khr_mods_tex_changed();
         n = khr_mods_tex_find(id);
-        if (n >= 0 && khr_mods_tex_get(n, 16, 16, 0, &width, &height, &state)) {
-            CHECK(width == 32 && height == 32);
+        if (n >= 0 && (made = khr_mods_tex_get(n, 16, 16, 0, &state)) != NULL) {
+            CHECK(made->w == 32 && made->h == 32);
             shown++;
             if (rand() % 3) /* else there was no room for it */
                 khr_mods_tex_done(n);
@@ -947,7 +1142,7 @@ static void damaged(void)
     size_t np = png(p, 32, 0), nw = wav(w, 700, 16), nz = lz(unpacked, sizeof unpacked, z), k;
     static char words[] = "0 = Uno {12} \\n\n1 = Two\n2 = \xe3\x81\x82\n";
     extern int damage_seed;
-    int i, state, pw, ph;
+    int i, state;
     srand((unsigned)damage_seed);
     for (k = 0; k < 6; k++) {
         p[(size_t)rand() % np] = (uint8_t)rand();
@@ -964,7 +1159,7 @@ static void damaged(void)
     put_file("A/text/a/pack.p2#0.txt", words, sizeof words - 1);
     put_file("A/mod.ini", words, sizeof words - 1);
     begin();
-    if (khr_mods_tex && khr_mods_tex_get(0, 16, 16, 1, &pw, &ph, &state))
+    if (khr_mods_tex && khr_mods_tex_get(0, 16, 16, 1, &state))
         khr_mods_tex_done(0);
     for (i = 0; i < 2; i++) {
         const int n = khr_mods_sound_find(i ? KHR_MODS_SEQ : KHR_MODS_SEQARC, 0, 0);
@@ -983,6 +1178,64 @@ static void damaged(void)
     }
 }
 int damage_seed;
+
+/* mods_test <folder> --time <picture.png>: what a texture of 8 times the DS's size costs the decoder's thread, as it was, when it is made
+ * ready the first time, and read afterwards. */
+static double now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec * 1000.0 + (double)t.tv_nsec / 1e6;
+}
+
+static int times(const char *folder, const char *png_file)
+{
+    static const struct {
+        const char *name;
+        int how;
+    } ways[] = {{"plain", 0}, {"smooth", KHR_TEX_MIPS | KHR_TEX_SWIZZLED}, {"light", KHR_TEX_MIPS | KHR_TEX_SMALLER | KHR_TEX_SWIZZLED}};
+    char kept[300], one[600];
+    FILE *f = fopen(png_file, "rb");
+    uint8_t *data = malloc(8 << 20);
+    size_t i, size = f && data ? fread(data, 1, 8 << 20, f) : 0;
+    if (size == 0)
+        return 2;
+    fclose(f);
+    setenv("KHR_MODS", root, 1);
+    make_card();
+    empty(root);
+    snprintf(kept, sizeof kept, "%s/kept", folder);
+    mkdir(kept, 0777);
+    put_file("A/textures/00000001.png", data, size);
+    begin();
+    for (i = 0; i < sizeof ways / sizeof *ways; i++) {
+        const ModFile *file = &mods_list[0]->files[0];
+        KhrModPicture p = {0}, q = {0};
+        double t0 = now_ms(), t1, t2, t3, t4;
+        uint8_t *rgba = mods_png(file, &p.w, &p.h), *back;
+        uint64_t key;
+        if (!rgba)
+            return 2;
+        t1 = now_ms();
+        rgba = mods_tex_make(&p, rgba, ways[i].how, 0, 8);
+        t2 = now_ms();
+        mods_tex_cache(kept);
+        key = mods_tex_key(file, p.w / 8, p.h / 8, 0, ways[i].how);
+        mods_tex_save(key, &p, rgba);
+        t3 = now_ms();
+        key = mods_tex_key(file, p.w / 8, p.h / 8, 0, ways[i].how);
+        back = mods_tex_load(key, &q);
+        t4 = now_ms();
+        printf("%-6s %d x %d, form %d, %7u bytes: PNG %.1f ms, made ready %.1f ms, kept %.1f ms, read back %.1f ms%s\n", ways[i].name, p.w, p.h, p.form,
+               (unsigned)p.bytes, t1 - t0, t2 - t1, t3 - t2, t4 - t3, back && !memcmp(back, rgba, p.bytes) ? "" : " NOT THE SAME");
+        free(rgba);
+        free(back);
+    }
+    while (cache_files(kept, one, sizeof one))
+        remove(one);
+    rmdir(kept);
+    return 0;
+}
 
 static int run(const char *name, void (*test)(void))
 {
@@ -1019,7 +1272,7 @@ int main(int argc, char **argv)
         void (*test)(void);
     } tests[] = {T(no_mods), T(whole_file), T(entries), T(conflict), T(conflict_same_order), T(turned_off), T(broken_manifest),
                  T(wrong_sizes), T(wrong_kind), T(missing), T(outside), T(odd_names), T(text), T(text_nowhere),
-                 T(compressed_already), T(textures), T(sounds_play), T(threads), T(sounds_bad), T(switch_file),
+                 T(compressed_already), T(textures), T(textures_made), T(textures_kept), T(sounds_play), T(threads), T(sounds_bad), T(switch_file),
                  T(switch_held), T(switch_set), T(switch_resident), T(switch_new), T(switch_gone), T(switch_random), T(switch_threads)};
     const int n = (int)(sizeof tests / sizeof *tests);
     int i, bad = 0;
@@ -1028,6 +1281,11 @@ int main(int argc, char **argv)
     mkdir(scratch, 0777);
     snprintf(root, sizeof root, "%s/mods", scratch);
     mkdir(root, 0777);
+    if (argc > 3 && !strcmp(argv[2], "--time")) {
+        bad = times(scratch, argv[3]);
+        empty(root);
+        return bad;
+    }
     for (i = 0; i < n; i++) {
         const int f = run(tests[i].name, tests[i].test);
         printf("%s %s\n", f ? "FAIL" : "ok  ", tests[i].name);

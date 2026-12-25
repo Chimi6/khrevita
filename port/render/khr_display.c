@@ -724,14 +724,20 @@ static volatile unsigned int game_lists;
 static void count_fps(void)
 {
     static unsigned long long t0;
-    static unsigned int drawn, lists0;
+    static unsigned int drawn, lists0, film0;
+    static int film;
     const unsigned long long now = khr_host_counter();
     drawn++;
     if (!t0) {
         t0 = now;
         lists0 = game_lists;
     } else if (now - t0 >= khr_host_counter_hz()) {
-        khr_menu_set_fps((int)drawn, (int)(game_lists - lists0));
+        const unsigned int pictures = khr_movie_pictures();
+        const int film1 = khr_movie_shown();
+        if (film1 == film) /* (not the second in which one begins or ends) */
+            khr_menu_set_fps((int)drawn, (int)(game_lists - lists0), film ? (int)(pictures - film0) : -1);
+        film = film1;
+        film0 = pictures;
         t0 = now;
         drawn = 0;
         lists0 = game_lists;
@@ -746,7 +752,7 @@ static unsigned int parts_shown(void)
     unsigned int n = 0;
     int i, x, y, w, h;
     for (i = 0; i < 2; i++)
-        n = n * 16777619u + (khr_layout_screen_view(i, &x, &y, &w, &h) ? (unsigned)(x + 256 * (y + 256 * (w + 257 * h))) : 0);
+        n = n * 16777619u + (khr_layout_screen_view(i, &x, &y, &w, &h) ? (unsigned)x + 256u * ((unsigned)y + 256u * ((unsigned)w + 257u * (unsigned)h)) : 0);
     return n;
 }
 
@@ -772,10 +778,12 @@ static void frame_draw(Frame *f)
     khr_gl2d_plan_hud(f->io, render2d == R2D_GPU ? f->cols : 0);
     if (khr_hud_trace()) { /* KHR_TRACE_HUD=1: each change of the HUD's place, and why; every frame is drawn then (headless too) */
         static int was = -1;
-        const int now = khr_hud_now->on | khr_hud_message << 1;
+        int now = khr_hud_now->on | khr_hud_message << 1;
+        for (i = 0; i < KHR_HUD_ROWS; i++)
+            now |= khr_hud_notice[i] ? 4 : 0;
         if (now != was)
-            fprintf(stderr, "khrevita: HUD %lu %s%s dispcnt %08x bldcnt %04x rear %08x bg %08x %08x\n", f->frame, khr_hud_now->on ? "edges" : "middle",
-                    khr_hud_message ? " message" : "", (unsigned)rd32_io(f->io), (unsigned)(rd32_io(f->io + 0x50) & 0xffff), (unsigned)rd32_io(f->io + 0x350),
+            fprintf(stderr, "khrevita: HUD %lu %s%s%s dispcnt %08x bldcnt %04x rear %08x bg %08x %08x\n", f->frame, khr_hud_now->on ? "edges" : "middle",
+                    khr_hud_message ? " message" : "", now & 4 ? " notice" : "", (unsigned)rd32_io(f->io), (unsigned)(rd32_io(f->io + 0x50) & 0xffff), (unsigned)rd32_io(f->io + 0x350),
                     (unsigned)rd32_io(f->io + 8), (unsigned)rd32_io(f->io + 12));
         was = now;
     }

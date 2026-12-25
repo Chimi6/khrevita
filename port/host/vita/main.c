@@ -885,6 +885,7 @@ static int runtime_thread(SceSize len, void *argp)
     khr_reset_init();
     sceIoMkdir(DIR "/mods", 0777);
     khr_mods_folder = DIR "/mods";
+    khr_mods_tex_folder = DIR "/textures"; /* made by mods/khr_mods_texmake.c when there is something to keep */
     if (khr_card_open(rom) != 0)
         fprintf(stderr, "khrevita: no ROM at %s\n", rom);
     khr_time_start();

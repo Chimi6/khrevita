@@ -1144,3 +1144,32 @@ from Linux (`build/linux/khrevita`, `KHR_SET_TAG_ONLINE=1`, `KHR_SET_TAG_SERVER=
 
 `KHR_INTERP_CAMERA` 1 against 0 on the console, R pressed again and again: a system sector 59.8 pictures a second with motion either way (no VBlank missed), the First District 59.4 at 444 MHz and 59.1 at 333 either
 way (two missed). The helper's `ahead` in the sector went from 4.5 to 3.7 ms at 444 and from 4.6 to 3.4 at 333; in the field it is the same (2.9 and 3.0; 4.1 and 4.1).
+
+## Heavy texture packs: to measure (branch `modspeed`)
+
+Mods' large textures are now compressed, with smaller sizes for far things, in the GPU's own order, and kept on the card (docs/port/mods.md "Light textures"). Built for the console.
+
+**On the console** (2026-12-24, the noise pack, Castle Oblivion's Wonderland room, Max Performance): colours, order, repeated and cut-out surfaces as on Linux. `light`: all 72 textures shown in 20 MiB, 58.6 to
+59.9 pictures a second with 7 to 12 ms of each VBlank to spare, as with no mods (58.8 to 59.8, 10 to 13). `plain`: 34 of them shown (24 MiB is full), 54.4 to 59.9 with 2 to 7 ms to spare. Making one of
+1024 x 1024 takes 2.4 to 3.8 s the first time (plain: 1.1 s at each load), reading it from the card at most 0.55 s; the originals show meanwhile. Not measured: lower clocks, `smooth`, trilinear.
+
+The pack: on Linux play the scene with `KHR_TEX_DUMP=build/seen` (or run `oblivion1.txt` so), then `python3 tools/texpack.py build/seen "build/Test pack"`, and copy the folder to
+`ux0:data/khrevita/mods/`. `--kind scaled` looks like the game (its pictures: for the own console only); `noise` is the harder one to pack, with a bright line at two edges that shows wrong wrapping.
+
+**First, by eye** (nothing of this has been seen on the console): colours right (red and blue not swapped), no shuffled 4 x 4 blocks or squares (the GPU's order), nothing wrong only far away (the smaller sizes),
+walls that repeat or mirror go on doing so (vitaGL's "arbitrary" order with those modes), see-through parts and no dark lines round them. If any is wrong, `mod_textures=plain` in `settings.txt` is the old way.
+
+**Then** Castle Oblivion's Wonderland room and the First District, Sharp Auto, widescreen, real clock, `KHR_PROF=1 KHR_TRACE_MODS=1`, standing still for 20 s and running about, each with `KHR_MOD_TEXTURES=plain`, `smooth` and `light`:
+
+| Look at | Where |
+|---|---|
+| pictures in 5 s, and whether the pictures between rest | the log's 5-second lines |
+| the GPU: `swap`, and with `KHR_PROF_GPU=1` the 3D's time | `KHR_PROF` |
+| clocks the power mode settles at | `Auto:` line |
+| `made in` ms the first time, `read in` ms the second (start the game again) | `KHR_TRACE_MODS` lines |
+| the longest frame on entering the room, first and second time; textures' `3d textures` time | `KHR_PROF`, `-DKHR_STALLS=ON` |
+| textures in the GPU's memory, how many made smaller | `mods: N textures in the GPU's memory` |
+| `KHR_MOD_TRILINEAR=1` against 0 | the GPU's time, and steps in the floor as one walks |
+
+Also: a pack whose scene is left while it is still being made ready, twice; the sound underruns meanwhile; no mods at all against the release (nothing should differ).
+The High Poly Models' 30 (the table above) is the CPU's work on polygons, not textures': this changes it only as far as the GPU was behind.

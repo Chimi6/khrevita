@@ -28,7 +28,7 @@ void khr_menu_render(uint32_t *out);
 /* A picture of its own, before the game's first (960x544, bytes R, G, B, A): two lines and a bar, `done` of `total`. */
 void khr_menu_notice(uint32_t *out, int stride, const char *title, const char *line, int done, int total);
 /* The fps counter's figures (drawn frames and the game's own a second), shown when the `fps` setting is on. */
-void khr_menu_set_fps(int drawn, int game);
+void khr_menu_set_fps(int drawn, int game, int film); /* film: a film's own pictures a second, -1 without one */
 /* The counter off, or on again in the corner it had last. */
 void khr_menu_toggle_fps(void);
 /* A few words at the bottom of the picture for about a second (what a shortcut did). While nothing is being drawn. */
