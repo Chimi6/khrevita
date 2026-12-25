@@ -214,7 +214,7 @@ once a run); the session's comes out of the login below; from that come a MAC an
     session  H(second, "session", SHA-256(LOGIN without the gate), f, e·f, P·f)   WELCOME's MAC: the server has S's secret and the password
 
 A result that is all zeros ends it on either side. The server looks at the cookie first, then at the limit for one cookie, then at the gate (two hashes), and only for a right password at the limits for costly logins (20 at once and 4 a second for an address, 60 and 20 for one that players came from, 100 and 40 for
-all the others together and for each address with `--shared`); then it computes: four times X25519 and one new key, 1.3 ms each in Python (`x25519`, RFC 7748's ladder, started from random multiples so that its time does not tell the secret). The game does one X25519 a VBlank. It looks at S before anything else: another one than it
+all the others together and for each address with `--shared`); then it computes: four times X25519 and one new key, 1.3 ms each in Python (`x25519`, RFC 7748's ladder, started from random multiples so that its time does not tell the secret). The game does one X25519 a VBlank. How long each takes on the console stands in the log at each login (`the login's 6 X25519 steps took ... ms, the longest ... ms`): to be looked at, not yet measured. It looks at S before anything else: another one than it
 knows is told nothing, and the player reads so ("Trust the server anew" forgets the known one). A password-based key exchange (CPace and the like) would also keep a recorded login from being tried against a word list, but makes the server compute before the sender has proved anything.
 
 **Safety.**

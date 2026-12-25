@@ -252,6 +252,28 @@ void khr_online_forget(void)
         khr_setting_set_int("tag_forget", 1);
 }
 
+/* One step, and how long each X25519 takes on this machine (one a step, khr_post.c): a login's are told when it is through. */
+static void timed_step(void)
+{
+    static unsigned int steps;
+    static unsigned long long sum, longest;
+    const int costly = (line.state == KHR_POST_MAKING_KEY && line.have_room) || (line.state == KHR_POST_LOGGING_IN && line.part);
+    const unsigned long long begun = khr_host_counter();
+    unsigned long long took;
+    if (line.state == KHR_POST_KNOCKING)
+        steps = 0, sum = longest = 0;
+    khr_post_step(&line);
+    if (!costly)
+        return;
+    took = (khr_host_counter() - begun) * 1000000 / khr_host_counter_hz();
+    steps++;
+    sum += took;
+    longest = took > longest ? took : longest;
+    if (line.state == KHR_POST_ON)
+        fprintf(stderr, "khrevita: Tag Mode online: the login's %u X25519 steps took %u.%02u ms, the longest %u.%02u ms\n", steps, (unsigned int)(sum / 1000),
+                (unsigned int)(sum % 1000 / 10), (unsigned int)(longest / 1000), (unsigned int)(longest % 1000 / 10));
+}
+
 void khr_online_step(const uint8_t *mine)
 {
     static int state = -1, trouble;
@@ -270,7 +292,7 @@ void khr_online_step(const uint8_t *mine)
     }
     if (mine)
         khr_post_mine(&line, mine);
-    khr_post_step(&line);
+    timed_step();
     if (line.met) { /* the first meeting: from now on it has to be this one */
         line.met = 0;
         remember(line.host, line.port, line.known);

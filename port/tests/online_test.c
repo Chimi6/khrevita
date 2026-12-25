@@ -28,6 +28,8 @@ int khr_net_random(void *out, unsigned int size)
     return numbers;
 }
 unsigned long khr_frame_number(void) { return 0; }
+unsigned long long khr_host_counter(void) { return 0; }
+unsigned long long khr_host_counter_hz(void) { return 1000000; }
 
 /* Opens at an address; `proves`: the server there proves this key, NULL: nothing happens. Returns whether the game knew a key, and which. */
 static int visit(const char *address, const uint8_t *proves, uint8_t knew[32])
