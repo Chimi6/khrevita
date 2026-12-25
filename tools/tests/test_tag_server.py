@@ -207,34 +207,411 @@ def test_same_look_is_not_handed_out():
 def test_wrong_password_is_answered_with_nothing_and_counted():
     w = World()
     p = Player(w, 1, password="wrong horse")
-    tried = sum(p.login() is None for _ in range(20))
-    assert tried == 20 and not w.server.sessions and not w.book.players and w.server.counts["wrong passwords"] == 20
-    for _ in range(20):
-        w.t += 1
-        p.login()
-    assert w.server.counts["over a limit"] > 0
-    good = Player(w, 2, ip=p.address[0])
-    assert good.login() is None  # that address has to wait
-    w.t += 60
-    assert good.login() == ts.OK
+    assert all(p.login() is None for _ in range(19))
+    assert not w.server.sessions and not w.book.players and w.server.counts["wrong passwords"] == 19
     w.t += 61
     w.server.sweep()
-    assert "wrong passwords" in w.lines[-1] and PASSWORD not in "".join(w.lines)
+    assert w.lines == ["in the last minute: 19 wrong passwords"]
+
+
+def guess(w, ip, times, n=900):
+    """A stranger at an address of their own, with wrong passwords; the seconds between them are the test's."""
+    p = Player(w, n, password="wrong horse", ip=ip)
+    for i in range(times):
+        if i % 20 == 0:
+            p.address = (ip, random.randrange(1024, 65536))  # (one port is asked for a while only)
+        assert p.login() is None
+    return p
+
+
+def test_twenty_wrong_passwords_block_an_address_longer_each_time():
+    w = World()
+    lengths = []
+    for _ in range(5):
+        guess(w, "10.5.5.5", 20)
+        w.server.counts = dict.fromkeys(w.server.counts, 0)
+        guess(w, "10.5.5.5", 25)  # (nor do these make it longer)
+        assert w.server.counts["wrong passwords"] == 0
+        lengths.append(w.server.guessers.left("10.5.5.5", w.t))
+        new = Player(w, 1, ip="10.5.5.5")
+        w.t += lengths[-1] - 1
+        assert new.login() is None
+        w.t += 1
+    assert lengths == [3600, 4 * 3600, 16 * 3600, 86400, 86400]
+    assert new.login() == ts.OK
+    assert sum("is blocked for" in x for x in w.lines) == 5 and "10.5.5.5 is blocked for 1 hour: 20 wrong passwords" in w.lines
+    w.t += 8 * 86400  # long ago: a short one again
+    guess(w, "10.5.5.5", 20)
+    assert w.server.guessers.left("10.5.5.5", w.t) == 3600
+
+
+def test_a_slow_typist_is_not_blocked():
+    """khr_post.c with a password mistyped: one LOGIN, said six times in 12 s, then again after 60 s, 60, 60, 80, 160, 320. Two consoles
+    in one house, and somebody who opens Tag Mode anew every minute."""
+    w = World()
+    ps = [Player(w, n, password="wrong horse", ip="10.0.0.8") for n in range(2)]
+    for p, waits in ((ps[0], [60, 60, 60, 80, 160, 320] * 3), (ps[1], [48] * 40)):
+        for wait in waits:
+            p.knock()
+            packet = p.login_packet()
+            for pause in (1, 1, 2, 2, 3, 3):
+                assert w.send(packet, p.address) is None
+                w.t += pause
+            w.t += wait
+    assert not w.server.guessers.left("10.0.0.8", w.t) and Player(w, 5, ip="10.0.0.8").login() == ts.OK
+
+
+def test_forged_addresses_block_nobody():
+    """Whoever writes a friend's address on a packet does not see the answer, so has no cookie."""
+    w = World()
+    friend = Player(w, 1, ip="10.0.0.9")
+    for n in range(3000):
+        address = ("10.0.0.9", n + 1)
+        w.send(ts.head(ts.HELLO, 64) + random_bytes(16) + bytes(40), address)
+        w.send(ts.head(ts.LOGIN, 80) + random_bytes(16) + struct.pack("<II", int(w.t), 0) + random_bytes(48), address)
+        # a cookie of one's own does not fit another address
+        if n % 100 == 0:
+            p = Player(w, 77, password="wrong horse", ip="10.6.6.6")
+            p.knock()
+            w.send(p.login_packet(), address)
+            w.t += 1
+    assert not w.server.guessers.who and not w.server.held.who and not w.lines
+    w.t += 1
+    assert friend.login() == ts.OK
+
+
+def test_one_cookie_is_not_a_licence_to_guess():
+    w = World()
+    p = Player(w, 1, password="wrong horse")
+    p.knock()
+    for n in range(500):
+        p.password = "wrong %d" % n
+        w.send(p.login_packet(), p.address)
+    assert w.server.counts["wrong passwords"] == 6 and w.server.counts["over a limit"] == 494
 
 
 def test_wrong_passwords_lock_out_nobody_who_was_here():
     w = World()
+    friend, new = Player(w, 1, ip="10.0.0.1"), Player(w, 2, ip="10.0.0.1")
+    assert friend.login() == ts.OK
+    guess(w, "10.0.0.1", 150)
+    assert w.server.guessers.left("10.0.0.1", w.t) and friend.login() == ts.OK and friend.post()[0] == ts.OK
+    before = dict(w.server.counts)
+    assert new.login() is None  # as a wrong one: a guesser cannot tell
+    assert {k for k, v in w.server.counts.items() if v != before[k]} == {"from blocked addresses"}
+    assert new.who() not in w.book.players and not w.server.used.get(new.cookie)
+    w.server.do("unblock", "10.0.0.1")
+    assert new.login() == ts.OK
+
+
+def test_one_address_for_all_is_never_blocked():
+    w = World(shared=True)
     friend, new = Player(w, 1, ip="172.17.0.1"), Player(w, 2, ip="172.17.0.1")
     assert friend.login() == ts.OK
-    w.t += 300
-    guesser = Player(w, 3, password="wrong horse", ip="172.17.0.1")
-    for _ in range(200):
+    for n in range(400):
+        guess(w, "172.17.0.1", 1, n=100 + n)
         w.t += 0.5
-        assert guesser.login() is None
-    assert friend.login() == ts.OK
-    assert new.login() is None  # as a wrong one: a guesser cannot tell
-    w.t += 60
-    assert new.login() == ts.OK
+    assert not w.server.guessers.who and friend.login() == ts.OK
+    assert new.login() is None and sum("very many wrong passwords" in x for x in w.lines) == 1
+    w.t += 600
+    w.server.sweep()
+    assert new.login() == ts.OK and sum("have stopped" in x for x in w.lines) == 1
+
+
+def test_one_guesser_cannot_use_up_what_all_may_guess():
+    w = World()
+    for _ in range(100):
+        guess(w, "10.5.5.5", 20)
+        w.t += 5
+    assert w.server.all_wrong.left > 250 and Player(w, 1).login() == ts.OK
+    for n in range(40):  # many can, and then those who were here still get in
+        guess(w, "10.4.4.%d" % n, 19)
+    assert Player(w, 2).login() is None and Player(w, 1).login() == ts.OK
+    assert not [ip for ip in w.server.guessers.who if ip.startswith("10.4") and w.server.guessers.left(ip, w.t)]
+
+
+def test_the_tables_stay_small():
+    w = World()
+    watch = w.server.guessers
+    for n in range(200):
+        for _ in range(20):
+            watch.strike("10.1.0.%d" % n, w.t)
+    for n in range(30000):  # does not push out those who are blocked
+        watch.strike("11.%d.%d.%d" % (n >> 16, n >> 8 & 255, n & 255), w.t + n / 1000)
+    assert len(watch.who) <= ts.WATCHED_MAX and all(watch.left("10.1.0.%d" % n, w.t) for n in range(200))
+    for n in range(9000):
+        for _ in range(20):
+            watch.strike("12.0.%d.%d" % (n >> 8, n & 255), w.t + n)
+    assert len(watch.who) <= ts.WATCHED_MAX
+    for n in range(3000):
+        p = Player(w, n, password="wrong", ip="13.0.%d.%d" % (n >> 8, n & 255))
+        p.login()
+    s = w.server
+    assert len(s.wrong_before) <= 1024 and len(s.homes) <= 1024 and not s.used and not s.sessions
+
+
+def test_blocks_are_kept_over_a_restart(tmp_path):
+    path = str(tmp_path / "blocks.json")
+    w = World(blocks=ts.Blocks(path))
+    p = Player(w, 1)
+    p.login()
+    guess(w, "10.5.5.5", 20)
+    for _ in range(130):
+        w.server.misbehaved(p.who(), 1, "a test", w.t)
+    w.server.write_blocks()
+    assert (tmp_path / "blocks.json").stat().st_mode & 0o077 == 0
+    who = p.who()
+
+    def after(wall):
+        """The seconds the two have still to wait, by what the computer's clock says at the next start."""
+        book = ts.Book("", wall=lambda: wall)
+        s = ts.Server(book, PASSWORD, clock=lambda: 7.0, blocks=ts.Blocks(path), log=w.lines.append)
+        return round(s.guessers.left("10.5.5.5", 7)), round(s.held.left(who, 7))
+    now = w.book.wall()
+    assert after(now) == (3600, 600) and after(now + 1000) == (2600, 0)
+    assert after(0) == (3600, 600) and after(now - 5000) == (3600, 600)  # a clock that went back blocks nobody for ever
+    assert after(now + 1e9) == (0, 0)
+    w.server.do("unblock", "10.5.5.5"), w.server.do("unblock", who), w.server.do("unblock", "10.5.5.5")
+    w.server.write_blocks()
+    assert after(now) == (0, 0) and "it is not blocked" in w.lines[-1]
+
+
+def test_a_damaged_list_of_blocks_stops_nothing(tmp_path):
+    path = tmp_path / "blocks.json"
+    good = {"version": 1, "addresses": {"10.5.5.5": [2000000000, 1]}, "players": {}}
+    bad = ["", "{", "[]", "{}", "[" * 100000, "\0" * 50, "x" * (1 << 21), json.dumps(dict(good, version=2)), json.dumps(dict(good, players=[])),
+           json.dumps(dict(good, addresses={"\x1b[2J": [1, 1]})), json.dumps(dict(good, addresses={"10.5.5.5": 5})), json.dumps(dict(good, addresses={"10.5.5.5": [1e400, 1]})),
+           json.dumps(dict(good, addresses={"10.5.5.5": [1, 0]})), json.dumps(dict(good, addresses={"10.5.5.5": [10 ** 400, 1]})), json.dumps(dict(good, addresses={"10.5.5.5": [True, "1"]}))]
+    for text in bad:
+        path.write_text(text)
+        lines = []
+        b = ts.open_blocks(str(path), lines.append)
+        assert not b.addresses and not b.players and len(lines) == 1 and not path.exists() and (tmp_path / "blocks.json.damaged").read_text() == text
+        assert World(blocks=b).server
+    path.write_text(json.dumps(good))
+    assert ts.open_blocks(str(path), bad.append).addresses == {"10.5.5.5": (2000000000, 1)}
+    path.write_text(json.dumps(dict(good, addresses={"10.%d.%d.1" % (n >> 8, n & 255): [2000000000, 9] for n in range(20000)})))
+    assert len(World(blocks=ts.Blocks(str(path))).server.guessers.who) == ts.WATCHED_MAX
+
+
+def test_the_computers_clock_is_set():
+    """A Raspberry Pi has no clock of its own: it starts years ago and hears the time from the network."""
+    w = World(days=60)
+    a, b = Player(w, 1), Player(w, 2)
+    a.login(), a.post(), b.login(), b.meet()
+    guess(w, "10.5.5.5", 20)
+    for by in (56 * 365 * 86400, -80 * 365 * 86400, 24 * 365 * 86400):
+        old = w.book.wall
+        w.book.wall = lambda old=old, by=by: old() + by
+        for _ in range(100):
+            w.t += 1
+            w.server.sweep()
+        assert len(w.book.players) == 2 and all(p.seen <= w.book.wall() for p in w.book.players.values())
+        assert 3000 < w.server.guessers.left("10.5.5.5", w.t) <= 3600
+    w.t += 4 * 86400
+    b.tag = bytes(8)
+    b.login()
+    assert name(b.meet()) == "P1"  # (nothing they had lies in the future)
+    w.t += 61 * 86400
+    w.server.swept = 0
+    w.server.sweep()
+    assert not w.book.players  # days that did pass count
+
+
+# --- players with the password ---
+
+
+def play(w, p, seconds, line=lambda: True, repeats=1, speed=1):
+    """khr_post.c's pattern: a question every five seconds, the same bytes again after 1, 1, 2, 2, 3, 3 s, then a new login ten seconds later; a card taken is told
+    at once. `line` says whether a packet gets through, either way; `repeats`: how often the network brings it."""
+    end = w.t + seconds
+    while w.t < end:
+        def ask(packet):
+            for pause in (1, 1, 2, 2, 3, 3):
+                got = None
+                for _ in range(repeats):
+                    if line():
+                        got = w.send(packet, p.address) or got
+                if got and line():
+                    return got
+                w.t += pause / speed
+            return None
+        p.nonce = random_bytes(16)
+        r = ask(ts.head(ts.HELLO, 64) + p.nonce + bytes(40))
+        if r:
+            p.stamp, p.cookie, p.salt = r[24:28], r[32:48], r[48:]
+            p.counter = 0
+            r = ask(p.login_packet())
+            assert r is None or p.open(r, ts.WELCOME)[0] == ts.OK
+        while r and w.t < end:
+            r = ask(p.packet(ts.POST, p.tag + b"\1" + bytes(7) + p.card))
+            if r:
+                plain = p.open(r, ts.MAIL)
+                assert plain[0] == ts.OK
+                if plain[1]:
+                    p.tag = plain[8:16]
+                    continue
+                w.t += 5 / speed
+        w.t += 10 / speed
+
+
+def test_a_game_is_never_held_off():
+    rng = random.Random(1)
+    for loss, repeats, speed in ((0, 1, 1), (0.5, 1, 1), (0.7, 3, 2), (0, 6, 2)):
+        w = World()
+        others = [Player(w, n) for n in range(10, 20)]
+        for o in others:
+            o.login(), o.post()
+        for n in range(3):
+            play(w, Player(w, n), 3600, lambda: rng.random() >= loss, repeats, speed)
+        assert not any(w.server.held.left(who, w.t) or e[2] for who, e in w.server.held.who.items()), (loss, repeats, speed)
+
+
+def test_who_comes_and_goes_all_the_time_is_never_held_off():
+    w = World()
+    p, twin = Player(w, 1), Player(w, 1, ip="10.0.9.9")  # (the same settings on a second console: each login ends the other's session)
+    for _ in range(300):  # a new start of Tag Mode takes five seconds for the password alone
+        for q in (p, twin):
+            assert q.login() == ts.OK and q.post()[0] == ts.OK
+        w.send(p.packet(ts.BYE, bytes(16)), p.address)
+        w.t += 11
+
+
+def test_who_comes_in_over_and_over_is_held_off():
+    w = World()
+    p, friend = Player(w, 1), Player(w, 2, ip="10.0.0.2")
+    lengths = []
+    for _ in range(3):
+        n = 0
+        while p.login() == ts.OK:
+            n, w.t = n + 1, w.t + 1
+        assert n == 119 and p.post() is None and p.login() == ts.FULL
+        lengths.append(w.server.held.left(p.who(), w.t))
+        assert friend.login() == ts.OK  # nobody else
+        p.login(), w.server.do("delete", p.who())  # nor does another beginning help
+        assert p.login() == ts.FULL
+        w.t += lengths[-1] + 1
+    assert [round(x, -2) for x in lengths] == [600, 2400, 9600] and p.login() == ts.OK
+    assert sum("is held off for" in x for x in w.lines) == 3
+
+
+def test_a_flood_from_a_member():
+    w = World()
+    p = Player(w, 1)
+    p.login()
+    answered = 0
+    for _ in range(140):
+        answered += p.post(0) is not None
+        w.t += 0.001
+    assert answered == 10 and not w.server.sessions and p.login() == ts.FULL
+    assert "a flood of questions" in w.lines[-1]
+
+
+def test_somebody_on_the_way_cannot_have_a_player_held_off():
+    """Who sees the packets pass can say old ones again and make up others in the player's name, but none that are proven."""
+    w = World()
+    p = Player(w, 1)
+    p.login(), p.post()
+    old = p.packet(ts.POST, bytes(16) + p.card)
+    w.send(old, p.address)
+    p.post()
+    for n in range(2000):
+        w.send(old, p.address)
+        w.send(old[:16] + struct.pack("<I", 1000 + n) + old[20:], p.address)
+    assert p.post()[0] == ts.OK and not w.server.held.left(p.who(), w.t)
+
+
+def test_cards_that_are_none_hold_off():
+    w = World()
+    p = Player(w, 1, card=make_card(1)[:0x65] + b"\xff" + make_card(1)[0x66:])
+    p.login()
+    said = []
+    while said[-1:] != [None]:
+        r = p.post()
+        said.append(r and r[0])
+        w.t += 5
+    assert said == [ts.BAD_CARD] * 19 + [ts.FULL, None] and p.login() == ts.FULL
+
+
+def test_what_a_player_met_stays_short(monkeypatch):
+    monkeypatch.setattr(ts, "MET_MAX", 3)
+    w = World()
+    ps = [Player(w, n) for n in range(8)]
+    for p in ps:
+        p.login(), p.post()
+    for _ in range(5):
+        assert ps[0].meet()
+        w.t += 50
+        ps[0].post()
+        w.t += 11
+    met = w.book.players[ps[0].who()].met
+    assert len(met) == 3 and min(m[1] for m in met.values()) > w.book.wall() - 200
+
+
+def test_the_log_stays_short():
+    w = World()
+    p = Player(w, 1)
+    for n in range(1000):
+        w.server.log("line %d" % n)
+    assert len(w.lines) == 150
+    guess(w, "10.5.5.5", 20)
+    assert "is blocked" in w.lines[-1]  # there is room left for what matters
+    w.t += 61
+    w.server.sweep()
+    assert "850 lines left out here" in w.lines[-1] and p
+
+
+# --- the settings and the files ---
+
+
+def test_passwords_easy_to_guess():
+    for bad in ("password", "12345678", "1234567890123", "qwertyuiop12", "aaaaaaaaaaaa", "Passw0rd2026!", "kingdomhearts", "KingdomHearts3", "sora-riku-kairi", "abcdefghijkl", "tr0ub4d", "khrevita2026"):
+        assert ts.weakness(bad), bad
+    for good in [ts.make_password() for _ in range(5000)] + ["correct horse", "purple-otter-canoe", "Vz8!kqPw2x", "zwölf Boxkämpfer"]:
+        assert ts.weakness(good) is None, good
+
+
+def test_warnings_as_it_starts(tmp_path):
+    assert list(ts.warnings("correct horse", str(tmp_path), windows=False, root=False)) == []
+    said = " ".join(ts.warnings("hunter22", str(tmp_path), windows=False, root=True))
+    assert "EASY TO GUESS" in said and "root" in said and "hunter22" not in said
+    tmp_path.chmod(0o777)
+    assert "everybody" in list(ts.warnings("correct horse", str(tmp_path), windows=False, root=False))[0]
+    assert "own user folder" in list(ts.warnings("correct horse", "/games", windows=True, home="/users/a", root=False))[0]
+    assert not list(ts.warnings("correct horse", "/users/a/tag", windows=True, home="/users/a", root=False))
+
+
+def test_files_are_made_private(tmp_path):
+    f = tmp_path / "s.ini"
+    assert ts.exposed(str(f)) is None
+    f.write_text("x")
+    f.chmod(0o644)
+    assert "now only you can" in ts.exposed(str(f)) and f.stat().st_mode & 0o777 == 0o600 and ts.exposed(str(f)) is None
+    target = tmp_path / "other"  # a trap laid where the new file goes
+    target.write_text("keep")
+    (tmp_path / "s.ini.new").symlink_to(target)
+    ts.write_whole(str(f), {})
+    assert target.read_text() == "keep" and f.read_text() == "{}" and not f.is_symlink()
+
+
+def test_the_list_of_blocks_and_the_order(tmp_path, capsys):
+    at = ["--dir", str(tmp_path)]
+    assert ts.main(at + ["blocks"]) == 0 and "Nobody" in capsys.readouterr().out
+    w = World(tmp_path / "khrevita_tag_server.json", blocks=ts.Blocks(str(tmp_path / "khrevita_tag_server.blocks.json"), wall=lambda: 0))
+    w.book.wall = ts.time.time
+    p, held = Player(w, 1), Player(w, 2)
+    p.login(), held.login()
+    w.server.do("block", p.who())
+    guess(w, "10.5.5.5", 20)
+    for _ in range(130):
+        w.server.misbehaved(held.who(), 1, "a test", w.t)
+    w.book.write(), w.server.write_blocks()
+    assert ts.main(at + ["blocks"]) == 0
+    out = capsys.readouterr().out
+    assert "10.5.5.5" in out and p.who() in out and held.who() in out and len(out.splitlines()) == 4
+    assert ts.main(at + ["unblock", "10.5.5.5"]) == 0 and ts.main(at + ["block", "10.5.5.5"]) == 1 and ts.main(at + ["unblock", "10.5.5.999"]) == 1
+    assert ts.take_orders(w.server, str(tmp_path / "khrevita_tag_server.todo")) and not w.server.guessers.left("10.5.5.5", w.t)
+    assert ts.main(at + ["password"]) == 0 and len(capsys.readouterr().out.splitlines()[-1]) == 14
 
 
 def test_all_from_one_address():
@@ -331,7 +708,9 @@ def test_limits_for_one_address():
     q.login()
     assert sum(q.post() is not None for _ in range(100)) <= 11
     flood = [Player(w, n) for n in range(3000)]
-    assert sum(p.knock() is not None for p in flood) <= 1000
+    assert sum(p.knock() is not None for p in flood) == 3000
+    flood = [Player(w, n) for n in range(3000, 9000)]
+    assert sum(p.knock() is not None for p in flood) <= 2000 and Player(w, 50, ip="10.0.0.2").knock()  # where a player came from still gets an answer
     assert len(w.server.sessions) < 10 and len(w.server.used) < 20  # knocks leave nothing behind
 
 
