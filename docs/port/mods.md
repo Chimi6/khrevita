@@ -140,7 +140,7 @@ palette ("RLCN") change it, before the game loads the file. So 2D stays at the D
 The driver runs as ever; the channels of a replaced sequence are silent and the file is added to the mix with the gain the
 game gives that player (volume, fades, pause, stop). Which sequence an ARM7 player has comes from NitroSystem's player
 records (kind, number, entry), a stream's from its stream player. Files up to 2 s are kept decoded; longer ones fill a ring of 32,768 frames from
-a thread of its own. Headless, it is all done at once on the game's thread, so that `KHR_SOUND_WAV` has it.
+a thread of its own. When the original of a file without loop points is over, the file is heard to its end and not begun again. Headless, it is all done at once on the game's thread, so that `KHR_SOUND_WAV` has it.
 `KHR_TRACE_SOUND` prints each sequence's kind, number and entry. Not replaceable: single instrument waves
 (khdays-port's `wave/`), and movies' sound but with the movie.
 
@@ -152,8 +152,13 @@ a thread of its own. Headless, it is all done at once on the game's thread, so t
   count). Each script's log is kept beside its pictures.
 - Every file of the game as a mod: `tools/mods.py dump --kinds files`, the `files` folder inside a mod, and the play tests with
   `--diff-against` a run without: 0 of 697 shots differ.
+- Between the threads: the game's switches mods, the drawing one asks for pictures, the decoder's makes them. What they share in `khr_mods_tex.c` is put and got with atomics (`PUT`, `GET`), so that the
+  thread sanitizer can judge it: nothing reported there. The mods folder's path is written once, at the start: the Mods page wrote it anew each time, and a file opened at that moment was not found.
+  A picture that could not be read is tried again when its mod is next switched on.
+  The same goes for `khr_mods_sound.c`: the audio side asks (`want`), the thread that reads files answers (`have`), and each value is put after what it stands for. `sound_threads` in `mods_test` runs all three
+  threads with files whose every sample tells its place: each start must be heard from the first frame, of the right file, with none left out.
 - Textures short of room: `modtex_test` (also `ctest`) runs the decoder's thread and the renderer together with a made-up pack larger than GL's room: all shown once smaller, a next room,
-  no memory for the smaller ones, two mods switched meanwhile. In the game: `KHR_MODS_THREADS=1 KHR_TRACE_HUD=1 KHR_TRACE_MODS=1` with small `KHR_MODS_TEX_MB` and `KHR_MODS_AHEAD_MB`.
+  no memory for the smaller ones, two mods switched meanwhile, or twice while the textures are not drawn. It waits for what it wants and gives up only when nothing has changed for 20 seconds. In the game: `KHR_MODS_THREADS=1 KHR_TRACE_HUD=1 KHR_TRACE_MODS=1` with small `KHR_MODS_TEX_MB` and `KHR_MODS_AHEAD_MB`.
 - Textures made ready: `mods_test` decodes the DXT blocks again and compares, for every form, order and shape; `mods_test <folder> --time <picture.png>` times them.
 - `tools/texpack.py`: a pack of noise, flat colours or enlarged originals (these stay under `build/`) for the textures `KHR_TEX_DUMP` saw.
 

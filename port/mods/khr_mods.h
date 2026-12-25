@@ -43,7 +43,8 @@ extern int khr_mods_rom; /* mods were installed when the game started: its files
 int khr_mods_rom_read(void *dst, unsigned int offset, unsigned int length);
 
 /* --- 3D textures (khr_mods_tex.c); the GL renderer only --- */
-extern int khr_mods_tex; /* some mod has textures, or they are being dumped */
+extern int khr_mods_tex; /* some mod has textures, or they are being dumped (set by the game's thread) */
+#define KHR_MODS_TEX() __atomic_load_n(&khr_mods_tex, __ATOMIC_ACQUIRE)
 /* What a mod names a texture by: a checksum of its texels (with its format and size) and one of the palette's
  * colours it uses, so neither where the game put it nor what lies beside it matters. */
 typedef struct {
@@ -71,7 +72,7 @@ int khr_mods_tex_level_bytes(int form, int w, int h);
 enum { KHR_TEX_MIPS = 1, KHR_TEX_SMALLER = 2, KHR_TEX_SWIZZLED = 4 };
 extern int khr_mods_tex_how;
 extern const char *khr_mods_tex_folder; /* where the host keeps what was made ready ($KHR_MODS_CACHE else); NULL: nowhere */
-extern volatile unsigned int khr_mods_tex_frame; /* the drawing side's count: a picture not asked for in the last ones is not decoded */
+extern unsigned int khr_mods_tex_frame; /* the drawing side's count: a picture not asked for in the last ones is not decoded */
 
 /* The replacement's picture when it is ready, else NULL: `*state` 0 not yet (asked for by the first call), -1 it cannot
  * be used. `width`, `height`, `alpha` (its format has more than on and off) are the original's. The caller frees it with
@@ -87,7 +88,8 @@ void khr_mods_tex_forget(int n); /* no longer wanted: freed if it was handed out
 void khr_mods_tex_seen(KhrTexId id, const uint8_t *rgba, int width, int height);
 
 /* --- sound (khr_mods_sound.c); called by runtime/khr_sound.c with the driver's lock held --- */
-extern int khr_mods_sound; /* some mod has sounds */
+extern int khr_mods_sound; /* some mod has sounds (set by the game's thread) */
+#define KHR_MODS_SOUND() __atomic_load_n(&khr_mods_sound, __ATOMIC_ACQUIRE)
 enum { KHR_MODS_SEQ = 1, KHR_MODS_SEQARC = 2, KHR_MODS_STRM = 3 };
 /* The mods' file for a sequence (its number), a sequence archive's entry (the archive's number, the entry) or a stream,
  * -1 none (or not usable, or not looked at yet: the original is heard). */

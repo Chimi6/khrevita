@@ -1135,6 +1135,140 @@ static void switch_threads(void)
     CHECK(khr_mods_sound_drive(0, khr_mods_sound_find(KHR_MODS_SEQ, 0, 0), 9999, 1, 0, 0, 1.0f) == 0);
 }
 
+/* --- what the audio side hears of the thread that reads files --- */
+
+/* A sound whose every sample tells which file it is from and which frame: `base` + the frame, over again after 8,000. */
+static size_t steps(uint8_t *out, uint32_t frames, int base)
+{
+    const size_t n = wav(out, frames, 16);
+    uint32_t i;
+    for (i = 0; i < frames; i++)
+        mods_put16(out + 44 + i * 2, (uint32_t)base + i % 8000);
+    return n;
+}
+
+static int hear_done, hear_wrong, hear_started, hear_frames; /* the first two: atomics */
+static void *hear(void *arg) /* the audio thread: starts sounds, and each must be heard from its first frame with none left out */
+{
+    static float l[256], r[256];
+    int base[4] = {0}, now = -1, k, n, next = -1;
+    unsigned int serial = 0, seed = 7;
+    (void)arg;
+    while (!__atomic_load_n(&hear_done, __ATOMIC_ACQUIRE)) {
+        const int again = rand_r(&seed) % 60 == 0;
+        n = khr_mods_sound_find(KHR_MODS_SEQ, 0, 0);
+        if (n > 3)
+            break;
+        serial += (unsigned)again;
+        if (n >= 0 && (again || n != now))
+            next = 0;
+        now = n;
+        khr_mods_sound_drive(0, n, serial, 1, 0, 0, 1.0f);
+        memset(l, 0, sizeof l), memset(r, 0, sizeof r);
+        khr_mods_sound_mix(l, r, 256, 48000);
+        for (k = 0; k < 256 && l[k] != 0; k++) {
+            const int v = (int)(l[k] * 32768.0f + 0.5f);
+            if (next == 0 && n >= 0 && !base[n] && (v == 1000 || v == 11000))
+                base[n] = v;
+            if (n < 0 || v != base[n] + next % 8000)
+                __atomic_store_n(&hear_wrong, 1, __ATOMIC_RELEASE);
+            hear_started += next == 0;
+            next++;
+            hear_frames++;
+        }
+        for (; k < 256; k++) /* late: silence to the block's end */
+            if (l[k] != 0)
+                __atomic_store_n(&hear_wrong, 1, __ATOMIC_RELEASE);
+        if (rand_r(&seed) % 3 == 0)
+            usleep(300);
+    }
+    return NULL;
+}
+
+/* The game's thread switches mods, the audio thread starts and mixes, the third reads the files. */
+static void sound_threads(void)
+{
+    static uint8_t w[600000];
+    pthread_t t;
+    int i;
+    setenv("KHR_MODS_THREADS", "1", 1);
+    put_file("A/sounds/seq/tune.wav", w, steps(w, 200000, 1000));
+    put_file("B/sounds/seq/tune.wav", w, steps(w, 160000, 11000));
+    game_starts();
+    CHECK(pthread_create(&t, NULL, hear, NULL) == 0);
+    srand(3);
+    for (i = 0; i < 400; i++) {
+        press(rand() % 2);
+        usleep((unsigned)(rand() % 8000));
+    }
+    __atomic_store_n(&hear_done, 1, __ATOMIC_RELEASE);
+    pthread_join(t, NULL);
+    CHECK(!hear_wrong);
+    CHECK(hear_started > 20 && hear_frames > 200000);
+}
+
+/* Frames voice 0 still plays, asked for until nothing more comes for half a second. */
+static int frames_left(unsigned int serial)
+{
+    static float l[256], r[256];
+    int heard = 0, quiet, k;
+    for (quiet = 0; quiet < 500;) {
+        memset(l, 0, sizeof l), memset(r, 0, sizeof r);
+        khr_mods_sound_drive(0, -1, serial, 0, 0, 0, 1.0f);
+        khr_mods_sound_mix(l, r, 256, 48000);
+        for (k = 0; k < 256 && l[k] != 0; k++)
+            heard++;
+        quiet = k ? 0 : quiet + 1;
+        usleep(1000);
+    }
+    return heard;
+}
+
+/* A sound started where music has begun again, whose original is over before the thread has opened its file. */
+static void sound_after_music(void)
+{
+    static uint8_t w[600000];
+    static float l[256], r[256];
+    int music = -1, effect = -1, i, frames = 0, k;
+    setenv("KHR_MODS_THREADS", "1", 1);
+    put_file("A/sounds/seq/tune.wav", w, steps(w, 100000, 1000));
+    put_file("A/sounds/seqarc/box/CLICK.wav", w, steps(w, 120000, 11000));
+    begin();
+    for (i = 0; i < 2000 && ((music = khr_mods_sound_find(KHR_MODS_SEQ, 0, 0)) < 0 ||
+                             (effect = khr_mods_sound_find(KHR_MODS_SEQARC, 0, 0)) < 0); i++)
+        usleep(1000);
+    CHECK(i < 2000);
+    for (i = 0; i < 5000 && frames < 110000; i++) {
+        khr_mods_sound_drive(0, music, 1, 1, 0, 0, 1.0f);
+        memset(l, 0, sizeof l), memset(r, 0, sizeof r);
+        khr_mods_sound_mix(l, r, 256, 48000);
+        for (k = 0; k < 256 && l[k] != 0; k++)
+            frames++;
+        usleep(500);
+    }
+    CHECK(frames >= 110000);
+    usleep(50000); /* the thread has filled up and sleeps */
+    khr_mods_sound_drive(0, effect, 2, 1, 0, 0, 1.0f);
+    frames = frames_left(2);
+    CHECK(frames > 119000 && frames <= 120000);
+}
+
+/* Music longer than its original, which has ended: heard to its own end, and not begun again. */
+static void sound_to_its_end(void)
+{
+    static uint8_t w[600000];
+    int music = -1, i, frames;
+    setenv("KHR_MODS_THREADS", "1", 1);
+    put_file("A/sounds/seq/tune.wav", w, steps(w, 100000, 1000));
+    begin();
+    for (i = 0; i < 2000 && (music = khr_mods_sound_find(KHR_MODS_SEQ, 0, 0)) < 0; i++)
+        usleep(1000);
+    CHECK(i < 2000);
+    khr_mods_sound_drive(0, music, 1, 1, 0, 0, 1.0f);
+    frames = frames_left(1);
+    CHECK(frames > 99000 && frames <= 100000);
+}
+
 /* Files with bytes changed at random: whatever is made of them, nothing may stop the program. */
 static void damaged(void)
 {
@@ -1238,8 +1372,82 @@ static int times(const char *folder, const char *png_file)
     return 0;
 }
 
-/* The Mods page looks for new folders while the textures' and the music's threads open the mods' files. */
+/* A picture that could not be read is tried once more when its mod is switched on again. */
+static void read_again(void)
+{
+    static uint8_t p[40000];
+    const size_t n = png(p, 32, 0);
+    char path[400];
+    put_file("A/textures/00000001.png", p, n);
+    begin();
+    snprintf(path, sizeof path, "%s/A/textures/00000001.png", root);
+    CHECK(unlink(path) == 0);
+    CHECK(texture_state(1, 0) == -1 && texture_state(1, 0) == -1);
+    put_file("A/textures/00000001.png", p, n);
+    CHECK(texture_state(1, 0) == -1);
+    press(0), khr_mods_tex_changed();
+    CHECK(texture_state(1, 0) == -2);
+    press(0), khr_mods_tex_changed();
+    CHECK(texture_state(1, 0) == 1);
+}
+
 static int reading; /* a thread is at work */
+
+/* Pictures made ready while their mod goes on and off, and not asked for again: with the mod off at last none is kept. */
+static void *flick(void *arg)
+{
+    int i;
+    (void)arg;
+    for (i = 0; i < 21; i++) /* on at first, off at the end */
+        press(0);
+    __atomic_store_n(&reading, 0, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+static void none_kept(void)
+{
+    static uint8_t p[40000];
+    const size_t n = png(p, 32, 0);
+    int i, k, state, kept = 0;
+    unsigned int left;
+    char path[60];
+    setenv("KHR_MODS_THREADS", "1", 1);
+    for (k = 0; k < 20; k++) {
+        snprintf(path, sizeof path, "A/textures/%08x.png", k);
+        put_file(path, p, n);
+    }
+    begin();
+    for (i = 0; i < 2000; i++) {
+        pthread_t t;
+        for (k = 0; k < 20; k++) {
+            const int m = khr_mods_tex_find((KhrTexId){(uint32_t)k, 0});
+            if (m >= 0 && khr_mods_tex_get(m, 16, 16, 0, &state) && k % 2)
+                khr_mods_tex_done(m);
+        }
+        if (i % 2)
+            usleep(1000); /* some are ready by now */
+        reading = 1;
+        CHECK(pthread_create(&t, NULL, flick, NULL) == 0);
+        while (__atomic_load_n(&reading, __ATOMIC_ACQUIRE)) {
+            khr_mods_tex_changed();
+            for (k = rand() % 20000; k > 0; k--) /* the next picture of the screen, at any moment of a switch */
+                __asm__ volatile("");
+        }
+        pthread_join(t, NULL);
+        for (k = 0; k < 2000 && (khr_mods_tex_changed(), left = khr_mods_tex_in_hand()); k++)
+            usleep(1000); /* the thread may be at one of them still */
+        if (left) { /* (not asked anew: the thread may make another one only now, and give it back itself) */
+            kept++;
+            break;
+        }
+        press(0);
+        khr_mods_tex_changed();
+    }
+    printf("  %u bytes kept after %d rounds\n", left, i);
+    CHECK(!kept);
+}
+
+/* The Mods page looks for new folders while the textures' and the music's threads open the mods' files. */
 static void *reader(void *arg)
 {
     const ModFile *f = arg;
@@ -1307,7 +1515,7 @@ int main(int argc, char **argv)
     } tests[] = {T(no_mods), T(whole_file), T(entries), T(conflict), T(conflict_same_order), T(turned_off), T(broken_manifest),
                  T(wrong_sizes), T(wrong_kind), T(missing), T(outside), T(odd_names), T(text), T(text_nowhere),
                  T(compressed_already), T(textures), T(textures_made), T(textures_kept), T(sounds_play), T(threads), T(sounds_bad), T(switch_file),
-                 T(switch_held), T(switch_set), T(switch_resident), T(switch_new), T(switch_gone), T(switch_random), T(switch_threads), T(look_while_reading)};
+                 T(switch_held), T(switch_set), T(switch_resident), T(switch_new), T(switch_gone), T(switch_random), T(switch_threads), T(sound_threads), T(sound_after_music), T(sound_to_its_end), T(read_again), T(none_kept), T(look_while_reading)};
     const int n = (int)(sizeof tests / sizeof *tests);
     int i, bad = 0;
     char scratch[256];

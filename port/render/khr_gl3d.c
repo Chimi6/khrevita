@@ -502,6 +502,7 @@ typedef struct Texture {
     unsigned long mod_wait; /* and the picture was last asked for in this frame (0: not wanted) */
     int mod_lowers;         /* that picture has a smaller size to be sent instead */
     int mod_skip;           /* its largest sizes left out for want of room */
+    int mod_look;           /* mods were switched since it was looked up (however often) */
     int mod_held;           /* the picture is ready and handed out, but there was no room for it */
     int mod_tries;          /* it was given back so many times */
     unsigned long mod_later; /* and is not asked for before this frame */
@@ -700,7 +701,7 @@ static void mods_how(void)
     env = getenv("KHR_MODS_TEX_MB");
     if (env && atoi(env) > 0 && atoi(env) < 1024)
         mod_most = (unsigned int)atoi(env) << 20;
-    khr_mods_tex_how = flags;
+    __atomic_store_n(&khr_mods_tex_how, flags, __ATOMIC_RELEASE);
 }
 
 /* KHR_TRACE_MODS: what the replacements take, every five seconds of pictures. */
@@ -775,15 +776,15 @@ static void mod_stays(Texture *t)
 static void mods_check(void)
 {
     int i;
-    if (!khr_mods_tex)
+    if (!KHR_MODS_TEX())
         return;
     mods_how();
-    khr_mods_tex_frame = (unsigned int)frame;
+    __atomic_store_n(&khr_mods_tex_frame, (unsigned int)frame, __ATOMIC_RELEASE);
     mods_report();
     if (khr_mods_tex_changed())
         for (i = 0; i < TEXTURES; i++) {
             textures[i].map = 0;
-            textures[i].hash = ~textures[i].hash;
+            textures[i].mod_look = 1;
         }
     mods_make_way();
 }
@@ -972,11 +973,12 @@ static Texture *texture_find(const KhrVramPages *vram, uint32_t param, uint32_t 
             h = texture_hash(vram, key, pltt);
             t->hashed = frame;
             t->map = map_serial;
-            if (h == t->hash)
+            if (h == t->hash && !t->mod_look)
                 return t;
             if (unchanged && unannounced++ < 8)
                 fprintf(stderr, "khrevita: 3D texture 0x%08x changed with no write seen\n", (unsigned)key);
             t->hash = h;
+            t->mod_look = 0;
             goto upload;
         }
         if (!oldest || t->used < oldest->used)
@@ -989,11 +991,12 @@ static Texture *texture_find(const KhrVramPages *vram, uint32_t param, uint32_t 
     t->pltt = pltt;
     t->writes = khr_vram_writes;
     t->hash = texture_hash(vram, key, pltt);
+    t->mod_look = 0;
     t->checked = t->used = t->hashed = frame;
     t->map = map_serial;
 upload:
     khr_tex_size(key, &t->width, &t->height);
-    if (khr_mods_tex && mod_look(t, vram))
+    if (KHR_MODS_TEX() && mod_look(t, vram))
         return t; /* the mods' picture it has stands for this one too */
     khr_tex_decode(vram, key, pltt, decoded);
     n = t->width * t->height;
@@ -1023,7 +1026,7 @@ upload:
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, t->width, t->height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
     t->wrap = 0;
     uploads++;
-    if (khr_mods_tex)
+    if (KHR_MODS_TEX())
         khr_mods_tex_seen(mod_id, rgba, t->width, t->height);
     return t;
 }
