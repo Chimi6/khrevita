@@ -80,9 +80,9 @@ typedef struct {
     int designed; /* it takes the screens apart (or says so, with a line `designed`): one designed screen, which Swap screens leaves as it is */
 } Layout;
 
-enum { C_ALWAYS, C_3D_UPPER, C_3D_LOWER, C_PLAYABLE, C_MENU, C_WORLD, C_CUTSCENE, C_PAUSE, C_NEVER, C_MOVIE, C_TITLE, C_TITLE_MENU, C_ONE_MENUS, C_STATUS_FOCUS, C_OVERLAY, C_STATUS, C_MENUS, C_RESULTS, C_COUNT };
+enum { C_ALWAYS, C_3D_UPPER, C_3D_LOWER, C_PLAYABLE, C_MENU, C_WORLD, C_CUTSCENE, C_PAUSE, C_NEVER, C_MOVIE, C_TITLE, C_TITLE_MENU, C_ONE_MENUS, C_STATUS_FOCUS, C_LOWER_DARK, C_OVERLAY, C_STATUS, C_MENUS, C_RESULTS, C_COUNT };
 static const char *const cond_names[C_COUNT] = {"always", "3d-upper", "3d-lower", "playable",
-                                                "menu",   "world-select", "cutscene", "pause", "never", "movie", "title", "title-menu", "one-menus", "status-focus", "overlay:",
+                                                "menu",   "world-select", "cutscene", "pause", "never", "movie", "title", "title-menu", "one-menus", "status-focus", "lower-dark", "overlay:",
                                                 "status:", "menus:", "results:"};
 
 #define MAX_LAYOUTS 64
@@ -1090,6 +1090,7 @@ static int results_mode(void)
 
 static int results_shown = -1;
 static float engine_shown(int b);
+static int lower_black(void);
 
 static void results_update(void)
 {
@@ -1135,6 +1136,7 @@ static int cond_holds(int c)
     case C_MOVIE: return khr_movie_shown();
     case C_TITLE: return khr_overlay_there(0);
     case C_TITLE_MENU: return title_menu();
+    case C_LOWER_DARK: return lower_black();
     case C_ONE_MENUS: return menus == KHR_MENUS_ONE;
     case C_STATUS_FOCUS: return status_menu() && *(const int *)(status_menu() + 0x14) != 0;
     case C_OVERLAY:
@@ -1174,6 +1176,15 @@ static float engine_shown(int b)
 static float lower_shown(void)
 {
     return engine_shown((*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) != 0);
+}
+
+/* Whether the game leaves the lower screen black beside a lit upper one. While both are dark it is as it was: a fade says nothing about it. */
+static int lower_black(void)
+{
+    static int dark;
+    if (engine_shown((*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) == 0) > 0.0f)
+        dark = lower_shown() <= 0.0f;
+    return dark;
 }
 
 /* Condition `j` of rule `r`, before its `!`; `mask`: those without a number */

@@ -2,7 +2,7 @@
 # map and information at the right.
 # (Where the fps counter is in nobody's way.)
 counter 952 440
-if results:3
+if results:3 !lower-dark
 # The rewards: the list at 3x, the map inside its frame.
 shape upper 0 0 256 161 to 0 0 960 483 only bg3 slice 86 161 86 0 3
 shape upper 40 0 150 40 to 60 0 450 120 without bg3
@@ -12,7 +12,7 @@ shape upper 16 41 224 114 to 48 120 672 342 without bg3
 shape lower 86 24 84 128 to 720 156 168 256
 shape upper 32 162 224 30 to 20 484 448 60 without bg3
 shape lower 0 164 256 28 to 448 488 512 56 without bg3
-if !results:3
+if !results:3 !lower-dark
 # The wager, how the challenge ended and the questions fill the height of their screen: at 2.5x.
 shape upper 0 0 256 182 to 0 0 960 546 only bg3 slice 86 182 86 0 3
 shape lower 0 0 135 14 to 640 24 270 28
@@ -21,3 +21,12 @@ shape lower 40 20 176 136 to 594 116 352 272
 # (A tenth aside: at 2.5x some pixels fall just between two dots, where GPUs round either way.)
 shape upper 12 2 244 184 to 0.1 6.1 610 460 without bg3
 shape lower 0 164 256 28 to 448 488 512 56 without bg3
+# After a floor of the Avatar Sector the lower screen is black: the upper one alone, in the middle.
+if results:3 lower-dark
+shape upper 0 0 256 161 to 0 0 960 483 only bg3 slice 86 161 86 0 3
+shape upper 40 0 150 40 to 216 0 450 120 without bg3
+shape upper 16 41 224 114 to 144 120 672 342 without bg3
+shape upper 32 162 224 30 to 144 484 448 60 without bg3
+if !results:3 lower-dark
+shape upper 0 0 256 182 to 0 0 960 546 only bg3 slice 86 182 86 0 3
+shape upper 12 2 244 184 to 175.1 6.1 610 460 without bg3

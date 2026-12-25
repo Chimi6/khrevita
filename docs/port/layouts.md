@@ -51,6 +51,7 @@ the layout. A new choice is taken once it has held 8 frames (2 between layouts m
 | `title-menu` | the title's menu shows (`khr_layout.c`) |
 | `results:<n>` | the screens after a system sector's floor are at state n (3: the rewards; others: wager, outcome, questions) |
 | `status-focus` | a list on that page has the buttons ("Toggle screens") |
+| `lower-dark` | the game leaves the lower screen black beside a lit upper one (the rewards after a floor of the Avatar Sector) |
 | `always`, `never` | a rule with `never` only loads a layout (for `KHR_LAYOUT`) |
 
 The bytes are read from the game's data image (`data_0205a8c0` etc.); `KHR_TRACE_LAYOUT=1` logs each scene
