@@ -21,8 +21,10 @@
 #include <SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "khr_runtime.h"
+#include "../../render/khr_menu.h"
 #include "../../render/khr_render3d.h"
 #include "../../render/khr_layout.h"
 #include "../../render/khr_shortcuts.h"
@@ -101,6 +103,84 @@ int khr_host_video_init(void)
     return 0;
 }
 
+/* A line typed for the settings menu (render/khr_menu.h), which shows it as it grows. Headless there is nobody to type:
+ * KHR_HOST_TEXT is the answer, or none. */
+static char line[KHR_TEXT_MAX];
+static int line_state, line_most;
+
+void khr_host_text_start(const char *title, const char *text, int most, int address)
+{
+    (void)title;
+    (void)address;
+    line_most = most < KHR_TEXT_MAX ? most : KHR_TEXT_MAX - 1;
+    if (khr_headless()) {
+        const char *answer = getenv("KHR_HOST_TEXT");
+        snprintf(line, sizeof line, "%.*s", line_most, answer ? answer : "");
+        line_state = answer ? KHR_TEXT_DONE : KHR_TEXT_CANCELLED;
+        return;
+    }
+    snprintf(line, sizeof line, "%.*s", line_most, text);
+    line_state = KHR_TEXT_TYPING;
+    SDL_StartTextInput();
+}
+
+int khr_host_text(char out[KHR_TEXT_MAX])
+{
+    const int state = line_state;
+    memcpy(out, line, sizeof line);
+    if (state != KHR_TEXT_TYPING) {
+        line_state = KHR_TEXT_NONE;
+        memset(line, 0, sizeof line);
+    }
+    return state;
+}
+
+static void line_add(const char *s)
+{
+    size_t n = strlen(line);
+    for (; *s && (int)n < line_most; s++)
+        if (*s >= 32 && *s < 127)
+            line[n++] = *s;
+    line[n] = 0;
+}
+
+/* 1: the event was the line's */
+static int line_event(const SDL_Event *ev)
+{
+    if (line_state != KHR_TEXT_TYPING)
+        return 0;
+    if (ev->type == SDL_TEXTINPUT) {
+        line_add(ev->text.text);
+        return 1;
+    }
+    if (ev->type != SDL_KEYDOWN)
+        return 0;
+    switch (ev->key.keysym.scancode) {
+    case SDL_SCANCODE_RETURN:
+    case SDL_SCANCODE_KP_ENTER:
+        if (!ev->key.repeat) /* (held since it opened the line: not the end of it) */
+            line_state = KHR_TEXT_DONE;
+        break;
+    case SDL_SCANCODE_ESCAPE: line_state = KHR_TEXT_CANCELLED; break;
+    case SDL_SCANCODE_BACKSPACE:
+        if (*line)
+            line[strlen(line) - 1] = 0;
+        break;
+    case SDL_SCANCODE_V:
+        if (ev->key.keysym.mod & KMOD_CTRL) {
+            char *s = SDL_GetClipboardText();
+            if (s)
+                line_add(s);
+            SDL_free(s);
+        }
+        break;
+    default: break;
+    }
+    if (line_state != KHR_TEXT_TYPING)
+        SDL_StopTextInput();
+    return 1;
+}
+
 static unsigned int keyboard_keys(void)
 {
     const Uint8 *k = SDL_GetKeyboardState(NULL);
@@ -168,6 +248,8 @@ unsigned int khr_host_poll(void)
     unsigned int keys;
     int i;
     while (SDL_PollEvent(&ev)) {
+        if (line_event(&ev))
+            continue;
         if (ev.type == SDL_QUIT || (ev.type == SDL_KEYDOWN && ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE)) {
             fprintf(stderr, "khrevita: window closed\n");
             exit(0);
