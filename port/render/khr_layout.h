@@ -71,6 +71,13 @@ int khr_layout_talk_hides(void); /* the minimap goes while somebody talks */
 void khr_layout_set_talk_hides(int on);
 int khr_layout_hud_edges(void); /* Widescreen: the HUD at the picture's edges, or in the DS's middle */
 void khr_layout_set_hud_edges(int on);
+int khr_layout_hud_size(void); /* Widescreen: the HUD's size, 0 normal, 1 large, 2 extra large (khr_hudsize.h) */
+void khr_layout_set_hud_size(int size);
+int khr_layout_talk_size(void); /* the speech bubbles': 0 normal, 1 large */
+void khr_layout_set_talk_size(int size);
+/* The pixels the upper screen's shape fills and the minimap's box in them, for khr_hudsize_plan; 0: it is not shown whole. */
+struct KhrHudRoom;
+int khr_layout_hud_room(struct KhrHudRoom *room);
 /* The two screens swapped, in what shows now: where one is alone (a field), the bottom one instead, as large as its shape allows, until the
  * program ends; where both are side by side, their places (khr_layout_sides, a setting that is kept). */
 int khr_layout_swap(void);

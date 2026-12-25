@@ -1,6 +1,9 @@
 /* Which parts of the HUD stand at the DS screen's left and right edges (khr_hud.h). */
 #include "khr_hud.h"
 
+#include "khr_hudsize.h"
+
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -17,18 +20,36 @@ int khr_hud_trace(void)
     return on;
 }
 
-void khr_hud_set(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS])
+void khr_hud_set(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], const KhrHudRoom *room, KhrHudTip tip, void *ctx)
 {
     static int next = 1;
     KhrHudPlan *p = &plans[next];
-    if (!cells && !khr_hud_now->on)
+    int i;
+    if (!cells && !khr_hud_now->on && !khr_hud_now->size.n)
         return;
     memset(p, 0, sizeof *p);
-    if (cells)
+    if (cells && (!room || room->edges))
         khr_hud_plan(cells, p);
+    if (cells && room)
+        khr_hudsize_plan(cells, p, room, tip, ctx);
+    for (i = 0; i < 6; i++) /* the 3D's parts are built again when they change size */
+        if (p->size.zone[i]) {
+            const float *m = &p->size.move[p->size.zone[i] - 1].ax;
+            int k;
+            for (k = 0; k < 4; k++)
+                p->look = (p->look ^ (uint32_t)(int32_t)(m[k] * 16.0f) ^ (uint32_t)i << 28) * 16777619u;
+            p->look |= 1;
+        }
     if (!memcmp(p, khr_hud_now, sizeof *p))
         return;
     khr_hud_now = p;
+    if (khr_hud_trace() && room)
+        for (i = 0; i < p->size.n; i++) {
+            const KhrHudMove *m = &p->size.move[i];
+            fprintf(stderr, "khrevita: HUD part %d of %d: dots %g %g to %g %g at %g pixels, from %g %g%s\n", i + 1, p->size.n, (double)m->x0, (double)m->y0,
+                    (double)m->x1, (double)m->y1, (double)m->dy, (double)(m->ax + m->x0 * m->dx), (double)(m->ay + m->y0 * m->dy),
+                    p->size.map_small ? ", minimap normal" : "");
+        }
     next = (next + 1) % 8;
 }
 

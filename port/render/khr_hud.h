@@ -10,11 +10,26 @@
 enum { KHR_HUD_SHOWS = 1, KHR_HUD_TEXT = 2 };              /* what a cell given to khr_hud_plan holds: anything; a message */
 enum { KHR_HUD_NONE, KHR_HUD_STAYS, KHR_HUD_LEFT, KHR_HUD_RIGHT }; /* what becomes of it */
 
+/* Parts drawn larger (khr_hudsize.h). */
+#define KHR_HUD_MOVES 12
+typedef struct {
+    float x0, y0, x1, y1; /* the dots of the 2D picture it is read from; none (x0 = x1) for the 3D's parts alone */
+    float ax, ay, dx, dy; /* dot (x, y) stands at pixel (ax + x * dx, ay + y * dy) */
+} KhrHudMove;
+typedef struct {
+    int map_small; /* the minimap's box stays at its normal size: a bubble needs the room */
+    int n, scene, cols, blank_x, blank_y; /* blank: a dot with nothing on it */
+    float w, h;                    /* the picture's pixels */
+    int zone[6];                   /* the move + 1 of the 3D's parts: left top, left bottom, right top, notices, partners, right bottom */
+    KhrHudMove move[KHR_HUD_MOVES];
+} KhrHudSizes;
+
 typedef struct {
     int on;                                       /* 0: all in the middle */
     uint32_t look;                                /* the same for plans that move the 3D's parts alike; 0: none moved */
     uint8_t part[KHR_HUD_ROWS][KHR_HUD_COLS];     /* KHR_HUD_NONE to KHR_HUD_RIGHT */
     uint16_t left[KHR_HUD_ROWS], right[KHR_HUD_ROWS]; /* DS columns below `left` move left, from `right` on right (0, 256: none) */
+    KhrHudSizes size;
 } KhrHudPlan;
 
 extern int khr_hud_edges;       /* the setting (khr_layout_set_hud_edges) */
@@ -22,8 +37,9 @@ extern const KhrHudPlan *khr_hud_now; /* the picture's being drawn (never NULL);
 
 extern int khr_hud_message; /* a message (a talk's balloon, a note) stands over the field */
 
-/* The plan for the next picture, from its cells (NULL: nothing moves). */
-void khr_hud_set(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS]);
+/* The plan for the next picture, from its cells (NULL: nothing moves). `room`, `tip`: for the parts drawn larger (khr_hudsize.h), or NULL. */
+struct KhrHudRoom;
+void khr_hud_set(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], const struct KhrHudRoom *room, int (*tip)(void *, int, int, int, int, float *, float *), void *ctx);
 
 int khr_hud_trace(void); /* KHR_TRACE_HUD */
 

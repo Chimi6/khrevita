@@ -108,7 +108,9 @@ by the app when a setting changes; unknown keys are kept, so the format grows wi
 | `button_circle`, `button_cross`, `button_triangle`, `button_square`, `button_l`, `button_r` | the DS button it presses: `a`, `b`, `x`, `y`, `l`, `r`, `start`, `select`, `none`; missing or unknown: `a`, `b`, `x`, `y`, `l`, `r` |
 | `interp` | 1 (default) or 0: 60 fps interpolation (`KHR_INTERP` overrides it) |
 | `fps` | 0 (default) or 1: the fps counter |
-| `hud` | `edges` (default) or `middle`: Widescreen's commands, health and counters at the picture's edges, or where the DS has them (Display > HUD) |
+| `hud` | `edges` (default) or `middle`: Widescreen's commands, health and counters at the picture's edges, or where the DS has them (Display > HUD and text > HUD) |
+| `hud_size` | `normal` (default), `large` or `xl`: Widescreen's HUD at the edges, larger ("Text and HUD size" below; Display > HUD and text > HUD size) |
+| `talk_text` | `normal` (default) or `large`: speech bubbles and messages, in every field view (Display > HUD and text > Talk text) |
 | `tag_letters` | seconds a balloon letter takes on average in Tag Mode with nobody near (50 at least); 0: the DS's odds, some 40 minutes; missing: 300 (0 in headless runs). Extras > Avatar letters: Original 0, Faster 300, Fast 60 (`docs/port/avatar_sector.md`) |
 | `cheat_god`, `cheat_strong`, `cheat_clock`, `cheat_sp`, `cheat_exp`, `cheat_munny` | 1: that cheat is on (Mods > Cheats; `runtime/khr_cheat.c`): no HP lost, 50 times the damage, the clock gauge filled a level a hit, SP prizes x10, EXP x4, munny prizes x10. Missing or 0: off. They count at once |
 | `tag_wifi` | 1: Tag Mode finds other copies of khReVita on the local network and swaps avatars with them; 0: it uses no network; missing: 1 (0 in headless runs). Extras > Tag Mode Wi-Fi (`docs/port/avatar_sector.md` "Over Wi-Fi") |
@@ -162,6 +164,31 @@ screen that hold anything are gathered into parts that touch: one at the left ed
 with a message in it stays. The 2D is composed by the same programs in pieces, each reading the layers from its place (`draw_pieces`); the 3D's plates go with the part they lie under, its counters with
 the left edge, marks over people stay. The wipe the HUD comes with (a window over the 2D alone) goes with it. Scenes with sprites, a window over the 3D or a see-through rear plane are left as they are. Test: `build/linux/hud_test`.
 
+**Text and HUD size** (`render/khr_hudsize.c`; test: `build/linux/hud_test`). A DS dot is 2.83 pixels of the Vita's screen. Large draws the HUD's dots 4 pixels large, Extra large 5: whole
+pixels, so every dot is as large as the next. Where only less fits a part takes 4 or 3.5.
+- *What grows.* The parts at the edges, from their own corner: commands (with the banner over them), health, an enemy's name and health, counters and gauges at the top left, notices, the party's
+box of turn battles. The partners' faces go beside the health, which grows into their place. The line of information across the top is 3.5 pixels a dot, all that fits across; the counters wait behind it
+at their normal size. A room's name stands between the commands and the health, or over the health. The minimap's box is 1.25 or 1.32 times as large and 14 pixels lower; a place the player gave it keeps
+its share of the room at each side. Marks over people, the reticles and what else belongs to a place in the 3D stay.
+- *Nothing over another.* The parts are placed one after the other (the minimap, messages, commands, health, ...), each at the largest step at which it is inside the picture and over nothing it was not
+over before; where one finds no place, all go a step down. So Extra large is Large for a moment while a long room name shows.
+- *Bubbles* (Talk text) grow about the end of their tail (the narrow rows beyond the body, `bubble_tip`), without one about their middle, and are pushed back into the picture. Where that would push a
+bubble down by more than 32 pixels, away from the mouth, it is 3.5 pixels a dot instead of 4. In the story's talk scenes the bubble is the one text BG before the 3D (`plan_talk`); it stays inside the 4:3
+picture. If the minimap stays in talks and a bubble needs the room, the box is at its normal size meanwhile.
+- *How it is drawn.* The 2D is composed as before, at the DS's dots, apart from the 3D ("Sharper 3D", docs/port/render.md; with a part enlarged always so). The last step, which lays it over the 3D on the
+screen, is cut into rectangles that cover the picture once (`khr_hudsize_pieces`); each reads the 2D from its place. The flat 3D's plates and bars are moved and enlarged as their vertices are made
+(`hud_larger`). The filter is the player's.
+- *What it costs.* The last step fills 960x544 = 522,240 pixels at every size, with the same two texture reads. More are only the 3D's plates (opaque) and the minimap's box (blended):
+
+| Pixels | Normal | Large | Extra large |
+|---|---|---|---|
+| plates, Traverse Town's sector (commands, health, counter) | 29,200 | 58,100 | 81,500 |
+| plates, an Avatar Sector fight | 25,100 | 49,900 | 73,300 |
+| plates, a turn battle | 8,000 | 16,000 | 16,000 |
+| the minimap's box | 21,400 | 33,500 | 37,200 |
+
+So 8 % of a screen more at Large and 13 % at Extra large. The places are worked out again only when the HUD's cells, the settings or the view change.
+
 After a change to or from Widescreen the 3D may stand squeezed or stretched for about three VBlanks, until the pictures the
 game had under way are through.
 
@@ -185,7 +212,8 @@ only when the menu changes.
 | Page | Items (value, what the description line says) |
 |---|---|
 | Settings (main) | Resume; Display >; Controls >; Sound >; Performance >; Extras >; Mods >; Quit game |
-| Display | Layout mode (Auto / Locked); Field view (Widescreen / 4:3 centred / 4:3 + side screen / Stretch); HUD (At the edges / In the middle); Minimap >; Game menus (Big and small / Side by side); Swap screens (Off / On); Filter (Crisp / Smooth) |
+| Display | Layout mode (Auto / Locked); Field view (Widescreen / 4:3 centred / 4:3 + side screen / Stretch); HUD and text >; Minimap >; Game menus (Big and small / Side by side); Swap screens (Off / On); Filter (Crisp / Smooth) |
+| HUD and text (under Display) | HUD (At the edges / In the middle); HUD size (Normal / Large / Extra large; greyed but in Widescreen with the HUD at the edges); Talk text (Normal / Large) |
 | Extras | Avatar letters (Original / Faster / Fast: how often Tag Mode finds a letter with nobody near; `tag_letters`); Tag Mode Wi-Fi (On / Off; `tag_wifi`); Game speed (Normal / 2x); Save backups > (the last 8, the newest first; choosing one asks first) |
 | Controls | Hot keys >; Buttons > (circle, cross, triangle, square, L, R; Reset buttons) |
 | Hot keys (under Controls) | Right stick up, down, left, right, and the same with Select held: Nothing / Swap screens / Next view / Minimap on/off / FPS counter / Power mode / Full screen / Speed 2x / Smooth or crisp / Interpolation / Layout mode / Game menus / Mute sound (not kept) |

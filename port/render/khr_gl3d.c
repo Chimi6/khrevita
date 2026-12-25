@@ -41,6 +41,7 @@
 #include "../runtime/khr_prof.h"
 #include "../runtime/khr_runtime.h"
 #include "khr_hud.h"
+#include "khr_hudsize.h"
 #include "khr_hw.h"
 
 #define W 256
@@ -1190,6 +1191,9 @@ static inline float hud_x(float x, int hud)
     return hud ? (x + (float)hud) * (float)W / (float)(W + 2 * hud) : x;
 }
 
+/* A polygon of the HUD drawn larger (khr_hudsize_polygon's `m`): its vertices just built, moved. */
+static void hud_larger(struct KhrGl3dBuilt *t, int nv, int nq, const float m[4]);
+
 static inline void add_vertex(GlVertex *o, const KhrG3dVertex *v, float alpha, int hud)
 {
 #if HAVE_NEON
@@ -2017,7 +2021,9 @@ static inline int build_polygon(const Build *how, const KhrG3dPolygon *p, const 
     const unsigned alpha = (p->attr >> 16) & 31;
     const int wire = alpha == 0;
     const int textured = textures_on && ((p->tex >> 26) & 7) != 0;
-    int rows = 0, banded, need, quad = 0, hud;
+    int rows = 0, banded, need, quad = 0, hud, larger = 0;
+    const int nv0 = t->nv, nq0 = t->nq;
+    float place[4];
     uint32_t attr_bits;
     Batch *b;
     if (khr_gl3d_hash_places)
@@ -2103,6 +2109,7 @@ static inline int build_polygon(const Build *how, const KhrG3dPolygon *p, const 
             }
             to = khr_hud_polygon(how->plan, x0, y0, x1, y1, ((p->tex >> 26) & 7) != 0);
             hud |= to == KHR_HUD_LEFT ? HUD_TO_LEFT : to == KHR_HUD_RIGHT ? HUD_TO_RIGHT : 0;
+            larger = how->plan->size.n && khr_hudsize_polygon(how->plan, to, (y0 + y1) / 2, place);
         }
     }
     if (quad) {
@@ -2174,10 +2181,27 @@ static inline int build_polygon(const Build *how, const KhrG3dPolygon *p, const 
             add_vertex(&t->verts[t->nv++], &v[k + 1], (float)alpha, hud);
         }
     }
+    if (larger)
+        hud_larger(t, nv0, nq0, place);
     b->count = (quad ? t->nqi : t->nv) - b->first;
     if (banded || quad)
         khr_prof_count(KHR_COUNT_BANDED, 1);
     return 1;
+}
+
+static void hud_larger(struct KhrGl3dBuilt *t, int nv, int nq, const float m[4])
+{
+    for (; nv < t->nv; nv++) {
+        t->verts[nv].x = t->verts[nv].x * m[0] + m[1];
+        t->verts[nv].y = t->verts[nv].y * m[2] + m[3];
+    }
+    for (; nq < t->nq; nq++) {
+        QuadVertex *q = &t->qverts[nq];
+        q->x = q->x * m[0] + m[1];
+        q->y = q->y * m[2] + m[3];
+        q->l0[0] = q->l0[0] * m[0] + m[1];
+        q->r0[0] = q->r0[0] * m[0] + m[1];
+    }
 }
 
 static void build_begin(Build *how, struct KhrGl3dBuilt *t, const KhrG3dList *list, int textures_on, int cols)
