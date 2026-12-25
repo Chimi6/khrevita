@@ -324,24 +324,28 @@ static void walk(Mod *mod, const char *inside, int depth)
 
 static int find_root(void)
 {
-    const char *env = getenv("KHR_MODS");
     struct stat st;
-    if (env) {
-        if (!*env || !strcmp(env, "0"))
-            return 0;
-        snprintf(root, sizeof root, "%s", env);
-    } else if (khr_mods_folder) {
-        snprintf(root, sizeof root, "%s", khr_mods_folder);
-    } else {
+    if (!root[0]) { /* written once: the threads that read textures and music make their files' names from it at any moment */
+        const char *env = getenv("KHR_MODS");
+        if (env) {
+            if (!*env || !strcmp(env, "0"))
+                return 0;
+            snprintf(root, sizeof root, "%s", env);
+        } else if (khr_mods_folder) {
+            snprintf(root, sizeof root, "%s", khr_mods_folder);
+        } else {
 #ifdef __vita__
-        return 0;
-#else
-        const ssize_t n = readlink("/proc/self/exe", root, sizeof root - 8);
-        char *slash;
-        if (n <= 0 || (root[n] = 0, !(slash = strrchr(root, '/'))))
             return 0;
-        strcpy(slash, "/mods");
+#else
+            char path[sizeof root];
+            const ssize_t n = readlink("/proc/self/exe", path, sizeof path - 8);
+            char *slash;
+            if (n <= 0 || (path[n] = 0, !(slash = strrchr(path, '/'))))
+                return 0;
+            strcpy(slash, "/mods");
+            strcpy(root, path);
 #endif
+        }
     }
     return stat(root, &st) == 0 && S_ISDIR(st.st_mode);
 }
@@ -560,17 +564,16 @@ void khr_mods_keep(void)
 
 void khr_mods_look(void)
 {
+    const int there = find_root(); /* else every folder is gone */
     int i, n;
-    if (!find_root())
-        root[0] = 0; /* every folder is gone */
     for (i = 0; i < mods_count; i++) {
         Mod *m = mods_list[i];
         char path[sizeof root + 96];
         struct stat st;
         snprintf(path, sizeof path, "%s/%s", root, m->folder);
-        m->gone = !root[0] || stat(path, &st) != 0 || !S_ISDIR(st.st_mode);
+        m->gone = !there || stat(path, &st) != 0 || !S_ISDIR(st.st_mode);
     }
-    if (root[0] && (n = look_through()) > 0) {
+    if (there && (n = look_through()) > 0) {
         fprintf(stderr, "khrevita: mods: %d new\n", n);
         for (i = 0; i < mods_count; i++)
             if (mods_list[i]->on)
