@@ -378,7 +378,6 @@ then ask the user what to start.
   bottom screen's map and tree, a build with git and podman or docker alone (`tools/vita.sh`; Windows through WSL, not tried on a real one).
 - Tag Mode over Wi-Fi (branch `tagwifi`; `docs/port/avatar_sector.md` "On air", "Over Wi-Fi"): two copies on the same local network meet in the game's own Tag Mode and swap avatar cards: the wireless manager
   (`runtime/khr_wm.c`) answers with what happens over UDP (`runtime/khr_air.c`, `host/net.h`). Setting `tag_wifi`, off in headless runs. `air_test` and `tools/tagtest.py` (two copies at once, losses, one that dies). A console and a PC met and saved each other's letter.
-  (`runtime/khr_wm.c`) answers with what happens over UDP (`runtime/khr_air.c`, `host/net.h`). Setting `tag_wifi`, off in headless runs. `air_test` and `tools/tagtest.py` (two copies at once, losses, one that dies). Not yet run on the Vita.
 - Lighter mod textures (branch `modspeed`; `docs/port/mods.md` "Light textures"): compressed, with smaller sizes, kept on the card; setting `mod_textures`. On the Vita a pack of 72 textures shows whole at the cost of no mods (`docs/port/vita.md`).
 - Next: the owner's own play-through on the console; whether to offer a ready package. Fair play from the genie's second stage (`fair20.txt`) and Hollow Bastion's Waterway (`fair21.txt`) on.
   Send the decomp fixes in `docs/tech_debt.md` to the
