@@ -502,6 +502,7 @@ typedef struct Texture {
     unsigned long mod_wait; /* and the picture was last asked for in this frame (0: not wanted) */
     int mod_lowers;         /* that picture has a smaller size to be sent instead */
     int mod_skip;           /* its largest sizes left out for want of room */
+    int mod_look;           /* mods were switched since it was looked up (however often) */
     int mod_held;           /* the picture is ready and handed out, but there was no room for it */
     int mod_tries;          /* it was given back so many times */
     unsigned long mod_later; /* and is not asked for before this frame */
@@ -783,7 +784,7 @@ static void mods_check(void)
     if (khr_mods_tex_changed())
         for (i = 0; i < TEXTURES; i++) {
             textures[i].map = 0;
-            textures[i].hash = ~textures[i].hash;
+            textures[i].mod_look = 1;
         }
     mods_make_way();
 }
@@ -972,11 +973,12 @@ static Texture *texture_find(const KhrVramPages *vram, uint32_t param, uint32_t 
             h = texture_hash(vram, key, pltt);
             t->hashed = frame;
             t->map = map_serial;
-            if (h == t->hash)
+            if (h == t->hash && !t->mod_look)
                 return t;
             if (unchanged && unannounced++ < 8)
                 fprintf(stderr, "khrevita: 3D texture 0x%08x changed with no write seen\n", (unsigned)key);
             t->hash = h;
+            t->mod_look = 0;
             goto upload;
         }
         if (!oldest || t->used < oldest->used)
@@ -989,6 +991,7 @@ static Texture *texture_find(const KhrVramPages *vram, uint32_t param, uint32_t 
     t->pltt = pltt;
     t->writes = khr_vram_writes;
     t->hash = texture_hash(vram, key, pltt);
+    t->mod_look = 0;
     t->checked = t->used = t->hashed = frame;
     t->map = map_serial;
 upload:

@@ -324,6 +324,27 @@ static void switched(void)
     CHECK(i == 40 && !wrong);
 }
 
+/* Two switches between which the textures are not drawn (another room): they are looked up again all the same. */
+static void switched_unseen(void)
+{
+    int i, n;
+    CHECK(until(0, 9, 10) == 10);
+    for (i = 0; i < 2; i++) {
+        khr_mods_toggle(i);
+        khr_mods_apply();
+        draw(20, 21, 2);
+    }
+    n = shown(0, 9);
+    printf("  %d of 10 left with both mods off\n", n);
+    CHECK(n == 0);
+    for (i = 0; i < 2; i++) {
+        khr_mods_toggle(i);
+        khr_mods_apply();
+        draw(20, 21, 2);
+    }
+    CHECK(until(0, 9, 10) == 10 && !wrong);
+}
+
 static int run(const char *name, void (*test)(void), const char *room, const char *ahead)
 {
     char log[400];
@@ -359,7 +380,7 @@ int main(int argc, char **argv)
         const char *name;
         void (*test)(void);
         const char *room, *ahead; /* MiB in GL, MiB ready */
-    } tests[] = {{"all_smaller", all_smaller, "4", "1"}, {"next_room", next_room, "1", "1"}, {"no_memory", no_memory, "4", "64"}, {"switched", switched, "4", "1"}};
+    } tests[] = {{"all_smaller", all_smaller, "4", "1"}, {"next_room", next_room, "1", "1"}, {"no_memory", no_memory, "4", "64"}, {"switched", switched, "4", "1"}, {"switched_unseen", switched_unseen, "4", "1"}};
     char scratch[256];
     int i, bad = 0;
     snprintf(scratch, sizeof scratch, "%s/modtex_test_files", argc > 1 ? argv[1] : ".");
