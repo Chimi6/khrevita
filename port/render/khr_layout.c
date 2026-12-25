@@ -80,10 +80,10 @@ typedef struct {
     int designed; /* it takes the screens apart (or says so, with a line `designed`): one designed screen, which Swap screens leaves as it is */
 } Layout;
 
-enum { C_ALWAYS, C_3D_UPPER, C_3D_LOWER, C_PLAYABLE, C_MENU, C_WORLD, C_CUTSCENE, C_PAUSE, C_NEVER, C_MOVIE, C_TITLE, C_TITLE_MENU, C_ONE_MENUS, C_STATUS_FOCUS, C_OVERLAY, C_STATUS, C_MENUS, C_RESULTS, C_COUNT };
+enum { C_ALWAYS, C_3D_UPPER, C_3D_LOWER, C_PLAYABLE, C_MENU, C_WORLD, C_CUTSCENE, C_PAUSE, C_NEVER, C_MOVIE, C_TITLE, C_TITLE_MENU, C_ONE_MENUS, C_STATUS_FOCUS, C_LOWER_DARK, C_OVERLAY, C_STATUS, C_MENUS, C_RESULTS, C_TAG, C_SECTOR, C_COUNT };
 static const char *const cond_names[C_COUNT] = {"always", "3d-upper", "3d-lower", "playable",
-                                                "menu",   "world-select", "cutscene", "pause", "never", "movie", "title", "title-menu", "one-menus", "status-focus", "overlay:",
-                                                "status:", "menus:", "results:"};
+                                                "menu",   "world-select", "cutscene", "pause", "never", "movie", "title", "title-menu", "one-menus", "status-focus", "lower-dark", "overlay:",
+                                                "status:", "menus:", "results:", "tag:", "sector:"};
 
 #define MAX_LAYOUTS 64
 #define MAX_RULES 64
@@ -871,11 +871,13 @@ static char *read_layout(const char *name, char *path, size_t n)
 
 static void parse_layout(Layout *l, char *text, const char *where)
 {
-    static int depth;
+    static int depth, group; /* (an included file's shapes belong to the `if` it stands under) */
+    const int outer = group;
     char *line, *save = NULL;
-    int group = 0;
-    if (l->ngroups == 0)
+    if (l->ngroups == 0) {
         l->ngroups = 1;
+        group = 0;
+    }
     for (line = strtok_r(text, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
         char *hash = strchr(line, '#'), *cr = strchr(line, '\r');
         if (cr)
@@ -931,6 +933,7 @@ static void parse_layout(Layout *l, char *text, const char *where)
         else if (*line)
             fprintf(stderr, "khrevita: layout %s: unknown line \"%s\"\n", where, line);
     }
+    group = outer;
 }
 
 static int layout_index(const char *name)
@@ -1088,8 +1091,29 @@ static int results_mode(void)
     return khr_overlay_there(34) && data_ov034_020c0f80[1] ? *(const int *)(data_ov034_020c0f80[1] + 0x6bc8) : -1;
 }
 
+extern unsigned char *data_ov015_0207e960; /* Tag Mode's state (InitPanelState); its first byte: which of its steps runs */
+
+/* What Tag Mode shows: 0 the floor code and challenge to choose, and saving before it starts, 1 the sky, 2 a letter with its scratch card; -1: it is not there */
+static int tag_mode(void)
+{
+    static const signed char page[8] = {0, 0, 1, 1, 1, 2, 1, 0};
+    const signed char step = (signed char)(khr_overlay_there(15) && data_ov015_0207e960 ? data_ov015_0207e960[0] : -1);
+    return step >= 0 && step < 8 ? page[step] : -1;
+}
+
+extern unsigned char *data_ov013_02074ce0[8]; /* the Avatar Sector's state (InitPanelScene); its first byte: which of its steps runs */
+
+/* What the Avatar Sector shows: 0 the list of floors, 1 a floor's challenge before it (step 6) or what it brought (7), 2 the list on a tenth
+ * floor, which is nobody's; -1: it is not there */
+static int sector_page(void)
+{
+    const signed char step = (signed char)(khr_overlay_there(13) && data_ov013_02074ce0[0] ? data_ov013_02074ce0[0][0] : -1);
+    return step < 0 ? -1 : step == 6 || step == 7 ? 1 : ((signed char)data_ov013_02074ce0[0][0x2f0] + 1) % 10 == 0 ? 2 : 0; /* 0x2f0: the row chosen */
+}
+
 static int results_shown = -1;
 static float engine_shown(int b);
+static int lower_black(void);
 
 static void results_update(void)
 {
@@ -1135,11 +1159,14 @@ static int cond_holds(int c)
     case C_MOVIE: return khr_movie_shown();
     case C_TITLE: return khr_overlay_there(0);
     case C_TITLE_MENU: return title_menu();
+    case C_LOWER_DARK: return lower_black();
     case C_ONE_MENUS: return menus == KHR_MENUS_ONE;
     case C_STATUS_FOCUS: return status_menu() && *(const int *)(status_menu() + 0x14) != 0;
     case C_OVERLAY:
     case C_MENUS:
     case C_RESULTS:
+    case C_TAG:
+    case C_SECTOR:
     case C_STATUS: return 0; /* (each its own number: rule_cond) */
     default: return 1;
     }
@@ -1176,6 +1203,15 @@ static float lower_shown(void)
     return engine_shown((*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) != 0);
 }
 
+/* Whether the game leaves the lower screen black beside a lit upper one. While both are dark it is as it was: a fade says nothing about it. */
+static int lower_black(void)
+{
+    static int dark;
+    if (engine_shown((*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) == 0) > 0.0f)
+        dark = lower_shown() <= 0.0f;
+    return dark;
+}
+
 /* Condition `j` of rule `r`, before its `!`; `mask`: those without a number */
 static int rule_cond(const Rule *r, int j, int mask)
 {
@@ -1185,6 +1221,10 @@ static int rule_cond(const Rule *r, int j, int mask)
         return menus_mode() == r->arg[j];
     if (r->cond[j] == C_RESULTS)
         return results_shown == r->arg[j];
+    if (r->cond[j] == C_TAG)
+        return tag_mode() == r->arg[j];
+    if (r->cond[j] == C_SECTOR)
+        return sector_page() == r->arg[j];
     if (r->cond[j] == C_STATUS)
         return status_menu() && status_menu()[0] == r->arg[j];
     return (mask >> r->cond[j]) & 1;
@@ -1295,14 +1335,14 @@ static int notice_on_map(void)
 
 void khr_layout_update(void)
 {
-    static int trace = -1, last_mask = -1, last_page = -1, last_menus = -1;
+    static int trace = -1, last_mask = -1, last_page = -1, last_menus = -1, was_dark;
     static unsigned long long last_there[2];
     unsigned long long there[2] = { 0, 0 };
     int mask;
     const int page = status_menu() ? status_menu()[0] : -1;
     Scene next;
     unsigned int groups;
-    int i, hold;
+    int i, hold, dark;
     if (!loaded)
         load();
     settings();
@@ -1325,9 +1365,11 @@ void khr_layout_update(void)
         candidate_frames = 1;
     }
     /* How long a scene has to last: from one designed screen to another at once (both are drawn from the same parts), and also while
-     * nothing is to be seen of the change; the menus come out of the dark sooner than 8 VBlanks after they are there. */
-    hold = layouts[now.layout].designed && layouts[next.layout].designed ? 2
-           : menus == KHR_MENUS_ONE && engine_shown(0) <= 0.0f && engine_shown(1) <= 0.0f ? 1 : 8;
+     * nothing is to be seen of the change; the menus come out of the dark sooner than 8 VBlanks after they are there, some in the
+     * very frame that they come in (a floor's result in the Avatar Sector): so the frame before counts as well. */
+    dark = engine_shown(0) <= 0.0f && engine_shown(1) <= 0.0f;
+    hold = menus == KHR_MENUS_ONE && (dark || was_dark) ? 1 : layouts[now.layout].designed && layouts[next.layout].designed ? 2 : 8;
+    was_dark = dark;
     if (frozen > 0)
         frozen--;
     if ((candidate_frames >= hold || forced >= 0 || !auto_on) &&

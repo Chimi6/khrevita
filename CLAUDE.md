@@ -376,7 +376,7 @@ then ask the user what to start.
   the last 8 saves kept and gone back to from Extras. Fixed: choosing "Right stick left" in the shortcuts' page read a missing text. An even 30 where a scene is too much for 60 (`docs/port/vita.md`).
 - Menus as one screen (branch `onemenu`, `docs/port/one_screen_menus.md`): what every menu is made of, mockups of each (`tools/layers.py`, `tools/mockup.py`; the owner chose main menu A, shop B, title B). Built, and the
   default (`menus=one`; Side by side and Big and small stay): main menu, save point's menu, save and load, the three matrices, shop, config, tutorials, quests, worlds,
-  rewards, title. The finished picture and the grounds are kept and only what changed is drawn again ("What they cost"). Still to be built: Tag Mode, the Avatar Menu.
+  rewards, title, the Avatar Menu, Tag Mode, the Avatar Sector's floors. The finished picture and the grounds are kept and only what changed is drawn again ("What they cost"). Still side by side: the Debug Reports, the Theater, the battle report.
 - Toward 1.1 (branch `release`; `docs/port/layouts.md`): the player's cheats (Mods > Cheats), the HUD at the edges in Widescreen, a minimap that goes while people talk, R held to go through a talk, a hot key for the
   bottom screen's map and tree, a build with git and podman or docker alone (`tools/vita.sh`; Windows through WSL, not tried on a real one).
 - Tag Mode over Wi-Fi (branch `tagwifi`; `docs/port/avatar_sector.md` "On air", "Over Wi-Fi"): two copies on the same local network meet in the game's own Tag Mode and swap avatar cards: the wireless manager

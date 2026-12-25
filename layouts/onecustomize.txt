@@ -1,0 +1,5 @@
+# Customize Avatar (docs/port/one_screen_menus.md): the parts and the avatar at 2.5x, the categories at the right, on one ground.
+designed
+shape lower 0 0 256 145 to 0 0 960 544 only bg1
+shape lower to 0 32 640 480 without bg1
+shape upper 8 0 240 192 to 640 144 320 256 without bg1

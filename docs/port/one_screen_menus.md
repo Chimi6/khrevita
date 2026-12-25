@@ -5,8 +5,8 @@ small beside it (`menubig.txt`). The goal here: every menu looks like one 960x54
 scaled up. This document says what each menu is made of, how a layout takes it apart, what was proposed and what is built.
 
 Built so far: the main menu, the save point's menu, save and load, the three matrices, the shop, config, the tutorials, the quest list, Select a World, the rewards and system
-sector questions, the title. They are the default
-(`menus=one`, Display > Game menus: One screen); a menu without one is shown side by side. The other two choices never use them. Not built: Tag Mode, the Avatar Menu, the Debug Reports, the Theater.
+sector questions, the title, the Avatar Menu with Customize Avatar, Tag Mode and the Avatar Sector's floors. They are the default
+(`menus=one`, Display > Game menus: One screen); a menu without one is shown side by side. The other two choices never use them. Not built: the Debug Reports, the Theater, a battle's report.
 
 ## Tools
 
@@ -35,12 +35,16 @@ Dots below are x, y on the DS screen named. "Status page" is the page most menus
 | Save, load | 80 | engine A: header, "Save" or "Load" (2-112, 22-42), slots with cursor and questions (20-244, 42-160), help line 164-192 | status page; in CONTINUE always Stats, with "Delete data in this slot" as its hint | the slots fade by BG1 blended over BG2, so both must be in one part |
 | Stat, Command and Gear Matrix | 75, 76, 77 | engine B: status page; its bar (from 146) is the chosen chip's text | engine A: the board, chips in 3D on BG0, header, the category tabs (174-256, 0-16), hints or the memory gauge (176-192) | the Gear Matrix's hints are drawn in the lower BG3; the page's text starts at 164 on Overclocks, at 149 elsewhere |
 | Shop | 83, 85 (84 before the list) | the goods, header, help line | what the chosen one changes, or the status | |
-| Config, tutorials | 81, 82 | list, header | the status, or the tutorial's text with "Page 1/1" (172-246, 2-20) | the tutorials' list goes down to 184, over where the help line is elsewhere |
-| Quest list | not looked up | the quests, the worlds along the bottom | status page | the world's banner and the box of character and reward are in BG3 |
+| Config, tutorials | 79, 81 | list, header | the status, or the tutorial's text with "Page 1/1" (172-246, 2-20) | the tutorials' list goes down to 184, over where the help line is elsewhere |
+| Quest list | 78 | the quests, the worlds along the bottom | status page | the world's banner and the box of character and reward are in BG3 |
 | Select a World | 86, 87 | BG0 is opaque scenery | the records of the chosen world | no ground of its own on the upper screen |
-| Rewards | not looked up | the rewards, their panel in BG3 (in the Redeem question in BG1) | floor, enemies, map, information | |
+| Rewards | 34 | the rewards, their panel in BG3 (in the Redeem question in BG1) | floor, enemies, map, information; black after a floor of the Avatar Sector | |
 | Layer Review | not looked up | text on black | black | one screen already |
 | Title | 0 | the logo on BG1, "Re:coded" in 3D on BG0 | the people on BG1, the menu's bars as sprites with the picture already blended in | bars and picture cannot be parted: they move together |
+| Avatar Menu | 2 (with 27, 73) | the logo, a sky on BG1 | the menu, the avatar, the help line (from 160) | upside down against the other menus: the menu is below |
+| Customize Avatar | 14 | the categories, their ground on BG1 | the parts and the avatar, ground on BG1 | |
+| Tag Mode | 15 | the player's card (settings: a sky with a box of words; letter: the other's card, gifts, a message) | settings, the sky, the scratch card | one overlay, three pages: `tag:<n>` |
+| Avatar Sector | 13 | the card of the chosen floor's avatar, a tenth floor's words; a floor's challenge | the floors | `sector:<n>` |
 | Theater | not looked up | ground on BG2, list on BG0 | | another set of layers than the rest |
 
 **The status page** (overlay 73) is one of five, turned with L and R or a touch: 0 Stats, 1 Command Deck, 2 Abilities, 3 Cheats, 4 Overclocks. The title pill
@@ -69,8 +73,8 @@ Three options of a `shape` line (`docs/port/layouts.md` has the syntax):
 A layout with any of them is "designed". Swap screens exchanges its two columns (`columns`), Full screen shows one screen alone. A rule picks it by
 the overlay (`overlay:<n>`, `menus:<n>`), and inside it `if` lines pick the shapes for the status page's state (`status:<n>`, `status-focus`).
 
-**No flashes.** Going from one menu to another passes through black, where a new layout is taken after 1 frame (2 between designed ones), so
-the first lit frame has it. As a page turns, the DS shows half of the old page for a frame; when a shape group or the page changes, the
+**No flashes.** Going from one menu to another passes through black, where a new layout is taken at once, also in the first lit frame after it
+(2 frames between designed ones that are lit), so the first lit frame has it. As a page turns, the DS shows half of the old page for a frame; when a shape group or the page changes, the
 picture before stays for 3 VBlanks (`khr_layout_frozen`), so that frame is never seen. The layout belongs to the frame drawn, not to the
 moment it is shown (`khr_layout_latch`). With the render thread the pictures behind a held one are drawn all the same, so what changed is not all left to the first one shown.
 
@@ -90,6 +94,9 @@ a dot that differs is see-through.
 | `oneshopfront.txt`, `oneshop.txt` | the shop's front and its goods (both on `oneshopframe.txt`) |
 | `oneconfig.txt`, `onequests.txt` | config and the quest list, on `onestatus.txt` |
 | `onetutorials.txt`, `oneworlds.txt`, `onerewards.txt` | the tutorials; Select a World; the screens after a system sector's floor |
+| `oneavatar.txt`, `onecustomize.txt` | the Avatar Menu (the menu at 2.5x, the logo beside it, the help along the bottom); Customize Avatar at 2.5x with the categories beside it |
+| `onetag.txt` | the settings at 2.5x with their words at the left; the sky at the picture's full height (2.83x) beside the player's card (`onecard.txt`); the letter beside its scratch card at 2.25x, the message along the bottom |
+| `onefloors.txt` | the floors at full height beside the card of the chosen one's avatar; a floor's challenge or what it brought at full height, the list's rows beside it |
 | `onelogos.txt`, `onetitle.txt` | the logos and the title |
 | `onematrix.txt` | the board's whole screen at 2x at the left, the status page at the right, the chosen chip's text at 3x along the bottom |
 
@@ -125,6 +132,17 @@ Kept against drawn afresh, every frame of `matrix1.txt`, `shop1.txt`, `quest1.tx
 switched at random: 0 pixels differ but in the save screen's frame 2182, where the game has all layers off within a white fade (kept: white, as in software; afresh: a black flash), and in twelve frames
 of the quest list closing (three of them held against software: the kept picture is the same as it). With the smooth filter the frames of a fade differ, since it filters before the fade instead of after.
 
+On the console (build 3f74a21, Performance, the save of `traverse50.txt`):
+
+| | `one` | `big` |
+|---|---|---|
+| Main menu and Stat Matrix, standing | 59.8 fps, `present` 0.5 ms (main menu 16 to 20, Stat Matrix 3 to 13 before), 14 ms idle a frame | 59.8 fps, `present` 0.3 to 0.7 ms |
+| A cursor move, longest frame | 17 to 18 ms, no VBlank missed | |
+| Main menu to matrix | 29 to 30 ms, none missed | 33 ms, one missed |
+| Back to the main menu | 32 ms, none missed | |
+
+No program was compiled in play. Not measured yet: the main menu's opening from a field, the save screens, Select a World, Auto's clocks.
+
 Memory: the picture 2 MiB, the grounds 2.25 MiB, the parts up to 1.5 MiB, all on the GPU and made when a layout first asks. They are not given back in fields. With `menus=side` or `big` there is none of it.
 
 Switches to compare with: `KHR_LAYOUT_KEEP=0` (everything anew, as before), `KHR_LAYOUT_GROUNDS=0` (no grounds kept). `KHR_PROF` adds the pixel counts to each report
@@ -140,17 +158,17 @@ Two things to mind in a layout: a part of a screen faded to black altogether is 
 stood as black dots on the other screen's ground); and a source of 256 dots over 448 pixels has pixels exactly between two dots, which GPUs round either way: 255 has none, and
 putting a piece a tenth of a pixel aside (`-14.1`) helps at 2.5x or 5.5x.
 
+Touch by finger against the DS's stylus: Tag Mode from its settings to "Exit Tag Mode?" and a whole scratch card, each finger put where a layout shows the dot
+that a stylus step of a second run touches: the same DS pictures in every frame compared (12 and 4). The Avatar Menu's rows, Customize Avatar's arrows, R and the
+way back, the floors' rows answer. The shop's list takes no touch on the DS (143 taps over the whole lower screen change nothing).
+
 **Dragging the Stat Matrix's board** works as on the DS, which starts it only once the finger has moved 4 dots both across and down
 (`UpdateMatrixMenu`: `distX >= 4 && distY >= 4`): a drag dead level or upright does nothing there either. After that it follows in any direction.
 
 ## The mockups
 
 `tools/mockups/` holds one or two for each screen; the owner chose main menu A (the list large), shop B (the goods
-at 3x) and title B (the people large). What building each takes beyond the layout file:
-
-| Screen | Beyond layout files |
-|---|---|
-| Tag Mode, the Avatar Menu | not looked up or drawn yet; asked for by the owner |
+at 3x) and title B (the people large). Tag Mode and the Avatar Menu were built without a mockup.
 
 ## To measure on the Vita
 
