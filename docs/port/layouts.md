@@ -168,7 +168,8 @@ one direction (88 of 128; slanted pushes do nothing) and come back near the cent
 and with the settings menu open it does nothing. The action is done when the render thread has finished a frame, so no picture
 is half before and half after it. A note says what was done for 1.25 seconds at the bottom ("Bottom screen", "4:3 centred"): a
 texture of 320x40, drawn once, as the fps counter's. On Linux: I, K, J, L or a controller's right stick; in scripts `RS_UP`,
-`RS_DOWN`, `RS_LEFT`, `RS_RIGHT` in `KHR_HOST_INPUT`. Test: `build/linux/shortcuts_test`.
+`RS_DOWN`, `RS_LEFT`, `RS_RIGHT` in `KHR_HOST_INPUT`. Test: `build/linux/shortcuts_test`; `build/linux/menu_test` presses at random through every page of the
+settings menu and checks that each row fits, is reached and has its description whole.
 
 ### The right stick as the camera
 
