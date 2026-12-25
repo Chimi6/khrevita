@@ -878,8 +878,9 @@ static void box_3d(const KhrG3dList *list, const uint8_t *io)
     }
     there = list != NULL;
     npolys = keeps ? list->npolys : -1;
-    if (keeps) {
+    if (keeps)
         nverts = list->nverts;
+    if (keeps && list->npolys) { /* (an empty list may have no arrays) */
         memcpy(polys, list->polys, sizeof *polys * (size_t)npolys);
         memcpy(verts, list->verts, sizeof *verts * (size_t)nverts);
     }
