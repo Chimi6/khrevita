@@ -53,6 +53,8 @@ void khr_gl2d_lay(const float *v, int smooth, int w, int h);
 #define KHR_GL2D_PARTS 4
 int khr_gl2d_set_parts(int engine, int n, const unsigned char *masks);
 unsigned int khr_gl2d_part(int engine, unsigned int mask);
+/* Before khr_gl2d_frame: nobody looks at the whole screen, only at its parts, so its pass is left out where they can be drawn. */
+void khr_gl2d_parts_alone(int engine, int on);
 
 /* Whether engine `engine`'s last khr_gl2d_frame drew anything (0: its layers and composition were all as before). */
 int khr_gl2d_drew(int engine);

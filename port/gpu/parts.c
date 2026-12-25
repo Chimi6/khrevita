@@ -27,6 +27,10 @@ void khr_gpu2d_part(const KhrGpuInput *in, const KhrGpu2dState *state, int engin
             out[i] = (mask & (mask - 1)) ? 0 : 0xffffffffu;
         return;
     }
+    if (!(how & (KHR_PART_UNFADED | KHR_PART_ALONE)) && (mask & (mask - 1)) && khr_part_dark(r)) {
+        memset(out, 0, DOTS * sizeof *out);
+        return;
+    }
     if (how & KHR_PART_ALONE) {
         r[1] &= 0x1f;
         r[0x50] = r[0x51] = 0;

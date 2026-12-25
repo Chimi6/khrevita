@@ -1326,6 +1326,21 @@ int khr_layout_parts(int lower, unsigned char masks[KHR_LAYOUT_PARTS])
     return n;
 }
 
+int khr_layout_shows_whole(int lower)
+{
+    const Layout *l;
+    int i;
+    if (!loaded)
+        load();
+    l = cur();
+    for (i = 0; i < l->nshapes; i++) {
+        Shape s;
+        if (shape_drawn(l, &l->shape[i], &s) && s.lower == lower && !s.part)
+            return 1;
+    }
+    return 0;
+}
+
 /* The layout to draw: the menus' ordinary one for a picture whose parts are not there (the layout chosen while it was drawn, a screen
  * from the software engine). */
 static const Layout *with_parts(const Layout *l, int (*there)(int lower, unsigned int mask))

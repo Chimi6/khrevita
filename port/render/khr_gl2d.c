@@ -22,6 +22,7 @@
  * Not modelled, as in the reference: OBJ mosaic, a bitmap OBJ's alpha. The VRAM and main-memory
  * display modes go to the software engine (khr_gl2d_frame returns 0). */
 #include "khr_gl2d.h"
+#include "../gpu/parts.h"
 #include "khr_glcache.h"
 #include "../runtime/khr_prof.h"
 #include "../runtime/khr_runtime.h"
@@ -135,6 +136,7 @@ typedef struct LayerCache {
 static LayerCache layer_cache[2][5];
 static struct {
     int valid, scale, cols, blank, soft;
+    int alone; /* only the parts were drawn: the whole is an older one */
     int split, back; /* composed apart from the 3D; with what is behind it */
     const void *plan; /* the HUD's places (khr_hud_now), NULL: all in the middle */
     unsigned int version3d; /* the 3D picture composed in (khr_gl3d_version) */
@@ -833,6 +835,7 @@ static struct {
  * shows as its alpha. Its program is made when a layout first asks for it. */
 static struct {
     int n, there; /* `there`: drawn with the screen that shows */
+    int alone;    /* nobody looks at the whole screen (khr_gl2d_parts_alone) */
     unsigned char mask[KHR_GL2D_PARTS];
     GLuint fbo[KHR_GL2D_PARTS], tex[KHR_GL2D_PARTS];
 } parts[2];
@@ -1717,6 +1720,23 @@ int khr_gl2d_set_parts(int engine, int n, const unsigned char *masks)
     return 1;
 }
 
+void khr_gl2d_parts_alone(int engine, int on)
+{
+    parts[engine & 1].alone = on;
+}
+
+/* The whole is left out only where the parts are sure to be there: their targets and program made, by the first picture with them. */
+static int alone(int engine)
+{
+    int i;
+    if (!parts[engine].alone || !parts[engine].n || part_state != 1)
+        return 0;
+    for (i = 0; i < parts[engine].n; i++)
+        if (!parts[engine].fbo[i])
+            return 0;
+    return 1;
+}
+
 unsigned int khr_gl2d_part(int engine, unsigned int mask)
 {
     int i;
@@ -1730,8 +1750,8 @@ unsigned int khr_gl2d_part(int engine, unsigned int mask)
 }
 
 /* The parts wanted of a screen: with the layers' textures, the quad and the uniforms as just recorded for its composition (NULL: the
- * screen is blank, white, which only the ground, a layer alone, takes on). */
-static void draw_parts(int engine, const Rec *r, GLuint tex3d)
+ * screen is blank, white, which only the ground, a layer alone, takes on; `dark`: khr_part_dark). */
+static void draw_parts(int engine, const Rec *r, GLuint tex3d, int dark)
 {
     int i, b, k;
     parts[engine].there = 0;
@@ -1750,7 +1770,7 @@ static void draw_parts(int engine, const Rec *r, GLuint tex3d)
         glBindFramebuffer(GL_FRAMEBUFFER, parts[engine].fbo[i]);
         glViewport(0, 0, W, H);
         glDisable(GL_SCISSOR_TEST);
-        if (!r) {
+        if (!r || (dark && (mask & (mask - 1)))) {
             const float white = (mask & (mask - 1)) ? 0.0f : 1.0f;
             glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
             glClearColor(white, white, white, white);
@@ -2004,7 +2024,7 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     khr_gpu2d_window_lines(in, st, engine, flags);
     if (display == 0 || (dispcnt & 0x80)) { /* display off, or forced blank: white */
         if (caching && compose_cache[engine].valid && compose_cache[engine].blank && !showing_soft[engine] &&
-            compose_cache[engine].scale == scale && compose_cache[engine].cols == cols &&
+            compose_cache[engine].scale == scale && compose_cache[engine].cols == cols && compose_cache[engine].alone <= alone(engine) &&
             (parts[engine].there || !parts[engine].n || part_state < 0)) {
             drew[engine] = 0;
             return 1;
@@ -2012,6 +2032,7 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
         showing_soft[engine] = 0;
         compose_cache[engine].valid = 1;
         compose_cache[engine].blank = 1;
+        compose_cache[engine].alone = 0;
         compose_cache[engine].scale = scale;
         compose_cache[engine].cols = cols;
         glBindFramebuffer(GL_FRAMEBUFFER, scr_fbo[engine]);
@@ -2020,7 +2041,7 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glClearColor(1, 1, 1, 1);
         glClear(GL_COLOR_BUFFER_BIT);
-        draw_parts(engine, NULL, 0);
+        draw_parts(engine, NULL, 0, 0);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         return 1;
     }
@@ -2175,7 +2196,7 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     {
         int same = caching && compose_cache[engine].valid && !compose_cache[engine].blank && !redrawn &&
                    !showing_soft[engine] && compose_cache[engine].scale == scale && compose_cache[engine].cols == cols &&
-                   compose_cache[engine].split == apart && compose_cache[engine].back == back &&
+                   compose_cache[engine].alone <= alone(engine) && compose_cache[engine].split == apart && compose_cache[engine].back == back &&
                    compose_cache[engine].plan == (edges ? khr_hud_now : NULL) &&
                    (apart || !(engine == 0 && (dispcnt & 8) && tex3d) || compose_cache[engine].version3d == version3d) &&
                    rec_same(&compose_cache[engine].rec) && (parts[engine].there || !parts[engine].n || part_state < 0);
@@ -2191,6 +2212,7 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
         }
         compose_cache[engine].valid = 1;
         compose_cache[engine].blank = 0;
+        compose_cache[engine].alone = alone(engine);
         compose_cache[engine].scale = scale;
         compose_cache[engine].cols = cols;
         compose_cache[engine].split = apart;
@@ -2210,6 +2232,12 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
         glActiveTexture(GL_TEXTURE6);
         glBindTexture(GL_TEXTURE_2D, lines_tex);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, 2, GL_RGBA, GL_UNSIGNED_BYTE, lines);
+    }
+    if (compose_cache[engine].alone) {
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, mem_tex);
+        draw_parts(engine, &rec, tex3d, khr_part_dark(io));
+        goto drawn;
     }
     glBindFramebuffer(GL_FRAMEBUFFER, scr_fbo[engine]);
     glViewport(0, 0, (W + 2 * cols) * scale, H * scale);
@@ -2285,7 +2313,8 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     if (back && !behind_3d(io, cols, fast && !hud ? fast_keys : NULL, fast_backs, engine))
         split.back = 0;
     if (parts[engine].n)
-        draw_parts(engine, &rec, tex3d);
+        draw_parts(engine, &rec, tex3d, khr_part_dark(io));
+drawn:
     part_done();
     khr_prof_end(engine ? KHR_PROF_2D_B : KHR_PROF_2D_A);
     glDisableVertexAttribArray(0);

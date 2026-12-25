@@ -775,7 +775,7 @@ static unsigned int parts_shown(void)
     unsigned int n = 0;
     int i, x, y, w, h;
     for (i = 0; i < 2; i++)
-        n = n * 16777619u + (khr_layout_screen_view(i, &x, &y, &w, &h) ? (unsigned)(x + 256 * (y + 256 * (w + 257 * h))) : 0);
+        n = n * 16777619u + (khr_layout_screen_view(i, &x, &y, &w, &h) ? (unsigned)(x + 256 * (y + 256 * (w + 257 * h))) + (unsigned)khr_layout_shows_whole(i) * 40503u : 0);
     return n;
 }
 
@@ -879,10 +879,16 @@ static void frame_draw(Frame *f)
                 drew_last[e] = 0; /* more of it may show than was drawn: now, whatever its turn */
         }
         {
+            static int whole2d = -2;
             unsigned char masks[KHR_LAYOUT_PARTS];
             const int n = khr_layout_parts((e == 0) != (f->top_is_a != 0), masks);
+            if (whole2d == -2)
+                whole2d = getenv("KHR_2D_WHOLE") ? atoi(getenv("KHR_2D_WHOLE")) : -1;
             if (khr_gl2d_set_parts(e, n, masks))
                 drew_last[e] = 0; /* not those of the picture kept */
+            /* (KHR_2D_WHOLE=0 also where the DS's screens are written: they are then stale, the one-screen picture must not be) */
+            khr_gl2d_parts_alone(e, n && (whole2d == 0 || (whole2d < 0 && f->view && !f->want_pixels)) &&
+                                        !khr_layout_shows_whole((e == 0) != (f->top_is_a != 0)));
         }
         if (f->half_2d && !(e == 0 && (rd32_io(f->io) & 8)) && drew_last[e]) {
             /* an engine without the 3D drawn again at most every other frame (its picture kept between), and

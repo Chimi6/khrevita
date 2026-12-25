@@ -93,18 +93,23 @@ a dot that differs is see-through.
 | Layout | 2D passes when everything changed (upper + lower) | Drawn to the 960x544 screen, in screens |
 |---|---|---|
 | Big and small | 1 + 1 | 1.0 |
-| `onemain.txt`, `onesavemenu.txt` | 3 + 3 | 1.7-1.8 |
-| `onesave.txt` | 3 + 3 | 1.6-1.7 |
-| `onematrix.txt` | 3 + 1 (the board, which moves, is not taken apart) | 1.2-1.35 |
+| `onemain.txt`, `onesavemenu.txt` | 2 + 2 | 1.7-1.8 |
+| `onesave.txt` | 2 + 2 | 1.6-1.7 |
+| `onematrix.txt` | 2 + 1 (the board, which moves, is not taken apart) | 1.2-1.35 |
 
-One of the three is the whole screen, which a designed layout does not show; leaving it out would save a third.
+The whole screen, which such a layout does not show, is not put together (`khr_gl2d_parts_alone`; it still is where the DS's pictures are written: headless
+dumps, `KHR_RENDER2D=check`; `KHR_2D_WHOLE=0|1` sets it). 24 pictures with and without it: 0 pixels differ.
 
 Checked: `port/tests/layout_test.c` (the three kinds of menus, rules, parts, touches on every screen, slides, swapped columns, software drawing);
 `awakening.txt` and `matrix1.txt` looked through at every press (tutorial balloons, chip lists, questions, dials, full map, every status page with and without the
 buttons, entering and leaving frame by frame); fingers on the 960x544 picture (`TOUCH` in `KHR_HOST_INPUT`): tabs and rows of the status page, chips,
-categories, a scroll bar, the difficulty dial; hot keys (Next view, Full screen, Swap) and the settings menu over them; GPU and software alike (0 pixels, but for the Overclocks' list, which is filtered on the GPU only).
+categories, a scroll bar, the difficulty dial; hot keys (Next view, Full screen, Swap) and the settings menu over them; GPU and software alike, 0 pixels.
 
-Known: as the save screen opens, a few black dots of the darkened upper screen's text stand on the ground's curl for some frames.
+Two things to mind in a layout: a part of a screen faded to black altogether is empty, not black (`khr_part_dark`: the text of the menu before
+stood as black dots on the other screen's ground); and a source of 256 dots over 448 pixels has pixels exactly between two dots, which GPUs round either way: 255 has none.
+
+**Dragging the Stat Matrix's board** works as on the DS, which starts it only once the finger has moved 4 dots both across and down
+(`UpdateMatrixMenu`: `distX >= 4 && distY >= 4`): a drag dead level or upright does nothing there either. After that it follows in any direction.
 
 ## The mockups
 

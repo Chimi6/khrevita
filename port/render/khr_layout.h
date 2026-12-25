@@ -35,6 +35,8 @@ int khr_layout_sharp_size(int lower, int cols, int level, int *w, int *h);
  * 255) are given before khr_layout_render; by GL they are khr_gl2d_part's. */
 #define KHR_LAYOUT_PARTS 4
 int khr_layout_parts(int lower, unsigned char masks[KHR_LAYOUT_PARTS]);
+/* Whether it also shows that screen, or a piece of it, with all its layers. */
+int khr_layout_shows_whole(int lower);
 void khr_layout_set_part(int lower, unsigned int mask, const uint32_t *argb);
 
 /* The active layout in software: `upper`, `lower` 256x192 (0x00RRGGBB) to `out`, 960x544. */
