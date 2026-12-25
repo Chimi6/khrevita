@@ -566,7 +566,8 @@ target_include_directories(layout_test PRIVATE port/include port/runtime)
 target_link_options(layout_test PRIVATE ${KHR_ARCH_FLAGS})
 target_link_libraries(layout_test PRIVATE ${KHR_GLES2_LIB})
 add_test(NAME layout_test COMMAND layout_test WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-add_test(NAME layout_test_off COMMAND layout_test off WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME layout_test_side COMMAND layout_test side WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME layout_test_big COMMAND layout_test big WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
 # Tag Mode over the local network (port/tests/air_test.c): two and more copies on a made-up network, losses, hostile packets.
 add_executable(air_test port/tests/air_test.c port/runtime/khr_air.c)
