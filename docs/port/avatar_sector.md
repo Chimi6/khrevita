@@ -227,7 +227,8 @@ knows is told nothing, and the player reads so ("Trust the server anew" forgets 
 - *With the password and a recording* nothing opens: not the cards, not who the player is, nor with both lasting keys stolen later, for the passing ones are forgotten. A member cannot pass for another player or for the server.
 - *Random numbers*: `khr_net_random` says whether the system gave any. Without them no knock, no login and no player's key is made, and the game says so.
 - *What it does not do*: at the first meeting the game believes whatever server knows the password; who gets a login (by listening, or as a fake server at a first meeting, without the password) can try passwords on its gate at home, so a weak one falls ("Passwords" below);
-  who steals the server's lasting key learns from recorded logins which players came, if they have the password too; the password, `tag_key` and the servers' keys stand in `settings.txt` as they are, and who copies it is that player.
+  who steals the server's lasting key and has the password learns from recorded logins which players came, and with a player's public key (from such a recording, or the stolen book) can make a login that is accepted as that player's, since the server works out P·S with its own secret: that puts the player's
+  session out and can bring them a hold-off, but opens no session, so no card can be read, written or deleted in their name; the password, `tag_key` and the servers' keys stand in `settings.txt` as they are, and who copies it is that player.
   A member can come back under a new `tag_key`; the remedy is a new password. No expert has looked at it.
 
 **Who is kept out** (server: `Watch`, `Allowance`, `Bucket`). Only what a packet *proves* can lead to a block; what anybody can write on an envelope only runs into a limit.
@@ -243,6 +244,8 @@ knows is told nothing, and the player reads so ("Trust the server anew" forgets 
 | LOGIN with one cookie | the cookie | 6 at once, one in 2 s after | the packet is not looked at |
 | wrong passwords from all together | | 300, then one in 2 s; with `--shared` 100, then one in 10 s | until it stops only players who were here before get in |
 
+- *Silence tells nothing by its time* (`quietly`). From a blocked address, and while very many are guessing, a right password waits, and each LOGIN, right or wrong, brings about one costly look, 20 a second at most: at the login that has waited longest, or at nothing. If only right ones cost something, a guesser would see it in how
+  long the server takes for the next packet, and could try thousands a second; if wrong ones were charged to the address, 300 a second would keep a friend at the same address out (they did). At most 64 wait, 8 from one address; the game finds its answer when it says the LOGIN again a second later.
 - *Who was here before* and has the right password gets in from a blocked address and while very many are guessing. A flood is another matter: 12,000 HELLOs a second with a friend's address on them (10 Mbit/s) leave some of the friend's six tries unanswered, and there is no rate from which on that could not be done. Somebody new with the right password meets the silence a wrong one meets, so a guesser learns nothing there.
 - *What a blocked address sends counts nowhere*: not toward a longer block (a game with an old password asks on by itself) and not toward the limit for all, or one stranger could make every new player wait. To use that limit up takes some
   16 addresses that go on guessing.
@@ -266,6 +269,7 @@ for each. Log: 200 lines at once, 60 a minute, the rest counted, so several mega
 | junk | 227,000 | 191,000 | 49 % | at once | yes |
 | HELLO from new addresses | 173,000 | 73,000 | 41 % | 2 s | yes |
 | LOGIN with made-up cookies | 190,000 | 110,000 | 51 % | 1 to 3 s | yes |
+| wrong LOGINs from the friend's own address, six for each cookie | 5,200 | all | 13 % | 1 s; the address is blocked | yes |
 | wrong passwords from one address | 170 | all | 3 % | at once; the address is blocked | yes |
 | LOGINs of somebody with the password from 100 addresses, right until the costly part is done | 116,000 | 36,000 | 39 % | at once | yes |
 | a player who asks without a pause | 85 | all | 6 % | at once; the player is held off | yes |

@@ -153,7 +153,8 @@ A block stops one copy of the game. Somebody who knows the password can come bac
 `khrevita_tag_server.ini`, next to the server. Start the server again after a change. A new password means that everybody starts anew. The old cards are put aside, and if you go back to an earlier password, its cards come back. The made-up password is much harder to guess than most that people think of.
 
 The cards are in `khrevita_tag_server.json`, and `khrevita_tag_server.key` is how your friends' games recognise your server. Copy both if you want a backup or move to another computer. Without the key file the server makes a new one, and every friend's game says that
-this is not the server they met before, until they choose **Trust the server anew**. Don't show the key to anybody: whoever has it, and the password, can pretend to be your server.
+this is not the server they met before, until they choose **Trust the server anew**. Don't show the key to anybody: whoever has it, and the password, can pretend to be your server. With that and what they listened in on earlier, they can also learn who came. With the card file as well, they can log in as any of your players, which throws that player out for the moment. They
+can't read, change or delete cards that way. If you think somebody got at these files, change the password and delete the key file, and tell your friends that the server is new.
 
 **If friends can't reach you**, go through these:
 
@@ -177,7 +178,7 @@ this is not the server they met before, until they choose **Trust the server ane
 You don't have to set any of this up. It's on from the start.
 
 - **Guessing the password.** 20 wrong ones from one address within ten minutes, or 100 within a day, and that address is blocked for an hour. Next time it's four hours, then sixteen, then a day. Someone who types it wrong a few times is fine.
-- **A block doesn't hit your friends.** If a friend has been on your server before and has the right password, they get in even from a blocked address. That matters when a whole house or school shares one. Only somebody new has to wait, or you lift the block with `unblock`.
+- **A block doesn't hit your friends.** If a friend has been on your server before and has the right password, they get in even from a blocked address, a second or two later than usual, and even while somebody in the same house or school (which often share one address) goes on guessing. Only somebody new has to wait, or you lift the block with `unblock`.
 - **Players who overdo it.** A game that floods the server or keeps sending broken cards is held off for ten minutes, longer if it happens again. A bad connection or coming and going a lot won't do that. Whether somebody stays out for good is up to you: `block`.
 - **Strangers get nothing.** Without the password there's no list, no name and no card to see. The server can't be used to flood somebody else either: it never sends more than it got.
 - **It stays small.** Memory and the server's own files have limits. In a window nothing else is kept. If you send its log to a file yourself, that file grows, by several megabytes a day at worst, and clearing it out is up to you.

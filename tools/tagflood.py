@@ -10,9 +10,10 @@ friend who was there before and one who never was come in as the game does (the 
   hello    HELLO from addresses never seen
   forged   LOGIN with a cookie that is none
   guess    wrong passwords from one address, with real cookies, as many as it can
+  house    wrong LOGINs, six for each cookie, from the friend's own address, as many as it can
   logins   somebody with the password, from a hundred addresses: logins that pass for right until the server has done its costly part
   member   a player with the password who asks without a pause and logs in again whenever put out
-Nothing but localhost is ever sent to. About a minute, two busy processes."""
+Nothing but localhost is ever sent to. A bit more than a minute, two busy processes."""
 import argparse
 import hashlib
 import importlib.util
@@ -32,7 +33,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PASSWORD = "purple-otter-canoe"
-KINDS = ["none", "junk", "hello", "forged", "guess", "logins", "member"]
+KINDS = ["none", "junk", "hello", "forged", "guess", "house", "logins", "member"]
 
 
 def load(path):
@@ -113,6 +114,15 @@ def flood(path, port, kind, seconds, sent):
                     socks[n % 200].send(p)
                 except OSError:
                     pass
+    elif kind == "house":
+        doors = [Friend(ts, port, 7, "127.0.0.2") for _ in range(100)]
+        while time.monotonic() < end:
+            for me in doors:
+                r = me.ask(ts.head(ts.HELLO, 96) + secrets.token_bytes(16) + bytes(72), (0.02,))
+                n += 1
+                for _ in range(6 if r else 0):
+                    me.s.send(ts.head(ts.LOGIN, 144) + r[8:28] + bytes(4) + r[32:48] + secrets.token_bytes(96))
+                    n += 1
     elif kind == "logins":
         ready = []
         for i in range(100):
