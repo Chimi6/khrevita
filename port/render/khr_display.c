@@ -1792,9 +1792,10 @@ static void photo_vblank(void)
     }
     if (photo_left > 1 && khr_layout_in_field() && ++photo_waited < PHOTO_WAIT)
         return;
-    if (photo_left == 1)
+    if (photo_left == 1) {
         photo_loop();
-    else
+        khr_menu_request = 0; /* (Start and Select just before it, or F2: not a menu that opens as it ends) */
+    } else
         khr_menu_note("No photo mode here");
     photo_left = photo_polls = 0;
     khr_photo_requested(); /* (pressed again meanwhile) */
