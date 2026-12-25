@@ -19,10 +19,14 @@ Options: `fit` (the source's aspect kept, centred in the rectangle), `smooth` (l
 nearest), `opacity <0-1>`, `key <rrggbb>` (up to 4: texels of that colour, compared in the DS's 5 bits a
 channel, are left out), `wide` (upper screen only: the 3D is drawn wider than the DS's to fill the
 rectangle's aspect, the 2D stays at its DS place in the middle; below), `overlay` (the bottom screen's box over
-the picture: shown or hidden and placed by the settings, faded out with the lower screen; below).
+the picture: shown or hidden and placed by the settings, faded out with the lower screen; below), `only <layer>` and
+`without <layer>` (`bg0` to `bg3` or `obj`: that layer of the screen by itself, or the screen without it, see-through where nothing of it shows; at most
+4 different ones a screen), `slice <l> <t> <r> <b> <n>` (that many dots at the source's edges are drawn at `n` times their size and only what is
+between them is stretched: a frame keeps its corners). A layout file holds up to 64 shapes, a sliced one counting as nine. How the menus use them:
+`docs/port/one_screen_menus.md`.
 
 `layouts/rules.txt`: `rule <layout> [if <condition> ...] [hide-overlays]` lines; the first whose conditions all hold picks
-the layout. A new choice is taken once it has held 8 frames. Conditions (`!` negates):
+the layout. A new choice is taken once it has held 8 frames (2 between layouts made of parts). Conditions (`!` negates):
 
 | Condition | Holds when |
 |---|---|
@@ -34,6 +38,10 @@ the layout. A new choice is taken once it has held 8 frames. Conditions (`!` neg
 | `world-select` | that byte is 3 |
 | `cutscene` | 0x02056e90 is 3 |
 | `pause` | 0x020569d0 is 1 |
+| `one-menus` | the setting `one_menus` is 1 |
+| `overlay:<n>` | that overlay of the game is loaded (80: the save and load screens, 74: the main menu, 73: the status page) |
+| `status:<n>` | the menus' status page shows page n: 0 Stats, 1 Command Deck, 2 Abilities, 3 Cheats, 4 Overclocks |
+| `status-focus` | a list on that page has the buttons ("Toggle screens") |
 | `always`, `never` | a rule with `never` only loads a layout (for `KHR_LAYOUT`) |
 
 The bytes are read from the game's data image (`data_0205a8c0` etc.); `KHR_TRACE_LAYOUT=1` logs each scene
@@ -64,6 +72,7 @@ the Stat Matrix, shops, saves) one screen big and the other small beside it.
 | Layout | Files | Chosen by |
 |---|---|---|
 | menus | `menubig.txt` (725x544 and 235x176, the default), `menu.txt` (side by side), `menufull.txt` (one alone) | the setting `menus` = `big` or `side` (Display > Game menus; "Next view" there); "Full screen" for this run |
+| save, load | `onesave.txt`, `onesave_focus.txt`, `onesave_clocks.txt`, `onesave_clocks_focus.txt` (one designed screen, `docs/port/one_screen_menus.md`) | the setting `one_menus` = 1, by the status page's state |
 | films | `movie.txt` (4:3, whole), `moviefull.txt` (the film's own 256x160 at 870x544: no black bars, "START Skip" cut off) | the setting `movie` = `whole` or `full` ("Full screen" or "Next view" while one plays) |
  In the Locked mode the field view is shown everywhere. `KHR_LAYOUT=<name>` forces
 one layout (tests); F1 on Linux and the shortcut "Next view" step through the field views.
@@ -102,6 +111,7 @@ by the app when a setting changes; unknown keys are kept, so the format grows wi
 | `filter` | `sharp` (default) or `smooth` |
 | `swap` | 0 (default) or 1: the menus' two screens change places |
 | `menus` | `big` (default) or `side` |
+| `one_menus` | 0 (default) or 1: menus as one designed screen where there is a layout for them, so far the save and load screens. Only in the file, not in the settings menu yet; read at the start |
 | `movie` | `whole` (default) or `full` |
 | `stick_up`, `stick_down`, `stick_left`, `stick_right` | what a push of the right stick does ("Shortcuts" below): `none`, `swap`, `view`, `minimap`, `fps`, `power`, `full`, `speed`, `filter`, `interp`, `layout`, `menus`, `mute`; missing or unknown: `swap`, `minimap`, `full`, `view` |
 | `select_up`, `select_down`, `select_left`, `select_right` | the same with Select held; missing or unknown: `speed`, `fps`, `filter`, `power` |
