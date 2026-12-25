@@ -30,7 +30,7 @@
 /* --- Pages and items ---------------------------------------------------------------------------------- */
 
 enum { PAGE_MAIN, PAGE_DISPLAY, PAGE_OVERLAYS, PAGE_PERF, PAGE_QUIT, PAGE_MOVE, PAGE_SOUND, PAGE_MODS, PAGE_RESTART,
-       PAGE_SHORTCUTS, PAGE_EXTRAS, PAGE_CONTROLS, PAGE_BUTTONS, PAGE_SAVES, PAGE_GO_BACK, PAGE_CHEATS, PAGE_COUNT };
+       PAGE_SHORTCUTS, PAGE_EXTRAS, PAGE_CONTROLS, PAGE_BUTTONS, PAGE_SAVES, PAGE_GO_BACK, PAGE_CHEATS, PAGE_HUD, PAGE_COUNT };
 
 enum {
     IT_RESUME, IT_DISPLAY, IT_CONTROLS, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_EXTRAS, IT_MODS, IT_QUIT, /* main */
@@ -39,7 +39,8 @@ enum {
     IT_BUTTON, IT_BUTTON_LAST = IT_BUTTON + KHR_BUTTONS - 1, IT_BUTTONS_RESET, /* buttons */
     IT_NO_SAVES, IT_SAVE, IT_SAVE_LAST = IT_SAVE + KHR_SAVES - 1,         /* save backups */
     IT_KEEP, IT_GO_BACK,                                                  /* going back to one */
-    IT_MODE, IT_VIEW, IT_FILTER, IT_SWAP, IT_MENUS, IT_HUD,         /* display */
+    IT_MODE, IT_VIEW, IT_FILTER, IT_SWAP, IT_MENUS, IT_HUDS, /* display */
+    IT_HUD, IT_HUD_SIZE, IT_TALK_SIZE,                                    /* HUD and text */
     IT_STICK, IT_STICK_LAST = IT_STICK + KHR_FLICK_COUNT - 1,             /* hot keys: a direction each */
     IT_MINIMAP, IT_MOVE, IT_RESET,                                        /* overlays */
     IT_POWER, IT_INTERP, IT_FPS,                                                 /* performance */
@@ -53,7 +54,7 @@ enum {
 #define ROWS 8 /* the most rows a page shows (the Mods page scrolls, at seven) */
 static const int page_items[PAGE_COUNT][ROWS + 1] = {
     {IT_RESUME, IT_DISPLAY, IT_CONTROLS, IT_SOUND, IT_PERF, IT_EXTRAS, IT_MODS, IT_QUIT, -1},
-    {IT_MODE, IT_VIEW, IT_HUD, IT_OVERLAYS, IT_MENUS, IT_SWAP, IT_FILTER, -1},
+    {IT_MODE, IT_VIEW, IT_HUDS, IT_OVERLAYS, IT_MENUS, IT_SWAP, IT_FILTER, -1},
     {IT_MINIMAP, IT_MOVE, IT_RESET, -1},
     {IT_POWER, IT_INTERP, IT_FPS, -1},
     {IT_NO, IT_YES, -1},
@@ -70,10 +71,11 @@ static const int page_items[PAGE_COUNT][ROWS + 1] = {
     {IT_NO_SAVES, -1}, /* or the backups there are: item_at */
     {IT_KEEP, IT_GO_BACK, -1},
     {IT_CHEAT, IT_CHEAT + 1, IT_CHEAT + 2, IT_CHEAT + 3, IT_CHEAT + 4, IT_CHEAT + 5, -1},
+    {IT_HUD, IT_HUD_SIZE, IT_TALK_SIZE, -1},
 };
 static const char *const page_titles[PAGE_COUNT] = {"Settings", "Display", "Minimap", "Performance", "Quit game",
                                                     "Move minimap", "Sound", "Mods", "Restart", "Hot keys", "Extras", "Controls", "Buttons",
-                                                    "Save backups", "Go back", "Cheats"};
+                                                    "Save backups", "Go back", "Cheats", "HUD and text"};
 
 static volatile int active;
 static int page, sel[PAGE_COUNT], quit_now;
@@ -248,6 +250,12 @@ static int change(int item, int dir)
     case IT_TAG_WIFI: khr_setting_set_int("tag_wifi", !khr_tag_wifi()); return 1;
     case IT_FILTER: khr_layout_set_smooth(!khr_layout_smooth()); return 1;
     case IT_HUD: khr_layout_set_hud_edges(!khr_layout_hud_edges()); return 1;
+    case IT_HUD_SIZE:
+        if (khr_layout_view() != KHR_VIEW_WIDE || !khr_layout_hud_edges())
+            return 0;
+        khr_layout_set_hud_size((khr_layout_hud_size() + 3 + dir) % 3);
+        return 1;
+    case IT_TALK_SIZE: khr_layout_set_talk_size(!khr_layout_talk_size()); return 1;
     case IT_SWAP: khr_layout_set_sides(!khr_layout_sides()); return 1;
     case IT_MENUS: khr_layout_set_menus((khr_layout_menus() + KHR_MENUS_COUNT + dir) % KHR_MENUS_COUNT); return 1;
     case IT_MINIMAP: {
@@ -308,6 +316,7 @@ static void select_item(int item)
     case IT_DISPLAY: go(PAGE_DISPLAY); break;
     case IT_SHORTCUTS: go(PAGE_SHORTCUTS); break;
     case IT_OVERLAYS: go(PAGE_OVERLAYS); break;
+    case IT_HUDS: go(PAGE_HUD); break;
     case IT_SOUND: go(PAGE_SOUND); break;
     case IT_PERF: go(PAGE_PERF); break;
     case IT_EXTRAS: go(PAGE_EXTRAS); break;
@@ -342,7 +351,7 @@ static void back(void)
         go(PAGE_OVERLAYS);
     else if (page == PAGE_RESTART || page == PAGE_CHEATS)
         go(PAGE_MODS);
-    else if (page == PAGE_OVERLAYS)
+    else if (page == PAGE_OVERLAYS || page == PAGE_HUD)
         go(PAGE_DISPLAY);
     else if (page == PAGE_SHORTCUTS || page == PAGE_BUTTONS)
         go(PAGE_CONTROLS);
@@ -472,6 +481,7 @@ static void item_text(int item, const char **label, const char **value, const ch
     switch (item) {
     case IT_RESUME: *label = "Resume"; *desc = "Back to the game."; break;
     case IT_DISPLAY: *label = "Display"; *desc = "How the two DS screens fill the Vita's screen."; break;
+    case IT_HUDS: *label = "HUD and text"; *desc = "Where the commands and health stand, and how large they are."; break;
     case IT_OVERLAYS: *label = "Minimap"; *desc = "The map box over the field: show, hide or move it."; break;
     case IT_EXTRAS: *label = "Extras"; *desc = "Avatar letters, game speed, photo mode and save backups."; break;
     case IT_TAG_WIFI:
@@ -513,6 +523,17 @@ static void item_text(int item, const char **label, const char **value, const ch
         *label = "HUD";
         *value = khr_layout_hud_edges() ? "At the edges" : "In the middle";
         *desc = khr_layout_hud_edges() ? "Widescreen: commands and health in the corners." : "Widescreen: commands and health where the DS has them.";
+        break;
+    case IT_HUD_SIZE:
+        *label = "HUD size";
+        *greyed = v != KHR_VIEW_WIDE || !khr_layout_hud_edges();
+        *value = khr_layout_hud_size() == 2 ? "Extra large" : khr_layout_hud_size() ? "Large" : "Normal";
+        *desc = *greyed ? "For Widescreen with the HUD at the edges." : "Commands, health, gauges and the minimap, from their corners.";
+        break;
+    case IT_TALK_SIZE:
+        *label = "Talk text";
+        *value = khr_layout_talk_size() ? "Large" : "Normal";
+        *desc = "The size of speech bubbles and messages.";
         break;
     case IT_FILTER:
         *label = "Filter";
@@ -965,7 +986,7 @@ static void render_menu(void)
                 arrow(vx - 14, y + row_h / 2, -1, GOLD);
                 arrow(px + PANEL_W - 38, y + row_h / 2, 1, GOLD);
             }
-        } else if (it == IT_RESTART || it == IT_CHEATS || it == IT_SHORTCUTS || it == IT_BUTTONS || it == IT_SAVES || it == IT_PHOTO || it == IT_OVERLAYS || (page == PAGE_MAIN && it != IT_RESUME && it != IT_QUIT)) {
+        } else if (it == IT_RESTART || it == IT_CHEATS || it == IT_SHORTCUTS || it == IT_BUTTONS || it == IT_SAVES || it == IT_PHOTO || it == IT_OVERLAYS || it == IT_HUDS || (page == PAGE_MAIN && it != IT_RESUME && it != IT_QUIT)) {
             arrow(px + PANEL_W - 38, y + row_h / 2, 1, chosen ? WHITE : SOFT);
         }
     }

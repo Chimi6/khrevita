@@ -410,6 +410,7 @@ typedef struct Frame {
     int threaded; /* drawn on the render thread */
     int present_only; /* the picture presented again as it is (the settings menu over it) */
     unsigned long dump_menu; /* with present_only: the picture written as a menu dump at this host poll (KHR_MENU_DUMP) */
+    int larger;         /* the sizes of the HUD and the bubbles then */
     unsigned int parts; /* what the layout showed as it was drawn (parts_shown) */
     int view; /* only the parts of the screens the layout shows are drawn (with a window; not for dumps or checks) */
     struct Ahead *ahead; /* what the helper made for its 3D list (NULL: nothing) */
@@ -984,6 +985,7 @@ static void frame_draw(Frame *f)
     for (i = 0; i < 4; i++)
         in.bank[i] = khr_hw_vram + 0x100000 + khr_vram_bank_offset[i];
     f->parts = parts_shown();
+    f->larger = khr_layout_hud_size() + 4 * khr_layout_talk_size();
     st[0] = f->state[0];
     st[1] = f->state[1];
     khr_gl3d_set_columns(f->cols);
@@ -1013,7 +1015,7 @@ static void frame_draw(Frame *f)
         khr_gl2d_set_split(1);
     } else {
         khr_gl3d_set_size(0, 0);
-        khr_gl2d_set_split(0);
+        khr_gl2d_set_split(khr_hud_now->size.n > 0); /* (parts of the 2D drawn larger: only that way) */
     }
     w3d = h3d = 0;
     if (rd32_io(f->io) & 8) { /* DISPCNT: BG0 is the 3D */
@@ -1205,7 +1207,8 @@ static void helper_start(void)
  * picture held is drawn anew. */
 static int redrawn_sharp(void)
 {
-    if (render2d != R2D_GPU || !fr.frame || (fr.sharp == khr_sharp() && (!fr.view || fr.parts == parts_shown())))
+    const int larger = khr_layout_hud_size() + 4 * khr_layout_talk_size();
+    if (render2d != R2D_GPU || !fr.frame || (fr.sharp == khr_sharp() && fr.larger == larger && (!fr.view || fr.parts == parts_shown())))
         return 0;
     fr.sharp = khr_sharp();
     fr.ahead = NULL;

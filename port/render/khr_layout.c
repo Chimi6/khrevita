@@ -34,6 +34,7 @@
 #include "khr_glcache.h"
 #include "../runtime/khr_prof.h"
 #include "khr_hud.h"
+#include "khr_hudsize.h"
 #include "khr_hw.h"
 #include "khr_runtime.h"
 
@@ -185,6 +186,9 @@ static void settings(void)
     smooth_on = !strcmp(khr_setting("filter", "sharp"), "smooth");
     talk_hides = khr_setting_int("minimap_talk", getenv("KHR_HEADLESS") != NULL) == 0; /* (headless pictures stay as they were) */
     khr_hud_edges = strcmp(khr_setting("hud", "edges"), "middle") != 0;
+    v = khr_setting("hud_size", "normal");
+    khr_hudsize_hud = !strcmp(v, "large") ? 1 : !strcmp(v, "xl") ? 2 : 0;
+    khr_hudsize_talk = !strcmp(khr_setting("talk_text", "normal"), "large");
     swap_on = khr_setting_int("swap", 0) != 0;
     v = khr_setting("layout", "auto");
     auto_on = !strcmp(v, "auto");
@@ -255,7 +259,7 @@ static int swapped(const Layout *l)
 
 /* a shape as drawn: the settings applied (the filter, the screens swapped, the overlay's place and whether
  * it shows) */
-static int shape_drawn(const Layout *l, const Shape *in, Shape *out)
+static int shape_placed(const Layout *l, const Shape *in, Shape *out)
 {
     *out = *in;
     if (in->group && !((drawn_scene.groups >> in->group) & 1))
@@ -310,6 +314,23 @@ static int shape_drawn(const Layout *l, const Shape *in, Shape *out)
     }
     out->opacity *= overlay_fade;
     return 1;
+}
+
+/* The minimap's box grown with the HUD (Widescreen). */
+static void box_larger(const Layout *l, Shape *s)
+{
+    char key[64];
+    const char *pos = khr_setting(overlay_key(l, key, sizeof key), NULL);
+    if (khr_hudsize_hud && khr_hud_edges && l == &layouts[variant[KHR_VIEW_WIDE]])
+        khr_hudsize_map(&s->dx, &s->dy, &s->dw, &s->dh, !(pos && strchr(pos, ',')), CW, CH);
+}
+
+static int shape_drawn(const Layout *l, const Shape *in, Shape *out)
+{
+    const int shown = shape_placed(l, in, out);
+    if (in->overlay && !khr_hud_now->size.map_small)
+        box_larger(l, out); /* (its place, also while it is hidden) */
+    return shown;
 }
 
 int khr_layout_view(void)
@@ -397,6 +418,33 @@ void khr_layout_set_hud_edges(int on)
     settings();
     khr_hud_edges = on != 0;
     khr_setting_set("hud", khr_hud_edges ? "edges" : "middle");
+}
+
+int khr_layout_hud_size(void)
+{
+    settings();
+    return khr_hudsize_hud;
+}
+
+void khr_layout_set_hud_size(int size)
+{
+    static const char *const names[3] = {"normal", "large", "xl"};
+    settings();
+    khr_hudsize_hud = size < 0 || size > 2 ? 0 : size;
+    khr_setting_set("hud_size", names[khr_hudsize_hud]);
+}
+
+int khr_layout_talk_size(void)
+{
+    settings();
+    return khr_hudsize_talk;
+}
+
+void khr_layout_set_talk_size(int size)
+{
+    settings();
+    khr_hudsize_talk = size != 0;
+    khr_setting_set("talk_text", khr_hudsize_talk ? "large" : "normal");
 }
 
 int khr_layout_swap(void)
@@ -551,7 +599,15 @@ void khr_layout_overlay_move(int dx, int dy)
     int x, y, w, h;
     if (!khr_layout_overlay_box(&x, &y, &w, &h))
         return;
-    field_overlay(&l);
+    { /* (what is kept is the normal size's place) */
+        const Shape *s = field_overlay(&l);
+        const char *pos = khr_setting(overlay_key(l, key, sizeof key), NULL);
+        const int own = !(pos && strchr(pos, ','));
+        x = (int)(own ? s->dx : (float)atof(pos));
+        y = (int)(own ? s->dy : (float)atof(strchr(pos, ',') + 1));
+        w = (int)s->dw;
+        h = (int)s->dh;
+    }
     x += dx;
     y += dy;
     x = x < 0 ? 0 : x > CW - w ? CW - w : x;
@@ -567,6 +623,49 @@ void khr_layout_overlay_reset(void)
     if (!field_overlay(&l))
         return;
     khr_setting_set(overlay_key(l, key, sizeof key), "");
+}
+
+static int cond_holds(int c);
+int khr_layout_hud_room(KhrHudRoom *room)
+{
+    const Layout *l;
+    int i, k;
+    if (!loaded)
+        load();
+    l = cur();
+    if (swapped(l) || !(cond_holds(C_PLAYABLE) || cond_holds(C_CUTSCENE))) /* (a menu may be put together as a talk scene is) */
+        return 0;
+    for (i = 0; i < l->nshapes && (l->shape[i].lower || l->shape[i].overlay); i++)
+        ;
+    if (i == l->nshapes || l->shape[i].sw != DS_W || l->shape[i].sh != DS_H || l->shape[i].nkeys || l->shape[i].opacity < 1.0f)
+        return 0;
+    room->w = l->shape[i].dw;
+    room->h = l->shape[i].dh;
+    /* the box counts while it is only faded out: the HUD's size does not follow a message */
+    for (k = 0; k < l->nshapes && !l->shape[k].overlay; k++)
+        ;
+    room->has_map = k < l->nshapes && bottom_on && minimap_on && !drawn_scene.hide;
+    room->has_box = room->has_map && overlay_fade > 0.0f && !talk_hides;
+    if (room->has_map) {
+        char key[64];
+        const char *pos = khr_setting(overlay_key(l, key, sizeof key), NULL);
+        Shape box = l->shape[k];
+        int larger;
+        if (pos && strchr(pos, ',')) {
+            box.dx = (float)atof(pos);
+            box.dy = (float)atof(strchr(pos, ',') + 1);
+        }
+        for (larger = 0; larger < 2; larger++) {
+            KhrRect *r = larger ? &room->map : &room->map_normal;
+            if (larger)
+                box_larger(l, &box);
+            r->x0 = box.dx - l->shape[i].dx;
+            r->y0 = box.dy - l->shape[i].dy;
+            r->x1 = r->x0 + box.dw;
+            r->y1 = r->y0 + box.dh;
+        }
+    }
+    return 1;
 }
 
 int khr_layout_screen_view(int lower, int *x, int *y, int *w, int *h)

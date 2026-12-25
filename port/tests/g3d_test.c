@@ -1013,7 +1013,7 @@ static void test_halves_apart(void)
     setup_render(0, 0);
     khr_gl3d_set_columns(41);
     cells[20][0] = KHR_HUD_SHOWS;
-    khr_hud_set(cells);
+    khr_hud_set(cells, NULL, NULL, NULL);
     CHECK(khr_g3d_interpolate(&work, &older, &newer, 0.5f, &between) && between.npolys == 1000, "halves: %d polygons", between.npolys);
     between.serial = 0x7100;
     khr_gl3d_draw(&between, io, &vram, 1, NULL);
@@ -1021,10 +1021,10 @@ static void test_halves_apart(void)
     b[0] = khr_gl3d_built_new();
     b[1] = khr_gl3d_built_new();
     for (pass = 0; pass < 2; pass++) { /* the HUD as it was for both, then changed after the first */
-        khr_hud_set(pass ? NULL : cells);
+        khr_hud_set(pass ? NULL : cells, NULL, NULL, NULL);
         CHECK(khr_g3d_between_plan(&work, &older, &newer), "halves: no plan");
         khr_gl3d_between_half(b[0], &work, &older, &newer, 0, &spare, 0, 41, &half[0]);
-        khr_hud_set(cells);
+        khr_hud_set(cells, NULL, NULL, NULL);
         khr_gl3d_between_half(b[1], &work, &older, &newer, 1, &spare2, 0, 41, &half[1]);
         CHECK(khr_gl3d_between_end(&work, &older, &newer, &spare, &spare2, &half[0], &half[1], 0x7101u + (uint32_t)pass), "halves: no picture");
         CHECK(khr_gl3d_built_fits(b[1], io, 1) == !pass, "halves: pass %d %s", pass, pass ? "fits" : "does not fit");
@@ -1037,7 +1037,7 @@ static void test_halves_apart(void)
         }
         CHECK(differ == 0 && shown > 10000, "halves: %d pixels differ in pass %d", differ, pass);
     }
-    khr_hud_set(NULL);
+    khr_hud_set(NULL, NULL, NULL, NULL);
     khr_gl3d_set_columns(0);
 }
 

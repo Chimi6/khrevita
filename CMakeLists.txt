@@ -204,7 +204,7 @@ set(KHR_PORT_SOURCES
   port/render/khr_script.c
   port/render/khr_gl2d.c
   port/render/khr_glcache.c
-  port/render/khr_gl3d.c port/render/khr_hud.c
+  port/render/khr_gl3d.c port/render/khr_hud.c port/render/khr_hudsize.c
   port/render/khr_gl_present.c
   port/render/khr_layout.c
   port/render/khr_menu.c
@@ -302,7 +302,7 @@ elseif(KHR_ARM_LINUX AND KHR_ARM_HIGH)
 endif()
 # the 2D engines, the 3D and the movie decoder run every frame
 set_source_files_properties(port/gpu/gpu2d.c port/gpu/vram_map.c port/gfx/g3d_geometry.c port/gfx/g3d_queue.c port/gfx/g3d_interp.c port/gpu/gpu3d.c
-  port/gpu/texdecode.c port/render/khr_gl3d.c port/render/khr_hud.c port/render/khr_gx.c port/render/khr_gl2d.c port/render/khr_layout.c
+  port/gpu/texdecode.c port/render/khr_gl3d.c port/render/khr_hud.c port/render/khr_hudsize.c port/render/khr_gx.c port/render/khr_gl2d.c port/render/khr_layout.c
   port/movie/mobiclip_frame_core.cpp port/movie/mobiclip_reference.cpp
   port/mods/khr_mods_sheet.c port/mods/khr_mods_sound.c port/mods/khr_mods_tex.c port/mods/khr_mods_texmake.c
   port/sound/channels.c port/sound/snd7_channel.c port/sound/snd7_seq.c port/runtime/khr_sound.c
@@ -472,7 +472,7 @@ add_executable(g3d_test
   port/gfx/g3d_queue.c
   port/gpu/gpu3d.c
   port/gpu/texdecode.c
-  port/render/khr_gl3d.c port/render/khr_hud.c
+  port/render/khr_gl3d.c port/render/khr_hud.c port/render/khr_hudsize.c
   port/render/khr_glcache.c
   port/render/khr_gx.c
   port/runtime/khr_hw.c
@@ -496,7 +496,7 @@ add_executable(sprite_test
   port/gpu/parts.c
   port/render/khr_gl2d.c
   port/render/khr_glcache.c
-  port/render/khr_hud.c
+  port/render/khr_hud.c port/render/khr_hudsize.c
   port/runtime/khr_hw.c
   port/runtime/khr_prof.c
   port/runtime/khr_vram.c
@@ -523,7 +523,7 @@ add_executable(draw_replay
   port/gpu/parts.c
   port/gpu/gpu3d.c
   port/gpu/texdecode.c
-  port/render/khr_gl3d.c port/render/khr_hud.c
+  port/render/khr_gl3d.c port/render/khr_hud.c port/render/khr_hudsize.c
   port/render/khr_glcache.c
   port/render/khr_gx.c
   port/runtime/khr_hw.c
@@ -588,13 +588,13 @@ target_link_options(shortcuts_test PRIVATE ${KHR_ARCH_FLAGS})
 target_link_libraries(shortcuts_test PRIVATE m)
 add_test(NAME shortcuts_test COMMAND shortcuts_test)
 # The HUD at the edges (port/tests/hud_test.c).
-add_executable(hud_test port/tests/hud_test.c port/render/khr_hud.c)
+add_executable(hud_test port/tests/hud_test.c port/render/khr_hud.c port/render/khr_hudsize.c)
 target_compile_options(hud_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
 target_link_options(hud_test PRIVATE ${KHR_ARCH_FLAGS})
 add_test(NAME hud_test COMMAND hud_test)
 
 # The one-screen layouts (port/tests/layout_test.c), with the shipped files.
-add_executable(layout_test port/tests/layout_test.c port/render/khr_layout.c)
+add_executable(layout_test port/tests/layout_test.c port/render/khr_layout.c port/render/khr_hudsize.c)
 target_compile_options(layout_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
 target_include_directories(layout_test PRIVATE port/include port/runtime)
 target_link_options(layout_test PRIVATE ${KHR_ARCH_FLAGS})
@@ -636,7 +636,7 @@ add_test(NAME mods_test COMMAND mods_test ${CMAKE_CURRENT_BINARY_DIR})
 # The mods' 3D textures from the file to the GPU (port/tests/modtex_test.c): the decoder's thread and the renderer, short of room.
 add_executable(modtex_test port/tests/modtex_test.c port/gpu/texdecode.c port/mods/khr_mods.c port/mods/khr_mods_rom.c
   port/mods/khr_mods_sheet.c port/mods/khr_mods_sound.c port/mods/khr_mods_tex.c port/mods/khr_mods_texmake.c port/mods/khr_mods_text.c
-  port/gfx/g3d_geometry.c port/gfx/g3d_interp.c port/gfx/g3d_queue.c port/gpu/gpu3d.c port/render/khr_gl3d.c port/render/khr_hud.c
+  port/gfx/g3d_geometry.c port/gfx/g3d_interp.c port/gfx/g3d_queue.c port/gpu/gpu3d.c port/render/khr_gl3d.c port/render/khr_hud.c port/render/khr_hudsize.c
   port/render/khr_glcache.c port/render/khr_gx.c port/runtime/khr_hw.c port/runtime/khr_prof.c port/runtime/khr_vram.c
   port/gpu/vram_map.c port/host/linux/gl_offscreen.c)
 target_compile_options(modtex_test PRIVATE ${KHR_ARCH_FLAGS} -fno-pie -O1 -g -Wall)

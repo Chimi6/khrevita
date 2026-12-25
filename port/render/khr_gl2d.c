@@ -27,7 +27,9 @@
 #include "../runtime/khr_prof.h"
 #include "../runtime/khr_runtime.h"
 #include "khr_hud.h"
+#include "khr_hudsize.h"
 #include "khr_hw.h"
+#include "khr_layout.h"
 
 unsigned long khr_frame_number(void); /* render/khr_display.c */
 
@@ -888,6 +890,32 @@ static const char *lay_fs[2] = {
     "    gl_FragColor = vec4(f.rgb + (d.rgb + b.rgb * (1.0 - d.a)) * f.a, 1.0);\n"
     "}\n"};
 
+/* The same with the 2D read from other places than the 3D (parts of it drawn larger, khr_hudsize.h). */
+static const char *lay_parts_vs = "attribute vec4 a_pos;\n"
+                                  "uniform vec4 u_shift;\n"
+                                  "uniform vec4 u_place;\n" /* the screen's u, v from the clip x, y: times xy, plus zw */
+                                  "varying vec2 v_uv;\n"
+                                  "varying vec2 v_3d;\n"
+                                  "varying vec2 v_behind;\n"
+                                  "void main() {\n"
+                                  "    v_uv = a_pos.zw;\n"
+                                  "    v_behind = a_pos.xy * u_place.xy + u_place.zw;\n"
+                                  "    v_3d = vec2(v_behind.x + u_shift.x, 0.99999 - v_behind.y);\n"
+                                  "    gl_Position = vec4(a_pos.xy, 0.0, 1.0);\n"
+                                  "}\n";
+static const char *lay_parts_back_fs =
+    "precision mediump float;\n"
+    "uniform sampler2D u_front, u_3d, u_behind;\n"
+    "varying highp vec2 v_uv;\n"
+    "varying highp vec2 v_3d;\n"
+    "varying highp vec2 v_behind;\n"
+    "void main() {\n"
+    "    vec4 f = texture2D(u_front, v_uv);\n"
+    "    vec4 d = texture2D(u_3d, v_3d);\n"
+    "    vec4 b = texture2D(u_behind, v_behind);\n"
+    "    gl_FragColor = vec4(f.rgb + (d.rgb + b.rgb * (1.0 - d.a)) * f.a, 1.0);\n"
+    "}\n";
+
 /* A BG layer's program: its dots (5-bit colour times 8, and whether opaque) into a 256x192 target. */
 static const char *layer_head = "uniform vec4 u_a, u_b, u_c, u_d;\n"
                                 "uniform vec4 u_lmos;\n" /* mosaic w, h, on */
@@ -932,8 +960,8 @@ static GLint flat_span, flat_key, flat_back, flat_t2, flat_eva;
 static int want_split, split_state; /* split_state: 0 not made, 1 ready, -1 not to be had */
 static GLuint split_progs[2];       /* the front in its general form, the back */
 static GLint scus[2][U_COUNT];
-static GLuint split_fast, split_hud, lay_prog[2];
-static GLint split_fast_span, split_fast_key, split_fast_back, split_hud_span, lay_shift[2];
+static GLuint split_fast, split_hud, lay_prog[4]; /* lay_prog: `back` + 2 with parts of the 2D elsewhere */
+static GLint split_fast_span, split_fast_key, split_fast_back, split_hud_span, lay_shift[4], lay_place[4];
 static GLuint back_fbo, back_tex;
 static int back_cols;
 /* what the screen of engine A is made of, when it is split */
@@ -982,7 +1010,7 @@ static const unsigned char part_order[U_COUNT] = {U_WIN0, U_WIN1, U_WINM, U_WINF
 
 static int split_setup(void)
 {
-    const char *const vs[] = {compose_vs, NULL}, *const fvs[] = {fast_vs, NULL}, *const lvs[] = {lay_vs, NULL};
+    const char *const vs[] = {compose_vs, NULL}, *const fvs[] = {fast_vs, NULL}, *const lvs[] = {lay_vs, NULL}, *const pvs[] = {lay_parts_vs, NULL};
     static const char *const names[2] = {"2D over a sharper 3D", "2D behind a sharper 3D"};
     int i, v;
     split_state = -1;
@@ -1018,16 +1046,18 @@ static int split_setup(void)
         glUniform1i(glGetUniformLocation(split_hud, "u_l3"), 4);
         split_hud_span = glGetUniformLocation(split_hud, "u_span");
     }
-    for (v = 0; v < 2; v++) {
-        const char *const fs[] = {lay_fs[v], NULL};
-        lay_prog[v] = khr_gl_program(v ? "sharper 3D between the 2D" : "sharper 3D under the 2D", lvs, fs, compose_attribs);
+    for (v = 0; v < 4; v++) {
+        static const char *const what[4] = {"sharper 3D under the 2D", "sharper 3D between the 2D", "3D under a larger HUD", "3D between larger bubbles"};
+        const char *const fs[] = {v == 3 ? lay_parts_back_fs : lay_fs[v & 1], NULL};
+        lay_prog[v] = khr_gl_program(what[v], v < 2 ? lvs : pvs, fs, compose_attribs);
         if (!lay_prog[v])
             return 0;
         glUseProgram(lay_prog[v]);
         glUniform1i(glGetUniformLocation(lay_prog[v], "u_front"), 0);
         glUniform1i(glGetUniformLocation(lay_prog[v], "u_3d"), 1);
-        if (v)
+        if (v & 1)
             glUniform1i(glGetUniformLocation(lay_prog[v], "u_behind"), 2);
+        lay_place[v] = v < 2 ? -1 : glGetUniformLocation(lay_prog[v], "u_place");
         lay_shift[v] = glGetUniformLocation(lay_prog[v], "u_shift");
     }
     split_state = 1;
@@ -1050,12 +1080,67 @@ static void filter(GLenum how)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (GLint)how);
 }
 
+/* The rectangles of khr_hudsize_pieces as triangles, where the shape `v` shows the screen (all of it, or the DS's own columns).
+ * Returns the vertices, four numbers each as in `v`; made again only when the plan or the shape changes. */
+static int lay_parts(const float *v, const float **out, float place[4])
+{
+    static float verts[KHR_HUDSIZE_PIECES * 6 * 4], shape[16];
+    static KhrHudSizes made;
+    static int n;
+    const KhrHudSizes *s = &khr_hud_now->size;
+    const float span = (float)(W + 2 * s->cols), xk = (v[4] - v[0]) / (v[6] - v[2]), yk = (v[9] - v[1]) / (v[11] - v[3]);
+    place[0] = 1.0f / xk;
+    place[1] = 1.0f / yk;
+    place[2] = v[2] - v[0] / xk;
+    place[3] = v[3] - v[1] / yk;
+    *out = verts;
+    if (memcmp(&made, s, sizeof made) || memcmp(shape, v, sizeof shape)) {
+        static KhrHudPiece piece[KHR_HUDSIZE_PIECES];
+        const int pieces = khr_hudsize_pieces(khr_hud_now, piece, KHR_HUDSIZE_PIECES);
+        float *o = verts;
+        int i, k;
+        for (i = 0; i < pieces; i++) {
+            KhrRect a = piece[i].to, b = piece[i].from;
+            const float u0 = v[2] * span, u1 = v[6] * span, wide = a.x1 - a.x0;
+            if (a.x1 <= u0 || a.x0 >= u1)
+                continue;
+            if (a.x0 < u0) { /* (the DS's own columns alone are shown) */
+                b.x0 += (b.x1 - b.x0) * (u0 - a.x0) / wide;
+                a.x0 = u0;
+            }
+            if (a.x1 > u1) {
+                b.x1 -= (piece[i].from.x1 - piece[i].from.x0) * (a.x1 - u1) / wide;
+                a.x1 = u1;
+            }
+            for (k = 0; k < 6; k++) {
+                static const uint8_t right[6] = {0, 1, 0, 0, 1, 1}, down[6] = {0, 0, 1, 1, 0, 1};
+                *o++ = v[0] + ((right[k] ? a.x1 : a.x0) / span - v[2]) * xk;
+                *o++ = v[1] + ((down[k] ? a.y1 : a.y0) / H - v[3]) * yk;
+                *o++ = (right[k] ? b.x1 : b.x0) / span;
+                *o++ = (down[k] ? b.y1 : b.y0) / H;
+            }
+        }
+        n = (int)(o - verts) / 4;
+        made = *s;
+        memcpy(shape, v, sizeof shape);
+    }
+    return n;
+}
+
+static int reading; /* khr_gl2d_read: the DS's own screen, nothing larger */
+
 void khr_gl2d_lay(const float *v, int smooth, int w, int h)
 {
+    const float *parts = v;
+    float place[4];
+    const int n = khr_hud_now->size.n && khr_hud_now->size.cols == scr_cols[0] && !reading ? lay_parts(v, &parts, place) : 0;
+    const int prog = split.back + (n ? 2 : 0);
     /* the 3D between its pixels too, unless it has just the size shown, or the DS's own (the filter setting's) */
     const GLenum how3d = (split.w3d == w && split.h3d == h) || (split.h3d == H && !smooth) ? GL_NEAREST : GL_LINEAR, how2d = smooth ? GL_LINEAR : GL_NEAREST;
-    glUseProgram(lay_prog[split.back]);
-    glUniform4f(lay_shift[split.back], split.shift, 0, 0, 0);
+    glUseProgram(lay_prog[prog]);
+    glUniform4f(lay_shift[prog], split.shift, 0, 0, 0);
+    if (n)
+        glUniform4f(lay_place[prog], place[0], place[1], place[2], place[3]);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, split.tex3d);
     filter(how3d);
@@ -1067,8 +1152,8 @@ void khr_gl2d_lay(const float *v, int smooth, int w, int h)
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, scr_tex[0]);
     filter(how2d);
-    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, v);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, parts);
+    glDrawArrays(n ? GL_TRIANGLES : GL_TRIANGLE_STRIP, 0, n ? n : 4);
     if (how2d != GL_NEAREST)
         filter(GL_NEAREST);
 }
@@ -2250,8 +2335,119 @@ static void bg_cells(const uint8_t *io, int bg, int bpp8, int what, uint8_t cell
         }
 }
 
+/* The dots a text BG shows on a line of the DS's screen, from x0 to x1: how many, and the sum of their places. */
+static int bg_dots(const uint8_t *io, int bg, int bpp8, int y, int x0, int x1, int *sum)
+{
+    const uint32_t dispcnt = rd32(io), size = khr_vram_area_size[KHR_AREA_ABG];
+    const uint16_t cnt = rd16(io + 0x08 + 2 * bg);
+    const uint8_t *vram = mem + area_offset[KHR_AREA_ABG];
+    const uint32_t chars = ((dispcnt >> 24) & 7) * 0x10000u + ((cnt >> 2) & 15) * 0x4000u;
+    const uint32_t screen = ((dispcnt >> 27) & 7) * 0x10000u + ((cnt >> 8) & 31) * 0x800u;
+    const uint32_t w = cnt & 0x4000 ? 512 : 256, h = cnt & 0x8000 ? 512 : 256;
+    const uint32_t hofs = rd16(io + 0x10 + 4 * bg) & 0x1ff, sy = ((uint32_t)y + rd16(io + 0x12 + 4 * bg)) & (h - 1);
+    int x, n = 0;
+    *sum = 0;
+    for (x = x0; x < x1; x++) {
+        const uint32_t sx = ((uint32_t)x + hofs) & (w - 1);
+        const uint32_t at = screen + (sy >> 8) * (w >> 8) * 2048u + ((sy & 255) >> 3) * 64u + (sx >> 8) * 2048u + ((sx & 255) >> 3) * 2u;
+        const uint16_t entry = rd16(vram + (at & (size - 1)));
+        const uint32_t px = entry & 0x400 ? 7 - (sx & 7) : sx & 7, py = entry & 0x800 ? 7 - (sy & 7) : sy & 7;
+        const uint32_t dot = chars + (entry & 1023u) * (bpp8 ? 64u : 32u) + (bpp8 ? py * 8 + px : py * 4 + px / 2);
+        const uint8_t v = vram[dot & (size - 1)];
+        if (bpp8 ? v != 0 : ((v >> (px & 1 ? 4 : 0)) & 15) != 0) {
+            n++;
+            *sum += x;
+        }
+    }
+    return n;
+}
+
+/* The end of a bubble's tail (KhrHudTip): the narrow rows beyond its body, above or below. */
+typedef struct {
+    const uint8_t *io;
+    int bg, bpp8;
+} BubbleBg;
+static int bubble_tip(void *ctx, int x0, int y0, int x1, int y1, float *tx, float *ty)
+{
+    const BubbleBg *b = (const BubbleBg *)ctx;
+    static int n[H], sum[H], box[5], first, last; /* (as they were: the body is not counted again for each letter written in it) */
+    const int same = box[0] == x0 && box[1] == y0 && box[2] == x1 && box[3] == y1 && box[4] == b->bg;
+    int y, most = 0, up, down;
+    for (y = y0; y < y1; y++) {
+        if (!same || y <= first || y >= last)
+            n[y] = bg_dots(b->io, b->bg, b->bpp8, y, x0, x1, &sum[y]);
+        most = n[y] > most ? n[y] : most;
+    }
+    box[0] = x0;
+    box[1] = y0;
+    box[2] = x1;
+    box[3] = y1;
+    box[4] = b->bg;
+    first = last = -1;
+    if (!most)
+        return 0;
+    for (y = y0; y < y1; y++)
+        if (n[y] * 2 > most) {
+            first = first < 0 ? y : first;
+            last = y;
+        }
+    for (up = first; up > y0 && n[up - 1]; up--)
+        ;
+    for (down = last; down + 1 < y1 && n[down + 1]; down++)
+        ;
+    if (first - up < 4 && down - last < 4)
+        return 0; /* (rounded corners) */
+    y = down - last >= first - up ? down : up;
+    *tx = (float)sum[y] / (float)n[y] + 0.5f;
+    *ty = (float)y + 0.5f;
+    return 1;
+}
+
+/* A talk scene (2D, its people laid over it as flat 3D): the balloon is the one text BG before the 3D. 0: it is none. */
+static int plan_talk(const uint8_t *io, const unsigned *kinds, const KhrHudRoom *room)
+{
+    static uint32_t then, regs_then[4];
+    static KhrHudRoom room_then;
+    const uint32_t dispcnt = rd32(io), size = khr_vram_area_size[KHR_AREA_ABG], base = area_offset[KHR_AREA_ABG];
+    uint32_t regs[4];
+    BubbleBg from;
+    int b, bg = 0;
+    if (state != 1 || ((dispcnt >> 16) & 3) != 1 || (dispcnt & 0x80) || kinds[0] != K_3D || ((rd32(io + 0x350) >> 16) & 31) == 31)
+        return 0;
+    for (b = 1; b < 4; b++)
+        if ((kinds[b] == K_TEXT4 || kinds[b] == K_TEXT8) && (rd16(io + 0x08 + 2 * b) & 3) < (rd16(io + 0x08) & 3)) {
+            if (bg)
+                return 0;
+            bg = b;
+        }
+    if (!bg)
+        return 0;
+    regs[0] = dispcnt;
+    regs[1] = (uint32_t)bg;
+    regs[2] = rd16(io + 0x08 + 2 * bg);
+    regs[3] = rd32(io + 0x10 + 4 * bg);
+    if (!khr_hud_now->size.scene || memcmp(regs, regs_then, sizeof regs) || memcmp(room, &room_then, sizeof *room) ||
+        region_changed(base, size, ((dispcnt >> 27) & 7) * 0x10000u + ((regs[2] >> 8) & 31) * 0x800u, 2048u << ((regs[2] >> 14 & 1) + (regs[2] >> 15)), then) ||
+        region_changed(base, size, ((dispcnt >> 24) & 7) * 0x10000u + ((regs[2] >> 2) & 15) * 0x4000u, 1024u * (kinds[bg] == K_TEXT8 ? 64u : 32u), then)) {
+        uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS];
+        memset(cells, 0, sizeof cells);
+        bg_cells(io, bg, kinds[bg] == K_TEXT8, KHR_HUD_TEXT, cells);
+        from.io = io;
+        from.bg = bg;
+        from.bpp8 = kinds[bg] == K_TEXT8;
+        khr_hud_set(cells, room, bubble_tip, &from);
+        memcpy(regs_then, regs, sizeof regs);
+        room_then = *room;
+    }
+    then = sync_count;
+    return 1;
+}
+
 void khr_gl2d_plan_hud(const uint8_t *io, int cols)
 {
+    static KhrHudRoom room_then;
+    KhrHudRoom room;
+    int larger; /* the HUD or the bubbles, or both */
     static int planned;
     static uint32_t then, regs_then[5];
     const uint32_t dispcnt = rd32(io), size = khr_vram_area_size[KHR_AREA_ABG], base = area_offset[KHR_AREA_ABG];
@@ -2260,6 +2456,10 @@ void khr_gl2d_plan_hud(const uint8_t *io, int cols)
     int b, changed;
     for (b = 0; b < 4; b++)
         kinds[b] = bg_kind(io, 0, b, 1);
+    memset(&room, 0, sizeof room);
+    room.cols = cols;
+    room.edges = khr_hud_edges && cols > 0;
+    larger = split_state == 1 && ((khr_hudsize_hud && room.edges) || khr_hudsize_talk) && khr_layout_hud_room(&room);
     /* fields and battles: the 3D, opaque behind, text BGs, no sprites. The HUD comes with a wipe, a window that hides only the 2D
      * and goes with it; one that hides the 3D too (a scene's end) is the whole screen's, and all stays */
     changed = (dispcnt & 0x8000) || ((dispcnt & 0x2000) && !(rd16(io + 0x48) & 1)) || ((dispcnt & 0x4000) && !(rd16(io + 0x48) & 0x100)) ||
@@ -2270,10 +2470,16 @@ void khr_gl2d_plan_hud(const uint8_t *io, int cols)
         planned = 0;
         khr_hud_message = 0;
         khr_hud_find_notice(NULL);
-        khr_hud_set(NULL);
+        if (larger && khr_hudsize_talk) {
+            room.scene = 1;
+            room.edges = 0;
+            if (plan_talk(io, kinds, &room))
+                return;
+        }
+        khr_hud_set(NULL, NULL, NULL, NULL);
         return;
     }
-    if (planned != 1 + (khr_hud_edges && cols > 0))
+    if (planned != 1 + (khr_hud_edges && cols > 0) || memcmp(&room, &room_then, sizeof room))
         planned = 0;
     changed = !planned || memcmp(regs, regs_then, sizeof regs) != 0;
     for (b = 1; b < 4 && !changed; b++) {
@@ -2293,27 +2499,44 @@ void khr_gl2d_plan_hud(const uint8_t *io, int cols)
             khr_hud_message |= (cells[b / KHR_HUD_COLS][b % KHR_HUD_COLS] & KHR_HUD_TEXT) != 0;
         planned = 1 + (khr_hud_edges && cols > 0);
         khr_hud_find_notice(cells);
-        khr_hud_set(planned == 2 ? cells : NULL);
+        {
+            BubbleBg from = {io, 3, kinds[3] == K_TEXT8};
+            khr_hud_set(planned == 2 || larger ? cells : NULL, larger ? &room : NULL, kinds[3] != K_NONE ? bubble_tip : NULL, &from);
+        }
+        room_then = room;
         memcpy(regs_then, regs, sizeof regs);
     }
     then = sync_count;
 }
 
+/* Engine A's BGs of `shown` (a bit each) in the composition's texture units from 1 on, by `layer` (-1: none); nothing for the others. */
+static void bind_layers(const int layer[4], unsigned shown)
+{
+    int i;
+    for (i = 0; i < 4; i++) {
+        glActiveTexture(GL_TEXTURE1 + (GLenum)i);
+        glBindTexture(GL_TEXTURE_2D, layer[i] >= 0 && (shown >> layer[i] & 1) ? layer_tex[0][layer[i]] : clear_tex);
+    }
+    glActiveTexture(GL_TEXTURE0);
+}
+
 /* The composition with the HUD at the edges: the same program over the whole picture in pieces, each reading the 2D
  * from another place (`span`: its u_span; `p3d`, if any, its u_3dp, which keeps the 3D where it is). What was moved out
- * leaves its old place empty. */
-static void draw_pieces(const KhrHudPlan *plan, int cols, GLint span, GLint p3d, float hofs)
+ * leaves its old place empty. A part that passes under a message (`under`) is drawn without the message BGs, and what
+ * the message has at its old place without the HUD's; `layer`: see bind_layers. */
+static void draw_pieces(const KhrHudPlan *plan, const int layer[4], int cols, GLint span, GLint p3d, float hofs)
 {
-    static float v[4][KHR_HUD_ROWS * 2 * 12];
+    static float v[6][KHR_HUD_ROWS * 2 * 12];
     const int total = W + 2 * cols;
-    const float from[4] = {(float)-cols, 0, (float)(-2 * cols), 16384.0f}; /* in place, to the left, to the right, empty */
-    int n[4] = {0, 0, 0, 0}, r, r2, k, i;
+    /* in place, to the left, to the right, empty; in place without the HUD, to the left without messages */
+    const float from[6] = {(float)-cols, 0, (float)(-2 * cols), 16384.0f, (float)-cols, 0};
+    int n[6] = {0, 0, 0, 0, 0, 0}, r, r2, k, i;
     for (r = 0; r < KHR_HUD_ROWS; r = r2) {
-        const int l = plan->left[r], rt = plan->right[r];
+        const int l = plan->left[r], rt = plan->right[r], under = plan->under[r];
         const int l2 = l ? l + cols : 0, rt2 = rt < W ? rt + cols : total;
-        const struct { int x0, x1, kind; } piece[5] = {{0, l, 1}, {l, l2, 3}, {l2, rt2, 0}, {rt2, rt < W ? rt + 2 * cols : total, 3},
+        const struct { int x0, x1, kind; } piece[5] = {{0, l, under ? 5 : 1}, {l, l2, under ? 4 : 3}, {l2, rt2, 0}, {rt2, rt < W ? rt + 2 * cols : total, 3},
                                                         {rt < W ? rt + 2 * cols : total, total, 2}};
-        for (r2 = r + 1; r2 < KHR_HUD_ROWS && plan->left[r2] == l && plan->right[r2] == rt; r2++)
+        for (r2 = r + 1; r2 < KHR_HUD_ROWS && plan->left[r2] == l && plan->right[r2] == rt && plan->under[r2] == under; r2++)
             ;
         for (i = 0; i < 5; i++) {
             const float x0 = (float)piece[i].x0 / (float)total, x1 = (float)piece[i].x1 / (float)total;
@@ -2326,15 +2549,19 @@ static void draw_pieces(const KhrHudPlan *plan, int cols, GLint span, GLint p3d,
         }
     }
     glBindBuffer(GL_ARRAY_BUFFER, 0);
-    for (k = 0; k < 4; k++) {
+    for (k = 0; k < 6; k++) {
         if (!n[k])
             continue;
+        if (k >= 4)
+            bind_layers(layer, k == 4 ? ~(1u << 3) : 1u << 3);
         glUniform4f(span, from[k], (float)total, 0, 0);
         if (p3d >= 0)
             glUniform4f(p3d, hofs, -from[k], (float)total, 0);
         glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, v[k]);
         glDrawArrays(GL_TRIANGLES, 0, n[k] / 2);
     }
+    if (n[4] || n[5])
+        bind_layers(layer, ~0u);
     glBindBuffer(GL_ARRAY_BUFFER, quad_vbo);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (void *)0);
 }
@@ -2824,7 +3051,10 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     if (edges) {
         const int general = !hud && !fast;
         const GLint *cu = apart ? scus[0] : cus[plain];
-        draw_pieces(khr_hud_now, cols, general ? cu[U_SPAN] : apart ? (hud ? split_hud_span : split_fast_span) : hud ? hud_span : fast_span,
+        int layer[4];
+        for (b = 0; b < 4; b++)
+            layer[b] = !hud ? b : b >= 1 && fast_keys[order[b - 1]] < 98.0f ? order[b - 1] : -1;
+        draw_pieces(khr_hud_now, layer, cols, general ? cu[U_SPAN] : apart ? (hud ? split_hud_span : split_fast_span) : hud ? hud_span : fast_span,
                     general ? cu[U_3DP] : -1, (float)(rd16(io + 0x10) & 0x1ff));
     } else {
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -2919,7 +3149,9 @@ void khr_gl2d_read(int engine, uint32_t *out)
         glViewport(0, 0, rw, rh);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         glEnableVertexAttribArray(0);
+        reading = 1;
         khr_gl2d_lay(v, 0, split.w3d, split.h3d);
+        reading = 0;
         glDisableVertexAttribArray(0);
         fbo = whole_fbo;
     }

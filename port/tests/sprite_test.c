@@ -17,6 +17,10 @@ unsigned long long khr_host_counter_hz(void) { return 1; }
 volatile void *khr_gx_reg(unsigned int address);
 volatile void *khr_gx_reg(unsigned int address) { (void)address; return NULL; }
 
+struct KhrHudRoom;
+int khr_layout_hud_room(struct KhrHudRoom *room);
+int khr_layout_hud_room(struct KhrHudRoom *room) { (void)room; return 0; }
+
 static unsigned int seed = 1;
 static unsigned int rnd(unsigned int n)
 {
