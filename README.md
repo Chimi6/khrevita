@@ -145,6 +145,45 @@ So khReVita speeds that up. Pick under **Start + Select > Extras > Avatar letter
 avatars the way two DS systems did. Only your avatar, its name and its message are sent, only on your own network, only while you're in
 Tag Mode. Off switch: **Extras > Tag Mode Wi-Fi**. (On a PC, the firewall has to allow UDP port 27259.)
 
+**Friends far away count too**, if one of you hosts a Tag Mode server. That's the next part.
+
+Host a Tag Mode server
+----------------------
+
+One person runs a small server at home, everybody drops their avatar card on it, and you all get each other's. It keeps everyone's last
+card, so you don't have to be on at the same time. There's no official server: it's off until you set one up with friends.
+
+**If you're hosting**, you need a computer that stays on:
+
+1. Get **Python**, the free program that runs the server. You don't need to know anything about it. The current version is 3.15 (3.8 is the oldest that works).
+   - **Windows:** get the Python install manager from [python.org/downloads](https://www.python.org/downloads/), then open Terminal and type `py install 3.15`.
+   - **macOS:** get the installer from [the same page](https://www.python.org/downloads/) and click through it.
+   - **Linux:** you probably have it. If not, install `python3` with your system's package manager.
+
+   To check, type `py --version` on Windows or `python3 --version` anywhere else. Keep it updated for as long as you host.
+2. Download [khrevita_tag_server.py](https://github.com/Chimi6/khrevita/blob/main/server/khrevita_tag_server.py) (the download button is
+   at the top right of the file) and put it in a folder of its own.
+3. On Windows, open the one port it needs: right-click the Start button, choose Terminal (Admin) and paste
+   `New-NetFirewallRule -DisplayName "khReVita Tag Mode" -Direction Inbound -Action Allow -Protocol UDP -LocalPort 27260`.
+   (Clicking **Allow** when Windows asks works too, but that opens every port to everything you run with Python.
+   [How to undo either](docs/tag_server.md#windows-firewall).)
+4. Start it: on Windows, double-click it. Anywhere else, open a terminal in that folder and type `python3 khrevita_tag_server.py`.
+5. The window shows your **password** and what to set in your router: forward **UDP port 27260** to that computer. Only the host does this, once.
+6. Give your friends your public IP address (search "what is my IP") and the password.
+
+Leave the window open. It tells you who comes and goes, blocks strangers who try to guess the password, and takes orders: type `help`.
+
+**If you're joining**, or playing on your own server, go to **Start + Select > Extras > Tag Mode online**:
+
+1. **Server**: the address you were given. You only need to add a port if the host changed it, like `203.0.113.7:27261`. In the same
+   house as the server? Use the computer's local address, like `192.168.1.20`.
+2. **Password**: the one you were given.
+3. **Online**: On. Then go to Tag Mode, and the first balloon usually shows up within half a minute.
+
+Only do this with people you know. Your friends learn your home's IP address, and you can see theirs and read every card.
+[The full guide](docs/tag_server.md) has the rest: what the error messages mean, blocking someone, running it in a container, and what to do
+if your internet provider won't let you forward a port.
+
 Seeing flickers?
 ----------------
 

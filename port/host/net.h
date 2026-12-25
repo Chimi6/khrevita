@@ -1,5 +1,6 @@
-/* The local network for Tag Mode (runtime/khr_air.c), one interface for each host: datagrams on the network the machine
- * is on and nothing else. host/linux/net.c (BSD sockets), host/vita/net.c (SceNet). No call blocks. Our own code. */
+/* The network for Tag Mode, one interface for each host: datagrams on the network the machine is on and nothing else
+ * (runtime/khr_air.c), and, in a socket of its own, to one server on the internet (runtime/khr_post.c).
+ * host/linux/net.c (BSD sockets), host/vita/net.c (SceNet). No call blocks. Our own code. */
 #ifndef KHR_NET_H
 #define KHR_NET_H
 
@@ -22,7 +23,17 @@ void khr_net_broadcast(KhrNet *net, const void *data, unsigned int size);
  * is to be opened again. One from outside the local network comes with a size of 0xffff, to be passed over. */
 #define KHR_NET_FOREIGN 0xffff
 int khr_net_receive(KhrNet *net, void *data, unsigned int size, KhrNetAddress *from);
-/* Bytes nobody can guess. */
-void khr_net_random(void *out, unsigned int size);
+
+/* A socket for a server far away, on a port the system chooses: packets go through routers, and what comes is handed over
+ * wherever it is from, so the caller compares the address. khr_net_broadcast does nothing on it. NULL without a network. */
+KhrNet *khr_net_open_far(void);
+uint16_t khr_net_port(uint16_t port); /* a port's number as KhrNetAddress has it */
+/* A host's name looked up by a thread of its own, one at a time (a name asked for later replaces the one before).
+ * khr_net_looked_up: 1 found (IPv4), 0 not yet, -1 not found. */
+void khr_net_lookup(const char *name);
+int khr_net_looked_up(uint32_t *ip);
+
+/* Bytes nobody can guess: 1. 0 when the system has none to give; then `out` is no secret and must not be used as one. */
+int khr_net_random(void *out, unsigned int size);
 
 #endif

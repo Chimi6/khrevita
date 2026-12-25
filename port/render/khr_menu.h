@@ -12,6 +12,14 @@ void khr_menu_keys(unsigned int pressed);
 /* Cross confirms and circle goes back in the menu (its glyphs follow); else the other way round */
 int khr_menu_confirm_is_cross(void);
 int khr_host_confirm_is_cross(void); /* the console's setting */
+/* A line of text typed by the player: the Vita's own keyboard dialog, the keyboard on Linux. khr_menu_step, once a poll of the
+ * open menu, takes it up; while khr_menu_typing the buttons are the keyboard's and the picture has to be presented each time. */
+enum { KHR_TEXT_NONE, KHR_TEXT_TYPING, KHR_TEXT_DONE, KHR_TEXT_CANCELLED, KHR_TEXT_FAILED };
+#define KHR_TEXT_MAX 96
+void khr_host_text_start(const char *title, const char *text, int most, int address); /* at most `most` characters */
+int khr_host_text(char out[KHR_TEXT_MAX]); /* how it stands; the text so far, or in the end */
+void khr_menu_step(void);
+int khr_menu_typing(void);
 /* "Quit game" was chosen and confirmed: 1; "Restart now" (mods): 2 */
 int khr_menu_quit_chosen(void);
 /* The panel over the picture with the layout program (render/khr_layout.c), when open. */

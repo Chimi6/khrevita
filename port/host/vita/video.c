@@ -8,11 +8,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <psp2/apputil.h>
+#include <psp2/common_dialog.h>
 #include <psp2/ctrl.h>
 #include <psp2/display.h>
 #include <psp2/kernel/sysmem.h>
 #include <psp2/touch.h>
 #include <psp2/kernel/processmgr.h>
+#include <psp2/ime_dialog.h>
+#include <psp2/system_param.h>
 #include <psp2/power.h>
 #include <vitaGL.h>
 #include <vitashark.h>
@@ -411,6 +415,110 @@ static void grab(void)
     }
 }
 
+/* A line typed for the settings menu (render/khr_menu.h) with the system's own keyboard dialog. The dialog draws itself into
+ * the picture as vitaGL hands it over (vglSwapBuffers(GL_TRUE)), so everything of it is done by the thread that swaps, between
+ * two pictures: the menu's thread asks, by line_state, and looks. */
+static volatile int line_state;
+static int line_open, line_address, line_most;
+static char line[KHR_TEXT_MAX], line_title[32];
+static SceWChar16 line_text[SCE_IME_DIALOG_MAX_TEXT_LENGTH + 1]; /* the dialog's */
+
+void khr_host_text_start(const char *title, const char *text, int most, int address)
+{
+    snprintf(line_title, sizeof line_title, "%s", title);
+    snprintf(line, sizeof line, "%s", text);
+    line_most = most < KHR_TEXT_MAX ? most : KHR_TEXT_MAX - 1;
+    line_address = address;
+    __sync_synchronize();
+    line_state = KHR_TEXT_TYPING;
+}
+
+int khr_host_text(char out[KHR_TEXT_MAX])
+{
+    const int state = line_state;
+    __sync_synchronize();
+    if (state != KHR_TEXT_TYPING) {
+        memcpy(out, line, sizeof line);
+        memset(line, 0, sizeof line);
+        line_state = KHR_TEXT_NONE;
+    } else
+        out[0] = 0;
+    return state;
+}
+
+static int line_begin(void)
+{
+    static SceCommonDialogConfigParam config;
+    static SceImeDialogParam param; /* (it stays where it is: the system checks its address) */
+    static SceWChar16 title[sizeof line_title], first[KHR_TEXT_MAX];
+    static int configured;
+    int i, r;
+    if (!configured) {
+        sceCommonDialogConfigParamInit(&config);
+        sceAppUtilSystemParamGetInt(SCE_SYSTEM_PARAM_ID_LANG, (int *)&config.language);
+        sceAppUtilSystemParamGetInt(SCE_SYSTEM_PARAM_ID_ENTER_BUTTON, (int *)&config.enterButtonAssign);
+        r = sceCommonDialogSetConfigParam(&config);
+        if (r < 0)
+            fprintf(stderr, "khrevita: keyboard: sceCommonDialogSetConfigParam 0x%08x\n", (unsigned)r);
+        configured = 1;
+    }
+    memset(title, 0, sizeof title);
+    memset(first, 0, sizeof first);
+    memset(line_text, 0, sizeof line_text);
+    for (i = 0; line_title[i]; i++)
+        title[i] = (unsigned char)line_title[i];
+    for (i = 0; line[i]; i++)
+        first[i] = (unsigned char)line[i];
+    sceImeDialogParamInit(&param);
+    param.supportedLanguages = 0x0001ffff;
+    param.languagesForced = SCE_TRUE;
+    param.type = line_address ? SCE_IME_TYPE_URL : SCE_IME_TYPE_BASIC_LATIN;
+    param.option = SCE_IME_OPTION_NO_AUTO_CAPITALIZATION | SCE_IME_OPTION_NO_ASSISTANCE;
+    param.dialogMode = SCE_IME_DIALOG_DIALOG_MODE_WITH_CANCEL;
+    param.textBoxMode = SCE_IME_DIALOG_TEXTBOX_MODE_WITH_CLEAR;
+    param.title = title;
+    param.maxTextLength = (SceUInt32)line_most;
+    param.initialText = first;
+    param.inputTextBuffer = line_text;
+    r = sceImeDialogInit(&param);
+    if (r < 0) {
+        fprintf(stderr, "khrevita: keyboard: sceImeDialogInit 0x%08x\n", (unsigned)r);
+        return 0;
+    }
+    return 1;
+}
+
+static void line_step(void)
+{
+    static SceImeDialogResult result;
+    int state, i, n = 0;
+    if (line_state != KHR_TEXT_TYPING)
+        return;
+    if (!line_open) {
+        line_open = line_begin();
+        if (!line_open) {
+            __sync_synchronize();
+            line_state = KHR_TEXT_FAILED;
+        }
+        return;
+    }
+    if (sceImeDialogGetStatus() == SCE_COMMON_DIALOG_STATUS_RUNNING)
+        return;
+    memset(&result, 0, sizeof result);
+    i = sceImeDialogGetResult(&result);
+    sceImeDialogTerm();
+    line_open = 0;
+    state = i >= 0 && result.button == SCE_IME_DIALOG_BUTTON_ENTER ? KHR_TEXT_DONE : KHR_TEXT_CANCELLED;
+    if (state == KHR_TEXT_DONE) {
+        for (i = 0; line_text[i] && n < line_most; i++)
+            if (line_text[i] >= 32 && line_text[i] < 127)
+                line[n++] = (char)line_text[i];
+        line[n] = 0;
+    }
+    __sync_synchronize();
+    line_state = state;
+}
+
 int khr_host_present_gl(int upper_engine, const unsigned int *pixels)
 {
     if (!khr_layout_present_gl(upper_engine, pixels, 960, 544))
@@ -422,11 +530,12 @@ int khr_host_present_gl(int upper_engine, const unsigned int *pixels)
     khr_prof_begin(KHR_PROF_SWAP);
     {
         const unsigned long long t0 = khr_host_counter();
-        vglSwapBuffers(GL_FALSE);
+        vglSwapBuffers(line_open ? GL_TRUE : GL_FALSE);
         grab();
         khr_power_swap((unsigned int)((khr_host_counter() - t0) * 1000000ull / khr_host_counter_hz()));
     }
     khr_prof_end(KHR_PROF_SWAP);
+    line_step();
     notice_swapped();
     return 1;
 }

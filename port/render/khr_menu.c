@@ -21,6 +21,7 @@
 #include "khr_photo.h"
 #include "khr_power.h"
 #include "khr_runtime.h"
+#include "../runtime/khr_online.h"
 #include "../runtime/khr_saves.h"
 #include "khr_shortcuts.h"
 
@@ -30,11 +31,12 @@
 /* --- Pages and items ---------------------------------------------------------------------------------- */
 
 enum { PAGE_MAIN, PAGE_DISPLAY, PAGE_OVERLAYS, PAGE_PERF, PAGE_QUIT, PAGE_MOVE, PAGE_SOUND, PAGE_MODS, PAGE_RESTART,
-       PAGE_SHORTCUTS, PAGE_EXTRAS, PAGE_CONTROLS, PAGE_BUTTONS, PAGE_SAVES, PAGE_GO_BACK, PAGE_CHEATS, PAGE_HUD, PAGE_COUNT };
+       PAGE_SHORTCUTS, PAGE_EXTRAS, PAGE_CONTROLS, PAGE_BUTTONS, PAGE_SAVES, PAGE_GO_BACK, PAGE_CHEATS, PAGE_HUD, PAGE_ONLINE, PAGE_COUNT };
 
 enum {
     IT_RESUME, IT_DISPLAY, IT_CONTROLS, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_EXTRAS, IT_MODS, IT_QUIT, /* main */
-    IT_LETTERS, IT_TAG_WIFI, IT_SPEED, IT_PHOTO, IT_SAVES,                /* extras */
+    IT_LETTERS, IT_TAG_WIFI, IT_ONLINE, IT_SPEED, IT_PHOTO, IT_SAVES,     /* extras */
+    IT_TAG_ONLINE, IT_SERVER, IT_ROOM, IT_FORGET, IT_TRUST,               /* Tag Mode online */
     IT_SHORTCUTS, IT_BUTTONS, IT_STICK_CAMERA,                            /* controls */
     IT_BUTTON, IT_BUTTON_LAST = IT_BUTTON + KHR_BUTTONS - 1, IT_BUTTONS_RESET, /* buttons */
     IT_NO_SAVES, IT_SAVE, IT_SAVE_LAST = IT_SAVE + KHR_SAVES - 1,         /* save backups */
@@ -65,17 +67,18 @@ static const int page_items[PAGE_COUNT][ROWS + 1] = {
     {IT_STICK + KHR_FLICK_UP, IT_STICK + KHR_FLICK_DOWN, IT_STICK + KHR_FLICK_LEFT, IT_STICK + KHR_FLICK_RIGHT,
      IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_UP, IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_DOWN, IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_LEFT,
      IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_RIGHT, -1},
-    {IT_LETTERS, IT_TAG_WIFI, IT_SPEED, IT_PHOTO, IT_SAVES, -1},
+    {IT_LETTERS, IT_TAG_WIFI, IT_ONLINE, IT_SPEED, IT_PHOTO, IT_SAVES, -1},
     {IT_STICK_CAMERA, IT_SHORTCUTS, IT_BUTTONS, -1},
     {IT_BUTTON, IT_BUTTON + 1, IT_BUTTON + 2, IT_BUTTON + 3, IT_BUTTON + 4, IT_BUTTON + 5, IT_BUTTONS_RESET, -1},
     {IT_NO_SAVES, -1}, /* or the backups there are: item_at */
     {IT_KEEP, IT_GO_BACK, -1},
     {IT_CHEAT, IT_CHEAT + 1, IT_CHEAT + 2, IT_CHEAT + 3, IT_CHEAT + 4, IT_CHEAT + 5, -1},
     {IT_HUD, IT_HUD_SIZE, IT_TALK_SIZE, -1},
+    {IT_TAG_ONLINE, IT_SERVER, IT_ROOM, IT_FORGET, IT_TRUST, -1},
 };
 static const char *const page_titles[PAGE_COUNT] = {"Settings", "Display", "Minimap", "Performance", "Quit game",
                                                     "Move minimap", "Sound", "Mods", "Restart", "Hot keys", "Extras", "Controls", "Buttons",
-                                                    "Save backups", "Go back", "Cheats", "HUD and text"};
+                                                    "Save backups", "Go back", "Cheats", "HUD and text", "Tag Mode online"};
 
 static volatile int active;
 static int page, sel[PAGE_COUNT], quit_now;
@@ -95,10 +98,56 @@ static int letters_choice(void)
     return s <= 0 ? 0 : s > 90 ? 1 : 2;
 }
 
+/* The text being typed, and for which item; what was wrong with the last one. */
+static int typing;
+static char typed[KHR_TEXT_MAX];
+static const char *typing_trouble;
+
+int khr_menu_typing(void)
+{
+    return typing != 0;
+}
+
+static void type(int item)
+{
+    typing = item;
+    typing_trouble = NULL;
+    snprintf(typed, sizeof typed, "%s", khr_setting(item == IT_SERVER ? "tag_server" : "tag_password", ""));
+    khr_host_text_start(item == IT_SERVER ? "Server address" : "Room password", typed, item == IT_SERVER ? 95 : 63, item == IT_SERVER);
+}
+
+void khr_menu_step(void)
+{
+    static char now[KHR_TEXT_MAX];
+    int state;
+    if (!typing)
+        return;
+    state = khr_host_text(now);
+    if (strcmp(now, typed) != 0) {
+        snprintf(typed, sizeof typed, "%s", now);
+        version++;
+    }
+    if (state == KHR_TEXT_TYPING)
+        return;
+    if (state == KHR_TEXT_DONE && typing == IT_SERVER && !khr_online_set_server(typed))
+        typing_trouble = "That is no address. Like example.org, or 203.0.113.7:27260.";
+    if (state == KHR_TEXT_DONE && typing == IT_ROOM)
+        khr_online_set_password(typed);
+    if (state == KHR_TEXT_FAILED)
+        typing_trouble = "The keyboard did not open. Set it in settings.txt instead.";
+    memset(typed, 0, sizeof typed);
+    memset(now, 0, sizeof now);
+    typing = 0;
+    version++;
+}
+
 static int minimap_on(void)
 {
     return khr_layout_minimap() && khr_layout_bottom();
 }
+
+static int text_width(const KhrFont *f, const char *s);
+#define PANEL_W 452
 
 static int is_question(int p)
 {
@@ -198,6 +247,7 @@ int khr_menu_quit_chosen(void)
 
 static void go(int p)
 {
+    typing_trouble = NULL;
     if (p == PAGE_MODS && page == PAGE_MAIN)
         khr_mods_look();
     if (p == PAGE_SAVES && page == PAGE_EXTRAS) {
@@ -248,6 +298,7 @@ static int change(int item, int dir)
         return 1;
     }
     case IT_TAG_WIFI: khr_setting_set_int("tag_wifi", !khr_tag_wifi()); return 1;
+    case IT_TAG_ONLINE: khr_setting_set_int("tag_online", !khr_setting_int("tag_online", 0)); return 1;
     case IT_FILTER: khr_layout_set_smooth(!khr_layout_smooth()); return 1;
     case IT_HUD: khr_layout_set_hud_edges(!khr_layout_hud_edges()); return 1;
     case IT_HUD_SIZE:
@@ -301,6 +352,11 @@ static void select_item(int item)
     case IT_BUTTONS: go(PAGE_BUTTONS); break;
     case IT_BUTTONS_RESET: khr_buttons_reset(); break;
     case IT_SAVES: go(PAGE_SAVES); break;
+    case IT_ONLINE: go(PAGE_ONLINE); break;
+    case IT_SERVER:
+    case IT_ROOM: type(item); break;
+    case IT_FORGET: khr_online_forget(); break;
+    case IT_TRUST: khr_online_accept(); break;
     case IT_KEEP: go(PAGE_SAVES); break;
     case IT_GO_BACK:
         if (khr_backup_go_back(sel[PAGE_SAVES]))
@@ -355,7 +411,7 @@ static void back(void)
         go(PAGE_DISPLAY);
     else if (page == PAGE_SHORTCUTS || page == PAGE_BUTTONS)
         go(PAGE_CONTROLS);
-    else if (page == PAGE_SAVES)
+    else if (page == PAGE_SAVES || page == PAGE_ONLINE)
         go(PAGE_EXTRAS);
     else if (page == PAGE_GO_BACK)
         go(PAGE_SAVES);
@@ -371,8 +427,9 @@ void khr_menu_keys(unsigned int pressed)
 {
     const int n = item_count(page);
     pressed &= ~KHR_KEYS_RS;
-    if (!active || !pressed)
+    if (!active || !pressed || typing)
         return;
+    typing_trouble = NULL;
     if (pressed & KHR_KEY_START) {
         close_menu();
         return;
@@ -487,7 +544,51 @@ static void item_text(int item, const char **label, const char **value, const ch
     case IT_TAG_WIFI:
         *label = "Tag Mode Wi-Fi";
         *value = khr_tag_wifi() ? "On" : "Off";
-        *desc = khr_tag_wifi() ? "Tag Mode swaps avatars with other players on the same Wi-Fi." : "Tag Mode does not use the network.";
+        *desc = khr_tag_wifi() ? "Tag Mode swaps avatars with other players on the same Wi-Fi." : "Tag Mode does not use the local network.";
+        break;
+    case IT_ONLINE: *label = "Tag Mode online"; *desc = "Swap avatars with friends far away, over a server one of you runs."; break;
+    case IT_TAG_ONLINE: {
+        const int on = khr_setting_int("tag_online", 0) != 0;
+        *label = "Online";
+        *value = on ? "On" : "Off";
+        *desc = !on                     ? "Tag Mode does not use a server."
+                : !khr_online_on()      ? "Set the server and the room password first."
+                : *khr_online_status() ? khr_online_status()
+                                        : "Tag Mode asks the server for other players' avatars.";
+        break;
+    }
+    case IT_SERVER:
+    case IT_ROOM: {
+        const char *key = item == IT_SERVER ? "tag_server" : "tag_password";
+        const char *set = khr_setting(key, "");
+        size_t from = 0;
+        *label = item == IT_SERVER ? "Server" : "Password";
+        if (typing == item)
+            snprintf(buf, sizeof buf, "%.61s_", strlen(typed) > 60 ? typed + strlen(typed) - 60 : typed);
+        else if (item == IT_ROOM || !*set)
+            snprintf(buf, sizeof buf, "%s", *set ? "Set" : "Not set");
+        else
+            snprintf(buf, sizeof buf, "%.63s", set);
+        while (buf[from] && text_width(&khr_font_item, buf + from) > PANEL_W - 170)
+            from++;
+        if (from) /* a long one: its end, behind two dots */
+            buf[from] = buf[from + 1] = '.';
+        *value = buf + from;
+        *desc = typing == item ? "Type it, then Enter. Escape: leave it as it was."
+                : typing_trouble ? typing_trouble
+                : item == IT_SERVER ? "The address the server's host gave you: a name or numbers." : "The room password the server's host gave you.";
+        break;
+    }
+    case IT_FORGET:
+        *label = "Delete my card";
+        *greyed = !*khr_setting("tag_server", "");
+        *value = khr_online_forgetting() ? "Under way" : NULL;
+        *desc = khr_online_forgetting() ? "The server is asked as you play on, until it has done it." : "Takes your avatar off the server, and turns this off.";
+        break;
+    case IT_TRUST:
+        *label = "Trust the server anew";
+        *greyed = !khr_online_is_another();
+        *desc = *greyed ? "Only for when the server says it is another one than before." : "Only if its host told you that the server was set up anew.";
         break;
     case IT_LETTERS:
         *label = "Avatar letters";
@@ -912,7 +1013,6 @@ static int button(int x, int y, char which)
 /* Kingdom Hearts menus: deep blue panels with a light edge, a bright bar for the chosen command. */
 #define PANEL_X 36
 #define PANEL_Y 36
-#define PANEL_W 452
 #define ROW_H 44
 #define GOLD 0xffe08a
 #define WHITE 0xffffff
@@ -982,11 +1082,11 @@ static void render_menu(void)
             const int vw = text_width(&khr_font_item, value);
             const int vx = px + PANEL_W - 54 - vw;
             text(&khr_font_item, vx, y + (row_h - 28) / 2, value, greyed ? GREY : chosen ? GOLD : 0xe6ecff, 255);
-            if (chosen && !greyed) {
+            if (chosen && !greyed && it != IT_SERVER && it != IT_ROOM && it != IT_FORGET && it != IT_TRUST) {
                 arrow(vx - 14, y + row_h / 2, -1, GOLD);
                 arrow(px + PANEL_W - 38, y + row_h / 2, 1, GOLD);
             }
-        } else if (it == IT_RESTART || it == IT_CHEATS || it == IT_SHORTCUTS || it == IT_BUTTONS || it == IT_SAVES || it == IT_PHOTO || it == IT_OVERLAYS || it == IT_HUDS || (page == PAGE_MAIN && it != IT_RESUME && it != IT_QUIT)) {
+        } else if (it == IT_RESTART || it == IT_CHEATS || it == IT_SHORTCUTS || it == IT_BUTTONS || it == IT_SAVES || it == IT_PHOTO || it == IT_ONLINE || it == IT_OVERLAYS || it == IT_HUDS || (page == PAGE_MAIN && it != IT_RESUME && it != IT_QUIT)) {
             arrow(px + PANEL_W - 38, y + row_h / 2, 1, chosen ? WHITE : SOFT);
         }
     }
