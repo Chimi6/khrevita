@@ -86,7 +86,7 @@ static void address_mark(char out[17], const char *host, uint16_t port)
 
 static const char *known_name(int i)
 {
-    static char name[16];
+    static char name[24];
     snprintf(name, sizeof name, "tag_known%d", i + 1);
     return name;
 }
