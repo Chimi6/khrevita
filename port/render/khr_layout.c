@@ -1303,7 +1303,8 @@ void khr_layout_update(void)
         /* The status page turns, or its list gets the buttons: the game draws the new page over the old one in the next two
          * VBlanks. The picture before stays until that is done. */
         now.groups = groups;
-        frozen = 3;
+        if (engine_shown(0) > 0.0f || engine_shown(1) > 0.0f) /* (in the dark nobody sees it, and the fade in waits for nothing) */
+            frozen = 3;
         if (trace)
             fprintf(stderr, "khrevita: frame %lu: layout %s, groups %x\n", khr_frame_number(), layouts[now.layout].name, now.groups);
     }

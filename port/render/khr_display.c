@@ -414,6 +414,7 @@ typedef struct Frame {
     struct Ahead *ahead; /* what the helper made for its 3D list (NULL: nothing) */
     int paused; /* the game is paused (khr_layout_paused) */
     int place;         /* khr_layout_place */
+    int hold;           /* drawn but not shown: the picture before stays (khr_layout_frozen) */
     unsigned long held; /* VBlanks not drawn on purpose so far (khr_layout_frozen) */
     unsigned int keys; /* the buttons held */
     int half_2d; /* a 2D-only screen drawn at most every other frame (KHR_2D_HALF, on with the render thread) */
@@ -1120,7 +1121,10 @@ static void frame_draw(Frame *f)
         khr_prof_frame();
         return;
     }
-    {
+    static int unshown; /* something was drawn while the picture before was held */
+    redrawn |= unshown;
+    unshown = f->hold && redrawn;
+    if (!f->hold) {
         /* nothing on the screen changed since the picture presented last: it stays (presented anew a few times a
          * second all the same) */
         static unsigned int shown3d, look;
@@ -1329,6 +1333,7 @@ static void gpu_vblank(int last_dump)
     f->top_is_a = top_is_a;
     f->cols = cols;
     f->held = held_so_far;
+    f->hold = threaded && khr_layout_frozen(); /* (what changed is drawn as it comes, not all of it in the first frame shown again) */
     f->place = khr_prof_on() ? khr_layout_place() : -1;
     f->keys = ~rd32_io(khr_hw_io + 0x130) & 0x3ff;
     f->paused = khr_layout_paused();
@@ -1670,9 +1675,10 @@ void khr_display_vblank(void)
     if (khr_live_on())
         last_dump = 0; /* the session says when to stop */
     khr_layout_update(); /* every frame: its choice waits for a scene to hold */
-    if (khr_layout_frozen()) { /* the picture before stays; one asked for is taken when the next is drawn */
-        KhrGpuInput in;
+    if (khr_layout_frozen())
         held_so_far++;
+    if (khr_layout_frozen() && threaded <= 0) { /* the picture before stays; one asked for is taken when the next is drawn */
+        KhrGpuInput in;
         memset(&in, 0, sizeof in);
         in.io = khr_hw_io;
         khr_gpu2d_skip_frame(&in, &state[0], 0);

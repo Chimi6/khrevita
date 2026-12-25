@@ -142,11 +142,16 @@ int main(int argc, char **argv)
     CHECK(i == KHR_LAYOUT_W * KHR_LAYOUT_H);
 
     status[0x14] = 1; /* the list has the buttons: the bar at the bottom is its description; the picture waits while the game draws it */
+    status[0] = 2;
+    khr_layout_update();
+    CHECK(!khr_layout_frozen()); /* (both screens dark: nobody sees it) */
+    khr_hw_io[2] = 1;
     status[0] = 3;
     khr_layout_update();
     CHECK(khr_layout_frozen());
     frames(6);
     CHECK(!khr_layout_frozen());
+    khr_hw_io[2] = 0;
     CHECK(touch(24 + 2 * 100, 456 + 2 * 10) == 100160);
     status[0] = 4; /* the Overclocks, at three times the size */
     frames(6);
