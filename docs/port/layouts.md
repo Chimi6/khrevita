@@ -103,8 +103,9 @@ by the app when a setting changes; unknown keys are kept, so the format grows wi
 | `swap` | 0 (default) or 1: the menus' two screens change places |
 | `menus` | `big` (default) or `side` |
 | `movie` | `whole` (default) or `full` |
-| `stick_up`, `stick_down`, `stick_left`, `stick_right` | what a push of the right stick does ("Shortcuts" below): `none`, `swap`, `view`, `minimap`, `fps`, `power`, `full`, `speed`, `filter`, `interp`, `layout`, `menus`, `mute`; missing or unknown: `swap`, `minimap`, `full`, `view` |
+| `stick_up`, `stick_down`, `stick_left`, `stick_right` | what a push of the right stick does ("Shortcuts" below): `none`, `swap`, `view`, `minimap`, `fps`, `power`, `full`, `speed`, `filter`, `interp`, `layout`, `menus`, `mute`, `tree`, `photo`; missing or unknown: `swap`, `minimap`, `full`, `view` |
 | `select_up`, `select_down`, `select_left`, `select_right` | the same with Select held; missing or unknown: `speed`, `fps`, `tree`, `power` |
+| `stick_camera` | 0 (default) or 1: the right stick turns the camera ("The right stick as the camera" below) |
 | `button_circle`, `button_cross`, `button_triangle`, `button_square`, `button_l`, `button_r` | the DS button it presses: `a`, `b`, `x`, `y`, `l`, `r`, `start`, `select`, `none`; missing or unknown: `a`, `b`, `x`, `y`, `l`, `r` |
 | `interp` | 1 (default) or 0: 60 fps interpolation (`KHR_INTERP` overrides it) |
 | `fps` | 0 (default) or 1: the fps counter |
@@ -137,6 +138,30 @@ and with the settings menu open it does nothing. The action is done when the ren
 is half before and half after it. A note says what was done for 1.25 seconds at the bottom ("Bottom screen", "4:3 centred"): a
 texture of 320x40, drawn once, as the fps counter's. On Linux: I, K, J, L or a controller's right stick; in scripts `RS_UP`,
 `RS_DOWN`, `RS_LEFT`, `RS_RIGHT` in `KHR_HOST_INPUT`. Test: `build/linux/shortcuts_test`.
+
+### The right stick as the camera
+
+Controls > Right stick: Camera (`stick_camera=1`; off by default, and then nothing here applies). The stick turns the field's camera by as much as it is out: nothing up to 24 of
+128, the whole of the game's own step at 116, finer near the centre. It is the game's own turning, by its camera speed and inverted axes: two patches (`port/patches/ov047`) let the
+stick give the direction and a part of the step where the D-pad with R held or a drag over the touch screen would. So the camera goes as far up and down as it does there, it keeps its own
+distance from walls, and the 60 fps interpolation has nothing new to know. Where that code does not run the stick does nothing: side-scrolling, turn battles, fixed cameras, events, and while a target is
+locked on (L + R). As Sora walks the game would bring the camera back to its own height; it stays where the stick put it. (R alone still brings it behind Sora.)
+
+The hot keys then need Select. **Select + right stick** is the same four as ever, and the stick's own four are on **Select + D-pad** (the menu's labels say so). A push is what it was as it
+began: with Select held a hot key, else the camera's. The D-pad counts only when pressed after Select, and not the left stick, so Select pressed while Sora walks is the map's zoom as before.
+In the aiming view of a finish command (D-Fira; ov048's camera, on the D-pad) the stick moves the sight.
+
+### Photo mode
+
+A hot key action (`photo`, on no key by default) and Extras > Photo mode, in fields and battles. The game stands still, the HUD and the minimap are gone, and a free camera looks round: left stick or
+D-pad moves, right stick turns, L and R go down and up, Square puts it back, Triangle hides the line of help, circle or cross leaves. The console's own screenshot takes the picture.
+
+The game draws nothing for it. A 3D list keeps its polygons as they were sent, before clipping, with the cameras they were drawn by (`gfx/g3d.h`), so `render/khr_photo.c` takes each one back to the world and puts
+it before the free camera, once for each picture in which the camera moved. What is flat on the screen (markers over heads, plates) is left out. The game leaves out what its camera does not see, so for the four lists before
+it stops everything counts as in view (`khr_view_all`, two patches in `port/patches/ov021`): the game runs on for about 8 VBlanks after the button. Nothing of its memory is changed.
+
+The camera stays within 12 units of what the game's looked at and above the ground there; it goes through walls. Sparks and other pictures that always face the camera
+stay turned to the game's, and beyond the edge of a room there is nothing. Not in events, menus, side-scrolling stages or painted rooms: a note says so.
 
 **Buttons** (Controls > Buttons, `khr_buttons_map`): which DS button each of circle, cross, triangle, square, L and R presses. Applied after the menu's chord and the hot keys; the
 settings menu keeps its own. A DS button that nothing presses any more is named under the list.
@@ -186,8 +211,8 @@ only when the menu changes.
 |---|---|
 | Settings (main) | Resume; Display >; Controls >; Sound >; Performance >; Extras >; Mods >; Quit game |
 | Display | Layout mode (Auto / Locked); Field view (Widescreen / 4:3 centred / 4:3 + side screen / Stretch); HUD (At the edges / In the middle); Minimap >; Game menus (Big and small / Side by side); Swap screens (Off / On); Filter (Crisp / Smooth) |
-| Extras | Avatar letters (Original / Faster / Fast: how often Tag Mode finds a letter with nobody near; `tag_letters`); Tag Mode Wi-Fi (On / Off; `tag_wifi`); Game speed (Normal / 2x); Save backups > (the last 8, the newest first; choosing one asks first) |
-| Controls | Hot keys >; Buttons > (circle, cross, triangle, square, L, R; Reset buttons) |
+| Extras | Avatar letters (Original / Faster / Fast: how often Tag Mode finds a letter with nobody near; `tag_letters`); Tag Mode Wi-Fi (On / Off; `tag_wifi`); Game speed (Normal / 2x); Photo mode; Save backups > (the last 8, the newest first; choosing one asks first) |
+| Controls | Right stick (Hot keys / Camera; `stick_camera`); Hot keys >; Buttons > (circle, cross, triangle, square, L, R; Reset buttons) |
 | Hot keys (under Controls) | Right stick up, down, left, right, and the same with Select held: Nothing / Swap screens / Next view / Minimap on/off / FPS counter / Power mode / Full screen / Speed 2x / Smooth or crisp / Interpolation / Layout mode / Game menus / Mute sound (not kept) |
 | Minimap (under Display) | Minimap (On / Off: `bottom` and `minimap` together); Move minimap (the D-pad moves the box 8 dots a press over the live picture, a gold frame round it and a small bar at the bottom; circle or cross when done); Reset position |
 | Sound | Master volume, Music, Effects and voices (0-100 %, steps of 10; `volume`, `volume_music`, `volume_sfx` in `settings.txt`; greyed with the sound off; heard when the menu closes: the game, and so its sound, is held while it is open; docs/port/sound.md "Volumes") |

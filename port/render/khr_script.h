@@ -8,6 +8,7 @@ typedef struct {
     unsigned int keys;
     int touch;                  /* the stylus is down, going from (x0, y0) to (x1, y1) over the step */
     int x0, y0, x1, y1;         /* dots of the lower DS screen */
+    int stick;                  /* 1 the left, 2 the right stick at (x0, y0), going to (x1, y1) */
 } KhrScriptStep;
 
 typedef struct {
@@ -31,6 +32,8 @@ unsigned int khr_script_parse_keys(const char *s, const char *end);
  * the part before the first touch run without.) */
 int khr_script_has_touch(const KhrScript *sc, unsigned long at);
 int khr_script_touch(const KhrScript *sc, unsigned long at, int *x, int *y);
+/* The left (1) or right (2) stick at that number, -128 to 127, y down: 1 when a step moves it. */
+int khr_script_stick(const KhrScript *sc, unsigned long at, int stick, int *x, int *y);
 void khr_script_free(KhrScript *sc);
 
 #endif

@@ -67,7 +67,7 @@ Controls
 | Circle, Cross, Triangle, Square | A, B, X, Y, in the same spots as on the DS (you can change them) |
 | D-pad or left stick | Move |
 | L / R | Command shortcuts / camera behind Sora |
-| Right stick | Hot keys, see below |
+| Right stick | Hot keys, or the camera if you like; see below |
 | Touch screen | The DS's touch screen |
 | **Start + Select** | The khReVita menu |
 
@@ -84,6 +84,12 @@ The game never used the right stick, so khReVita does. Flick it, or hold **Selec
 
 Change any of them in **Start + Select > Controls > Hot keys**, where there's more to pick from: smooth or crisp picture, 60 fps interpolation, layout mode,
 game menus layout and mute. Under **Controls > Buttons** you pick what each button does.
+
+**Want the camera on the right stick?** Set **Controls > Right stick** to Camera. The hot keys then all need **Select** held: the ones from the stick
+alone move to the D-pad.
+
+**Photo mode** (under **Extras**, or put it on a hot key) freezes a field or a battle, hides the HUD and gives you a free camera on both sticks. Take
+the picture with the Vita's own screenshot buttons.
 
 **Hold R while people talk** to rush through the text. It stops at every question, so it never picks an answer for you.
 

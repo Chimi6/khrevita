@@ -1,0 +1,25 @@
+# the right stick as the camera (the setting stick_camera, off by default): in the aiming view of a finish command (D-Fira) it moves the sight as the D-pad does, by its analogue amount. With the setting off khr_stick_aim changes nothing.
+--- a/src/ov048/shared_engine/UpdateOrbitCameraInput_020c3530.c
++++ b/src/ov048/shared_engine/UpdateOrbitCameraInput_020c3530.c
+@@ -19,6 +19,8 @@
+ #define SET_UP(v) ((v).x = 0, (v).y = FX32_ONE, (v).z = 0)
+ #define TO_ANGLE(a) ((s32)(((s64)(a) * 0x6488) / 0x10000))
+ 
++extern void khr_stick_aim(s32 *x, s32 *y, s32 *step);
++
+ void UpdateOrbitCameraInput_020c3530(OrbitCamera *camera)
+ {
+     VecFx32 dir = data_02053438;
+@@ -35,10 +37,11 @@
+     if (keys & 0x20) dir.x -= FX32_ONE;
+     if (keys & 0x40) dir.y += FX32_ONE;
+     if (keys & 0x80) dir.y -= FX32_ONE;
++    limit = camera->speed;
++    khr_stick_aim(&dir.x, &dir.y, &limit);
+     if (dir.x == 0 && dir.y == 0 && dir.z == 0) {
+         return;
+     }
+-    limit = camera->speed;
+     flags = func_ov046_020c0d78();
+     if (flags & 8) dir.y = -dir.y;
+     if (flags & 0x10) dir.x = -dir.x;

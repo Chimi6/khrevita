@@ -2,7 +2,7 @@
  * screens stacked and scaled to the screen's height (render/khr_gl_present.c), no vsync wait
  * (the runtime paces frames to the DS's VBlank). Buttons by position, as the DS has them:
  * circle = A, cross = B, triangle = X, square = Y, L, R, START, SELECT, D-pad or left stick (eight
- * directions, as the D-pad). The right stick: the shortcuts (render/khr_shortcuts.h). Start and Select together: the settings menu (render/khr_display.c tells the
+ * directions, as the D-pad). The right stick: the shortcuts, or the camera (render/khr_shortcuts.h). Start and Select together: the settings menu (render/khr_display.c tells the
  * chord apart, render/khr_menu.h). Our own code. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -290,8 +290,13 @@ unsigned int khr_host_poll(void)
     };
     SceCtrlData pad;
     unsigned int keys = 0, i, buttons;
+    memset(&khr_sticks, 0, sizeof khr_sticks);
     if (sceCtrlPeekBufferPositive(0, &pad, 1) < 0)
         return 0;
+    khr_sticks.lx = pad.lx - 128;
+    khr_sticks.ly = pad.ly - 128;
+    khr_sticks.rx = pad.rx - 128;
+    khr_sticks.ry = pad.ry - 128;
     if (pad.buttons || stick_keys(pad.lx, pad.ly) || stick_keys(pad.rx, pad.ry))
         last_input = sceKernelGetProcessTimeWide();
     buttons = pad.buttons; /* Start and Select as they are: the display tells the menu's chord apart */

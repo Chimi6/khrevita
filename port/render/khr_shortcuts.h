@@ -4,7 +4,7 @@
 #define KHR_SHORTCUTS_H
 
 enum { KHR_ACT_NONE, KHR_ACT_SWAP, KHR_ACT_VIEW, KHR_ACT_MINIMAP, KHR_ACT_FPS, KHR_ACT_POWER, KHR_ACT_FULL, KHR_ACT_SPEED,
-       KHR_ACT_FILTER, KHR_ACT_INTERP, KHR_ACT_LAYOUT, KHR_ACT_MENUS, KHR_ACT_MUTE, KHR_ACT_TREE, KHR_ACT_COUNT };
+       KHR_ACT_FILTER, KHR_ACT_INTERP, KHR_ACT_LAYOUT, KHR_ACT_MENUS, KHR_ACT_MUTE, KHR_ACT_TREE, KHR_ACT_PHOTO, KHR_ACT_COUNT };
 enum { KHR_FLICK_UP, KHR_FLICK_DOWN, KHR_FLICK_LEFT, KHR_FLICK_RIGHT, KHR_FLICK_SELECT, /* + the same four, Select held */
        KHR_FLICK_COUNT = 2 * KHR_FLICK_SELECT };
 
@@ -12,7 +12,21 @@ enum { KHR_FLICK_UP, KHR_FLICK_DOWN, KHR_FLICK_LEFT, KHR_FLICK_RIGHT, KHR_FLICK_
  * that stick. A direction starts well out of the centre and lasts until the stick is back near it. */
 unsigned int khr_stick_flick(int x, int y, unsigned int *held);
 
-/* Once per VBlank of the game (not with the settings menu open), the host's keys, Select as it is held: the action (KHR_ACT_*) a new push asks for,
+/* The right stick as the camera (the setting `stick_camera`, off by default; docs/port/layouts.md "The right stick as the camera"). The
+ * stick alone then turns the game's field camera by its analogue amount (patches of ov047's Camera_UpdateFollowInput and
+ * Camera_UpdateManualTurn), its four hot keys go to Select + the D-pad, and the four with Select held stay. */
+int khr_stick_camera_on(void);
+void khr_stick_camera_set(int on);
+/* A stick at (x, y), -128 to 127, as amounts from -1 to 1: nothing near the centre, all of it a little before the rim, fine in between. */
+void khr_stick_shape(int x, int y, float *fx, float *fy);
+
+/* Once per VBlank, before the rest: the keys of `raw` (the host's, as they are held) that are a hot key's and not the game's: the right stick's
+ * directions, and with the stick as the camera the D-pad's of a push begun with Select held. Also what the stick turns the camera by. */
+unsigned int khr_shortcuts_own(unsigned int raw);
+/* From now on the stick turns nothing until it was let go of. */
+void khr_stick_camera_rest(void);
+
+/* Once per VBlank of the game (not with the settings menu open), those keys and Select as it is held: the action (KHR_ACT_*) a new push asks for,
  * or KHR_ACT_NONE. One a push, whatever the stick does until it is back in the centre. */
 int khr_shortcuts_push(unsigned int keys);
 /* The action done, with a note on the screen. While nothing is being drawn. */

@@ -20,7 +20,7 @@
  * as build/frame_<N>.ppm, or under KHR_DUMP_DIR; headless runs exit after the
  * last one), KHR_INPUT="start-end[/period]:KEYS;..." or KHR_INPUT=@file (scripted
  * buttons by frame, docs/port/input_scripts.md; KEYS
- * joined by '+': A B X Y L R START SELECT UP DOWN LEFT RIGHT; in KHR_HOST_INPUT also RS_UP ...), KHR_RENDER3D=soft|check (the 3D
+ * joined by '+': A B X Y L R START SELECT UP DOWN LEFT RIGHT; in KHR_HOST_INPUT also RS_UP ..., RS@x,y), KHR_RENDER3D=soft|check (the 3D
  * by the software rasteriser, or by both with the differences reported), KHR_RENDER2D=gpu|soft|check (the
  * 2D engines composed on the GPU, render/khr_gl2d.c, the default with a window; in software,
  * gpu/gpu2d.c, the default headless; or both, the GPU's picture used and the differing pixels
@@ -48,6 +48,7 @@
 #include "khr_hud.h"
 #include "khr_layout.h"
 #include "khr_menu.h"
+#include "khr_photo.h"
 #include "../mods/khr_mods.h"
 #include "khr_script.h"
 #include "khr_shortcuts.h"
@@ -384,6 +385,8 @@ typedef struct Frame {
     int view; /* only the parts of the screens the layout shows are drawn (with a window; not for dumps or checks) */
     struct Ahead *ahead; /* what the helper made for its 3D list (NULL: nothing) */
     int paused; /* the game is paused (khr_layout_paused) */
+    int photo; /* photo mode: the last 3D list as photo_view sees it, without the 2D */
+    KhrPhotoView photo_view;
     int half_2d; /* a 2D-only screen drawn at most every other frame (KHR_2D_HALF, on with the render thread) */
 } Frame;
 
@@ -719,6 +722,15 @@ static const KhrG3dList *list_to_draw(const Frame *f)
     return &between;
 }
 
+/* Photo mode: the 3D list held, from its free camera, with its textures (the game stands still: they are the list's). */
+static const KhrG3dList *photo_list(Frame *f)
+{
+    const KhrG3dList *list = khr_photo_list(&rlists[rcur], &f->photo_view);
+    if (list)
+        khr_gl3d_prepare(list, f->io, &f->pages3d);
+    return list;
+}
+
 /* The fps counter (the settings menu's): frames presented and the game's lists, each second of host time. */
 static volatile unsigned int game_lists;
 static void count_fps(void)
@@ -797,7 +809,7 @@ static void frame_draw(Frame *f)
     }
     w3d = h3d = 0;
     if (rd32_io(f->io) & 8) { /* DISPCNT: BG0 is the 3D */
-        const KhrG3dList *list = list_to_draw(f);
+        const KhrG3dList *list = f->photo ? photo_list(f) : list_to_draw(f);
         if (trace_motion < 0)
             khr_gl3d_hash_places = trace_motion = getenv("KHR_TRACE_MOTION") && atoi(getenv("KHR_TRACE_MOTION"));
         if (trace_motion && list) { /* how many of the pictures shown one after the other differ (places only) */
@@ -965,6 +977,17 @@ static void render_thread(void)
         khr_prof_begin(KHR_PROF_IDLE);
         khr_host_sem_wait(sem_go, 0);
         khr_prof_end(KHR_PROF_IDLE);
+        if (fr.photo) {
+            khr_host_sem_post(sem_taken);
+            frame_draw(&fr); /* (the game waits in photo_loop, which does not end before this has) */
+            if (fr.dump_menu) {
+                static uint32_t one[KHR_LAYOUT_W * KHR_LAYOUT_H];
+                if (khr_layout_read_gl(fr.top_is_a ? 0 : 1, one))
+                    menu_dump_write(one, fr.dump_menu);
+            }
+            khr_host_sem_post(sem_free);
+            continue;
+        }
         if (fr.present_only) {
             redrawn_sharp(); /* (reads the textures: the game waits, in the menu) */
             khr_host_sem_post(sem_taken);
@@ -1084,6 +1107,7 @@ static void gpu_vblank(int last_dump)
     khr_projection_set_columns(cols);
     f->frame = frame_no;
     f->present_only = 0;
+    f->photo = 0;
     memcpy(f->io, khr_hw_io, KHR_IO_SIZE);
     memcpy(f->pal, khr_hw_pal, KHR_PAL_SIZE);
     memcpy(f->oam, khr_hw_oam, KHR_OAM_SIZE);
@@ -1164,9 +1188,23 @@ static unsigned int menu_suppress; /* held as the menu closed: kept from the gam
 
 static unsigned int host_poll(void)
 {
-    const unsigned int keys = headless ? 0 : khr_host_poll();
+    unsigned int keys = headless ? 0 : khr_host_poll();
     host_step++;
-    return keys | khr_script_keys(&host_script, host_step);
+    keys |= khr_script_keys(&host_script, host_step);
+    if (headless)
+        memset(&khr_sticks, 0, sizeof khr_sticks);
+    khr_script_stick(&host_script, host_step, 1, &khr_sticks.lx, &khr_sticks.ly);
+    khr_script_stick(&host_script, host_step, 2, &khr_sticks.rx, &khr_sticks.ry);
+    return keys;
+}
+
+/* Directions of the right stick that come as keys alone (the keyboard's, a script's): all the way out. */
+static void stick_from_keys(unsigned int keys)
+{
+    if (!(keys & KHR_KEYS_RS) || khr_sticks.rx * khr_sticks.rx + khr_sticks.ry * khr_sticks.ry > 32 * 32)
+        return;
+    khr_sticks.rx = keys & KHR_KEY_RS_LEFT ? -127 : keys & KHR_KEY_RS_RIGHT ? 127 : 0;
+    khr_sticks.ry = keys & KHR_KEY_RS_UP ? -127 : keys & KHR_KEY_RS_DOWN ? 127 : 0;
 }
 
 /* Start and Select together open the settings menu, and the game never sees that chord. Start reaches the
@@ -1175,6 +1213,7 @@ static unsigned int host_poll(void)
  * Select then opens the menu too, but the game has had that Start (docs/port/vita.md "How to play"). From a
  * chord until both are released neither reaches the game. */
 enum { SELECT_WAIT = 15 };
+static unsigned int hot_keys; /* this VBlank's keys that are a hot key's (khr_shortcuts_own) */
 static unsigned int host_buttons(unsigned int raw)
 {
     static int in_chord, select_used;
@@ -1182,7 +1221,9 @@ static unsigned int host_buttons(unsigned int raw)
     const unsigned int chord = KHR_KEY_START | KHR_KEY_SELECT;
     unsigned int out = raw;
     menu_suppress &= raw;
-    out &= ~menu_suppress;
+    stick_from_keys(raw);
+    hot_keys = khr_shortcuts_own(raw);
+    out &= ~(menu_suppress | KHR_KEYS_RS | hot_keys);
     if ((out & chord) == chord && !in_chord) {
         in_chord = 1;
         khr_menu_request = 1;
@@ -1194,7 +1235,7 @@ static unsigned int host_buttons(unsigned int raw)
         return out & ~chord;
     if (!(raw & KHR_KEY_SELECT))
         select_used = 0;
-    else if (raw & KHR_KEYS_RS)
+    else if (hot_keys)
         select_used = 1; /* held for a hot key: not the game's, till it is let go */
     if (select_used) {
         select_for = select_owed = 0;
@@ -1321,6 +1362,185 @@ static void menu_loop(void)
     khr_clock_hold(0);
 }
 
+/* --- Photo mode (render/khr_photo.h) -------------------------------------------------------------------
+ * Asked for, it lets the game draw PHOTO_LISTS more lists with everything counted as in view: one was begun before, the next may show objects
+ * whose state was worked out before. Then the game waits as for the settings menu, and the last list is drawn from a camera of its own. */
+enum { PHOTO_LISTS = 4, PHOTO_WAIT = 60 };
+static int photo_left;            /* lists still to come; 0: not asked for */
+static unsigned int photo_lists;  /* game_lists as looked at last */
+static int photo_waited, photo_polls; /* VBlanks; a test's polls (KHR_PHOTO) */
+
+static void photo_draw(int have_free)
+{
+    fr.photo = 1;
+    fr.photo_view = *khr_photo_view();
+    fr.ahead = NULL;
+    fr.between = fr.dump = fr.want_pixels = fr.present_only = 0;
+    fr.dump_menu = menu_dump_due() ? host_step : 0;
+    /* the 3D alone: no other layer, no window, no fade over it */
+    fr.io[1] = 1;
+    fr.io[0x50] = fr.io[0x51] = 0;
+    if (have_free) {
+        khr_host_sem_post(sem_go);
+        khr_host_sem_wait(sem_taken, 0);
+        return;
+    }
+    frame_draw(&fr);
+    if (fr.dump_menu) {
+        static uint32_t one[KHR_LAYOUT_W * KHR_LAYOUT_H];
+        if (khr_layout_read_gl(fr.top_is_a ? 0 : 1, one))
+            menu_dump_write(one, fr.dump_menu);
+    }
+}
+
+/* What the camera is asked by the player, or by a test at random. */
+static void photo_steer(unsigned int keys, double seconds)
+{
+    float lx, ly, rx, ry;
+    double up = (keys & KHR_KEY_R ? 1 : 0) - (keys & KHR_KEY_L ? 1 : 0);
+    if (photo_polls > 0) {
+        static unsigned int dice = 0x2545f491u;
+        static int want[5];
+        int k;
+        for (k = 0; photo_polls % 20 == 0 && k < 5; k++) {
+            dice ^= dice << 13;
+            dice ^= dice >> 17;
+            dice ^= dice << 5;
+            want[k] = (int)(dice >> 8) % 256 - 128;
+        }
+        khr_photo_move(seconds, want[0] / 128.0, want[1] / 128.0, want[2] / 128.0, want[3] / 128.0, want[4] / 128.0);
+        return;
+    }
+    stick_from_keys(keys);
+    khr_stick_shape(khr_sticks.lx, khr_sticks.ly, &lx, &ly);
+    khr_stick_shape(khr_sticks.rx, khr_sticks.ry, &rx, &ry);
+    if (lx == 0 && ly == 0) { /* the D-pad moves it too */
+        lx = (float)((keys & KHR_KEY_RIGHT ? 1 : 0) - (keys & KHR_KEY_LEFT ? 1 : 0));
+        ly = (float)((keys & KHR_KEY_DOWN ? 1 : 0) - (keys & KHR_KEY_UP ? 1 : 0));
+    }
+    if (khr_camera_inverted() & 1)
+        ry = -ry;
+    if (khr_camera_inverted() & 2)
+        rx = -rx;
+    khr_photo_move(seconds, lx, ly, up, rx, ry);
+}
+
+static void photo_loop(void)
+{
+    unsigned int held = ~0u, keys = 0, look = 0, polls = 0;
+    unsigned long long before = khr_host_counter();
+    int first = 1, help = 1, dirty = 1;
+    const int test = photo_polls > 0;
+    if (threaded)
+        khr_host_sem_wait(sem_free, 0); /* the last picture is through: the frame and its lists are ours */
+    if (!khr_photo_begin(&rlists[rcur], khr_camera_look() / 4096.0)) {
+        if (threaded)
+            khr_host_sem_post(sem_free);
+        khr_menu_note("No photo mode here");
+        return;
+    }
+    khr_clock_hold(1);
+    khr_menu_photo(KHR_MENU_PHOTO_HELP);
+    fprintf(stderr, "khrevita: photo mode (frame %lu)\n", frame_no);
+    for (;;) {
+        const unsigned long long t = khr_host_counter();
+        double seconds = headless ? 1.0 / 60 : (double)(t - before) / (double)khr_host_counter_hz();
+        KhrPhotoView was = *khr_photo_view();
+        unsigned int pressed;
+        before = t;
+        keys = host_poll();
+        pressed = keys & ~held;
+        held = keys;
+        if (pressed & (KHR_KEY_A | KHR_KEY_B | KHR_KEY_START))
+            break;
+        if (test ? photo_polls-- <= 0 : headless && ++polls > 20000)
+            break;
+        if (pressed & KHR_KEY_X) {
+            help = !help;
+            khr_menu_photo(help ? KHR_MENU_PHOTO_HELP : KHR_MENU_PHOTO_BARE);
+        }
+        if (pressed & KHR_KEY_Y)
+            khr_photo_reset();
+        photo_steer(keys, seconds > 0.05 ? 0.05 : seconds);
+        dirty |= memcmp(&was, khr_photo_view(), sizeof was) != 0 || khr_menu_look() != look || menu_dump_due();
+        if (threaded) {
+            if (!first && dirty && khr_host_sem_wait(sem_free, menu_dump_due() ? 0 : 1000) != 0) {
+                khr_host_sleep_ms(2); /* still drawing the last one */
+                continue;
+            }
+            if (dirty) {
+                look = khr_menu_look();
+                photo_draw(1);
+                dirty = first = 0;
+            }
+        } else if (dirty && (!headless || !test || photo_polls % 10 == 0)) {
+            look = khr_menu_look();
+            photo_draw(0);
+            dirty = first = 0;
+        }
+        if (!headless)
+            khr_host_sleep_ms(dirty ? 2 : 8);
+    }
+    if (threaded && !first)
+        khr_host_sem_wait(sem_free, 0); /* (it reads the textures: not before it is done) */
+    fr.photo = 0;
+    if (threaded)
+        khr_host_sem_post(sem_free);
+    khr_menu_photo(0);
+    fprintf(stderr, "khrevita: photo mode left (frame %lu)\n", frame_no);
+    menu_suppress = keys;      /* the button that ended it is not the game's */
+    khr_stick_camera_rest();   /* nor is a stick still held */
+    khr_clock_hold(0);
+}
+
+static void photo_layout(int on)
+{
+    if (threaded > 0)
+        khr_host_sem_wait(sem_free, 0); /* not in the middle of a picture */
+    khr_layout_set_photo(on);
+    if (threaded > 0)
+        khr_host_sem_post(sem_free);
+}
+
+/* Once a VBlank, before its input is read. */
+static void photo_vblank(void)
+{
+    if (!photo_left) {
+        const int polls = khr_photo_due(frame_no);
+        if (polls) {
+            photo_polls = polls;
+            khr_photo_request();
+        }
+        if (!khr_photo_requested())
+            return;
+        if (!khr_layout_in_field() || render2d != R2D_GPU || gl_failed2d || !khr_host_gl_current()) {
+            khr_menu_note("Photo mode: in fields and battles");
+            photo_polls = 0;
+            return;
+        }
+        photo_layout(1);
+        khr_view_all = 1;
+        photo_left = PHOTO_LISTS + 1; /* (the one under way as the first change is seen) */
+        photo_lists = game_lists;
+        photo_waited = 0;
+        return;
+    }
+    if (photo_lists != game_lists) {
+        photo_lists = game_lists;
+        photo_left--;
+    }
+    if (photo_left > 1 && khr_layout_in_field() && ++photo_waited < PHOTO_WAIT)
+        return;
+    if (photo_left == 1)
+        photo_loop();
+    else
+        khr_menu_note("No photo mode here");
+    photo_left = photo_polls = 0;
+    khr_photo_requested(); /* (pressed again meanwhile) */
+    khr_view_all = 0;
+    photo_layout(0);
+}
+
 static void picture_begin(int last_dump);
 
 void khr_display_vblank(void)
@@ -1379,15 +1599,17 @@ void khr_display_vblank(void)
     khr_prof_end(KHR_PROF_SYNC);
 
     /* input for the frame that starts now */
+    if (!khr_backup_busy())
+        photo_vblank();
     raw_keys = host_poll();
     host_keys = host_buttons(raw_keys);
-    if (khr_menu_request && !khr_backup_busy()) { /* (a save under way ends first: one can quit from the menu) */
+    if (khr_menu_request && !photo_left && !khr_backup_busy()) { /* (a save under way ends first: one can quit from the menu) */
         menu_loop();
         raw_keys = host_poll();
         host_keys = host_buttons(raw_keys); /* what is held as it closes is kept from the game until released */
     }
     {
-        const int action = khr_shortcuts_push((host_keys & KHR_KEYS_RS) | (raw_keys & KHR_KEY_SELECT));
+        const int action = khr_shortcuts_push((hot_keys & ~menu_suppress) | (raw_keys & KHR_KEY_SELECT));
         if (action != KHR_ACT_NONE)
             shortcut = action;
     }
@@ -1447,7 +1669,7 @@ static void picture_begin(int last_dump)
             wanted |= dump_frames[i] == frame_no;
         if (check_period && frame_no % check_period == 0)
             wanted = 1;
-        if (khr_hud_trace())
+        if (khr_hud_trace() || photo_left)
             wanted = 1;
         if (!wanted) {
             /* nothing looks at the picture: only the windows' state moves on */

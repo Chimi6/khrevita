@@ -1,0 +1,29 @@
+# the right stick as the camera (port/render/khr_shortcuts.c, the setting stick_camera, off by default): it asks for a turn as a drag over the touch screen does, by the same mask and steps, but by its analogue amount; what the game does with them (its speed setting, the inverted axes, the limits, the walls) stays. With the setting off khr_stick_camera changes nothing.
+--- a/src/ov047/camera/Camera_UpdateFollowInput_020c3b5c.c
++++ b/src/ov047/camera/Camera_UpdateFollowInput_020c3b5c.c
+@@ -121,6 +121,9 @@
+     return value < 0 ? -value : value;
+ }
+ 
++extern int khr_stick_camera(u32 *mask, int *turnStep, int *heightStep, int *turnTimer);
++extern int khr_stick_camera_climb(int climb);
++
+ void *Camera_UpdateFollowInput_020c3b5c(CameraUpdateFn *next)
+ {
+     VecFx32 facing;
+@@ -282,6 +285,7 @@
+         } else {
+             tracking->touch.invalid = 3;
+         }
++        khr_stick_camera(&mask, &tracking->turnStep, &tracking->heightStep, &tracking->turnTimer);
+         camera->flags &= ~0x1000000;
+         if (GetEntryFlags(GetBoundedEntryField_0206db5c(0)) & 8) {
+             u16 yaw = GetBiasAdjustedField_0206dc80(0);
+@@ -385,6 +389,7 @@
+             if (climb < 0) {
+                 climb = -climb;
+             }
++            climb = khr_stick_camera_climb(climb);
+             down = mask & 1;
+             if ((down && !(camera->invertFlags & 8)) || ((mask & 2) && (camera->invertFlags & 8))) {
+                 fx32 limit = FixedPointMultiply12(Camera_ComputeFollowDistance_020c1a70(camera->mode), 0xd9a);

@@ -13,7 +13,7 @@
  *   controller (SDL's Xbox layout): right face (B) = DS A, bottom (A) = DS B,
  *             top (Y) = DS X, left (X) = DS Y, shoulders = L/R, Start, Back =
  *             Select, D-pad or left stick = D-pad,
- *             right stick = the shortcuts
+ *             right stick = the shortcuts, or the camera
  *
  * (DS A on the right face button and DS B on the bottom one, as khdays-port
  * maps them; this file's code is our own.) */
@@ -156,8 +156,17 @@ static unsigned int pad_keys(SDL_GameController *c, unsigned int *flick)
     if (x > dead) keys |= KHR_KEY_RIGHT;
     if (y < -dead) keys |= KHR_KEY_UP;
     if (y > dead) keys |= KHR_KEY_DOWN;
-    keys |= khr_stick_flick(SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTX) / 256,
-                            SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTY) / 256, flick);
+    if (abs(x) > dead / 2 || abs(y) > dead / 2) {
+        khr_sticks.lx = x / 256;
+        khr_sticks.ly = y / 256;
+    }
+    x = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTX) / 256;
+    y = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTY) / 256;
+    if (x * x + y * y > khr_sticks.rx * khr_sticks.rx + khr_sticks.ry * khr_sticks.ry) { /* (of several the one that is out furthest) */
+        khr_sticks.rx = x;
+        khr_sticks.ry = y;
+    }
+    keys |= khr_stick_flick(x, y, flick);
     return keys;
 }
 
@@ -200,6 +209,7 @@ unsigned int khr_host_poll(void)
             }
         }
     }
+    memset(&khr_sticks, 0, sizeof khr_sticks);
     keys = keyboard_keys();
     for (i = 0; i < 4; i++)
         if (pads[i])

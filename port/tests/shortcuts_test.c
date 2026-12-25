@@ -1,4 +1,4 @@
-/* The right stick's pushes (render/khr_shortcuts.c): one action a push, by the settings. */
+/* The right stick's pushes (render/khr_shortcuts.c): one action a push, by the settings; and the stick as the camera. */
 #include <stdio.h>
 #include <string.h>
 
@@ -50,7 +50,113 @@ int khr_layout_auto(void) { return automatic; }
 void khr_layout_set_auto(int on) { automatic = on; }
 int khr_power_native_rate(void) { return saver; }
 int khr_menu_interp(void) { return interp; }
-void khr_setting_set_int(const char *key, int value) { CHECK(!strcmp(key, "interp")); interp = value; }
+static int camera_setting;
+void khr_setting_set_int(const char *key, int value)
+{
+    CHECK(!strcmp(key, "interp") || !strcmp(key, "stick_camera"));
+    *(!strcmp(key, "interp") ? &interp : &camera_setting) = value;
+}
+int khr_setting_int(const char *key, int otherwise) { return !strcmp(key, "stick_camera") ? camera_setting : otherwise; }
+static int photos;
+void khr_photo_request(void) { photos++; }
+/* the game's side of the stick as the camera */
+int khr_stick_camera(unsigned int *mask, int *turn_step, int *height_step, int *turn_timer);
+int khr_stick_camera_climb(int climb);
+int khr_stick_camera_height(int games, int now);
+void khr_stick_aim(int *x, int *y, int *step);
+
+/* One VBlank with the right stick there and those keys: the action, as the display asks for it. */
+static unsigned int own;
+static int vblank(int rx, int ry, unsigned int raw)
+{
+    static unsigned int held;
+    khr_sticks.rx = rx;
+    khr_sticks.ry = ry;
+    raw |= khr_stick_flick(rx, ry, &held);
+    own = khr_shortcuts_own(raw);
+    return khr_shortcuts_push(own | (raw & KHR_KEY_SELECT));
+}
+
+static int turned(unsigned int *mask, int *x, int *y)
+{
+    int timer = 7, r;
+    *mask = 0x55;
+    *x = *y = 0x4cd;
+    r = khr_stick_camera(mask, x, y, &timer);
+    CHECK(timer == (r ? 0 : 7));
+    return r;
+}
+
+static void test_camera(void)
+{
+    unsigned int mask;
+    int x, y, x2, y2, limit;
+    /* off: everything as without it */
+    vblank(0, 0, 0);
+    CHECK(vblank(127, 0, 0) == KHR_ACT_VIEW && own == KHR_KEY_RS_RIGHT);
+    CHECK(!turned(&mask, &x, &y) && mask == 0x55 && x == 0x4cd && y == 0x4cd);
+    CHECK(khr_stick_camera_climb(100) == 100 && khr_stick_camera_height(1, 2) == 1);
+    vblank(0, 0, 0);
+    CHECK(vblank(0, 0, KHR_KEY_SELECT) == KHR_ACT_NONE && vblank(0, 0, KHR_KEY_SELECT | KHR_KEY_UP) == KHR_ACT_NONE && own == 0);
+    vblank(0, 0, 0);
+    khr_stick_camera_set(1);
+    CHECK(camera_setting == 1);
+    /* on: the stick alone turns, no hot key; the game's step at most, less for less */
+    CHECK(vblank(127, 0, 0) == KHR_ACT_NONE && own == 0);
+    CHECK(turned(&mask, &x, &y) && mask == 4 && x >= 0x4cd && x <= 0x4ce && y == 0x4cd);
+    vblank(-70, 0, 0);
+    CHECK(turned(&mask, &x2, &y2) && mask == 8 && x2 > 0 && x2 < x / 2);
+    vblank(0, -127, 0);
+    CHECK(turned(&mask, &x2, &y2) && mask == 2 && y2 >= 0x4cd && khr_stick_camera_climb(100) == 100);
+    vblank(0, 70, 0);
+    CHECK(turned(&mask, &x2, &y2) && mask == 1 && y2 < 0x4cd / 2 && khr_stick_camera_climb(100) < 50);
+    vblank(80, 80, 0);
+    CHECK(turned(&mask, &x2, &y2) && mask == 5);
+    x2 = y2 = 0;
+    limit = 100;
+    khr_stick_aim(&x2, &y2, &limit); /* the sight: right and down */
+    CHECK(x2 > 0 && y2 == -x2 && limit > 1 && limit < 100);
+    vblank(10, -20, 0); /* near the centre: none */
+    CHECK(!turned(&mask, &x, &y) && mask == 0x55 && khr_stick_camera_climb(100) == 100);
+    x2 = 5;
+    khr_stick_aim(&x2, &y2, &limit);
+    CHECK(x2 == 5);
+    CHECK(khr_stick_camera_height(1, 2) == 2);
+    /* Select pressed as it turns: still the camera's, and no hot key until it was let go of */
+    vblank(127, 0, 0);
+    CHECK(vblank(127, 0, KHR_KEY_SELECT) == KHR_ACT_NONE && own == 0 && turned(&mask, &x, &y));
+    /* Select first: the hot key, and no turn, also when Select is let go of before the stick */
+    vblank(0, 0, KHR_KEY_SELECT);
+    CHECK(vblank(60, 0, KHR_KEY_SELECT) == KHR_ACT_NONE && !turned(&mask, &x, &y));
+    CHECK(vblank(0, -127, KHR_KEY_SELECT) == KHR_ACT_SPEED && own == KHR_KEY_RS_UP && !turned(&mask, &x, &y));
+    CHECK(vblank(0, -127, 0) == KHR_ACT_NONE && !turned(&mask, &x, &y));
+    vblank(0, 0, 0);
+    /* the stick's four: Select + D-pad, which the game does not get */
+    vblank(0, 0, KHR_KEY_SELECT);
+    CHECK(vblank(0, 0, KHR_KEY_SELECT | KHR_KEY_RIGHT) == KHR_ACT_VIEW && own == KHR_KEY_RIGHT);
+    CHECK(vblank(0, 0, KHR_KEY_SELECT | KHR_KEY_RIGHT) == KHR_ACT_NONE && own == KHR_KEY_RIGHT);
+    CHECK(vblank(0, 0, KHR_KEY_RIGHT) == KHR_ACT_NONE && own == KHR_KEY_RIGHT);
+    CHECK(vblank(0, 0, 0) == KHR_ACT_NONE && own == 0);
+    /* not as Sora walks, by the D-pad or by the left stick */
+    vblank(0, 0, KHR_KEY_UP);
+    CHECK(vblank(0, 0, KHR_KEY_UP | KHR_KEY_SELECT) == KHR_ACT_NONE && own == 0);
+    vblank(0, 0, KHR_KEY_SELECT);
+    khr_sticks.lx = 100;
+    CHECK(vblank(0, 0, KHR_KEY_RIGHT | KHR_KEY_SELECT) == KHR_ACT_NONE && own == 0);
+    khr_sticks.lx = 0;
+    vblank(0, 0, 0);
+    /* a stick still held as a menu closes */
+    vblank(127, 0, 0);
+    khr_stick_camera_rest();
+    vblank(127, 0, 0);
+    CHECK(!turned(&mask, &x, &y));
+    vblank(0, 0, 0);
+    vblank(127, 0, 0);
+    CHECK(turned(&mask, &x, &y));
+    khr_stick_camera_set(0);
+    vblank(0, 0, 0);
+}
+
 void khr_sound_mute(int on) { muted = on; }
 int khr_sound_muted(void) { return muted; }
 static int panel;
@@ -181,6 +287,12 @@ int main(void)
     CHECK(muted && !strcmp(noted, "Sound off"));
     khr_shortcuts_do(KHR_ACT_MUTE);
     CHECK(!muted && !strcmp(noted, "Sound on"));
+
+    khr_shortcuts_do(KHR_ACT_PHOTO);
+    CHECK(photos == 1);
+
+    khr_setting_set("nothing", "");
+    test_camera();
 
     /* the buttons: L from the file as Start, the others the DS's own */
     file_key = "button_l", file_value = "start";
