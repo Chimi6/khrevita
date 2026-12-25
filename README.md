@@ -139,6 +139,16 @@ flickers, tears or flashes, that's almost always the part to blame.
   **Max Performance** first. When a scene is still too much for 60, khReVita drops to an even 30 by itself and goes back up when it can.
   If you notice it switching a lot, turn interpolation off and it stays at 30.
 
+**How well does a heavy mod run?** I tested with *High Poly Models* by **SonicNerdLOL**, which gives Sora and the Kingdom Key much more
+detailed models. On a real Vita, in widescreen with 60 fps interpolation on:
+
+| Where | 1.1 | 1.2 |
+|---|---|---|
+| Castle Oblivion, a room full of enemies | 56 fps, down to 50 | **59.6 fps**, down to 58 |
+| Destiny Islands, the beach | 60 fps | 60 fps |
+
+That's at 444 MHz for the CPU and 222 MHz for the GPU, about a minute of play in the Castle Oblivion room. The mod isn't part of khReVita.
+
 A few flashes are supposed to be there. The game is about corrupted data, and that misty red square on Destiny Islands is the
 original's.
 
