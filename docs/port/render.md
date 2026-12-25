@@ -308,3 +308,32 @@ flat mark on the screen); the stained-glass platform 9 and 0 of 1,564. What is l
 
 Lists that come late (`khr_display.c`, `in_step`): on the console one in some thirty comes a VBlank late as the owner plays and the next at once (a sound read from the card).
 Such a list used to be shown as it is, so that the whole view went a full step and stood: seen as a flicker of the screen in jumps. It gets its picture between now too.
+
+## The picture between two lists: the game's own cameras (2026-12-24, `gfx/g3d_interp.c`, `know_cameras`)
+
+The camera's way was still a guess, and it failed where it is seen most: the R button brings the camera behind Sora at up to 53 degrees a list (30 a second). That was taken
+for a cut or not found at all, and each picture between then tore blox, floors and walls. Now it is known.
+
+**Where from.** The game loads its camera again before each model it draws, as geometry commands: the projection (MTX_LOAD_4x4), then the view, as the position matrix
+(MTX_LOAD_4x3) or multiplied into the projection. The geometry engine keeps it (`camera_command` in `gfx/g3d_geometry.c`), so nothing in the game is patched, it is right whichever
+thread runs the engine, and recordings have it. A list holds its cameras (`cameras`, eight at most; a list may have two that differ by a step, as what is drawn before the game moves its
+camera has that of the frame before), and each polygon before clipping which one it was drawn with and which model it is part of (`KHR_G3D_CAMERA_OF`, `KHR_G3D_MODEL_OF`).
+
+**What it is used for.** (1) What stood still is placed exactly, and tells a right partner from a neighbour that looks the same. (2) From two degrees a list on, halfway is what a camera
+sees that made half the motion, about the same axis in space: the mean of two places on the screen cuts the corner (at 53 degrees everything came a tenth nearer). (3) A cut is told by the
+cameras: what is seen went far, and the camera neither swung round something nor was shoved less than three units. (4) Sparks and prizes, which face the camera, go on in the world. Lists without
+a camera, and `KHR_INTERP_CAMERA=0`, take the old way.
+
+**Measured** with `build/linux/interp_error [--list] [--moves] <recording>...` (`port/tests/interp_error.c` says how) on recorded play. What stands, against its place exactly halfway, as the
+game is played (pictures 544 high):
+
+| Recordings | polygons | mean error, before > after | 99 % within | off by more than 2 pixels |
+|---|---|---|---|---|
+| walking about with R pressed every 46 frames: three system sectors, Wonderland's Sector A, the Second District, Destiny Islands (where the camera turns) | 488,004 | 13.46 > 0.26 | 220 > 0.8 | 56,817 (11.6 %) > 1,314 (0.27 %) |
+| 16 passages of the scripts, no R (where the camera moves at all) | 1,966,281 | 0.22 > 0.17 | 1.0 > 0.95 | 7,695 (0.39 %) > 5,193 (0.26 %) |
+
+What is left is mostly real cuts, drawn as they are, and parts of Sora that lie by chance where his other side was. Against the game's own list, with that one left out and the picture made from its two neighbours,
+the first row's error is 25.7 > 10.3 for what stands and 8.5 > 6.7 for what moves; the camera speeds up and slows down as it swings, so exactly halfway is itself 9.8 off there.
+Corners torn more than 5 pixels apart (`KHR_TRACE_BETWEEN`) in whole runs of three of these: 1,780 > 537.
+
+Instructions a picture, planned, placed and finished (armhf under qemu, 8 pictures each): the Core Blox sector 713,000 > 535,000, with the camera swinging 629,000 > 642,000; Destiny Islands 986,000 > 947,000.
