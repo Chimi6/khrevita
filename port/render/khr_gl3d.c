@@ -701,7 +701,7 @@ static void mods_how(void)
     env = getenv("KHR_MODS_TEX_MB");
     if (env && atoi(env) > 0 && atoi(env) < 1024)
         mod_most = (unsigned int)atoi(env) << 20;
-    khr_mods_tex_how = flags;
+    __atomic_store_n(&khr_mods_tex_how, flags, __ATOMIC_RELEASE);
 }
 
 /* KHR_TRACE_MODS: what the replacements take, every five seconds of pictures. */
@@ -776,10 +776,10 @@ static void mod_stays(Texture *t)
 static void mods_check(void)
 {
     int i;
-    if (!khr_mods_tex)
+    if (!KHR_MODS_TEX())
         return;
     mods_how();
-    khr_mods_tex_frame = (unsigned int)frame;
+    __atomic_store_n(&khr_mods_tex_frame, (unsigned int)frame, __ATOMIC_RELEASE);
     mods_report();
     if (khr_mods_tex_changed())
         for (i = 0; i < TEXTURES; i++) {
@@ -996,7 +996,7 @@ static Texture *texture_find(const KhrVramPages *vram, uint32_t param, uint32_t 
     t->map = map_serial;
 upload:
     khr_tex_size(key, &t->width, &t->height);
-    if (khr_mods_tex && mod_look(t, vram))
+    if (KHR_MODS_TEX() && mod_look(t, vram))
         return t; /* the mods' picture it has stands for this one too */
     khr_tex_decode(vram, key, pltt, decoded);
     n = t->width * t->height;
@@ -1026,7 +1026,7 @@ upload:
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, t->width, t->height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
     t->wrap = 0;
     uploads++;
-    if (khr_mods_tex)
+    if (KHR_MODS_TEX())
         khr_mods_tex_seen(mod_id, rgba, t->width, t->height);
     return t;
 }

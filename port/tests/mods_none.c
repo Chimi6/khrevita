@@ -19,7 +19,7 @@ int khr_mods_tex_find(KhrTexId id)
 }
 
 int khr_mods_tex_how;
-volatile unsigned int khr_mods_tex_frame;
+unsigned int khr_mods_tex_frame;
 int khr_mods_tex_level_bytes(int form, int w, int h)
 {
     (void)form;

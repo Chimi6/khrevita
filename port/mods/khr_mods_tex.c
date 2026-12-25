@@ -24,31 +24,35 @@
 
 int khr_mods_tex;
 
+/* What two threads read and write: a value put with PUT is seen by GET together with everything written before it. */
+#define GET(x) __atomic_load_n(&(x), __ATOMIC_ACQUIRE)
+#define PUT(x, v) __atomic_store_n(&(x), v, __ATOMIC_RELEASE)
+
 typedef struct Picture {
     uint32_t texels, palette;
     int any; /* whatever palette */
     const ModFile *file;
-    volatile int wanted; /* its mod is on */
-    volatile int state;  /* below */
+    int wanted; /* its mod is on */
+    int state;  /* below */
     int width, height, alpha; /* the original's, as asked */
-    volatile unsigned int last; /* khr_mods_tex_frame when last asked for */
+    unsigned int last; /* khr_mods_tex_frame when last asked for */
     KhrModPicture made; /* its data: ours to free */
 } Picture;
 enum { IDLE, ASKED, READY, BAD, TAKEN };
-static Picture **volatile pictures; /* every one there ever was, by number; a longer list takes the place of a full one */
+static Picture **pictures; /* every one there ever was, by number; a longer list takes the place of a full one */
 static int picture_count, picture_room, threaded;
 typedef struct Index {
     int count;
     int n[]; /* in order of the names */
 } Index;
 static Index *index_now;            /* the drawing side's */
-static Index *volatile index_next;  /* put there by the game's thread, taken by the drawing side */
+static Index *index_next;  /* put there by the game's thread, taken by the drawing side */
 static const char *dump;
 int khr_mods_tex_how;
 const char *khr_mods_tex_folder;
-volatile unsigned int khr_mods_tex_frame;
+unsigned int khr_mods_tex_frame;
 static int trace; /* KHR_TRACE_MODS: a line for each picture made ready */
-static volatile int in_hand; /* bytes of pictures ready or handed out, not yet let go */
+static int in_hand; /* bytes of pictures ready or handed out, not yet let go */
 /* Pictures ready ahead of their sending, at most; and after how many frames without a question one is not wanted any more
  * (the room was left): neither is what a room of large textures left behind to fill the memory. */
 #ifdef __vita__
@@ -176,7 +180,7 @@ static int find(uint32_t texels, uint32_t palette, int any)
     int lo = 0, hi = count;
     while (lo < hi) {
         const int mid = (lo + hi) / 2;
-        const Picture *p = pictures[index_now->n[mid]];
+        const Picture *p = GET(pictures)[index_now->n[mid]];
         const int less = p->texels != texels ? p->texels < texels : p->any != any ? p->any < any : p->palette < palette;
         if (less)
             lo = mid + 1;
@@ -184,7 +188,7 @@ static int find(uint32_t texels, uint32_t palette, int any)
             hi = mid;
     }
     if (lo < count) {
-        const Picture *p = pictures[index_now->n[lo]];
+        const Picture *p = GET(pictures)[index_now->n[lo]];
         if (p->texels == texels && p->any == any && p->palette == palette)
             return index_now->n[lo];
     }
@@ -198,8 +202,7 @@ static void let_go(Picture *p)
     __sync_fetch_and_sub(&in_hand, p->made.data ? (int)p->made.bytes : 0);
     free((void *)p->made.data);
     p->made.data = NULL;
-    __sync_synchronize();
-    p->state = IDLE;
+    PUT(p->state, IDLE);
 }
 
 static int take(Picture *p)
@@ -209,14 +212,13 @@ static int take(Picture *p)
 
 int khr_mods_tex_changed(void)
 {
-    Index *next = index_next;
+    Index *next = GET(index_next);
     int i;
     if (!next || !__sync_bool_compare_and_swap(&index_next, next, NULL))
         return 0;
-    for (i = 0; index_now && i < index_now->count; i++)
-    {
-        Picture *p = pictures[index_now->n[i]];
-        if (!p->wanted && (p->state == TAKEN || take(p)))
+    for (i = 0; index_now && i < index_now->count; i++) {
+        Picture *p = GET(pictures)[index_now->n[i]];
+        if (!GET(p->wanted) && (GET(p->state) == TAKEN || take(p)))
             let_go(p);
     }
     free(index_now);
@@ -226,12 +228,12 @@ int khr_mods_tex_changed(void)
 
 unsigned int khr_mods_tex_in_hand(void)
 {
-    return (unsigned int)in_hand;
+    return (unsigned int)GET(in_hand);
 }
 
 int khr_mods_tex_crowded(void)
 {
-    return in_hand > ahead;
+    return GET(in_hand) > ahead;
 }
 
 int khr_mods_tex_find(KhrTexId id)
@@ -244,19 +246,20 @@ int khr_mods_tex_find(KhrTexId id)
 
 static int stale(const Picture *p)
 {
-    return threaded && khr_mods_tex_frame - p->last > STALE;
+    const unsigned int last = GET(p->last); /* before the count: the other way round one asked for just now could look old */
+    return threaded && GET(khr_mods_tex_frame) - last > STALE;
 }
 
 static void decode(Picture *p)
 {
-    const int how = khr_mods_tex_how;
+    const int how = GET(khr_mods_tex_how);
     KhrModPicture made = {0};
     uint8_t *data = NULL;
     uint64_t key = 0;
     const unsigned long long began = trace ? khr_host_counter() : 0;
     int w = 0, h = 0, times, read;
-    if (!p->wanted || stale(p)) { /* switched off, or its room left, since it was asked for */
-        p->state = IDLE;
+    if (!GET(p->wanted) || stale(p)) { /* switched off, or its room left, since it was asked for */
+        PUT(p->state, IDLE);
         return;
     }
     if (how && (key = mods_tex_key(p->file, p->width, p->height, p->alpha, how)) != 0)
@@ -285,26 +288,23 @@ static void decode(Picture *p)
     made.data = data;
     p->made = made;
     __sync_fetch_and_add(&in_hand, data ? (int)made.bytes : 0);
-    __sync_synchronize();
-    p->state = data ? READY : BAD;
-    __sync_synchronize();
-    if (!p->wanted && __sync_bool_compare_and_swap(&p->state, READY, ASKED))
+    PUT(p->state, data ? READY : BAD);
+    __sync_synchronize(); /* before `wanted` is read: its switching off looks at them the other way round */
+    if (!GET(p->wanted) && __sync_bool_compare_and_swap(&p->state, READY, ASKED))
         let_go(p);
 }
 
 /* Before the next picture: as long as many are ready and not yet sent, those no one waits for go, and the thread rests. */
 static void make_room(void)
 {
-    while (in_hand > ahead) {
-        const int count = picture_count;
-        Picture **list;
-        int i, before = in_hand;
-        __sync_synchronize(); /* the count before the list: ARM may read them the other way round, a shorter list than counted */
-        list = pictures;
+    while (GET(in_hand) > ahead) {
+        const int count = GET(picture_count); /* before the list: the other way round it could be an older, shorter one */
+        Picture **list = GET(pictures);
+        int i, before = GET(in_hand);
         for (i = 0; i < count; i++)
-            if (list[i]->state == READY && stale(list[i]) && __sync_bool_compare_and_swap(&list[i]->state, READY, ASKED))
+            if (GET(list[i]->state) == READY && stale(list[i]) && __sync_bool_compare_and_swap(&list[i]->state, READY, ASKED))
                 let_go(list[i]);
-        if (in_hand == before)
+        if (GET(in_hand) == before)
             khr_host_sleep_ms(10);
     }
 }
@@ -312,7 +312,7 @@ static void make_room(void)
 /* The thread: one picture at a time, asleep when none is asked for. */
 #define QUEUE 512
 static Picture *queue[QUEUE];
-static volatile unsigned int asked, taken;
+static unsigned int asked, taken;
 #ifdef __vita__
 static void *wake;
 static int decoder(SceSize size, void *arg)
@@ -320,12 +320,9 @@ static int decoder(SceSize size, void *arg)
     (void)size;
     (void)arg;
     for (;;) {
-        while (taken != asked) {
-            Picture *p;
-            __sync_synchronize(); /* the entry after `asked`: ARM may read them the other way round, an old entry or none */
-            p = queue[taken % QUEUE];
-            __sync_synchronize(); /* ... and before its place is given back */
-            taken++;
+        while (taken != GET(asked)) { /* the entry is read after `asked`, and before its place is given back */
+            Picture *p = queue[taken % QUEUE];
+            PUT(taken, taken + 1);
             make_room();
             decode(p);
         }
@@ -347,8 +344,7 @@ static int start_thread(void)
 static void ask(Picture *p)
 {
     queue[asked % QUEUE] = p;
-    __sync_synchronize();
-    asked++;
+    PUT(asked, asked + 1);
     khr_host_sem_post(wake);
 }
 #else
@@ -362,7 +358,8 @@ static void *decoder(void *arg)
         Picture *p;
         while (taken == asked)
             pthread_cond_wait(&wake, &lock);
-        p = queue[taken++ % QUEUE];
+        p = queue[taken % QUEUE];
+        PUT(taken, taken + 1);
         pthread_mutex_unlock(&lock);
         make_room();
         decode(p);
@@ -388,27 +385,27 @@ static void ask(Picture *p)
 
 const KhrModPicture *khr_mods_tex_get(int n, int width, int height, int alpha, int *state)
 {
-    Picture *p = pictures[n];
+    Picture *p = GET(pictures)[n];
     *state = 0;
-    p->last = khr_mods_tex_frame;
-    if (p->state == IDLE) {
-        if (threaded && asked - taken >= QUEUE)
+    PUT(p->last, khr_mods_tex_frame);
+    if (GET(p->state) == IDLE) {
+        if (threaded && asked - GET(taken) >= QUEUE)
             return NULL;
         p->width = width;
         p->height = height;
         p->alpha = alpha;
-        p->state = ASKED;
+        PUT(p->state, ASKED);
         if (threaded)
             ask(p);
         else
             decode(p);
     }
-    if (!take(p) && p->state != TAKEN && p->state != BAD)
-        return NULL;
-    __sync_synchronize();
-    if (p->state == BAD) {
-        *state = -1;
-        return NULL;
+    if (!take(p)) {
+        const int now = GET(p->state);
+        if (now == BAD)
+            *state = -1;
+        if (now != TAKEN)
+            return NULL;
     }
     *state = 1;
     return &p->made;
@@ -416,13 +413,14 @@ const KhrModPicture *khr_mods_tex_get(int n, int width, int height, int alpha, i
 
 void khr_mods_tex_done(int n)
 {
-    let_go(pictures[n]);
+    let_go(GET(pictures)[n]);
 }
 
 void khr_mods_tex_forget(int n)
 {
-    if (pictures[n]->state == TAKEN)
-        let_go(pictures[n]);
+    Picture *p = GET(pictures)[n];
+    if (GET(p->state) == TAKEN)
+        let_go(p);
 }
 
 /* --- the dump --- */
@@ -522,13 +520,11 @@ static void add_mod(Mod *m)
             }
             if (picture_count)
                 memcpy(grown, pictures, (size_t)picture_count * sizeof *grown);
-            __sync_synchronize();
-            pictures = grown; /* (the old list is not freed: the drawing side may be reading it) */
+            PUT(pictures, grown); /* (the old list is not freed: the drawing side may be reading it) */
             picture_room = room;
         }
         pictures[picture_count] = p;
-        __sync_synchronize();
-        picture_count++;
+        PUT(picture_count, picture_count + 1);
     }
 }
 
@@ -545,7 +541,7 @@ void mods_tex_update(void)
             dump = NULL;
         if (getenv("KHR_MODS_AHEAD_MB") && atoi(getenv("KHR_MODS_AHEAD_MB")) > 0 && atoi(getenv("KHR_MODS_AHEAD_MB")) < 1024)
             ahead = atoi(getenv("KHR_MODS_AHEAD_MB")) << 20;
-        khr_mods_tex = dump != NULL;
+        PUT(khr_mods_tex, dump != NULL);
         mods_tex_cache(getenv("KHR_MODS_CACHE") ? getenv("KHR_MODS_CACHE") : khr_mods_tex_folder);
     }
     started = 1;
@@ -559,8 +555,9 @@ void mods_tex_update(void)
     if (!picture_count || !(next = malloc(sizeof *next + (size_t)picture_count * sizeof next->n[0])))
         return;
     for (i = 0; i < picture_count; i++) {
-        pictures[i]->wanted = mods_used(pictures[i]->file->mod);
-        if (pictures[i]->wanted)
+        const int wanted = mods_used(pictures[i]->file->mod);
+        PUT(pictures[i]->wanted, wanted);
+        if (wanted)
             next->n[n++] = i;
     }
     qsort(next->n, (size_t)n, sizeof next->n[0], by_id);
@@ -580,8 +577,8 @@ void mods_tex_update(void)
         fprintf(stderr, "khrevita: mods: the software 3D (KHR_RENDER3D=%s) draws the game's own textures, not the mods'\n", render);
     __sync_synchronize();
     do
-        old = index_next;
+        old = GET(index_next);
     while (!__sync_bool_compare_and_swap(&index_next, old, next));
     free(old); /* one the drawing side never took */
-    khr_mods_tex = 1; /* from now on: what was replaced must be looked up to be put back */
+    PUT(khr_mods_tex, 1); /* from now on: what was replaced must be looked up to be put back */
 }
