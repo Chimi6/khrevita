@@ -46,6 +46,14 @@ void khr_gl2d_set_split(int on);
 int khr_gl2d_split(int engine);
 void khr_gl2d_lay(const float *v, int smooth, int w, int h);
 
+/* Some layers of a screen by themselves, for layouts that take the two screens apart (docs/port/one_screen_menus.md). Before
+ * khr_gl2d_frame: the sets of layers wanted of engine `engine` (bit 0-3: BG0-BG3, 4: OBJ), at most KHR_GL2D_PARTS; 1 when they are others
+ * than before. khr_gl2d_part: the picture of one of them, 256x192 like the screen's, premultiplied: alpha 0 where none of its layers shows;
+ * the DS's windows, blending and fades as in the whole. 0 when it is not there (the screen came from the software engine). */
+#define KHR_GL2D_PARTS 4
+int khr_gl2d_set_parts(int engine, int n, const unsigned char *masks);
+unsigned int khr_gl2d_part(int engine, unsigned int mask);
+
 /* Whether engine `engine`'s last khr_gl2d_frame drew anything (0: its layers and composition were all as before). */
 int khr_gl2d_drew(int engine);
 

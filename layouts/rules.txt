@@ -3,8 +3,13 @@
 # fieldstretch.txt), also while paused (the game's Pause box, a scene's Continue / Skip, stands on the upper screen); cutscenes over the field: the same, full screen (no overlays); menus, the Stat Matrix, shops,
 # saves: a big and a small screen, or side by side (the `menus` setting picks menubig.txt or menu.txt); the title, whose
 # picture spans both screens: side by side; films: one screen, large (movie.txt, moviefull.txt). In the Locked mode the field view is shown
-# everywhere.
+# everywhere. With the setting one_menus=1 (docs/port/one_screen_menus.md) the save and load screen (the game's overlay 80) is one
+# designed screen.
 rule movie if movie
+rule onesave_clocks_focus if one-menus overlay:80 !3d-upper !movie status:4 status-focus
+rule onesave_clocks if one-menus overlay:80 !3d-upper !movie status:4
+rule onesave_focus if one-menus overlay:80 !3d-upper !movie status-focus
+rule onesave if one-menus overlay:80 !3d-upper !movie
 rule title if title 3d-upper
 rule field if 3d-upper playable !cutscene
 rule field if 3d-upper cutscene hide-overlays

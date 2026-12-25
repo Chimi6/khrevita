@@ -43,6 +43,7 @@
 #include "../gfx/g3d_queue.h"
 #include "khr_power.h"
 #include "../gpu/gpu2d.h"
+#include "../gpu/parts.h"
 #include "khr_render3d.h"
 #include "khr_gl2d.h"
 #include "khr_hud.h"
@@ -242,6 +243,31 @@ static void dump_polys(void)
     fclose(f);
 }
 
+/* The parts of the screens the layout shows by themselves, in software. */
+static void soft_parts(void)
+{
+    static uint32_t part[W * H];
+    const int top_is_a = (kept->io[0x305] & 0x80) != 0;
+    KhrGpuInput in;
+    KhrGpu2dState st;
+    int lower, i;
+    memset(&in, 0, sizeof in);
+    memset(&st, 0, sizeof st);
+    in.io = kept->io;
+    kept_input(&in);
+    if (kept->io[0] & 8) /* BG0 is the 3D */
+        in.layer3d = layer3d;
+    for (lower = 0; lower < 2; lower++) {
+        unsigned char masks[KHR_LAYOUT_PARTS];
+        const int n = khr_layout_parts(lower, masks);
+        khr_layout_set_part(lower, 0, NULL);
+        for (i = 0; i < n; i++) {
+            khr_gpu2d_part(&in, &st, lower ? top_is_a : !top_is_a, masks[i], 0, part);
+            khr_layout_set_part(lower, masks[i], part);
+        }
+    }
+}
+
 static void dump(void)
 {
     char path[320];
@@ -267,7 +293,10 @@ static void dump(void)
         const unsigned int top_is_a = (kept->io[0x305] & 0x80) != 0;
         /* by GL when the frame was composed on the GPU (widescreen and filtering as shown), else in software */
         if (!(last_gpu_frame && khr_layout_read_gl(top_is_a ? 0 : 1, one)))
-            khr_layout_render(pixels, pixels + W * H, one);
+            {
+                soft_parts();
+                khr_layout_render(pixels, pixels + W * H, one);
+            }
         if (!last_gpu_frame)
             khr_menu_render(one);
         snprintf(path, sizeof path, "%s/frame_%05lu_one.ppm", dump_dir, frame_no);
@@ -849,6 +878,12 @@ static void frame_draw(Frame *f)
             if (khr_gl2d_set_view(e, vx, vy, vw, vh))
                 drew_last[e] = 0; /* more of it may show than was drawn: now, whatever its turn */
         }
+        {
+            unsigned char masks[KHR_LAYOUT_PARTS];
+            const int n = khr_layout_parts((e == 0) != (f->top_is_a != 0), masks);
+            if (khr_gl2d_set_parts(e, n, masks))
+                drew_last[e] = 0; /* not those of the picture kept */
+        }
         if (f->half_2d && !(e == 0 && (rd32_io(f->io) & 8)) && drew_last[e]) {
             /* an engine without the 3D drawn again at most every other frame (its picture kept between), and
              * one shown only in an overlay box (the minimap) at most every OVERLAY_EVERY-th */
@@ -1246,6 +1281,8 @@ static int menu_dump_due(void)
 static void menu_dump_soft(void)
 {
     static uint32_t one[KHR_LAYOUT_W * KHR_LAYOUT_H];
+    if (kept)
+        soft_parts();
     khr_layout_render(pixels, pixels + W * H, one);
     khr_menu_render(one);
     menu_dump_write(one, host_step);

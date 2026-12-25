@@ -1,0 +1,9 @@
+# onesave.txt while the status page's list has the buttons ("Toggle screens"): the bar at the bottom is its description.
+shape upper 0 0 256 20 to 0 0 960 40 only bg3 slice 80 20 1 0 2
+shape lower 0 0 256 145 to -14 40 988 414 only bg3 slice 60 69 60 73 2
+shape lower 100 145 100 47 to 0 450 960 94 only bg3
+shape upper 80 0 176 16 to 608 0 352 32 without bg3
+shape upper 2 22 110 20 to 24 56 220 40 without bg3
+shape upper 20 42 224 118 to 20 116 448 236 without bg3
+shape lower 0 0 256 141 to 448 52 512 282 without bg3
+shape lower 0 150 256 42 to 24 456 512 84 without bg3

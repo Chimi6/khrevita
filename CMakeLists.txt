@@ -549,6 +549,15 @@ target_compile_options(hud_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
 target_link_options(hud_test PRIVATE ${KHR_ARCH_FLAGS})
 add_test(NAME hud_test COMMAND hud_test)
 
+# The one-screen layouts (port/tests/layout_test.c), with the shipped files.
+add_executable(layout_test port/tests/layout_test.c port/render/khr_layout.c)
+target_compile_options(layout_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
+target_include_directories(layout_test PRIVATE port/include port/runtime)
+target_link_options(layout_test PRIVATE ${KHR_ARCH_FLAGS})
+target_link_libraries(layout_test PRIVATE ${KHR_GLES2_LIB})
+add_test(NAME layout_test COMMAND layout_test WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME layout_test_off COMMAND layout_test off WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
 # The save's backups (port/tests/saves_test.c), in a folder of its own.
 add_executable(saves_test port/tests/saves_test.c port/runtime/khr_saves.c)
 target_compile_options(saves_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)

@@ -30,6 +30,13 @@ void khr_projection_set_columns(int cols);
  * the DS's, 2 one 3D pixel for each of the picture's. 0: the layout shows it no larger, or through a key or see-through. */
 int khr_layout_sharp_size(int lower, int cols, int level, int *w, int *h);
 
+/* Layouts that take the screens apart (`only`, `without`: docs/port/one_screen_menus.md): the sets of layers the active layout shows of
+ * a DS screen by themselves (bit 0-3: BG0-BG3, 4: OBJ) into `masks`, and how many. In software their pictures (0xAARRGGBB, alpha 0 or
+ * 255) are given before khr_layout_render; by GL they are khr_gl2d_part's. */
+#define KHR_LAYOUT_PARTS 4
+int khr_layout_parts(int lower, unsigned char masks[KHR_LAYOUT_PARTS]);
+void khr_layout_set_part(int lower, unsigned int mask, const uint32_t *argb);
+
 /* The active layout in software: `upper`, `lower` 256x192 (0x00RRGGBB) to `out`, 960x544. */
 void khr_layout_render(const uint32_t *upper, const uint32_t *lower, uint32_t *out);
 

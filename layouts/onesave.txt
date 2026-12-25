@@ -1,0 +1,15 @@
+# The save and load screens as one designed screen (the setting one_menus=1; docs/port/one_screen_menus.md). BG3 of both DS screens is the
+# ground and the glowing frame alone, everything else lies on see-through layers over it.
+# The ground: the header, one panel over the whole width, the bar at the bottom.
+shape upper 0 0 256 20 to 0 0 960 40 only bg3 slice 80 20 1 0 2
+shape lower 0 0 256 145 to -14 40 988 414 only bg3 slice 60 69 60 73 2
+shape lower 0 145 256 47 to 0 450 960 94 only bg3 slice 92 47 1 0 2
+# The place, the munny and the time, the help line at 3x.
+shape upper 80 0 176 16 to 608 0 352 32 without bg3
+shape lower 0 148 84 44 to 0 456 168 88 without bg3
+shape upper 0 164 256 28 to 188 460 768 84 without bg3
+# The slots with their questions at the left, the status and its hints at the right, all at 2x.
+shape upper 2 22 110 20 to 24 56 220 40 without bg3
+shape upper 20 42 224 118 to 20 116 448 236 without bg3
+shape lower 0 0 256 145 to 448 52 512 290 without bg3
+shape lower 92 156 164 32 to 632 362 328 64 without bg3

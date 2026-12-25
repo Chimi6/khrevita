@@ -829,6 +829,20 @@ static struct {
     float shift;
 } split;
 
+/* The parts of the screens (khr_gl2d_set_parts): the full composition with the layers left out empty, and with where the backdrop
+ * shows as its alpha. Its program is made when a layout first asks for it. */
+static struct {
+    int n, there; /* `there`: drawn with the screen that shows */
+    unsigned char mask[KHR_GL2D_PARTS];
+    GLuint fbo[KHR_GL2D_PARTS], tex[KHR_GL2D_PARTS];
+} parts[2];
+static int part_state; /* 0 not made, 1 ready, -1 not to be had */
+static GLuint part_prog;
+static GLint part_us[U_COUNT];
+/* the order in which frame_gl records the composition's uniforms */
+static const unsigned char part_order[U_COUNT] = {U_WIN0, U_WIN1, U_WINM, U_WINF, U_PRIO, U_T1A, U_T1B, U_T2A,
+                                                  U_T2B,  U_EFF,  U_MISC, U_BACK, U_3DP,  U_SPAN, U_ON,  U_3D0};
+
 static int split_setup(void)
 {
     const char *const vs[] = {compose_vs, NULL}, *const fvs[] = {fast_vs, NULL}, *const lvs[] = {lay_vs, NULL};
@@ -920,6 +934,30 @@ void khr_gl2d_lay(const float *v, int smooth, int w, int h)
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     if (how2d != GL_NEAREST)
         filter(GL_NEAREST);
+}
+
+static int part_setup(void)
+{
+    static const char *const samplers[8] = {"u_mem", "u_bg0", "u_bg1", "u_bg2", "u_bg3", "u_obj", "u_lines", "u_3d"};
+    static char tail[4096]; /* compose_tail with another last line */
+    const char *const vs[] = {compose_vs, NULL}, *const fs[] = {common_source, compose_head, compose_main, tail, NULL};
+    const char *end = strstr(compose_tail, "    gl_FragColor");
+    int i;
+    part_state = -1;
+    if (!end || (size_t)(end - compose_tail) + 200 > sizeof tail)
+        return 0;
+    memcpy(tail, compose_tail, (size_t)(end - compose_tail));
+    strcpy(tail + (end - compose_tail),
+           "    gl_FragColor = vec4((c6 * 4.0 + floor(c6 / 16.0)) / 255.0, 1.0) * (1.0 - r1.y);\n}\n");
+    if (!(part_prog = khr_gl_program("2D layers by themselves", vs, fs, compose_attribs)))
+        return 0;
+    for (i = 0; i < U_COUNT; i++)
+        part_us[i] = glGetUniformLocation(part_prog, uniform_names[i]);
+    glUseProgram(part_prog);
+    for (i = 0; i < 8; i++)
+        glUniform1i(glGetUniformLocation(part_prog, samplers[i]), i);
+    part_state = 1;
+    return 1;
 }
 
 static int make_programs(void)
@@ -1667,6 +1705,67 @@ int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsigne
     return ok;
 }
 
+int khr_gl2d_set_parts(int engine, int n, const unsigned char *masks)
+{
+    engine &= 1;
+    if (parts[engine].n == n && (n == 0 || memcmp(parts[engine].mask, masks, (size_t)n) == 0))
+        return 0;
+    parts[engine].n = n;
+    parts[engine].there = 0;
+    if (n)
+        memcpy(parts[engine].mask, masks, (size_t)n);
+    return 1;
+}
+
+unsigned int khr_gl2d_part(int engine, unsigned int mask)
+{
+    int i;
+    engine &= 1;
+    if (state != 1 || !parts[engine].there || showing_soft[engine])
+        return 0;
+    for (i = 0; i < parts[engine].n; i++)
+        if (parts[engine].mask[i] == mask)
+            return parts[engine].tex[i];
+    return 0;
+}
+
+/* The parts wanted of a screen: with the layers' textures, the quad and the uniforms as just recorded for its composition (NULL: the
+ * screen is blank, white, which only the ground, a layer alone, takes on). */
+static void draw_parts(int engine, const Rec *r)
+{
+    int i, b, k;
+    parts[engine].there = 0;
+    if (!parts[engine].n || (part_state == 0 && !part_setup()) || part_state != 1)
+        return;
+    for (i = 0; i < parts[engine].n; i++) {
+        const unsigned mask = parts[engine].mask[i];
+        if (!parts[engine].fbo[i] && !(parts[engine].fbo[i] = target(&parts[engine].tex[i], W, H)))
+            return;
+        glBindFramebuffer(GL_FRAMEBUFFER, parts[engine].fbo[i]);
+        glViewport(0, 0, W, H);
+        glDisable(GL_SCISSOR_TEST);
+        if (!r) {
+            const float white = (mask & (mask - 1)) ? 0.0f : 1.0f;
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            glClearColor(white, white, white, white);
+            glClear(GL_COLOR_BUFFER_BIT);
+            continue;
+        }
+        glUseProgram(part_prog);
+        for (k = 0; k < r->n && k < U_COUNT; k++)
+            glUniform4fv(part_us[part_order[k]], 1, r->v[k]);
+        for (b = 0; b < 5; b++) {
+            glActiveTexture(GL_TEXTURE1 + (GLenum)b);
+            glBindTexture(GL_TEXTURE_2D, (mask >> b) & 1 ? layer_tex[engine][b] : clear_tex);
+        }
+        if (!(mask & 1)) /* (BG0 may be the 3D) */
+            glUniform4f(part_us[U_3D0], 0, 0, 0, 0);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+    glActiveTexture(GL_TEXTURE0);
+    parts[engine].there = 1;
+}
+
 /* What is behind the 3D into back_tex (the layers' textures, the quad and the uniforms are the front's, just drawn).
  * `keys`: by the flat program with them (no windows), else in the general form. 0: no target for it. */
 static int behind_3d(const uint8_t *io, int cols, const float *keys, const float *backs, int engine)
@@ -1899,7 +1998,8 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     khr_gpu2d_window_lines(in, st, engine, flags);
     if (display == 0 || (dispcnt & 0x80)) { /* display off, or forced blank: white */
         if (caching && compose_cache[engine].valid && compose_cache[engine].blank && !showing_soft[engine] &&
-            compose_cache[engine].scale == scale && compose_cache[engine].cols == cols) {
+            compose_cache[engine].scale == scale && compose_cache[engine].cols == cols &&
+            (parts[engine].there || !parts[engine].n || part_state < 0)) {
             drew[engine] = 0;
             return 1;
         }
@@ -1914,6 +2014,7 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glClearColor(1, 1, 1, 1);
         glClear(GL_COLOR_BUFFER_BIT);
+        draw_parts(engine, NULL);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         return 1;
     }
@@ -2071,7 +2172,7 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
                    compose_cache[engine].split == apart && compose_cache[engine].back == back &&
                    compose_cache[engine].plan == (edges ? khr_hud_now : NULL) &&
                    (apart || !(engine == 0 && (dispcnt & 8) && tex3d) || compose_cache[engine].version3d == version3d) &&
-                   rec_same(&compose_cache[engine].rec);
+                   rec_same(&compose_cache[engine].rec) && (parts[engine].there || !parts[engine].n || part_state < 0);
         for (y = 0; y < H && same; y++)
             same = compose_cache[engine].lines[y][0] == lines[engine][y][0] &&
                    compose_cache[engine].lines[y][1] == lines[engine][y][1];
@@ -2099,7 +2200,7 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     showing_soft[engine] = 0;
     khr_prof_begin(engine ? KHR_PROF_2D_B : KHR_PROF_2D_A);
     khr_prof_count(KHR_COUNT_COMPOSED, 1);
-    if ((!fast && !flat) || back) {
+    if ((!fast && !flat) || back || parts[engine].n) {
         glActiveTexture(GL_TEXTURE6);
         glBindTexture(GL_TEXTURE_2D, lines_tex);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, 2, GL_RGBA, GL_UNSIGNED_BYTE, lines);
@@ -2177,6 +2278,11 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     }
     if (back && !behind_3d(io, cols, fast && !hud ? fast_keys : NULL, fast_backs, engine))
         split.back = 0;
+    if (parts[engine].n) {
+        glActiveTexture(GL_TEXTURE7);
+        glBindTexture(GL_TEXTURE_2D, tex3d);
+        draw_parts(engine, &rec);
+    }
     part_done();
     khr_prof_end(engine ? KHR_PROF_2D_B : KHR_PROF_2D_A);
     glDisableVertexAttribArray(0);

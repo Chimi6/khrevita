@@ -1,0 +1,14 @@
+# onesave_clocks.txt while the page's list has the buttons: the bar at the bottom is its description.
+shape upper 0 0 256 20 to 0 0 960 40 only bg3 slice 80 20 1 0 2
+# The blue ground at 2x, side by side and once more below (its pattern comes again every 24 dots); the bar's line and its black ground.
+shape lower 0 0 256 160 to -64 40 512 320 only bg3
+shape lower 0 0 256 160 to 448 40 512 320 only bg3
+shape lower 0 16 256 45 to -64 360 512 90 only bg3
+shape lower 0 16 256 45 to 448 360 512 90 only bg3
+shape upper 0 170 256 20 to 0 450 960 94 only bg3
+shape lower 0 159 256 5 to 0 444 960 10 without bg3
+shape upper 80 0 176 16 to 608 0 352 32 without bg3
+shape upper 2 22 110 20 to 24 56 220 40 without bg3
+shape upper 20 42 224 118 to 20 116 448 236 without bg3
+shape lower 0 0 256 145 to 448 52 512 290 without bg3
+shape lower 0 164 256 28 to 24 460 768 84 without bg3

@@ -8,11 +8,14 @@
  *       aspect kept, centred in the rectangle), `smooth` (linear filtering; nearest otherwise),
  *       `opacity <0-1>`, `key <rrggbb>` (up to 4: texels of that colour, compared in the DS's 5 bits
  *       a channel, are not drawn), `wide` (the upper screen's 3D drawn wider than the DS's: the
- *       rectangle's aspect gives how much; the 2D stays at its place in the middle).
+ *       rectangle's aspect gives how much; the 2D stays at its place in the middle), `only <layer>` and `without <layer>` (bg0 to bg3,
+ *       obj: that layer of the screen by itself, or all the others, see-through where none of them shows), `slice <l> <t> <r> <b> <n>`
+ *       (that many dots at the source's edges are drawn at n times their size, and only what is between them is stretched).
  * layouts/rules.txt holds `rule <layout> [if <condition> ...]` lines, the first whose conditions all
  * hold choosing the layout. Conditions (`!` before one negates it): 3d-upper, 3d-lower (engine A shows
  * the 3D on that screen), playable, menu, world-select (the game's area state, KH Melon Mix's
- * 0x0205a8c0), cutscene (0x02056e90), pause (0x020569d0), always, never (a layout only chosen by hand:
+ * 0x0205a8c0), one-menus (the setting of that name), overlay:<n> (that overlay of the game is loaded),
+ * status:<n> (the menus' status page: 0 stats, 1 command deck, 2 abilities, 3 cheats, 4 overclocks), status-focus (its list has the buttons), cutscene (0x02056e90), pause (0x020569d0), always, never (a layout only chosen by hand:
  * F1 on Linux, a tap on the Vita's rear touch pad, or KHR_LAYOUT=<name>). docs/port/layouts.md has the details.
  * A new choice is taken once it has held for 8 frames, so that a frame or two of a transition does
  * not swap the picture. Files are looked for in $KHR_LAYOUTS, ux0:data/khrevita/layouts (the Vita, for
@@ -44,10 +47,12 @@ typedef struct {
     int nkeys;
     float opacity;
     int smooth, wide;
+    unsigned char part;   /* the layers shown (KHR_LAYOUT_PARTS); 0: the whole screen */
+    int ground;           /* `only`: a piece of the background, which takes no touch */
     int overlay; /* the bottom screen over the picture: shown or hidden and placed by the settings */
 } Shape;
 
-#define MAX_SHAPES 16
+#define MAX_SHAPES 64
 typedef struct {
     char name[32];
     uint32_t fill;
@@ -55,16 +60,17 @@ typedef struct {
     int nshapes;
 } Layout;
 
-enum { C_ALWAYS, C_3D_UPPER, C_3D_LOWER, C_PLAYABLE, C_MENU, C_WORLD, C_CUTSCENE, C_PAUSE, C_NEVER, C_MOVIE, C_TITLE, C_COUNT };
+enum { C_ALWAYS, C_3D_UPPER, C_3D_LOWER, C_PLAYABLE, C_MENU, C_WORLD, C_CUTSCENE, C_PAUSE, C_NEVER, C_MOVIE, C_TITLE, C_ONE_MENUS, C_STATUS_FOCUS, C_OVERLAY, C_STATUS, C_COUNT };
 static const char *const cond_names[C_COUNT] = {"always", "3d-upper", "3d-lower", "playable",
-                                                "menu",   "world-select", "cutscene", "pause", "never", "movie", "title"};
+                                                "menu",   "world-select", "cutscene", "pause", "never", "movie", "title", "one-menus", "status-focus", "overlay:",
+                                          "status:"};
 
-#define MAX_LAYOUTS 16
+#define MAX_LAYOUTS 32
 #define MAX_RULES 32
 typedef struct {
     int layout;
     int ncond;
-    int cond[8], neg[8];
+    int cond[8], neg[8], arg[8]; /* arg: the overlay's number */
     int hide; /* `hide-overlays`: the layout drawn without its overlays (cutscenes) */
 } Rule;
 
@@ -133,6 +139,7 @@ static int menus_side = -1, one_screen, film_full;
 static int title_index = -1, title_big; /* the title screen: side by side unless asked otherwise in this run */
 static int view = -1, bottom_on, minimap_on, smooth_on, swap_on, auto_on;
 static int hide_overlays; /* the rule that chose the active layout hides the overlays (cutscenes) */
+static int one_menus; /* the menus as one designed screen where there is a layout for them (docs/port/one_screen_menus.md) */
 static int preview_field; /* the settings menu shows the field view whatever the scene (moving the box) */
 int khr_layout_can_widen = 1;
 static int lower_dark;    /* the game shows nothing on the bottom screen (khr_layout_settle) */
@@ -158,10 +165,21 @@ static void settings(void)
     talk_hides = khr_setting_int("minimap_talk", getenv("KHR_HEADLESS") != NULL) == 0; /* (headless pictures stay as they were) */
     khr_hud_edges = strcmp(khr_setting("hud", "edges"), "middle") != 0;
     swap_on = khr_setting_int("swap", 0) != 0;
+    one_menus = khr_setting_int("one_menus", 0) != 0;
     v = khr_setting("layout", "auto");
     auto_on = !strcmp(v, "auto");
     menus_side = !strcmp(khr_setting("menus", "big"), "side");
     film_full = !strcmp(khr_setting("movie", "whole"), "full");
+}
+
+/* A layout that takes the screens apart: one designed screen, in which they do not change places. */
+static int designed(const Layout *l)
+{
+    int i;
+    for (i = 0; i < l->nshapes; i++)
+        if (l->shape[i].part)
+            return 1;
+    return 0;
 }
 
 /* the layout drawn for layout `i`: the field layout's variant for the field view */
@@ -171,6 +189,8 @@ static int effective(int i)
     settings();
     if (i == title_index && i > 0)
         return one_screen && menu_alone > 0 ? menu_alone : title_big && menu_big > 0 ? menu_big : i;
+    if (i > 0 && designed(&layouts[i]))
+        return one_screen && menu_alone > 0 ? menu_alone : i;
     if (i == menu_index && i > 0)
         return one_screen && menu_alone > 0 ? menu_alone : !menus_side && menu_big > 0 ? menu_big : i;
     if (i == movie_index && i > 0)
@@ -213,7 +233,7 @@ static int alone(const Layout *l)
 static int swapped(const Layout *l)
 {
     int i;
-    if (preview_field || khr_layout_kind() == KHR_LAYOUT_MOVIE || !(alone(l) ? field_swap : swap_on))
+    if (preview_field || designed(l) || khr_layout_kind() == KHR_LAYOUT_MOVIE || !(alone(l) ? field_swap : swap_on))
         return 0;
     if (lower_dark && field_index > 0)
         for (i = 0; i < KHR_VIEW_COUNT; i++)
@@ -376,7 +396,7 @@ void khr_layout_set_swap(int on)
 int khr_layout_kind(void)
 {
     const int i = shown_index();
-    return i > 0 && (i == menu_index || i == title_index) ? KHR_LAYOUT_MENUS : i == movie_index && i > 0 ? KHR_LAYOUT_MOVIE : KHR_LAYOUT_OTHER;
+    return i > 0 && (i == menu_index || i == title_index || designed(&layouts[i])) ? KHR_LAYOUT_MENUS : i == movie_index && i > 0 ? KHR_LAYOUT_MOVIE : KHR_LAYOUT_OTHER;
 }
 
 int khr_layout_menus_side(void)
@@ -649,12 +669,14 @@ static uint32_t key5(unsigned long rgb)
            (uint32_t)((rgb & 255) >> 3) << 16;
 }
 
+static const char *const layer_names[5] = {"bg0", "bg1", "bg2", "bg3", "obj"};
+
 static void parse_shape(Layout *l, char *args, const char *where)
 {
     Shape *s;
     char *tok, *save = NULL;
-    float v[8];
-    int nv = 0, to = 0;
+    float v[8], cut[5];
+    int nv = 0, to = 0, k;
     if (l->nshapes == MAX_SHAPES) {
         fprintf(stderr, "khrevita: layout %s: more than %d shapes\n", where, MAX_SHAPES);
         return;
@@ -691,6 +713,25 @@ static void parse_shape(Layout *l, char *args, const char *where)
             s->wide = 1;
         } else if (!strcmp(tok, "overlay")) {
             s->overlay = 1;
+        } else if (!strcmp(tok, "only") || !strcmp(tok, "without")) {
+            const int only = !strcmp(tok, "only");
+            tok = strtok_r(NULL, " \t", &save);
+            for (k = 0; k < 5 && (!tok || strcmp(tok, layer_names[k])); k++)
+                ;
+            if (k == 5) {
+                fprintf(stderr, "khrevita: layout %s: only and without need a layer (bg0 to bg3, obj)\n", where);
+                return;
+            }
+            s->part = (unsigned char)(only ? 1 << k : 31 & ~(1 << k));
+            s->ground = only;
+        } else if (!strcmp(tok, "slice")) {
+            for (k = 0; k < 5 && (tok = strtok_r(NULL, " \t", &save)); k++)
+                cut[k] = (float)atof(tok);
+            if (k < 5) {
+                fprintf(stderr, "khrevita: layout %s: slice needs 5 numbers\n", where);
+                return;
+            }
+            to |= 4;
         } else if (!strcmp(tok, "opacity") && (tok = strtok_r(NULL, " \t", &save))) {
             s->opacity = (float)atof(tok);
         } else if (!strcmp(tok, "key") && (tok = strtok_r(NULL, " \t", &save))) {
@@ -722,6 +763,31 @@ static void parse_shape(Layout *l, char *args, const char *where)
         s->dy += (s->dh - h) / 2;
         s->dw = w;
         s->dh = h;
+    }
+    if (to & 4) { /* nine shapes of it */
+        const Shape all = *s;
+        const float n = cut[4], x[4] = {0, cut[0], all.sw - cut[2], all.sw}, y[4] = {0, cut[1], all.sh - cut[3], all.sh};
+        const float u[4] = {0, cut[0] * n, all.dw - cut[2] * n, all.dw}, w[4] = {0, cut[1] * n, all.dh - cut[3] * n, all.dh};
+        for (k = 0; k < 9; k++) {
+            const int i = k % 3, j = k / 3;
+            if (x[i + 1] <= x[i] || y[j + 1] <= y[j] || u[i + 1] <= u[i] || w[j + 1] <= w[j])
+                continue;
+            if (l->nshapes == MAX_SHAPES) {
+                fprintf(stderr, "khrevita: layout %s: more than %d shapes\n", where, MAX_SHAPES);
+                return;
+            }
+            s = &l->shape[l->nshapes++];
+            *s = all;
+            s->sx = all.sx + x[i];
+            s->sy = all.sy + y[j];
+            s->sw = x[i + 1] - x[i];
+            s->sh = y[j + 1] - y[j];
+            s->dx = all.dx + u[i];
+            s->dy = all.dy + w[j];
+            s->dw = u[i + 1] - u[i];
+            s->dh = w[j + 1] - w[j];
+        }
+        return;
     }
     l->nshapes++;
 }
@@ -834,13 +900,14 @@ static void load(void)
                 neg = 1;
                 tok++;
             }
-            for (c = 0; c < C_COUNT && strcmp(tok, cond_names[c]); c++)
+            for (c = 0; c < C_COUNT && (c >= C_OVERLAY ? strncmp(tok, cond_names[c], strlen(cond_names[c])) : strcmp(tok, cond_names[c])); c++)
                 ;
             if (c == C_COUNT || r->ncond == 8) {
                 fprintf(stderr, "khrevita: layouts/rules.txt: unknown condition %s\n", tok);
                 continue;
             }
             r->cond[r->ncond] = c;
+            r->arg[r->ncond] = c < C_COUNT && c >= C_OVERLAY ? atoi(tok + strlen(cond_names[c])) & 255 : 0;
             r->neg[r->ncond++] = neg;
         }
         nrules++;
@@ -885,6 +952,16 @@ int khr_layout_paused(void)
     return ((const unsigned char *)data_020569cc)[4] == 1;
 }
 
+/* The menus' status page (overlay 73), as its InitStatusMenu lays it out: at 0 the page shown, at 0x14 whether its list has the buttons.
+ * The menus' state (overlay 39) points to it, and has NULL there while it is not. */
+static const unsigned char *status_menu(void)
+{
+    extern unsigned char *data_ov039_020bea00;
+    if (!khr_overlay_there(39) || !khr_overlay_there(73) || !data_ov039_020bea00)
+        return NULL;
+    return *(unsigned char *const *)(data_ov039_020bea00 + 0xc99c);
+}
+
 static int cond_holds(int c)
 {
     const uint32_t a = io32(0);
@@ -901,6 +978,10 @@ static int cond_holds(int c)
     case C_NEVER: return 0;
     case C_MOVIE: return khr_movie_shown();
     case C_TITLE: return khr_overlay_there(0);
+    case C_ONE_MENUS: return one_menus;
+    case C_STATUS_FOCUS: return status_menu() && *(const int *)(status_menu() + 0x14) != 0;
+    case C_OVERLAY:
+    case C_STATUS: return 0; /* (each its own number: rule_cond) */
     default: return 1;
     }
 }
@@ -932,6 +1013,16 @@ static float lower_shown(void)
     return shown;
 }
 
+/* Condition `j` of rule `r`, before its `!`; `mask`: those without a number */
+static int rule_cond(const Rule *r, int j, int mask)
+{
+    if (r->cond[j] == C_OVERLAY)
+        return khr_overlay_there(r->arg[j]) != 0;
+    if (r->cond[j] == C_STATUS)
+        return status_menu() && status_menu()[0] == r->arg[j];
+    return (mask >> r->cond[j]) & 1;
+}
+
 void khr_layout_update(void)
 {
     static int trace = -1, last_mask = -1;
@@ -952,7 +1043,7 @@ void khr_layout_update(void)
         mask |= cond_holds(i) << i;
     for (i = 0; i < nrules; i++) {
         for (j = 0; j < rules[i].ncond; j++)
-            if (((mask >> rules[i].cond[j]) & 1) == rules[i].neg[j] && rules[i].cond[j] != C_ALWAYS)
+            if (rules[i].cond[j] != C_ALWAYS && rule_cond(&rules[i], j, mask) == rules[i].neg[j])
                 break;
         if (j == rules[i].ncond) {
             choice = rules[i].layout;
@@ -973,7 +1064,8 @@ void khr_layout_update(void)
         candidate = choice * 2 + hide;
         candidate_frames = 1;
     }
-    if ((candidate_frames >= 8 || forced >= 0 || !auto_on) && active * 2 + hide_overlays != candidate) {
+    /* (the states of a designed screen follow the game as soon as they are drawn) */
+    if ((candidate_frames >= (designed(&layouts[active]) && designed(&layouts[choice]) ? 2 : 8) || forced >= 0 || !auto_on) && active * 2 + hide_overlays != candidate) {
         active = candidate / 2;
         hide_overlays = candidate & 1;
         if (trace)
@@ -1046,7 +1138,7 @@ int khr_layout_sharp_size(int lower, int cols, int level, int *w, int *h)
         Shape s;
         if (!shape_drawn(l, &l->shape[i], &s) || s.lower != lower)
             continue;
-        if (s.nkeys || s.opacity < 1.0f)
+        if (s.nkeys || s.opacity < 1.0f || s.part)
             return 0;
         pw = s.dw * span / (s.wide ? span : s.sw) > pw ? s.dw * span / (s.wide ? span : s.sw) : pw;
         ph = s.dh * DS_H / s.sh > ph ? s.dh * DS_H / s.sh : ph;
@@ -1062,6 +1154,36 @@ int khr_layout_sharp_size(int lower, int cols, int level, int *w, int *h)
     return 1;
 }
 
+int khr_layout_parts(int lower, unsigned char masks[KHR_LAYOUT_PARTS])
+{
+    const Layout *l;
+    int i, k, n = 0;
+    if (!loaded)
+        load();
+    l = cur();
+    for (i = 0; i < l->nshapes; i++) {
+        const Shape *s = &l->shape[i];
+        if (!s->part || s->lower != lower)
+            continue;
+        for (k = 0; k < n && masks[k] != s->part; k++)
+            ;
+        if (k == n && n < KHR_LAYOUT_PARTS)
+            masks[n++] = s->part;
+    }
+    return n;
+}
+
+/* The layout to draw: the menus' ordinary one for a picture whose parts are not there (the layout chosen while it was drawn, a screen
+ * from the software engine). */
+static const Layout *with_parts(const Layout *l, int (*there)(int lower, unsigned int mask))
+{
+    int i;
+    for (i = 0; i < l->nshapes; i++)
+        if (l->shape[i].part && !there(l->shape[i].lower, l->shape[i].part))
+            return &layouts[menu_big > 0 ? menu_big : 0];
+    return l;
+}
+
 /* --- Software ---------------------------------------------------------------------- */
 
 static int keyed(const Shape *s, uint32_t c)
@@ -1074,13 +1196,46 @@ static int keyed(const Shape *s, uint32_t c)
     return 0;
 }
 
+static struct {
+    unsigned int mask;
+    uint32_t argb[DS_W * DS_H];
+} soft_part[2][KHR_LAYOUT_PARTS];
+
+void khr_layout_set_part(int lower, unsigned int mask, const uint32_t *argb)
+{
+    int i;
+    for (i = 0; i < KHR_LAYOUT_PARTS && soft_part[lower][i].mask && soft_part[lower][i].mask != mask; i++)
+        ;
+    if (!argb) /* all of the screen's gone */
+        for (i = 0; i < KHR_LAYOUT_PARTS; i++)
+            soft_part[lower][i].mask = 0;
+    else if (i < KHR_LAYOUT_PARTS) {
+        soft_part[lower][i].mask = mask;
+        memcpy(soft_part[lower][i].argb, argb, sizeof soft_part[lower][i].argb);
+    }
+}
+
+static const uint32_t *soft_part_of(int lower, unsigned int mask)
+{
+    int i;
+    for (i = 0; i < KHR_LAYOUT_PARTS; i++)
+        if (soft_part[lower][i].mask == mask)
+            return soft_part[lower][i].argb;
+    return NULL;
+}
+
+static int soft_part_there(int lower, unsigned int mask)
+{
+    return soft_part_of(lower, mask) != NULL;
+}
+
 void khr_layout_render(const uint32_t *upper, const uint32_t *lower, uint32_t *out)
 {
     const Layout *l;
     int i, x, y;
     if (!loaded)
         load();
-    l = cur();
+    l = with_parts(cur(), soft_part_there);
     for (i = 0; i < CW * CH; i++)
         out[i] = l->fill;
     for (i = 0; i < l->nshapes; i++) {
@@ -1088,7 +1243,7 @@ void khr_layout_render(const uint32_t *upper, const uint32_t *lower, uint32_t *o
         const Shape *s = &drawn;
         if (!shape_drawn(l, &l->shape[i], &drawn))
             continue;
-        const uint32_t *src = s->lower ? lower : upper;
+        const uint32_t *src = s->part ? soft_part_of(s->lower, s->part) : s->lower ? lower : upper;
         const int x0 = (int)(s->dx + 0.5f) < 0 ? 0 : (int)(s->dx + 0.5f);
         const int y0 = (int)(s->dy + 0.5f) < 0 ? 0 : (int)(s->dy + 0.5f);
         int x1 = (int)(s->dx + s->dw + 0.5f), y1 = (int)(s->dy + s->dh + 0.5f);
@@ -1103,10 +1258,10 @@ void khr_layout_render(const uint32_t *upper, const uint32_t *lower, uint32_t *o
                 uint32_t c, *o = &out[y * CW + x];
                 sx = sx < 0 ? 0 : sx >= DS_W ? DS_W - 1 : sx;
                 c = src[sy * DS_W + sx];
-                if (s->nkeys && keyed(s, c))
+                if ((s->part && !(c >> 24)) || (s->nkeys && keyed(s, c)))
                     continue;
                 if (alpha >= 256) {
-                    *o = c;
+                    *o = c & 0xffffff;
                 } else {
                     uint32_t r = 0;
                     int sh;
@@ -1133,7 +1288,7 @@ int khr_layout_touch(int x, int y, int *dsx, int *dsy)
         const Shape *s = &drawn;
         if (!shape_drawn(l, &l->shape[i], &drawn))
             continue;
-        if (!s->lower || x < s->dx || y < s->dy || x >= s->dx + s->dw || y >= s->dy + s->dh)
+        if (!s->lower || s->ground || x < s->dx || y < s->dy || x >= s->dx + s->dw || y >= s->dy + s->dh)
             continue;
         *dsx = (int)(s->sx + ((float)x + 0.5f - s->dx) * s->sw / s->dw);
         *dsy = (int)(s->sy + ((float)y + 0.5f - s->dy) * s->sh / s->dh);
@@ -1262,11 +1417,18 @@ int khr_layout_read_gl(int upper_engine, uint32_t *out)
     return 1;
 }
 
+static int gl_upper; /* the engine on the upper screen (gl_part_there) */
+static int gl_part_there(int lower, unsigned int mask)
+{
+    return khr_gl2d_part(lower ? 1 - gl_upper : gl_upper, mask) != 0;
+}
+
 static void draw(int upper_engine, GLuint fb, int dw, int dh)
 {
     const Layout *l;
     int vw, vh, vx, vy, i;
-    l = cur();
+    gl_upper = upper_engine;
+    l = with_parts(cur(), gl_part_there);
     /* the 960x544 picture, as large as fits, its aspect kept */
     if ((long)dw * CH > (long)dh * CW) {
         vh = dh;
@@ -1310,8 +1472,8 @@ static void draw(int upper_engine, GLuint fb, int dw, int dh)
             continue;
         engine = s->lower ? 1 - upper_engine : upper_engine;
         int tw, th, k;
-        const GLuint tex = khr_gl2d_screen(engine, &tw, &th);
-        const int cols = khr_gl2d_columns(engine);
+        const GLuint tex = s->part ? khr_gl2d_part(engine, s->part) : khr_gl2d_screen(engine, &tw, &th);
+        const int cols = s->part ? 0 : khr_gl2d_columns(engine);
         float v[16];
         if (s->wide && middle_only && cols) { /* the middle in its place: as a shape of 256 dots */
             drawn.dx += drawn.dw * (float)cols / (float)(DS_W + 2 * cols);
@@ -1332,7 +1494,7 @@ static void draw(int upper_engine, GLuint fb, int dw, int dh)
         v[4] = x1; v[5] = y0; v[6] = u1; v[7] = t0;
         v[8] = x0; v[9] = y1; v[10] = u0; v[11] = t1;
         v[12] = x1; v[13] = y1; v[14] = u1; v[15] = t1;
-        if (khr_gl2d_split(engine)) { /* the 3D at a size of its own, the 2D over it */
+        if (!s->part && khr_gl2d_split(engine)) { /* the 3D at a size of its own, the 2D over it */
             glDisable(GL_BLEND);
             khr_gl2d_lay(v, s->smooth, (int)(s->dw * span * (float)vw / ((s->wide ? span : s->sw) * CW) + 0.5f),
                          (int)(s->dh * DS_H * (float)vh / (s->sh * CH) + 0.5f));
@@ -1355,8 +1517,12 @@ static void draw(int upper_engine, GLuint fb, int dw, int dh)
                     glUniform4f(u_key[k], 0, 0, 0, 0);
             glUniform1f(u_opacity, s->opacity);
         }
+        if (s->part) /* premultiplied */
+            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, v);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        if (s->part)
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         /* back to nearest for the compositor's own reads */
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
