@@ -20,7 +20,8 @@ shape upper 252 149 2 43 to 780 410 180 129 without bg3
 if status:4
 shape upper 0 0 110 20 to 512 16 220 40 without bg3
 shape upper 146 0 110 20 to 740 16 220 40 without bg3
-shape upper 0 20 256 138 to 512 60 448 242 without bg3 smooth
+# (An odd number of dots over an even one: no pixel falls just between two dots, where GPUs round either way.)
+shape upper 0 20 255 138 to 512 60 448 242 without bg3
 shape upper 0 159 256 5 to 0 388 960 10 without bg3
 shape upper 0 165 2 24 to 0 398 960 146 without bg3
 shape upper 0 165 256 27 to 12 419 768 81 without bg3
