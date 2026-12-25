@@ -7,7 +7,7 @@
 int khr_hud_edges = 1;
 int khr_hud_message;
 static KhrHudPlan plans[8]; /* (3D made ahead on another thread may still read the one before) */
-const KhrHudPlan *khr_hud_now = &plans[0];
+const KhrHudPlan *volatile khr_hud_now = &plans[0];
 
 int khr_hud_trace(void)
 {
@@ -28,6 +28,7 @@ void khr_hud_set(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS])
         khr_hud_plan(cells, p);
     if (!memcmp(p, khr_hud_now, sizeof *p))
         return;
+    __sync_synchronize(); /* (its contents before the pointer, for the threads that make 3D ahead: ARM may show them the other way round) */
     khr_hud_now = p;
     next = (next + 1) % 8;
 }
