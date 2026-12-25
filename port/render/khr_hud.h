@@ -55,11 +55,6 @@ void khr_hud_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *plan);
 /* Where a flat 3D polygon of the HUD goes, from its bounds on the DS's screen. */
 int khr_hud_polygon(const KhrHudPlan *plan, float x0, float y0, float x1, float y1, int textured);
 
-/* The gauge of a floor challenge at the top left: the points stand under it then, not at its place. */
-#define KHR_HUD_UNDER_GAUGE 41 /* the last of the dots they use, with what they gain */
-static inline int khr_hud_gauge(const KhrHudPlan *plan)
-{
-    return plan->on && plan->left[1] >= 96 && plan->left[1] <= 120;
-}
+#define KHR_HUD_COUNTERS 40 /* dots from the top the counters use: the points under a floor challenge's gauge, what they gain or lose under them */
 
 #endif

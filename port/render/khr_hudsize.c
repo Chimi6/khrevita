@@ -27,7 +27,7 @@ static int zone_of(const KhrHudPlan *plan, int to, int row)
 
 /* The parts change as the game plays (a chosen command stands out, a gauge fills): they count for at least this much, dots from
  * their corner, so that the size does not follow. */
-static const uint8_t zone_least[ZONES][2] = {{124, 32}, {88, 80}, {0, 0}, {0, 0}, {0, 0}, {82, 56}, {88, 32}, {104, 32}};
+static const uint8_t zone_least[ZONES][2] = {{124, KHR_HUD_COUNTERS}, {88, 80}, {0, 0}, {0, 0}, {0, 0}, {82, 56}, {88, 32}, {104, 32}};
 
 /* Pixels a dot takes. Whole ones, so that every dot is as large as the next; 3.5 where only that fits. (Normal: 2.83.) */
 #define STEPS 3
@@ -401,6 +401,7 @@ void khr_hudsize_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *pla
 {
     KhrHudSizes *s = &plan->size;
     KhrRect zones[ZONES], marks[ZONES];
+    int counters_only = 0; /* nothing of the 2D's at the top left */
     Part parts[24];
     Work w;
     int r, c, z, nparts, most;
@@ -449,7 +450,7 @@ void khr_hudsize_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *pla
     if (s->blank_x < 0)
         return;
     if (plan->on && (zones[LEFT_BOTTOM].x1 > 0 || zones[RIGHT_BOTTOM].x1 > 0) && zones[LEFT_TOP].x1 == 0)
-        zones[LEFT_TOP].x1 = 1; /* the counters have no 2D: they may be there */
+        zones[LEFT_TOP].x1 = 1, counters_only = 1; /* the counters have no 2D: they may be there */
     s->blank_x += room->cols;
     for (z = 0; z < ZONES; z++) {
         KhrRect *q = &zones[z];
@@ -466,8 +467,6 @@ void khr_hudsize_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *pla
         if (z == LEFT_TOP || z == RIGHT_TOP) {
             q->y0 = 0;
             q->y1 = q->y1 < high ? high : q->y1;
-            if (z == LEFT_TOP && khr_hud_gauge(plan)) /* the points under it, and what they gain under them */
-                q->y1 = q->y1 < KHR_HUD_UNDER_GAUGE ? KHR_HUD_UNDER_GAUGE : q->y1;
         } else if (z == BANNER) {
             q->y0 = 8 * BANNER_TOP;
             q->y1 = 8 * BANNER_END;
@@ -484,6 +483,8 @@ void khr_hudsize_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *pla
     for (most = khr_hudsize_hud > 0 ? khr_hudsize_hud : -1; most >= -1; most--)
         if (arrange(&w, plan, parts, nparts, zones, marks, tip, ctx, most))
             break;
+    if (counters_only && s->zone[LEFT_TOP]) /* (something else may lie there, as a finish command's ring: it stays) */
+        s->move[s->zone[LEFT_TOP] - 1].x1 = s->move[s->zone[LEFT_TOP] - 1].x0;
 }
 
 static int cut(float *at_, int n, float v, float last)
