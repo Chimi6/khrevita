@@ -1,0 +1,6 @@
+#! screen Title | A: side by side | The two halves of the picture at 2x on one white ground, the copyright line along the bottom.
+#! from continue_awakening_01500
+fill ffffff
+shape lower 0 92 1 100 to 0 344 448 200
+shape lower 0 0 256 192 to 448 160 512 384
+shape upper 16 20 230 169 to 0 6 460 338

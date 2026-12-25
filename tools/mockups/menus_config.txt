@@ -1,0 +1,13 @@
+#! screen Config, quests, tutorials, worlds | One panel | The config: the options and the status at 2x, the help at 3x.
+#! from matrix1_22452
+shape upper 0 0 256 20 to 0 0 960 40 only bg3 slice 80 20 1 0 2
+shape lower 0 0 256 145 to -14 40 988 414 only bg3 slice 60 69 60 73 2
+shape lower 0 145 256 47 to 0 450 960 94 only bg3 slice 92 47 1 0 2
+shape upper 80 0 176 16 to 608 0 352 32 without bg3
+shape lower 0 148 84 44 to 0 456 168 88 without bg3
+shape upper 0 164 256 28 to 188 460 768 84 without bg3
+shape upper 2 22 124 18 to 12 60 248 36 without bg3
+shape upper 178 22 78 18 to 304 60 156 36 without bg3
+shape upper 14 40 224 124 to 14 108 448 248 without bg3
+shape lower 3 0 243 145 to 474 52 486 290 without bg3
+shape lower 92 156 164 32 to 628 362 328 64 without bg3

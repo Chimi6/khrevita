@@ -1,0 +1,12 @@
+#! screen Main menu | A: the list large | One panel over the whole screen: the list at 3x (it was 2.8x), Sora, and the status at 2x (it was 0.9x). The help line at 3x along the bottom.
+#! from awakening_26700
+shape upper 0 0 256 20 to 0 0 960 40 only bg3 slice 80 20 1 0 2
+shape lower 0 0 256 145 to -14 40 988 414 only bg3 slice 60 69 60 73 2
+shape lower 0 145 256 47 to 0 450 960 94 only bg3 slice 92 47 1 0 2
+shape upper 80 0 176 16 to 608 0 352 32 without bg3
+shape lower 0 148 84 44 to 0 456 168 88 without bg3
+shape upper 0 164 256 28 to 188 460 768 84 without bg3
+shape upper 4 22 120 100 to 26 92 360 300 without bg3
+shape upper 160 40 56 100 to 372 150 112 200 without bg3
+shape lower 3 0 240 145 to 476 52 480 290 without bg3
+shape lower 92 156 164 32 to 628 362 328 64 without bg3
