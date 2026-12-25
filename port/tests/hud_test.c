@@ -140,7 +140,7 @@ static void sizes(void)
         check_sizes(&p, &room, __LINE__);
         memset(c[10], 0, 4 * sizeof c[0]);
         PLAN();
-        CHECK(SIZE_OF(1) == 3 + size && SIZE_OF(7) > 2.8f && khr_hudsize_polygon(&p, KHR_HUD_LEFT, 56, m)); /* (an enemy is named) */
+        CHECK(SIZE_OF(1) == 3 + size && SIZE_OF(7) >= (size == 1 ? 3.5f : 2.8f) && khr_hudsize_polygon(&p, KHR_HUD_LEFT, 56, m)); /* (an enemy is named) */
         check_sizes(&p, &room, __LINE__);
         memset(c[5], 0, 4 * sizeof c[0]);
         put(c, 0, 80, 87, 103, KHR_HUD_SHOWS), put(c, 0, 104, 23, 111, KHR_HUD_SHOWS);

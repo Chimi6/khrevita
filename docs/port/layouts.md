@@ -176,7 +176,7 @@ as on the DS. A room's name stands between the commands and the health, or over 
 its share of the room at each side. Marks over people, the reticles and what else belongs to a place in the 3D stay.
 - *What slides in from the left* (`slid_in`) has places of its own, so that the commands keep their size: "Obtained" (rows 5 to 8) and a counter command's name (rows 10 to 12) stand over
 the commands at Large; at Extra large, where nothing is free there, the name stands beside the commands and "Obtained" at the top beside the counters, at up to 3.5 and else their normal size.
-- *The counters* have the 40 dots from the top to themselves, for what they gain or lose appears under them, and a floor challenge's gauge pushes the points down. So they are 4 pixels a dot at Large and at
+- *The counters* have the 39 dots from the top to themselves, for what they gain or lose appears under them, and a floor challenge's gauge pushes the points down. So they are 4 pixels a dot at Large and at
 Extra large (there the commands leave no more). At Normal the points under a gauge, and a gain or loss while it is still large, stay in the middle.
 - *A finish command's ring* takes the picture's whole height: all is at its normal size until it is over; the minimap alone stays large.
 - *Nothing over another.* The parts are placed one after the other (the minimap, messages, commands, health, ...), each at the largest step at which it is inside the picture and over nothing it was not

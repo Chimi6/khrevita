@@ -273,7 +273,7 @@ int khr_hud_polygon(const KhrHudPlan *plan, float x0, float y0, float x1, float 
     if (textured && plan->covered)
         return KHR_HUD_STAYS; /* (at the edge the box would cover half of the counters) */
     if (textured)
-        return x1 <= 124 && (y1 <= 30 || (plan->size.zone[0] && y0 >= 16 && y1 <= KHR_HUD_COUNTERS + 5)) ? KHR_HUD_LEFT : KHR_HUD_STAYS;
+        return x1 <= 124 && (y1 <= 30 || (plan->size.zone[0] && y0 >= 16 && y1 <= KHR_HUD_COUNTERS + 6)) ? KHR_HUD_LEFT : KHR_HUD_STAYS;
     {
         const int r = (int)((y0 + y1) / 16), c = (int)((x0 + x1) / 16);
         const int p = r >= 0 && r < KHR_HUD_ROWS && c >= 0 && c < KHR_HUD_COLS ? plan->part[r][c] : 0;
