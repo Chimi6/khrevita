@@ -1113,9 +1113,10 @@ Performance and Auto, running about and pressing R again and again: walls, floor
 `KHR_INTERP_CAMERA=0` for the old way: counted in instructions a picture costs a quarter less to 4 % less as the camera moves, and 2 % more while it swings; the matrices' double-precision work, some
 inversions for each camera of a list, is what the counts say least about.
 
-### To try: Tag Mode over Wi-Fi (branch `tagwifi`)
+### Tag Mode over Wi-Fi (branch `tagwifi`)
 
-Written from the SDK's headers (`port/host/vita/net.c`), never run on a console. With a second copy on the same network (Linux, a window: `build/linux/khrevita <rom>`; the PC's
+A console and a Linux copy on one network (2026-12-24, `tag2.txt` on both): they met many times in four minutes, each saved the other's letter with name and message, 59.8 fps on the
+letter's screen. A first run that ended before its save showed the same meeting. Not tried: two consoles, sleep, flight mode, a second visit in one session. To try these, with a second copy on the same network (Linux, a window: `build/linux/khrevita <rom>`; the PC's
 firewall must let UDP 27259 in), both in Tag Mode:
 
 - the log: `Tag Mode: on the local network` as Tag Mode starts, then `came` or `found, joined` (a minute at most), `off the local network` on leaving. `network: sceNetInit 0x...`
@@ -1124,3 +1125,37 @@ firewall must let UDP 27259 in), both in Tag Mode:
 - the frame time in Tag Mode with the fps counter, `tag_wifi` 1 against 0 (a scan asks the system for the address five times a second; expected: not to be seen);
 - flight mode turned on in Tag Mode, the console put to sleep and woken in it: it goes on, and finds the other again; leaving Tag Mode still works;
 - a second visit of Tag Mode in the same session.
+
+### The steadier camera, measured
+
+`KHR_INTERP_CAMERA` 1 against 0 on the console, R pressed again and again: a system sector 59.8 pictures a second with motion either way (no VBlank missed), the First District 59.4 at 444 MHz and 59.1 at 333 either
+way (two missed). The helper's `ahead` in the sector went from 4.5 to 3.7 ms at 444 and from 4.6 to 3.4 at 333; in the field it is the same (2.9 and 3.0; 4.1 and 4.1).
+
+## Heavy texture packs: to measure (branch `modspeed`)
+
+Mods' large textures are now compressed, with smaller sizes for far things, in the GPU's own order, and kept on the card (docs/port/mods.md "Light textures"). Built for the console.
+
+**On the console** (2026-12-24, the noise pack, Castle Oblivion's Wonderland room, Max Performance): colours, order, repeated and cut-out surfaces as on Linux. `light`: all 72 textures shown in 20 MiB, 58.6 to
+59.9 pictures a second with 7 to 12 ms of each VBlank to spare, as with no mods (58.8 to 59.8, 10 to 13). `plain`: 34 of them shown (24 MiB is full), 54.4 to 59.9 with 2 to 7 ms to spare. Making one of
+1024 x 1024 takes 2.4 to 3.8 s the first time (plain: 1.1 s at each load), reading it from the card at most 0.55 s; the originals show meanwhile. Not measured: lower clocks, `smooth`, trilinear.
+
+The pack: on Linux play the scene with `KHR_TEX_DUMP=build/seen` (or run `oblivion1.txt` so), then `python3 tools/texpack.py build/seen "build/Test pack"`, and copy the folder to
+`ux0:data/khrevita/mods/`. `--kind scaled` looks like the game (its pictures: for the own console only); `noise` is the harder one to pack, with a bright line at two edges that shows wrong wrapping.
+
+**First, by eye** (nothing of this has been seen on the console): colours right (red and blue not swapped), no shuffled 4 x 4 blocks or squares (the GPU's order), nothing wrong only far away (the smaller sizes),
+walls that repeat or mirror go on doing so (vitaGL's "arbitrary" order with those modes), see-through parts and no dark lines round them. If any is wrong, `mod_textures=plain` in `settings.txt` is the old way.
+
+**Then** Castle Oblivion's Wonderland room and the First District, Sharp Auto, widescreen, real clock, `KHR_PROF=1 KHR_TRACE_MODS=1`, standing still for 20 s and running about, each with `KHR_MOD_TEXTURES=plain`, `smooth` and `light`:
+
+| Look at | Where |
+|---|---|
+| pictures in 5 s, and whether the pictures between rest | the log's 5-second lines |
+| the GPU: `swap`, and with `KHR_PROF_GPU=1` the 3D's time | `KHR_PROF` |
+| clocks the power mode settles at | `Auto:` line |
+| `made in` ms the first time, `read in` ms the second (start the game again) | `KHR_TRACE_MODS` lines |
+| the longest frame on entering the room, first and second time; textures' `3d textures` time | `KHR_PROF`, `-DKHR_STALLS=ON` |
+| textures in the GPU's memory, how many made smaller | `mods: N textures in the GPU's memory` |
+| `KHR_MOD_TRILINEAR=1` against 0 | the GPU's time, and steps in the floor as one walks |
+
+Also: a pack whose scene is left while it is still being made ready, twice; the sound underruns meanwhile; no mods at all against the release (nothing should differ).
+The High Poly Models' 30 (the table above) is the CPU's work on polygons, not textures': this changes it only as far as the GPU was behind.

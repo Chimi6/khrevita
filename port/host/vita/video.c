@@ -143,6 +143,19 @@ int khr_vita_display_report(char *text, unsigned int size)
     return n;
 }
 
+/* A mod's texture as it was made ready (mods/khr_mods_texmake.c): all its sizes in one block, in the GPU's own order, so that nothing is left to
+ * do but to copy it. Through glCompressedTexImage2D each size would move the ones before, while the GPU may still be putting them in order. */
+static int mod_texture(const void *data, unsigned int bytes, int form, int w, int h, int levels)
+{
+    static const SceGxmTextureFormat formats[] = {SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR, SCE_GXM_TEXTURE_FORMAT_UBC1_ABGR, SCE_GXM_TEXTURE_FORMAT_UBC3_ABGR};
+    void *to = vglForceAllocAligned(16, bytes, GL_TRUE);
+    if (!to)
+        return 0;
+    memcpy(to, data, bytes);
+    vglSetupTexture(GL_TEXTURE_2D, to, formats[form], SCE_GXM_TEXTURE_SWIZZLED_ARBITRARY, w, h, levels); /* (vitaGL frees it with the texture) */
+    return 1;
+}
+
 static void notice_swapped(void)
 {
     if (notice_block >= 0 && ++notice_swaps > 8) { /* long off the screen */
@@ -171,6 +184,7 @@ int khr_host_video_init(void)
         khr_gl3d_stream_use = stream_use;
         khr_gl3d_stream_free = stream_free;
     }
+    khr_gl3d_mod_texture = mod_texture;
     shark_install_log_cb(shader_log);
     shark_set_warnings_level(SHARK_WARN_MEDIUM);
     /* compile at glCompileShader (vertex then fragment, as the renderers do), so that the compile

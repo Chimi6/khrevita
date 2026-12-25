@@ -21,6 +21,7 @@ void khr_irq_wait(void);
 void khr_irq_async(void);
 void khr_movie_step(const void *timer); /* khr_movie_watch.c */
 int khr_movie_shown(void); /* 1: a film plays */
+unsigned int khr_movie_pictures(void); /* film pictures decoded since the start */
 int khr_tag_letters(void); /* khr_shared.c: seconds a balloon letter takes in Tag Mode with nobody near, 0: the DS's odds */
 int khr_overlay_there(int id); /* khr_overlay.c: the overlay is loaded */
 int khr_overlay_newer(int a, int b); /* `a` was loaded after `b` (overlays that share a place: the game does not always unload the one before) */

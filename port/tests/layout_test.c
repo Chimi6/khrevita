@@ -5,12 +5,16 @@
 
 #include "../render/khr_gl2d.h"
 #include "../render/khr_glcache.h"
+#include "../render/khr_hud.h"
 #include "../render/khr_layout.h"
 #include "khr_hw.h"
 
 unsigned char khr_hw_io[KHR_IO_SIZE], data_0205a8c0[4], data_02056e90[4];
 unsigned int data_020569cc[4];
 int khr_hud_edges, khr_hud_message;
+static const KhrHudPlan hud_plan;
+const KhrHudPlan *volatile khr_hud_now = &hud_plan;
+volatile uint32_t khr_hud_notice[KHR_HUD_ROWS];
 static unsigned char status[32], state[0xca00], *status_at = status;
 unsigned char *data_ov039_020bea00 = state;
 unsigned char *data_ov034_020c0f80[2];

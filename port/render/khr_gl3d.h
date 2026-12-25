@@ -58,6 +58,10 @@ extern void *(*khr_gl3d_stream_alloc)(unsigned int size);
 extern void (*khr_gl3d_stream_use)(unsigned int target, void *memory);
 extern void (*khr_gl3d_stream_free)(void *memory);
 
+/* A host with an order of its own for a texture's bytes (the Vita) takes the mods' larger pictures as they were made ready
+ * (mods/khr_mods.h): into the bound texture, `levels` sizes one after the other; 0: no memory. NULL: they go through GL. */
+extern int (*khr_gl3d_mod_texture)(const void *data, unsigned int bytes, int form, int w, int h, int levels);
+
 /* Widescreen: the pictures drawn from now on cover `columns` more DS columns on each side (the game's
  * projection widened to match, render/khr_layout.c), stretched over a framebuffer that much wider; no
  * read-back then. 0: the DS's 256. */

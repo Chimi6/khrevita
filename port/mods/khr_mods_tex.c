@@ -31,8 +31,8 @@ typedef struct Picture {
     volatile int wanted; /* its mod is on */
     volatile int state;  /* below */
     int width, height, alpha; /* the original's, as asked */
-    int w, h;
-    uint8_t *rgba;
+    volatile unsigned int last; /* khr_mods_tex_frame when last asked for */
+    KhrModPicture made; /* its data: ours to free */
 } Picture;
 enum { IDLE, ASKED, READY, BAD, TAKEN };
 static Picture **volatile pictures; /* every one there ever was, by number; a longer list takes the place of a full one */
@@ -44,6 +44,19 @@ typedef struct Index {
 static Index *index_now;            /* the drawing side's */
 static Index *volatile index_next;  /* put there by the game's thread, taken by the drawing side */
 static const char *dump;
+int khr_mods_tex_how;
+const char *khr_mods_tex_folder;
+volatile unsigned int khr_mods_tex_frame;
+static int trace; /* KHR_TRACE_MODS: a line for each picture made ready */
+static volatile int in_hand; /* bytes of pictures ready or handed out, not yet let go */
+/* Pictures ready ahead of their sending, at most; and after how many frames without a question one is not wanted any more
+ * (the room was left): neither is what a room of large textures left behind to fill the memory. */
+#ifdef __vita__
+#define AHEAD (12 << 20)
+#else
+#define AHEAD (256 << 20)
+#endif
+#define STALE 120
 
 /* --- names and checksums --- */
 
@@ -181,8 +194,9 @@ static int find(uint32_t texels, uint32_t palette, int any)
  * off by then. Each frees only what it changed. */
 static void let_go(Picture *p)
 {
-    free(p->rgba);
-    p->rgba = NULL;
+    __sync_fetch_and_sub(&in_hand, p->made.data ? (int)p->made.bytes : 0);
+    free((void *)p->made.data);
+    p->made.data = NULL;
     __sync_synchronize();
     p->state = IDLE;
 }
@@ -209,6 +223,11 @@ int khr_mods_tex_changed(void)
     return 1;
 }
 
+unsigned int khr_mods_tex_in_hand(void)
+{
+    return (unsigned int)in_hand;
+}
+
 int khr_mods_tex_find(KhrTexId id)
 {
     const int n = find(id.texels, id.palette, 0);
@@ -217,69 +236,69 @@ int khr_mods_tex_find(KhrTexId id)
 
 /* --- decoding --- */
 
-/* The colour of see-through texels is their neighbours', so that smoothing does not draw a dark edge; a texture
- * whose format only knows on and off stays so. */
-static void edges(uint8_t *t, int w, int h, int alpha)
+static int stale(const Picture *p)
 {
-    int x, y, i, j;
-    if (!alpha)
-        for (i = 0; i < w * h; i++)
-            t[i * 4 + 3] = t[i * 4 + 3] >= 128 ? 255 : 0;
-    for (y = 0; y < h; y++)
-        for (x = 0; x < w; x++) {
-            uint8_t *p = t + (y * w + x) * 4;
-            int r = 0, g = 0, b = 0, n = 0;
-            if (p[3])
-                continue;
-            for (j = y - 1; j <= y + 1; j++)
-                for (i = x - 1; i <= x + 1; i++) {
-                    const uint8_t *q = t + (j * w + i) * 4;
-                    if (i < 0 || j < 0 || i >= w || j >= h || !q[3])
-                        continue;
-                    r += q[0];
-                    g += q[1];
-                    b += q[2];
-                    n++;
-                }
-            if (n) {
-                p[0] = (uint8_t)(r / n);
-                p[1] = (uint8_t)(g / n);
-                p[2] = (uint8_t)(b / n);
-            } else {
-                p[0] = p[1] = p[2] = 0;
-            }
-        }
+    return threaded && khr_mods_tex_frame - p->last > STALE;
 }
 
 static void decode(Picture *p)
 {
-    int w = 0, h = 0, times;
-    uint8_t *rgba;
-    if (!p->wanted) { /* switched off since it was asked for */
+    const int how = khr_mods_tex_how;
+    KhrModPicture made = {0};
+    uint8_t *data = NULL;
+    uint64_t key = 0;
+    const unsigned long long began = trace ? khr_host_counter() : 0;
+    int w = 0, h = 0, times, read;
+    if (!p->wanted || stale(p)) { /* switched off, or its room left, since it was asked for */
         p->state = IDLE;
         return;
     }
-    rgba = mods_png(p->file, &w, &h);
-    if (rgba) {
+    if (how && (key = mods_tex_key(p->file, p->width, p->height, p->alpha, how)) != 0)
+        data = mods_tex_load(key, &made);
+    read = data != NULL;
+    if (!data && (data = mods_png(p->file, &w, &h)) != NULL) {
         times = w / p->width;
         if (w != times * p->width || h != times * p->height || times < 1 || times > MAX_TIMES || (times & (times - 1)) ||
             w > MAX_SIDE || h > MAX_SIDE) {
             mods_log(p->file, "is %d x %d; the original is %d x %d, a replacement 1, 2, 4 or 8 times that and at most %d a side: the original is used",
                      w, h, p->width, p->height, MAX_SIDE);
-            free(rgba);
-            rgba = NULL;
+            free(data);
+            data = NULL;
+        } else {
+            made.w = w;
+            made.h = h;
+            data = mods_tex_make(&made, data, how, p->alpha, times);
+            if (key && times > 1)
+                mods_tex_save(key, &made, data);
         }
     }
-    if (rgba)
-        edges(rgba, w, h, p->alpha);
-    p->rgba = rgba;
-    p->w = w;
-    p->h = h;
+    if (trace && data)
+        mods_log(p->file, "%d x %d, %d sizes, %s, %u KiB, %s in %u ms", made.w, made.h, made.levels,
+                 made.form == KHR_TEX_RGBA ? "32 bits" : made.form == KHR_TEX_DXT1 ? "DXT1" : "DXT5", (unsigned)made.bytes / 1024,
+                 read ? "read" : "made", (unsigned)((khr_host_counter() - began) * 1000 / khr_host_counter_hz()));
+    made.data = data;
+    p->made = made;
+    __sync_fetch_and_add(&in_hand, data ? (int)made.bytes : 0);
     __sync_synchronize();
-    p->state = rgba ? READY : BAD;
+    p->state = data ? READY : BAD;
     __sync_synchronize();
     if (!p->wanted && __sync_bool_compare_and_swap(&p->state, READY, ASKED))
         let_go(p);
+}
+
+/* Before the next picture: as long as many are ready and not yet sent, those no one waits for go, and the thread rests. */
+static void make_room(void)
+{
+    while (in_hand > AHEAD) {
+        const int count = picture_count;
+        Picture **list = pictures;
+        int i, before = in_hand;
+        for (i = 0; i < count; i++)
+            if (list[i]->state == READY && stale(list[i]) && __sync_bool_compare_and_swap(&list[i]->state, READY, ASKED))
+                let_go(list[i]);
+        if (in_hand == before)
+            khr_host_sleep_ms(10);
+    }
 }
 
 /* The thread: one picture at a time, asleep when none is asked for. */
@@ -299,6 +318,7 @@ static int decoder(SceSize size, void *arg)
             p = queue[taken % QUEUE];
             __sync_synchronize(); /* ... and before its place is given back */
             taken++;
+            make_room();
             decode(p);
         }
         khr_host_sem_wait(wake, 0);
@@ -336,6 +356,7 @@ static void *decoder(void *arg)
             pthread_cond_wait(&wake, &lock);
         p = queue[taken++ % QUEUE];
         pthread_mutex_unlock(&lock);
+        make_room();
         decode(p);
         pthread_mutex_lock(&lock);
     }
@@ -357,10 +378,11 @@ static void ask(Picture *p)
 }
 #endif
 
-const uint8_t *khr_mods_tex_get(int n, int width, int height, int alpha, int *w, int *h, int *state)
+const KhrModPicture *khr_mods_tex_get(int n, int width, int height, int alpha, int *state)
 {
     Picture *p = pictures[n];
     *state = 0;
+    p->last = khr_mods_tex_frame;
     if (p->state == IDLE) {
         if (threaded && asked - taken >= QUEUE)
             return NULL;
@@ -381,14 +403,18 @@ const uint8_t *khr_mods_tex_get(int n, int width, int height, int alpha, int *w,
         return NULL;
     }
     *state = 1;
-    *w = p->w;
-    *h = p->h;
-    return p->rgba;
+    return &p->made;
 }
 
 void khr_mods_tex_done(int n)
 {
     let_go(pictures[n]);
+}
+
+void khr_mods_tex_forget(int n)
+{
+    if (pictures[n]->state == TAKEN)
+        let_go(pictures[n]);
 }
 
 /* --- the dump --- */
@@ -506,9 +532,11 @@ void mods_tex_update(void)
     int i, k, n = 0;
     if (!started) {
         dump = getenv("KHR_TEX_DUMP");
+        trace = getenv("KHR_TRACE_MODS") && atoi(getenv("KHR_TRACE_MODS"));
         if (dump && !*dump)
             dump = NULL;
         khr_mods_tex = dump != NULL;
+        mods_tex_cache(getenv("KHR_MODS_CACHE") ? getenv("KHR_MODS_CACHE") : khr_mods_tex_folder);
     }
     started = 1;
     for (i = 0; i < mods_count; i++) {
