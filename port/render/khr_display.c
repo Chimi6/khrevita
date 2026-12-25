@@ -724,14 +724,20 @@ static volatile unsigned int game_lists;
 static void count_fps(void)
 {
     static unsigned long long t0;
-    static unsigned int drawn, lists0;
+    static unsigned int drawn, lists0, film0;
+    static int film;
     const unsigned long long now = khr_host_counter();
     drawn++;
     if (!t0) {
         t0 = now;
         lists0 = game_lists;
     } else if (now - t0 >= khr_host_counter_hz()) {
-        khr_menu_set_fps((int)drawn, (int)(game_lists - lists0));
+        const unsigned int pictures = khr_movie_pictures();
+        const int film1 = khr_movie_shown();
+        if (film1 == film) /* (not the second in which one begins or ends) */
+            khr_menu_set_fps((int)drawn, (int)(game_lists - lists0), film ? (int)(pictures - film0) : -1);
+        film = film1;
+        film0 = pictures;
         t0 = now;
         drawn = 0;
         lists0 = game_lists;
