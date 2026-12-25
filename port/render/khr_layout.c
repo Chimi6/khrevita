@@ -575,6 +575,7 @@ void khr_layout_overlay_reset(void)
     khr_setting_set(overlay_key(l, key, sizeof key), "");
 }
 
+static int cond_holds(int c);
 int khr_layout_hud_room(KhrHudRoom *room)
 {
     const Layout *l;
@@ -582,7 +583,7 @@ int khr_layout_hud_room(KhrHudRoom *room)
     if (!loaded)
         load();
     l = cur();
-    if (swapped(l))
+    if (swapped(l) || !(cond_holds(C_PLAYABLE) || cond_holds(C_CUTSCENE))) /* (a menu may be put together as a talk scene is) */
         return 0;
     for (i = 0; i < l->nshapes && (l->shape[i].lower || l->shape[i].overlay); i++)
         ;
