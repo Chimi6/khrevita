@@ -1126,6 +1126,20 @@ firewall must let UDP 27259 in), both in Tag Mode:
 - flight mode turned on in Tag Mode, the console put to sleep and woken in it: it goes on, and finds the other again; leaving Tag Mode still works;
 - a second visit of Tag Mode in the same session.
 
+### To try: Tag Mode over the internet (branch `tagserver`)
+
+Nothing of it has run on the console. Server: `python3 server/khrevita_tag_server.py` on a PC in the same network (its firewall must let UDP 27260 in; the password is in the `.ini` it makes), a second player
+from Linux (`build/linux/khrevita`, `KHR_SET_TAG_ONLINE=1`, `KHR_SET_TAG_SERVER=127.0.0.1`, `KHR_SET_TAG_PASSWORD=...`, another name and avatar) that leaves a card first.
+
+- **The keyboard** (Extras > Tag Mode online > Server, Password): it opens over the menu, takes text, Cancel leaves the old one, and the picture goes on after it; again ten times. The dialog is started, watched and ended by the thread that swaps
+  (`line_step`, `host/vita/video.c`), which hands `vglSwapBuffers(GL_TRUE)` over while it is open. If it does not open the log has `keyboard: sceImeDialogInit 0x...` and the menu says to use `settings.txt`; if the console hangs there, take the two items' `type(item)` out.
+- the log in Tag Mode: `Tag Mode online: asking the server`, `connected` some seconds later (five of them the password's key), `met through the server`, `closed` on leaving; a balloon with the other's avatar, name and message; a save has the letter;
+- **a name** as the address (`<pc>.local` will not do; a dynamic DNS name, or any real name, which then says "did not answer"): the resolver's thread (`sceNetResolverStartNtoa`), and that the picture does not stop meanwhile;
+- the frame time with the fps counter in the first ten seconds of Tag Mode: the key is 64 rounds a VBlank, two SHA-256 blocks each (expected about 1 ms at 333 MHz); if it shows, lower `ROUNDS_A_STEP` (`runtime/khr_post.c`);
+- `tag_wifi` on as well, with both players in the room: one balloon each, not two;
+- flight mode on and off, sleep and wake in Tag Mode: `No network.`, then `connected` again; the server stopped and started;
+- Delete my card: the log says `the server has deleted the card`, `list` on the server no longer has it.
+
 ### The steadier camera, measured
 
 `KHR_INTERP_CAMERA` 1 against 0 on the console, R pressed again and again: a system sector 59.8 pictures a second with motion either way (no VBlank missed), the First District 59.4 at 444 MHz and 59.1 at 333 either

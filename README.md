@@ -125,6 +125,9 @@ So khReVita speeds that up. Pick under **Start + Select > Extras > Avatar letter
 avatars the way two DS systems did. Only your avatar, its name and its message are sent, only on your own network, only while you're in
 Tag Mode. Off switch: **Extras > Tag Mode Wi-Fi**. (On a PC, the firewall has to allow UDP port 27259.)
 
+**Friends far away count too**, if one of you runs a small server at home and forwards one port. Everybody else types in an address and a password, and you don't
+have to be playing at the same time. [How to set it up](docs/tag_server.md).
+
 Seeing flickers?
 ----------------
 

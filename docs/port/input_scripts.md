@@ -348,6 +348,8 @@ A script's line `# savedit ARGS` makes `tools/playtest.py` start it from a copy 
 
 Tag Mode over the network (`tools/tagtest.py`, scripts `tag1.txt` and `tag2.txt`, not in the play-test chain): `KHR_SET_TAG_WIFI=1` with `KHR_FAST=0`, as two copies must
 keep the same time; `KHR_TAG_LOSS=N` loses N packets in a hundred on the way in, `KHR_TAG_PORT=N` takes another UDP port.
+With a server (`tools/tagservertest.py --rom`, the same scripts): `KHR_SET_TAG_ONLINE=1`, `KHR_SET_TAG_SERVER`, `KHR_SET_TAG_PASSWORD` and, for two copies, a `KHR_SET_TAG_KEY` each (32 hexadecimal digits);
+`KHR_TAG_LOSS` counts both ways there. `KHR_HOST_TEXT=<text>` is what a headless run types where the settings menu asks for a text.
 
 ## Going to a room: `KHR_GOTO`, `KHR_SETBITS` (debugging)
 

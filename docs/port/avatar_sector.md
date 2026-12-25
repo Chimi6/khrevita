@@ -145,7 +145,7 @@ UDP port 27259. A packet has 28 bytes, DATA 128 more: `KhTM`, version 1, kind, s
 seconds is over; ALIVE goes out twice a second if nothing else does. A step takes at most 64 packets.
 
 **Safety and privacy.** Broadcasts go to the local networks' own broadcast addresses, all packets with a time to live of 1, so no router passes them on; what
-does not come from an address of the local network is dropped; VPN links are left out. There is no server. The sockets are open from the wireless's start in
+does not come from an address of the local network is dropped; VPN links are left out. There is no server here (that is another way, below). The sockets are open from the wireless's start in
 Tag Mode to its end. Sent is what a DS sends, the card, only to a copy that asked to join or was joined. Its MAC address is made up at each start of the program, and stands in
 the shared work area only while Tag Mode is loaded. Whatever comes in must have its kind's exact size, and for a link its address, station
 and session; the card's texts must end where they have to and hold characters only, its bytes be in their limits, the unused ones are cleared
@@ -161,6 +161,66 @@ as anybody near could on the DS. A public Wi-Fi often keeps its machines from ea
   has the other's letter; the same with 20 % lost; one killed, or stopped dead, as soon as they are linked: the other goes on and saves; one alone.
 
 Not checked: two machines, the Vita (`docs/port/vita.md` "To try: Tag Mode over Wi-Fi"), a third copy in the game itself (the made-up network has six).
+
+### Over the internet
+
+With the setting `tag_online` (off; Extras > Tag Mode online) Tag Mode also takes cards from a server that one of the players runs: `server/khrevita_tag_server.py`
+(how to run and use it: `docs/tag_server.md`). It is a mailbox: it keeps each player's latest card and hands it to the others, whether or not both are there at the time. A live link
+between two players was left out as a mechanism of its own because the mailbox gives the same: a player who is there asks every five seconds, and cards of those present come first, so two
+who are in Tag Mode together have each other's card within seconds, in both directions. Beside `tag_wifi` nothing changes: another socket, another port.
+
+| File | |
+|---|---|
+| `port/runtime/khr_post.c/.h` | the player's side of the protocol; no game in it, never waits |
+| `port/runtime/khr_sha256.c/.h` | SHA-256, HMAC, PBKDF2 |
+| `port/runtime/khr_online.c/.h` | settings, log, the card's removal |
+| `port/runtime/khr_wm.c` ("somebody whose card a server handed over") | makes a meeting of a card |
+| `port/host/net.h` (`khr_net_open_far`, `khr_net_lookup`) | a socket for one server; names looked up by a thread of its own |
+
+**The meeting.** A card that waits is a parent the game's scan finds (when no local one is there), under the station number the server gave. The game joins it, is told of the link at the next VBlank, and of the card as of any received on
+port 14, and does the rest as ever: its checks, the balloon, the letter with its floor and scratch card. The game's list of the last 30 it met says when it had the card; only then the server hears so, and until then it offers the same one. While three letters hang,
+or one is being opened, nobody is found and the card waits. A friend in the same room is met on Wi-Fi and through the server under two station numbers: `khr_wm.c` compares name and parts, so one balloon hangs, not two.
+
+**The rules** (server, `choose`). One card a minute for a player; the game's side takes none within 45 s, whatever the server says. Those present first, then those never met, then the latest visitor. A card is "the same" by what the game itself goes by, the avatar's
+parts and name: the same one comes again after three days at the earliest (a letter may have been lost unopened or unsaved; the game passes over one it still has), one that looks otherwise after 20 hours. A card that looks like the player's own is never handed out.
+
+**Who is who.** `tag_key` in `settings.txt`, 16 random bytes made at the first use, stands for the player. The server never sees it, only an HMAC of it with the room's key, so one server cannot pass for the player at another; for the others it makes a station number of that with a
+secret of its own. The console's MAC address is nowhere: on the local network the station is random for each run of the program (`khr_wm_overlay`), and the server gets none at all. Players never see each other's internet addresses; the host sees them.
+
+**The packets.** UDP, port 27260. The player asks, the server answers, never by itself; the same bytes are sent again until the answer is there (after 1, 1, 2, 2, 3 s; 12 s in all, then again after 10 s, 20 s, ... 5 min, with the name looked up anew). Little end first; each
+begins with `KhTS`, version 1, kind, size (2), and has its kind's exact size.
+
+| Kind | Bytes | Behind the head |
+|---|---|---|
+| 1 HELLO | 64 | nonce (16), zeros |
+| 2 CHALLENGE | 64 | the nonce, the server's time (4), 0 (4), cookie (16), the room's salt (16) |
+| 3 LOGIN | 80 | nonce, time, 0, cookie, the player's key encrypted (16), MAC (16) |
+| 4 WELCOME | 56 | sealed: status |
+| 5 POST | 184 | sealed: the tag of the card had last (8), whether one is wanted (1), 0 (7), the player's card (128) |
+| 6 MAIL | 184 | sealed: status, whether there is a card, how many others are here, seconds to wait, 0 (4), its tag (8), the card (128) |
+| 7 FORGET, 8 DONE | 56 | sealed: nothing; the card is deleted |
+| 9 BYE | 56 | sealed: the tag; no answer |
+
+Sealed: the session (the cookie's first 8 bytes), a counter (4), 0 (4), the encrypted contents, a MAC (16) over all before it. Keys: the room's is PBKDF2-HMAC-SHA256 of the password (`khTS room` and the salt, 20,000 rounds; the game does 64 a VBlank, five seconds,
+once a run); the session's is its HMAC of `session`, nonce, time, cookie and salt; from that come a MAC and an encryption key for each direction. Encryption is HMAC in counter mode, MACs are cut to 16 bytes.
+
+**Safety.**
+- *Without the password* a sender gets one thing: 64 bytes for 64. HELLO leaves nothing behind (the cookie is an HMAC of the address, nonce and time, good for 20 s, once). A wrong password is answered with silence, so nothing made with it is ever handed to somebody who only asks.
+  CHALLENGE is therefore the one packet that is not authenticated; its bytes go into the session's key, so with any of them changed the login fails.
+- *Amplification*: no answer is longer than its question, for anybody.
+- *Limits* for each address, in tables of a fixed size with places shared by a secret rule: 30 HELLO at once and 3 a second (1000 a second from all), 30 wrong passwords and then one in 20 s, new players by the hour; for a session 10 packets and 2 a second. Sessions: one a player; players: `players`.
+- *Replay*: counters only go up; the last question again brings the last answer again, the same bytes, only to its own address. A cookie logs in once.
+- *The game believes nothing*: only packets from the server's resolved address and port that answer the question under way, authenticated; the card goes through `khr_air_card`. The server has the same rules for cards (`clean_card`).
+- *What it does not do*: who has the password and listens on the way can read cards (no forward secrecy); who poses as the server on the way can try passwords on a recorded login, so a short one is weak (the made-up one has 59 bits); the password stands in `settings.txt` as typed.
+  A member can come back under a new `tag_key`; the remedy is a new password. No expert has looked at it.
+
+**Checked** (Linux, this machine only):
+- `post_test` (also with ASan and UBSan): the published examples of SHA-256, HMAC and PBKDF2; addresses; loss to 50 %, delays, doubles; server and network that go and come back; wrong password, full, blocked; a server that floods; 2,000,000 hostile packets in a session, 200,000 cards from a server that lies.
+- `tools/tests/test_tag_server.py`: the server's rules, limits, replays, its file, 60,000 hostile packets, some from a member; no answer in any test longer than its question. On Python 3.8 and 3.14.
+- `post_test` and `air_test` on armhf (qemu, the Vita's flags).
+- `tools/tagservertest.py`: the running server and real sockets: a bad line, a server killed and started again, twenty players (380 of 380 meetings), names, deletion; and with `--rom` copies of the game: a letter from somebody who had left, two at once on a bad line, beside Wi-Fi, no server.
+
+Not checked: the Vita, a real router, the way over the internet, Windows and macOS for the server.
 
 ## The clock
 
