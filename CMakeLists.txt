@@ -552,6 +552,7 @@ add_executable(shortcuts_test port/tests/shortcuts_test.c port/render/khr_shortc
 target_compile_options(shortcuts_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
 target_include_directories(shortcuts_test PRIVATE port/include port/runtime)
 target_link_options(shortcuts_test PRIVATE ${KHR_ARCH_FLAGS})
+target_link_libraries(shortcuts_test PRIVATE m)
 add_test(NAME shortcuts_test COMMAND shortcuts_test)
 # The HUD at the edges (port/tests/hud_test.c).
 add_executable(hud_test port/tests/hud_test.c port/render/khr_hud.c)
