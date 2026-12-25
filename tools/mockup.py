@@ -140,9 +140,9 @@ def main():
                 page.append("<figure><a href='%s'><img src='%s'></a><figcaption><b>%s</b> %s</figcaption></figure>"
                             % (png, png, html.escape(title), html.escape(words)))
             page.append("</div>")
-    proof = sorted((OUT / "proof").glob("*.png")) # the port's own pictures with one_menus=1, put there by hand
+    proof = sorted((OUT / "proof").glob("*.png")) # the port's own pictures with menus=one, put there by hand
     if proof:
-        page.append("<h2>Built: the save and load screens in the game (one_menus=1)</h2><div class=row>")
+        page.append("<h2>Built: the save and load screens in the game (menus=one)</h2><div class=row>")
         page += ["<figure><a href='proof/%s'><img src='proof/%s'></a><figcaption>%s</figcaption></figure>"
                  % (f.name, f.name, html.escape(f.stem[3:].replace("_", " "))) for f in proof]
         page.append("</div>")

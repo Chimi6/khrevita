@@ -4,7 +4,8 @@ The DS's menus are made for two screens: the list on one, the status on the othe
 small beside it (`menubig.txt`). The goal here: every menu looks like one 960x544 screen, made of the game's own art at the DS's dots
 scaled up. This document says what each menu is made of, how a layout takes it apart, what was proposed and what is built.
 
-Built so far, behind the setting `one_menus=1` (default 0): the save and load screens. The rest are mockups.
+Built so far: the main menu, the save point's menu, the save and load screens and the three matrices. They are the default
+(`menus=one`, Display > Game menus: One screen); a menu without one is shown side by side. The other two choices never use them. The rest are mockups.
 
 ## Tools
 
@@ -29,8 +30,9 @@ Dots below are x, y on the DS screen named. "Status page" is the page most menus
 | Screen | Overlay | Upper screen | Lower screen | Exceptions |
 |---|---|---|---|---|
 | Main menu | 74 | engine A: header (0-20: name at the left, place at the right), list at the left, Sora in 3D on BG0, help line 164-192 | status page | |
+| The save point's menu | 74, `menus:1` | engine A: header, list over a picture on BG3 (the console on green), help line | status page | BG3 is no ground here but the picture |
 | Save, load | 80 | engine A: header, "Save" or "Load" (2-112, 22-42), slots with cursor and questions (20-244, 42-160), help line 164-192 | status page; in CONTINUE always Stats, with "Delete data in this slot" as its hint | the slots fade by BG1 blended over BG2, so both must be in one part |
-| Stat, Command and Gear Matrix | 75 | engine B: status page; its bar (from 146) is the chosen chip's text | engine A: the board, chips in 3D on BG0, header, the category tabs (174-256, 0-16), hints or the memory gauge (176-192) | the Gear Matrix's hints are drawn in the lower BG3; the page's text starts at 164 on Overclocks, at 149 elsewhere |
+| Stat, Command and Gear Matrix | 75, 76, 77 | engine B: status page; its bar (from 146) is the chosen chip's text | engine A: the board, chips in 3D on BG0, header, the category tabs (174-256, 0-16), hints or the memory gauge (176-192) | the Gear Matrix's hints are drawn in the lower BG3; the page's text starts at 164 on Overclocks, at 149 elsewhere |
 | Shop | 83, 85 (84 before the list) | the goods, header, help line | what the chosen one changes, or the status | |
 | Config, tutorials | 81, 82 | list, header | the status, or the tutorial's text with "Page 1/1" (172-246, 2-20) | the tutorials' list goes down to 184, over where the help line is elsewhere |
 | Quest list | not looked up | the quests, the worlds along the bottom | status page | the world's banner and the box of character and reward are in BG3 |
@@ -63,52 +65,63 @@ Three options of a `shape` line (`docs/port/layouts.md` has the syntax):
 - `without bg3`: everything else, see-through where the ground was.
 - `slice <l> <t> <r> <b> <n>`: the source's edges stay `n` times their size, only the middle is drawn out.
 
-A layout with any of them is "designed": the setting for swapped screens does not apply to it, Full screen still shows one screen alone.
-The conditions `one-menus`, `overlay:<n>`, `status:<n>` and `status-focus` choose it. Between two designed layouts the change is
-taken after 2 frames instead of 8, which is when the game's new page is on the screen.
+A layout with any of them is "designed". Swap screens exchanges its two columns (`columns`), Full screen shows one screen alone. A rule picks it by
+the overlay (`overlay:<n>`, `menus:<n>`), and inside it `if` lines pick the shapes for the status page's state (`status:<n>`, `status-focus`).
+
+**No flashes.** Going from one menu to another passes through black, where a new layout is taken after 1 frame (2 between designed ones), so
+the first lit frame has it. As a page turns, the DS shows half of the old page for a frame; when a shape group or the page changes, the
+picture before stays for 3 VBlanks (`khr_layout_frozen`), so that frame is never seen. The layout belongs to the frame drawn, not to the
+moment it is shown (`khr_layout_latch`).
 
 On the GPU (`khr_gl2d_set_parts`, `khr_gl2d_part`) each part is one more run of the 2D composition over the layers' textures that are there
-already, with the layers left out empty and the see-through dots as alpha: windows, blending and fades as in the whole. The save screen needs two parts a screen, so four
-256x192 passes, made only when a layer or a register changed. The program for it is made when a layout first asks; nothing of it exists with
-`one_menus=0`. In software (`khr_gpu2d_part` in `port/gpu/parts.c`) the engine draws a part over a white and over a black backdrop, and
+already, with the layers left out empty and the see-through dots as alpha: windows, blending and fades as in the whole. It is made only when a layer or a register changed. The program for it is made when a layout first asks; nothing of it exists with
+`menus=side` or `big`. In software (`khr_gpu2d_part` in `port/gpu/parts.c`) the engine draws a part over a white and over a black backdrop, and
 a dot that differs is see-through.
 
-## The save and load screens
+## The screens built
 
-`layouts/onesave.txt` and three more for the states above:
-
-| Layout | When |
+| Layout | What it shows |
 |---|---|
-| `onesave.txt` | the slots or the Stats page have the buttons |
-| `onesave_focus.txt` | a list of the status page has them: the bar at the bottom is its description |
-| `onesave_clocks.txt` | the Overclocks page, on its blue ground |
-| `onesave_clocks_focus.txt` | the same with the buttons |
+| `onestatus.txt` | included by the next three: ground, header, bar, and the status page at the right at 2x (it was 0.9x) with munny, time and hints; the Overclocks on their blue ground; the chosen row's description in the bar while a list has the buttons |
+| `onemain.txt` | the list at 3x, Sora beside it, the help line at 3x |
+| `onesavemenu.txt` | the console's picture as a panel, the list over it |
+| `onesave.txt` | the slots at 2x, with their questions |
+| `onematrix.txt` | the board's whole screen at 2x at the left, the status page at the right, the chosen chip's text at 3x along the bottom |
 
-The slots stand at the left and the status page at the right at twice the DS's size (the status was 0.9x), the help line at three times.
+**What they cost.** A picture is drawn again only when a layer or a register changed, each pass 256x192:
 
-Checked: `port/tests/layout_test.c` (rules, parts, touches, software drawing); 24 frames of the save screen through all five pages
-drawn on the GPU and in software, 0 pixels different; pictures of loading, an empty slot, deleting (No, Yes, under way, done), saving,
-overwriting, and every page with and without the buttons.
+| Layout | 2D passes when everything changed (upper + lower) | Drawn to the 960x544 screen, in screens |
+|---|---|---|
+| Big and small | 1 + 1 | 1.0 |
+| `onemain.txt`, `onesavemenu.txt` | 3 + 3 | 1.7-1.8 |
+| `onesave.txt` | 3 + 3 | 1.6-1.7 |
+| `onematrix.txt` | 3 + 1 (the board, which moves, is not taken apart) | 1.2-1.35 |
 
-Known: on the first frame of a turned page the DS itself shows half of the old page; that frame looks so here too.
+One of the three is the whole screen, which a designed layout does not show; leaving it out would save a third.
+
+Checked: `port/tests/layout_test.c` (the three kinds of menus, rules, parts, touches on every screen, slides, swapped columns, software drawing);
+`awakening.txt` and `matrix1.txt` looked through at every press (tutorial balloons, chip lists, questions, dials, full map, every status page with and without the
+buttons, entering and leaving frame by frame); fingers on the 960x544 picture (`TOUCH` in `KHR_HOST_INPUT`): tabs and rows of the status page, chips,
+categories, a scroll bar, the difficulty dial; hot keys (Next view, Full screen, Swap) and the settings menu over them; GPU and software alike (0 pixels, but for the Overclocks' list, which is filtered on the GPU only).
+
+Known: as the save screen opens, a few black dots of the darkened upper screen's text stand on the ground's curl for some frames.
 
 ## The mockups
 
-`tools/mockups/` holds one or two for each screen; the owner chooses. Where there are two: main menu A (the list large) or B (Sora large), shop
-A (both at 2x) or B (the goods at 3x), title A (side by side) or B (the people large). What building each takes beyond the layout file:
+`tools/mockups/` holds one or two for each screen; the owner chose main menu A (the list large), shop B (the goods
+at 3x) and title B (the people large). What building each takes beyond the layout file:
 
 | Screen | Beyond layout files |
 |---|---|
-| Main menu | nothing new; the 3D of Sora is drawn at the DS's dots in a part (sharp 3D would need the 3D laid in by itself) |
-| Matrices | one layout for each kind of status page; the hints of the Gear Matrix are cut out of the ground as a rectangle |
 | Shop, config, tutorials | their states have to be walked through as the save screen's were |
 | Quest list | the banner and the box are cut out of the ground |
 | Rewards | a condition for its overlay, and for the Redeem question |
+| Tag Mode, the Avatar Menu | not looked up or drawn yet; asked for by the owner |
 | Title | nothing new; a seam of the gold pattern shows faintly where the halves meet |
 
 ## To measure on the Vita
 
-- The save screen with `one_menus=1` against 0: milliseconds of the render thread and the GPU, most of all while the chosen slot
-  pulses (a register changes nearly every frame, so all parts of that screen are drawn again).
+- Each built screen with `menus=one` against `big`: milliseconds of the render thread and the GPU, most of all the main menu (Sora's 3D and four
+  parts every frame), the save screen while the chosen slot pulses, and the Stat Matrix scrolling.
 - The first time it opens: the new program is compiled then (it is not among the compiled shaders a package can bring along).
-- Touch on the status tabs and rows.
+- Touch: the status page's tabs and rows, chips, the board dragged, dials, scroll bars, a drag past the board's edge.
