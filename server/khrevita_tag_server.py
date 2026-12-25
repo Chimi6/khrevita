@@ -15,6 +15,18 @@ From another terminal, or where there is no window (it does them within some sec
     ... unblock NAME      or an internet address, as blocks shows them
     ... blocks            who is kept out at the moment, and until when
     ... password          make up a good password, to put into the settings file"""
+from __future__ import print_function
+
+import os
+import sys
+
+if sys.version_info < (3, 8):  # (before anything an old Python does not know; and nothing in this file may be written so that one cannot read it)
+    print("This computer's Python is too old for the server: it is %d.%d. Get the current one from https://www.python.org/downloads/ and start the server again." % sys.version_info[:2])
+    if os.name == "nt":
+        print("Press Enter to close this window.")
+        sys.stdin.readline()
+    sys.exit(1)
+
 import argparse
 import array
 import configparser
@@ -25,7 +37,6 @@ import ipaddress
 import itertools
 import json
 import math
-import os
 import queue
 import re
 import secrets
@@ -33,7 +44,6 @@ import select
 import signal
 import socket
 import struct
-import sys
 import threading
 import time
 import unicodedata
@@ -553,7 +563,7 @@ class Server:
                 if len(self.homes) > 1024:
                     del self.homes[next(iter(self.homes))]
             known = self.book.players[who].card
-            self.log("player %s is here (%s:%d)" % (who, *address), plain="" if again else "%s is here." % (self.call(who) if known else "Somebody new"))
+            self.log("player %s is here (%s:%d)" % ((who,) + address), plain="" if again else "%s is here." % (self.call(who) if known else "Somebody new"))
         return reply
 
     def wrong(self, data, address, now, blocked):
@@ -592,7 +602,7 @@ class Server:
         who = self.book.name_of(key)
         p = self.book.players.get(who)
         if p and p.blocked:
-            self.log("player %s is blocked and was turned away (%s:%d)" % (who, *address), plain="%s wanted to come in, but you blocked them." % self.call(who))
+            self.log("player %s is blocked and was turned away (%s:%d)" % ((who,) + address), plain="%s wanted to come in, but you blocked them." % self.call(who))
             return BLOCKED, who
         if self.held.left(who, now):
             self.counts["from players held off"] += 1
@@ -993,7 +1003,7 @@ def settings(path, args):
         numbers.append(int(value))
     if not 8 <= len(password) or len(password.encode()) > 63:
         raise Trouble("In the settings file %s, the password has to have 8 to 63 characters.%s" % (path, fix))
-    return (password, *numbers)
+    return tuple([password] + numbers)
 
 
 def open_book(path, password):
@@ -1186,8 +1196,8 @@ def read_window(lines):
             return
         if not data:
             return
-        *whole, rest = (rest + data).split(b"\n")
-        rest = rest[-1024:]
+        whole = (rest + data).split(b"\n")
+        rest = whole.pop()[-1024:]
         for line in whole:
             lines.put(line.decode("utf-8", "replace"))
 
@@ -1260,7 +1270,7 @@ def serve(args, files, window):
     password, port, players, days, new = settings(files["settings"], args)
     sock = open_port(args.bind, port, files["settings"])  # (first of all: a second server must not touch the first one's files)
     notes = [(line, True) for line in warnings(password, args.dir, window=window)]
-    notes += [(line, False) for line in map(exposed, (files["settings"], files["book"], files["blocks"], *put_aside(files["book"]))) if line]
+    notes += [(line, False) for line in map(exposed, [files["settings"], files["book"], files["blocks"]] + put_aside(files["book"])) if line]
     try:
         book = open_book(files["book"], password)
     except OSError as e:
@@ -1384,8 +1394,6 @@ def main(argv=None):
 
 
 def start(argv=None):
-    if sys.version_info < (3, 8):
-        raise Trouble("This computer's Python is too old: it is %d.%d, and the server needs 3.8 or newer.\nGet a new one at https://www.python.org/downloads/ and start the server again." % sys.version_info[:2])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", nargs="?", default="run", choices=["run", "list", "delete", "block", "unblock", "blocks", "password"])
     ap.add_argument("name", nargs="*", help="a player's name or ID, as list shows them; for unblock also an internet address")

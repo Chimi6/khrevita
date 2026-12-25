@@ -1,5 +1,6 @@
 """The Tag Mode server (server/khrevita_tag_server.py) without a network: a player in Python, a clock of the test's own, and
 packets nobody should send. The game's side against the running server: tools/tagservertest.py."""
+import ast
 import hashlib
 import importlib.util
 import json
@@ -1124,6 +1125,18 @@ def test_troubles_say_what_to_do(tmp_path, capsys):
         closed.mkdir()
         closed.chmod(0o500)
         assert "folder of your own" in trouble(["--dir", str(closed), "--port", "28999"])
+
+
+def test_an_old_python_is_told_so():
+    """The file has to be readable for any old Python up to that sentence, and a Python reads a file whole before it does anything."""
+    source = Path(ts.__file__).read_text()
+    tree = ast.parse(source, feature_version=(3, 4))
+    assert source.isascii() if hasattr(source, "isascii") else True
+    calls = {id(a) for n in ast.walk(tree) if isinstance(n, ast.Call) for a in n.args[-1:]}
+    assert not [n.lineno for n in ast.walk(tree) if isinstance(n, (ast.JoinedStr, ast.AnnAssign, ast.AsyncFunctionDef, ast.Nonlocal)) or isinstance(n, ast.Starred) and id(n) not in calls]
+    said = subprocess.run([sys.executable, "-c", "import sys; sys.version_info = (3, 6, 1); exec(compile(open(sys.argv[1]).read(), 'x', 'exec'))", ts.__file__],
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
+    assert said.returncode == 1 and b"it is 3.6. Get the current one from https://www.python.org/downloads/" in said.stdout and not said.stderr
 
 
 def test_hostile_packets():
