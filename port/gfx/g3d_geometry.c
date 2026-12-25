@@ -276,6 +276,60 @@ static struct {
     uint32_t attr, tex, pltt, key, slot;
 } last_material;
 
+/* The camera the game draws with, for the pictures between two lists (gfx/g3d_interp.c). Before each model it loads the projection, then the view:
+ * as the position matrix, or multiplied into the projection. What it loads as the position matrix later is a place in the model. Beside `g`, whose
+ * layout is the recordings'. */
+static struct {
+    KhrG3dCamera now, aside;
+    int aside_known;
+    int loading; /* the projection was loaded, and no view nor vertex came since */
+    int known;   /* `now` holds what the next vertices are drawn with */
+    int fresh;   /* `flags` are not yet its (in the list being built) */
+    int32_t model, flags;
+} camera;
+
+static void camera_command(unsigned cmd, const uint32_t *p)
+{
+    static const int32_t eye[12] = {0x1000, 0, 0, 0, 0x1000, 0, 0, 0, 0x1000, 0, 0, 0};
+    const int mode = g.m.mode;
+    if (mode == 0 && cmd == 0x16) {
+        memcpy(camera.now.proj, p, sizeof camera.now.proj);
+        memcpy(camera.now.view, eye, sizeof eye);
+        camera.loading = camera.known = camera.fresh = 1;
+        ++camera.model;
+    } else if (camera.loading && ((mode == 0 && cmd == 0x19) || ((mode == 1 || mode == 2) && cmd == 0x17))) {
+        memcpy(camera.now.view, p, sizeof camera.now.view);
+        camera.loading = 0;
+    } else if (mode == 0 && (cmd == 0x11 || cmd == 0x13)) { /* set aside to read the position matrix back (a body's joints), and back again */
+        camera.aside = camera.now;
+        camera.aside_known = camera.known;
+    } else if (mode == 0 && (cmd == 0x12 || cmd == 0x14)) {
+        camera.now = camera.aside;
+        camera.known = camera.aside_known;
+        camera.fresh = 1;
+    } else if (mode == 0) {
+        camera.known = 0; /* some other projection */
+        camera.fresh = 1;
+    }
+}
+
+/* Its place among the cameras of the list being built, as the next polygons' flags. */
+static void camera_settle(void)
+{
+    List *l = building;
+    int i = 0;
+    camera.loading = camera.fresh = 0;
+    if (camera.known) {
+        while (i < l->ncameras && memcmp(&l->cameras[i], &camera.now, sizeof camera.now) != 0)
+            ++i;
+        if (i == l->ncameras && i < KHR_G3D_CAMERAS)
+            l->cameras[l->ncameras++] = camera.now;
+    } else {
+        i = KHR_G3D_CAMERAS;
+    }
+    camera.flags = camera.model << 8 | (i < KHR_G3D_CAMERAS ? i + 1 : 0);
+}
+
 /* Memory about to be written or read, asked for early (the lists are larger than the Vita's caches). */
 #define AHEAD(p) __builtin_prefetch((const void *)(p))
 
@@ -363,7 +417,7 @@ static int pre_reserve(KhrG3dList *l, int32_t polys, int32_t verts)
 int khr_g3d_list_copy(KhrG3dList *to, const KhrG3dList *from)
 {
     if (!khr_g3d_list_reserve(to, from->npolys, from->nverts) || !pre_reserve(to, from->npre, from->npre_verts)) {
-        to->npolys = to->nverts = to->beyond_ds = 0;
+        to->npolys = to->nverts = to->beyond_ds = to->ncameras = 0;
         to->npre = to->npre_verts = 0;
         return 0;
     }
@@ -381,6 +435,8 @@ int khr_g3d_list_copy(KhrG3dList *to, const KhrG3dList *from)
     to->widen = from->widen;
     to->beyond_ds = from->beyond_ds;
     to->serial = from->serial;
+    to->ncameras = from->ncameras;
+    memcpy(to->cameras, from->cameras, sizeof(KhrG3dCamera) * (size_t)from->ncameras);
     if (from->npolys > 0)
         memcpy(to->polys, from->polys, sizeof(Polygon) * (size_t)from->npolys);
     if (from->nverts > 0)
@@ -409,6 +465,7 @@ static void clear_list(List *l)
     l->swap_params = 0;
     l->widen = 1.0f;
     l->serial = 0;
+    l->ncameras = 0;
 }
 
 /* What saves copies and products, beside each MtxState (whose layout is the recordings'): a game's models restore a place of
@@ -452,6 +509,8 @@ void khr_g3d_reset(void)
     ds_polys = ds_verts = 0;
     memset(&dec, 0, sizeof dec);
     last_material.known = 0;
+    memset(&camera, 0, sizeof camera);
+    camera.fresh = 1;
 }
 
 /* --- Matrices --------------------------------------------------------------- */
@@ -1139,6 +1198,7 @@ static void emit_polygon(int n, int i0, int i1, int i2, int i3)
     what.attr = g.attr;
     what.tex = g.teximage;
     what.pltt = g.pltt;
+    what.flags = camera.flags;
     info = record_pre(v, n, &what, &spare, &recorded);
     if (recorded == NULL) {
         int i;
@@ -1335,6 +1395,7 @@ void khr_g3d_finish_begin(KhrG3dFinish *f, const KhrG3dList *from, KhrG3dList *o
     out->swap_params = from->swap_params;
     out->widen = from->widen;
     out->serial = from->serial;
+    out->ncameras = 0;
 }
 
 void khr_g3d_finish_polygon(KhrG3dFinish *f, const KhrG3dPreVertex *v, const KhrG3dPolygon *in,
@@ -1405,6 +1466,8 @@ static void swap_buffers(uint32_t params)
         g.stream_used = 0;
     }
     last_material.known = 0;
+    camera.fresh = 1; /* (the next list has none yet) */
+    camera.model = camera.flags = 0;
     /* the DS takes SwapBuffers' bits for the next list: the one this command starts */
     g.swap_params = params & 3;
     g.widen = g.widen_next;
@@ -1488,6 +1551,8 @@ void khr_g3d_command(unsigned cmd, const uint32_t *p)
     switch (cmd) {
     case 0x10: case 0x11: case 0x12: case 0x13: case 0x14: case 0x15: case 0x16:
     case 0x17: case 0x18: case 0x19: case 0x1a: case 0x1b: case 0x1c:
+        if (cmd != 0x10 && (g.m.mode == 0 || camera.loading))
+            camera_command(cmd, p);
         matrix_command(&g.m, cmd, p);
         break;
     case 0x20:
@@ -1569,6 +1634,8 @@ void khr_g3d_command(unsigned cmd, const uint32_t *p)
             strip_at[i] = (uint8_t)i;
         g.strip_count = 0;
         g.poly_index = 0;
+        if (camera.fresh)
+            camera_settle();
         break;
     case 0x41: break; /* END_VTXS does nothing on the hardware */
     case 0x50: swap_buffers(p[0]); break;
@@ -1937,6 +2004,8 @@ int khr_g3d_replay(const void *data, uint32_t size, void (*each)(const KhrG3dLis
             g.stream_capacity = capacity;
             g.stream_used = 0;
             last_material.known = 0;
+            memset(&camera, 0, sizeof camera);
+            camera.fresh = 1;
             if (capacity > 0)
                 memset(keys, 0, sizeof(uint32_t) * (size_t)capacity);
             swaps = s.swaps;

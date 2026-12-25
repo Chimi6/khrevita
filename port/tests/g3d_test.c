@@ -4,6 +4,7 @@
  * offscreen GL ES context can be made (otherwise those checks are skipped, and said so).
  *
  * Run: build/linux/g3d_test (or ctest in build/linux). Exit status 0 when every check passes. */
+#include <math.h>
 #include <stdint.h>
 #include <GLES2/gl2.h>
 #include <stdio.h>
@@ -14,6 +15,7 @@
 #include <time.h>
 
 #include "../gfx/g3d.h"
+#include "../gfx/g3d_interp.h"
 #include "../gfx/g3d_queue.h"
 #include "../gpu/gpu3d.h"
 #include "../render/khr_gl3d.h"
@@ -918,6 +920,101 @@ static void test_lent_memory(void)
     khr_gl3d_stream_alloc = NULL;
 }
 
+/* The camera before a model, as the game loads it: the projection, then the view as the position matrix (or multiplied into the projection). It swings
+ * round the origin, 4 away from it, by `degrees`. */
+static void swinging_camera(double degrees, int into_projection)
+{
+    const double a = degrees * 3.14159265358979 / 180.0;
+    const uint32_t proj[16] = {5328, 0, 0, 0, 0, 7103, 0, 0, 0, 0, (uint32_t)-4096, (uint32_t)-4096, 0, 0, (uint32_t)-820, 0};
+    uint32_t view[12] = {0};
+    view[0] = view[8] = (uint32_t)(int32_t)lround(cos(a) * ONE);
+    view[2] = (uint32_t)(int32_t)lround(sin(a) * ONE);
+    view[6] = (uint32_t)-(int32_t)view[2];
+    view[4] = ONE;
+    view[11] = (uint32_t)(-4 * ONE);
+    cmd1(0x10, 0);
+    cmd(0x16, 16, proj);
+    if (into_projection)
+        cmd(0x19, 12, view);
+    cmd1(0x10, 2);
+    if (into_projection)
+        cmd(0x15, 0, NULL);
+    else
+        cmd(0x17, 12, view);
+}
+
+/* A row of blox alike from number `first` on, each a model of its own, and one thing that moves, seen by the camera at `degrees`. */
+static void blox_row(double degrees, int first, int32_t moved)
+{
+    int k;
+    khr_g3d_reset();
+    cmd1(0x60, 0xbfff0000u);
+    for (k = first; k <= 12; k++) {
+        const uint32_t place[3] = {(uint32_t)(k == 12 ? moved : (k - 6) * ONE), 0, (uint32_t)(k == 12 ? ONE : 0)};
+        swinging_camera(degrees, k == 5);
+        cmd(0x1c, 3, place);
+        if (k == 3) { /* the game sets the projection aside to read a matrix back */
+            cmd1(0x10, 0);
+            cmd(0x11, 0, NULL);
+            cmd(0x15, 0, NULL);
+            cmd1(0x12, 1);
+            cmd1(0x10, 2);
+        }
+        cmd1(0x29, ATTR(31, k == 12 ? 2 : 1, CULL_NONE));
+        cmd1(0x40, 1);
+        vtx(-ONE / 2, -ONE / 2, 0);
+        vtx(ONE / 2, -ONE / 2, 0);
+        vtx(ONE / 2, ONE / 2, ONE / 4);
+        vtx(-ONE / 2, ONE / 2, ONE / 4);
+    }
+}
+
+static void test_known_camera(void)
+{
+    static KhrG3dList older, newer, middle;
+    static KhrG3dInterp work;
+    static const double turns[3] = {1.0, 30.0, 52.0}; /* the mean of two places, the cameras' own way, and what looks like a cut and is none */
+    const int was = khr_g3d_interp_cameras;
+    int n, i, k;
+    for (n = 0; n < 3; n++) {
+        double worst = 0.0;
+        blox_row(0.0, 0, 0);
+        khr_g3d_list_copy(&older, swap_and_show(0));
+        blox_row(turns[n], 1, ONE / 2); /* the first is out of the view: each has its neighbour for a partner */
+        khr_g3d_list_copy(&newer, swap_and_show(0));
+        blox_row(turns[n] / 2, 1, ONE / 4);
+        khr_g3d_list_copy(&middle, swap_and_show(0));
+        CHECK(newer.ncameras == 1, "known camera: %d cameras in the list", newer.ncameras);
+        CHECK(newer.npre == 12 && KHR_G3D_CAMERA_OF(&newer.pre[2]) == 0 && KHR_G3D_CAMERA_OF(&newer.pre[4]) == 0 &&
+                  KHR_G3D_MODEL_OF(&newer.pre[4]) == KHR_G3D_MODEL_OF(&newer.pre[3]) + 1, "known camera: the polygons do not say which is theirs");
+        khr_g3d_interp_cameras = 1;
+        CHECK(khr_g3d_between_plan(&work, &older, &newer) && work.known && work.camera == 1, "known camera: %.0f degrees taken for a cut", turns[n]);
+        for (i = 0; i < newer.npre; i++) {
+            KhrG3dPreVertex mid[4];
+            khr_g3d_between_vertices(&work, &older, &newer, i, mid);
+            for (k = 0; k < 4; k++) {
+                const int32_t *a = mid[k].word, *b = middle.pre_verts[middle.pre[i].first + k].word;
+                if (b[3] > ONE / 2)
+                    worst = fmax(worst, 128.0 * hypot((double)a[0] / a[3] - (double)b[0] / b[3], (double)a[1] / a[3] - (double)b[1] / b[3]));
+            }
+        }
+        CHECK(worst < 0.25, "known camera: %.2f pixels off at %.0f degrees", worst, turns[n]);
+    }
+    blox_row(120.0, 1, 0); /* another camera: the newer list as it is */
+    khr_g3d_list_copy(&newer, swap_and_show(0));
+    CHECK(khr_g3d_between_plan(&work, &older, &newer) && work.camera == -1, "known camera: a cut not seen");
+    khr_g3d_interp_cameras = 0;
+    CHECK(khr_g3d_between_plan(&work, &older, &newer) && !work.known, "known camera: used though switched off");
+    newer.ncameras = 0;
+    khr_g3d_interp_cameras = 1;
+    CHECK(khr_g3d_between_plan(&work, &older, &newer) && !work.known, "known camera: used though the list has none");
+    khr_g3d_interp_cameras = was;
+    khr_g3d_interp_free(&work);
+    khr_g3d_list_free(&older);
+    khr_g3d_list_free(&newer);
+    khr_g3d_list_free(&middle);
+}
+
 int main(void)
 {
     test_triangle();
@@ -934,6 +1031,7 @@ int main(void)
     test_own_shadow();
     test_twisted_quad();
     test_lent_memory();
+    test_known_camera();
     test_hook();
     test_arithmetic();
     test_thread(); /* last: the engine stays on its thread */

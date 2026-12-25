@@ -1105,3 +1105,10 @@ VitaSDK's vitaGL and vitaShaRK are LGPL, but they bring two GPL parts along: Sce
 commit d3c83ef, and with a header of Sony's in it) and the GLSL preprocessor inside vitaGL. Our shaders need neither, so the link takes
 `port/host/vita/shacccg_ext.c` (two empty functions, and a helper of vitaGL's that needs an extension blanked from each shader) and `port/render/khr_glslpp.c` (a small preprocessor of our own, `glslpp_test`) in their place.
 The image is named by its digest in `tools/vita.sh`; after a change of it, look at the link map again (`-Wl,-Map`) and at `THIRD_PARTY.md`.
+
+## The camera known between two lists: to measure (2026-12-24)
+
+The pictures between two lists now go by the game's own cameras (docs/port/render.md, "the game's own cameras"). Not yet run on the console. To look at: a system sector and the Second District in
+Performance and Auto, running about and pressing R again and again: walls, floors and blox should stay whole as the camera swings. To measure (`KHR_PROF=1`, the helper's `ahead`), with
+`KHR_INTERP_CAMERA=0` for the old way: counted in instructions a picture costs a quarter less to 4 % less as the camera moves, and 2 % more while it swings; the matrices' double-precision work, some
+inversions for each camera of a list, is what the counts say least about.

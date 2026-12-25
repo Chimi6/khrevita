@@ -515,6 +515,12 @@ target_compile_options(g3d_replay PRIVATE ${KHR_ARCH_FLAGS} -O2 -g -Wall)
 target_link_options(g3d_replay PRIVATE ${KHR_ARCH_FLAGS})
 target_link_libraries(g3d_replay PRIVATE m)
 
+# How far off the pictures between two lists are, on the same recordings (port/tests/interp_error.c; docs/port/render.md).
+add_executable(interp_error port/tests/interp_error.c port/gfx/g3d_geometry.c port/gfx/g3d_interp.c port/gfx/g3d_bench.c)
+target_compile_options(interp_error PRIVATE ${KHR_ARCH_FLAGS} -O2 -g -Wall)
+target_link_options(interp_error PRIVATE ${KHR_ARCH_FLAGS})
+target_link_libraries(interp_error PRIVATE m)
+
 # The sound channels' integer rendering against the float one (port/tests/sound_test.c; ARM).
 add_executable(sound_test port/tests/sound_test.c port/sound/channels.c)
 target_compile_options(sound_test PRIVATE ${KHR_ARCH_FLAGS} -O2 -g -Wall)

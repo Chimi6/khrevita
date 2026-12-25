@@ -6,9 +6,10 @@
  * newer list shares with the older one get their vertices placed between the two at `alpha` (0 the
  * older, 1 the newer), linearly in clip space -- their places, colours and alpha; their texture
  * coordinates are the newer's --; then the list is finished like the game's, so at 1 it is exactly the
- * newer list. How the camera moved is worked out from the polygons that both lists have, and what stands still
- * without a (right) partner in the older list is placed by that; at a cut the newer list is drawn as it is. Where
- * the camera's way cannot be told, a polygon that moved more than an eighth of the view is drawn where the newer
+ * newer list. How the camera moved is known from the cameras the lists hold (KhrG3dCamera); where they have none, or with KHR_INTERP_CAMERA=0, it
+ * is worked out from the polygons that both lists have. What stands still without a (right) partner in the older list is placed by that; where the
+ * camera turns by more than two degrees everything is, seen by the camera halfway round its turn. At a cut the newer list is drawn as it is. Where
+ * the camera's way cannot be told at all, a polygon that moved more than an eighth of the view is drawn where the newer
  * list has it. Plain C, no shared state (docs/port/render.md, "60 fps"). */
 #ifndef KHR_GFX_G3D_INTERP_H
 #define KHR_GFX_G3D_INTERP_H
@@ -29,7 +30,12 @@ typedef struct KhrG3dInterp {
     int lones;
     int32_t taken_capacity;
     int32_t camera; /* 1: `back` holds, 0: it could not be told, -1: a cut */
-    float back[16]; /* what stands still: the older list's clip space from the newer's (rows of 4) */
+    int32_t known;  /* the cameras are the lists' own, one way for each; 0: one was worked out from the polygons */
+    float back[16 * (KHR_G3D_CAMERAS + 1)]; /* what stands still: the older list's clip space from the newer's (rows of 4): in general, and by
+                                             * the newer list's camera */
+    int32_t arc;    /* the cameras turned so far that halfway is not the mean of the two places: by these instead */
+    float halfway[16 * (KHR_G3D_CAMERAS + 1)], forth[16 * (KHR_G3D_CAMERAS + 1)]; /* to the camera halfway from the newer's, from the older's */
+    float turned;   /* how far what stands still went on the mean, as an angle seen by the eye */
     int32_t stood;  /* polygons placed by it, having no polygon of their own in the older list */
 } KhrG3dInterp;
 
@@ -51,6 +57,13 @@ void khr_g3d_between_part(KhrG3dInterp *work, const KhrG3dList *older, const Khr
                           void (*each)(const KhrG3dPolygon *p, const KhrG3dVertex *v, void *arg), void *arg);
 int khr_g3d_between_end(KhrG3dList *first, const KhrG3dList *second, void (*each)(const KhrG3dPolygon *p, const KhrG3dVertex *v, void *arg),
                         void *arg);
+
+/* For measuring (port/tests/interp_error.c): polygon `i` of the newer list before clipping as the picture halfway has it, after khr_g3d_between_plan;
+ * 0: as it is in the newer list, 1: between it and its partner, 2: as what stands still. */
+int khr_g3d_between_vertices(const KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, int32_t i, KhrG3dPreVertex *mid);
+
+/* 1: the cameras are taken from the lists where they have them, 0: always worked out from the polygons (KHR_INTERP_CAMERA=0), -1: not looked up yet. */
+extern int khr_g3d_interp_cameras;
 
 void khr_g3d_interp_free(KhrG3dInterp *work);
 
