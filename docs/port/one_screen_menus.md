@@ -122,8 +122,8 @@ the screen is not counted there (about 520 opaque and 420 blended in the main me
 Select a World is the dearest: one whole screen of it is composed every second frame.
 
 Kept against drawn afresh, every frame of `matrix1.txt`, `shop1.txt`, `quest1.txt` and `sector1.txt`, and `matrix1.txt` again with Swap and Full screen pressed and with the example mods
-switched at random: 0 pixels differ but in the save screen's frame 2182, where the game has all layers off within a white fade (kept: white, as in software; afresh: a black flash), and in six frames
-of the quest list closing, where the kept picture is the software's too. With the smooth filter the frames of a fade differ, since it filters before the fade instead of after.
+switched at random: 0 pixels differ but in the save screen's frame 2182, where the game has all layers off within a white fade (kept: white, as in software; afresh: a black flash), and in twelve frames
+of the quest list closing (three of them held against software: the kept picture is the same as it). With the smooth filter the frames of a fade differ, since it filters before the fade instead of after.
 
 Memory: the picture 2 MiB, the grounds 2.25 MiB, the parts up to 1.5 MiB, all on the GPU and made when a layout first asks. They are not given back in fields. With `menus=side` or `big` there is none of it.
 
