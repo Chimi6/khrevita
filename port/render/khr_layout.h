@@ -52,6 +52,9 @@ int khr_layout_present_gl(int upper_engine, const uint32_t *pixels, int dw, int 
  * something changed (docs/port/one_screen_menus.md "What it costs"). khr_layout_keeps: whether the active layout is drawn so, by GL; its screens
  * then come without their master brightness, which khr_layout_set_fade gives (each engine's: 0 none, 1 up, 2 down; 0-16). */
 int khr_layout_keeps(void);
+/* Whether a kept layout also puts the screens' fades on at the end. One that multiplies does not: two pictures fading to white and then
+ * multiplied are not their product fading to white, so its screens come with their fades and are laid anew while they last. */
+int khr_layout_fades(void);
 void khr_layout_set_fade(int engine, int mode, int coefficient);
 /* The place the layout keeps clear for the fps counter in a top corner: its right end and top; 0: it has none. */
 int khr_layout_counter(int *right, int *top);

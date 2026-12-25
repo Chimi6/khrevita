@@ -101,7 +101,7 @@ a dot that differs is see-through.
   and not in a file: making one costs one layer pass, less than reading it from the card would, and a file could be stale or broken.
 - *The finished picture*, 960x544. Only the rectangles whose dots changed are put together again (`khr_gl2d_take_changed`: text cell by cell, sprites by their
   boxes, the 3D by its polygons' box), opaque pieces without blending. A picture shown is one opaque copy of it. A fade between menus is put on in that copy, so a fading
-  menu is not drawn again. The settings that change the layout (Swap, Full screen, filter, view) make all of it anew.
+  menu is not drawn again (the title's excepted: its logo is multiplied onto the picture, and two pictures fading to white are not their product fading). The settings that change the layout (Swap, Full screen, filter, view) make all of it anew.
 
 Thousands of pixels a frame, the average over `matrix1.txt`, `shop1.txt` and `quest1.txt` (`KHR_TRACE_FILL=1`). "Before" is the same build with `KHR_LAYOUT_KEEP=0`; what it laid on
 the screen is not counted there (about 520 opaque and 420 blended in the main menu):
@@ -117,9 +117,13 @@ the screen is not counted there (about 520 opaque and 420 blended in the main me
 | `onequests` | 5.2 | 3.0 | 0.2 | 549 | 15 | 5.2, 49.9, 8.1 |
 | `oneworlds` | 1.3 | 24.9 | 0.2 | 692 | 5.1 | 1.3, 29.7, 48.7 |
 | `onerewards` | 3.0 | 0.1 | 2.3 | 527 | 11 | 3.0, 5.8, 46.1 |
-| `onetitle` | 0.1 | 0.3 | 0.0 | 524 | 1.2 | 0.1, 32.6, 0.0 |
+| `onetitle` | 0.9 | 6.3 | 0.0 | 564 | 10 | 0.1, 32.6, 0.0 |
 
 Select a World is the dearest: one whole screen of it is composed every second frame.
+
+Kept against drawn afresh, every frame of `matrix1.txt`, `shop1.txt`, `quest1.txt` and `sector1.txt`, and `matrix1.txt` again with Swap and Full screen pressed and with the example mods
+switched at random: 0 pixels differ but in the save screen's frame 2182, where the game has all layers off within a white fade (kept: white, as in software; afresh: a black flash), and in six frames
+of the quest list closing, where the kept picture is the software's too. With the smooth filter the frames of a fade differ, since it filters before the fade instead of after.
 
 Memory: the picture 2 MiB, the grounds 2.25 MiB, the parts up to 1.5 MiB, all on the GPU and made when a layout first asks. They are not given back in fields. With `menus=side` or `big` there is none of it.
 

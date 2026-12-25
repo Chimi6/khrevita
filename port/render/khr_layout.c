@@ -1796,6 +1796,19 @@ static struct {
 } keep;
 static int fades[2][2]; /* an engine's: mode, coefficient */
 
+int khr_layout_fades(void)
+{
+    const Layout *l;
+    int i;
+    if (!khr_layout_keeps())
+        return 0;
+    l = cur();
+    for (i = 0; i < l->nshapes; i++)
+        if (l->shape[i].multiply)
+            return 0;
+    return 1;
+}
+
 int khr_layout_keeps(void)
 {
     static int on = -1;

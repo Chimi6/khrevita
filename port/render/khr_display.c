@@ -1050,16 +1050,17 @@ static void frame_draw(Frame *f)
         static int kept_last;
         const int modes = (int)((rd32_io(f->io) >> 16) & 3) < 2;
         const int keeps = render2d == R2D_GPU && modes && khr_layout_keeps() && (whole2d_env() == 0 || (whole2d_env() < 0 && f->view && !f->want_pixels));
+        const int fades = keeps && khr_layout_fades();
         khr_gl2d_set_boxed(keeps);
-        khr_gl2d_set_unfaded(keeps);
+        khr_gl2d_set_unfaded(fades);
         for (e = 0; e < 2; e++) {
             const uint32_t dispcnt = rd32_io(f->io + (e ? 0x1000 : 0)), master = rd32_io(f->io + (e ? 0x106c : 0x6c));
             const int blank = !((dispcnt >> 16) & 3) || (dispcnt & 0x80), coefficient = (int)(master & 31) > 16 ? 16 : (int)(master & 31);
-            khr_layout_set_fade(e, keeps && !blank && (master >> 14 & 3) != 3 ? (int)(master >> 14 & 3) : 0, coefficient);
-            if (keeps != kept_last)
+            khr_layout_set_fade(e, fades && !blank && (master >> 14 & 3) != 3 ? (int)(master >> 14 & 3) : 0, coefficient);
+            if (keeps + fades != kept_last)
                 drew_last[e] = 0;
         }
-        kept_last = keeps;
+        kept_last = keeps + fades;
     }
     for (e = 0; e < 2; e++) {
         uint32_t *dst = pixels + ((e == 0) == (f->top_is_a != 0) ? 0 : W * H);
