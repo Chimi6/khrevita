@@ -376,6 +376,8 @@ then ask the user what to start.
   the last 8 saves kept and gone back to from Extras. Fixed: choosing "Right stick left" in the shortcuts' page read a missing text. An even 30 where a scene is too much for 60 (`docs/port/vita.md`).
 - Toward 1.1 (branch `release`; `docs/port/layouts.md`): the player's cheats (Mods > Cheats), the HUD at the edges in Widescreen, a minimap that goes while people talk, R held to go through a talk, a hot key for the
   bottom screen's map and tree, a build with git and podman or docker alone (`tools/vita.sh`; Windows through WSL, not tried on a real one).
+- Tag Mode over Wi-Fi (branch `tagwifi`; `docs/port/avatar_sector.md` "On air", "Over Wi-Fi"): two copies on the same local network meet in the game's own Tag Mode and swap avatar cards: the wireless manager
+  (`runtime/khr_wm.c`) answers with what happens over UDP (`runtime/khr_air.c`, `host/net.h`). Setting `tag_wifi`, off in headless runs. `air_test` and `tools/tagtest.py` (two copies at once, losses, one that dies). Not yet run on the Vita.
 - Next: the owner's own play-through on the console; whether to offer a ready package. Fair play from the genie's second stage (`fair20.txt`) and Hollow Bastion's Waterway (`fair21.txt`) on.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,

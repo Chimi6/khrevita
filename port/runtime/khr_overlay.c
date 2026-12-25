@@ -61,6 +61,7 @@ int khr_overlay_load(unsigned int id)
     if (khr_module_init(name) != 0 && getenv("KHR_TRACE_OVERLAYS"))
         fprintf(stderr, "khrevita: overlay %s has no data image\n", name);
     khr_romfill_overlay(id);
+    khr_wm_overlay((int)id, 1);
     return 1;
 }
 
@@ -79,6 +80,7 @@ int func_0200bdb8(unsigned int target, unsigned int id)
         fprintf(stderr, "khrevita: unload overlay ov%03u\n", id);
     if (id < KHR_OVERLAYS)
         khr_overlay_stamp[id] = 0;
+    khr_wm_overlay((int)id, 0);
     return 1;
 }
 

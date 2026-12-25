@@ -346,6 +346,9 @@ A script's line `# savedit ARGS` makes `tools/playtest.py` start it from a copy 
 `tools/savedit.py edit` with those arguments. `KHR_SET_<KEY>=<value>` in an `# env` line sets a port setting,
 `KHR_RTC=2011-01-11T12:00:00` the clock (`docs/port/avatar_sector.md`).
 
+Tag Mode over the network (`tools/tagtest.py`, scripts `tag1.txt` and `tag2.txt`, not in the play-test chain): `KHR_SET_TAG_WIFI=1` with `KHR_FAST=0`, as two copies must
+keep the same time; `KHR_TAG_LOSS=N` loses N packets in a hundred on the way in, `KHR_TAG_PORT=N` takes another UDP port.
+
 ## Going to a room: `KHR_GOTO`, `KHR_SETBITS` (debugging)
 
 `port/runtime/khr_goto.c`; steps are joined by `+` and each waits for a running field:

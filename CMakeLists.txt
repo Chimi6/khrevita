@@ -242,6 +242,7 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_pxi.c
   port/runtime/khr_rtc.c
   port/runtime/khr_wm.c
+  port/runtime/khr_air.c
   port/runtime/khr_live.c
   port/runtime/khr_reset.c
   port/runtime/khr_romfill.c
@@ -254,6 +255,7 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_vram.c)
 if(VITA)
   list(APPEND KHR_PORT_SOURCES
+    port/host/vita/net.c
     port/host/arm/context_arm.c
     port/host/arm/context_switch.S)
 elseif(KHR_ARM_LINUX)
@@ -266,6 +268,7 @@ elseif(KHR_ARM_LINUX)
     port/host/linux/sample.c
     port/host/linux/div_fixup.c
     port/host/linux/gl_offscreen.c
+    port/host/linux/net.c
     port/host/linux/watch.c)
 else()
   list(APPEND KHR_PORT_SOURCES
@@ -274,6 +277,7 @@ else()
     port/host/linux/sample.c
     port/host/linux/div_fixup.c
     port/host/linux/gl_offscreen.c
+    port/host/linux/net.c
     port/host/linux/watch.c)
 endif()
 if(KHR_CALLTRACE)
@@ -392,7 +396,7 @@ if(VITA)
   target_link_options(khrevita PRIVATE -Wl,--wrap=shark_compile_shader_extended) # port/host/vita/shacccg_ext.c
   target_link_libraries(khrevita PRIVATE vitaGL vitashark mathneon SceShaccCg_stub
     SceKernelDmacMgr_stub SceGxm_stub SceDisplay_stub SceCtrl_stub SceTouch_stub SceAppMgr_stub SceAppUtil_stub
-    SceCommonDialog_stub SceSysmodule_stub SceIme_stub ScePower_stub SceRtc_stub SceKernelThreadMgr_stub SceAudio_stub m c)
+    SceCommonDialog_stub SceSysmodule_stub SceIme_stub ScePower_stub SceRtc_stub SceKernelThreadMgr_stub SceAudio_stub SceNet_stub SceNetCtl_stub m c)
   set(KHR_VITA_TITLEID KHRV00001 CACHE STRING "Vita title id")
   set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
   vita_create_self(eboot.bin khrevita UNSAFE)
@@ -552,6 +556,13 @@ add_executable(hud_test port/tests/hud_test.c port/render/khr_hud.c)
 target_compile_options(hud_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
 target_link_options(hud_test PRIVATE ${KHR_ARCH_FLAGS})
 add_test(NAME hud_test COMMAND hud_test)
+
+# Tag Mode over the local network (port/tests/air_test.c): two and more copies on a made-up network, losses, hostile packets.
+add_executable(air_test port/tests/air_test.c port/runtime/khr_air.c)
+target_compile_options(air_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
+target_include_directories(air_test PRIVATE port/include port/runtime)
+target_link_options(air_test PRIVATE ${KHR_ARCH_FLAGS})
+add_test(NAME air_test COMMAND air_test)
 
 # The save's backups (port/tests/saves_test.c), in a folder of its own.
 add_executable(saves_test port/tests/saves_test.c port/runtime/khr_saves.c)

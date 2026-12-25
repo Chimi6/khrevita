@@ -83,14 +83,84 @@ So the whole sector can be had on one offline DS, slowly. Each letter opened giv
 its items, puppies and parts work without wireless). It also raises the chance of a virus on the next floor played (a counter
 out of 200, `UpdatePlayerCounter_0206f5d8`).
 
-**In the port** the wireless manager is `port/runtime/khr_wm.c`: every request succeeds and nobody is ever found, so case 3 works
-as on a DS alone. Two settings (`docs/port/layouts.md` "Settings"), neither changing anything unless set:
+**In the port** the wireless manager is `port/runtime/khr_wm.c`. Other copies of the port on the local network are found (case 1, "Over Wi-Fi"
+below); else every request succeeds and nobody is near, so case 3 works as on a DS alone. Case 2 never happens. Two settings (`docs/port/layouts.md` "Settings"), neither changing anything unless set:
 - `tag_letters=<seconds>`: a letter that often on average, 50 at least. The recommended stand-in for street passing: at 60, a
   full sector takes about an hour and a half in Tag Mode instead of 60 hours. In the settings menu since 2026-12-24: Extras > Avatar letters, Original (0), Faster (300, the default outside headless runs) and Fast (60);
 - `player_name=`, `player_message=`: the DS owner's nickname and message, which the avatar carries (default "Sora"; none in
   headless runs). The game censors words in them, also inside others ("Hello").
 
-A real exchange between two copies of the port would need cards sent over a network: not attempted.
+### On air
+
+Tag Mode uses the SDK's WH helpers over WM, a parent and up to three children, wireless game id (ggid) 0x401259. Its states are the table
+at `data_ov015_0207e804` (enter, update, leave), stepped 30 times a second by `TickConnectState_02072a9c`:
+
+| State | |
+|---|---|
+| 0, 1, 2 | made, nothing, ending: the wireless is taken down (reset, `WM_End`) |
+| 3 | idle: up again, then a coin (`HandleMatchTransition_02073034`): 4 or 5 |
+| 4 | parent to be: how busy are channels 1, 7, 13; the quietest is taken (`UpdateWirelessParentState_020730ac`), then 6 |
+| 5 | child to be: starts scanning (`HandleConnectTransition_02073150`), then 7 |
+| 6, 7 | 200 steps (6.7 s) as a parent, or scanning and, from the first parent of that ggid found, as its child; then all is reset, back to 3 |
+
+- **Beacon.** Nothing of the player's is in it: the ggid, a counter as group id, no user game info, "entry open". The scanning side sorts what it
+  hears: not a DS game (one in 750 becomes case 2), another ggid (case 2), our ggid: joined.
+- **Data.** Once linked, both sides send at every step, on MP port 14, the same 0x80 bytes: the player's card, 0x70 bytes made once as Tag Mode
+  starts (`InitPlayerCard_0206f524`), then zeros. No order, no reply, no "received": the repetition is the retry. The parent's packet goes to every child;
+  children do not hear each other.
+- **Done** is when the first packet is there (`ReceiveChildCardData_02073284`, `ReceivePeerCardData_02073348`): later ones are passed over until it has
+  been dealt with (`PrepareOpponentProfile_020735bc`). The link stays up until the 200 steps are over, and nothing tells one side whether the other got
+  its card; if not, a later meeting makes up for it.
+- **Checks** (`IsPlayerCardValid_020736e0`): lengths of the texts, each part below its number of parts, small limits for the bytes. Then
+  `AddReceivedPlayerCard_020721ec` refuses a card whose MAC address was among the last 30 met since Tag Mode began, one that equals a letter in
+  the save by name and parts, and a fourth while three hang on the balloons.
+
+| Card | |
+|---|---|
+| +0x00 | the avatar's parts, 16 bytes |
+| +0x10, +0x26 | nickname (10 characters) and message (26), UTF-16, ended by 0 |
+| +0x5c | the day met: filled in by the receiver |
+| +0x5e | the sender's MAC address |
+| +0x64, 65 | a virus aboard; title |
+| +0x67, 68 | floor challenge, floor code |
+| +0x6b, 6c | chapters finished; a made-up avatar (0 on air) |
+
+### Over Wi-Fi
+
+With the setting `tag_wifi` (on; off in headless runs; Extras > Tag Mode Wi-Fi) two copies on the same network meet in the game's own Tag Mode, screens and rules: the
+wireless manager answers the game's WM requests with what happens on the network. That level (not WH, not the exchange above it) was taken because the game asks
+little of it, a dozen requests and one kind of data, and everything above, the turns, the timing, the checks, the balloons, stays the game's
+code without a patch. In the port only `khr_wm.c` knows of WM; `port/runtime/khr_air.c` does the talking (no game in it, so it is tested alone), `port/host/net.h` is the
+network (`host/linux/net.c`, `host/vita/net.c`).
+
+| The game asks | The port |
+|---|---|
+| start as a parent | makes up a session number, answers ASK with HERE while it has room |
+| scan | ASK to everybody five times a second; a scan's answer describes one of the parents heard in the last half second |
+| connect | JOIN ten times a second until YES (a child's number, 1 to 3), 1.5 s at most, then "failed" |
+| send on port 14 | DATA to each it is linked with, 15 a second at most; the answer is "sent" at once |
+| end, reset | BYE twice to each |
+
+UDP port 27259. A packet has 28 bytes, DATA 128 more: `KhTM`, version 1, kind, size, sender, receiver, session, value (`khr_air.c`). A link silent for three
+seconds is over; ALIVE goes out twice a second if nothing else does. A step takes at most 64 packets.
+
+**Safety and privacy.** Broadcasts go to the local networks' own broadcast addresses, all packets with a time to live of 1, so no router passes them on; what
+does not come from an address of the local network is dropped; VPN links are left out. There is no server. The sockets are open from the wireless's start in
+Tag Mode to its end. Sent is what a DS sends, the card, only to a copy that asked to join or was joined. Its MAC address is made up at each start of the program, and stands in
+the shared work area only while Tag Mode is loaded. Whatever comes in must have its kind's exact size, and for a link its address, station
+and session; the card's texts must end where they have to and hold characters only, its bytes be in their limits, the unused ones are cleared
+(`khr_air_card`): the game's own check looks for a text's end without a limit. It is not encrypted: who is on the same network can read a card,
+as anybody near could on the DS. A public Wi-Fi often keeps its machines from each other; then nobody is found. On a PC the firewall must let UDP 27259 in.
+
+**The random numbers** are stirred once as the network opens: two copies started alike would toss the same coins, be parents at the same time and never meet (seen in the first try).
+
+**Checked** (2026-12-24, Linux; `air_test` also with ASan and UBSan):
+- `air_test`: packets and cards good and bad, 2 to 6 machines on a made-up network with 0 to 60 % lost, one that goes without a word, 2,000,000 hostile packets.
+  Two machines have each other's card after 10 s on average, 47 s at most in 40 tries (20 % lost: the same).
+- `tools/tagtest.py`: two copies of the game at once on one PC, two saves, names, messages and avatars, on the real clock: each one's save
+  has the other's letter; the same with 20 % lost; one killed, or stopped dead, as soon as they are linked: the other goes on and saves; one alone.
+
+Not checked: two machines, the Vita (`docs/port/vita.md` "To try: Tag Mode over Wi-Fi"), a third copy in the game itself (the made-up network has six).
 
 ## The clock
 
