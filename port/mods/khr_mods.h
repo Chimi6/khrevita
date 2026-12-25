@@ -79,6 +79,9 @@ extern volatile unsigned int khr_mods_tex_frame; /* the drawing side's count: a 
 const KhrModPicture *khr_mods_tex_get(int n, int width, int height, int alpha, int *state);
 void khr_mods_tex_done(int n);
 unsigned int khr_mods_tex_in_hand(void); /* bytes of pictures ready or handed out and not yet freed */
+/* So many of those that the decoder rests until some are freed: a picture handed out for which there is no room is to be
+ * given back then (khr_mods_tex_forget) and asked for again later, or it would wait for a room that only the decoder can make. */
+int khr_mods_tex_crowded(void);
 void khr_mods_tex_forget(int n); /* no longer wanted: freed if it was handed out */
 /* KHR_TEX_DUMP=<folder>: a texture the game draws, written under the name a mod gives it. */
 void khr_mods_tex_seen(KhrTexId id, const uint8_t *rgba, int width, int height);

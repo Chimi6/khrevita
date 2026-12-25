@@ -236,8 +236,8 @@ static void dump_polys(void)
                 p->count, p->flags & KHR_G3D_BEYOND_DS ? " beyond" : "");
         for (j = 0; j < p->count; j++) {
             const KhrG3dVertex *v = &l->verts[p->first + j];
-            fprintf(f, "  %7.2f %7.2f z %6.3f w %8.1f rgb %2.0f %2.0f %2.0f st %7.1f %7.1f\n", v->x,
-                    v->y, v->z, v->w, v->r, v->g, v->b, v->s, v->t);
+            fprintf(f, "  %7.2f %7.2f z %6.3f w %8.1f rgb %2d %2d %2d st %7.1f %7.1f\n", v->x,
+                    v->y, v->z, v->w, v->r, v->g, v->b, (double)v->s, (double)v->t);
         }
     }
     fclose(f);
