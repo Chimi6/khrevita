@@ -760,6 +760,17 @@ static void mods_make_way(void)
     }
 }
 
+/* `t` cannot be sent smaller (its file cannot be read any more, or no memory): it stays as it is, and another one is to make room. */
+static void mod_stays(Texture *t)
+{
+    t->mod_wait = 0;
+    if (mod_lower != t)
+        return;
+    mod_lower = NULL;
+    t->mod_skip--;
+    t->mod_lowers = 0;
+}
+
 /* At a frame's start: when mods were switched, each texture is hashed and looked up as it is next drawn. */
 static void mods_check(void)
 {
@@ -872,11 +883,8 @@ static void mod_try(Texture *t)
         return;
     p = khr_mods_tex_get(t->mod - 1, t->width, t->height, format == 1 || format == 6, &state);
     if (!p) {
-        if (state < 0) {
-            t->mod_wait = 0;
-            if (mod_lower == t)
-                mod_lower = NULL;
-        }
+        if (state < 0)
+            mod_stays(t);
         return;
     }
     t->mod_held = !mod_room(t, p);
@@ -900,9 +908,7 @@ static void mod_try(Texture *t)
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
             }
             khr_mods_tex_done(t->mod - 1);
-            t->mod_wait = 0;
-            if (mod_lower == t)
-                mod_lower = NULL;
+            mod_stays(t);
             return;
         }
     } else {

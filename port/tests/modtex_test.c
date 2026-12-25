@@ -123,7 +123,7 @@ static void empty(const char *path)
 static int failed_here;
 #define CHECK(c) ((c) ? (void)0 : (void)(failed_here++, printf("  line %d: %s\n", __LINE__, #c)))
 static uint8_t given[4096]; /* the red of the picture each GL texture was given last */
-static int sent, wrong; /* pictures taken; ones that make no sense */
+static int sent, wrong, fail_smaller; /* pictures taken; ones that make no sense; the smaller ones find no memory */
 
 static int host_texture(const void *data, unsigned int bytes, int form, int w, int h, int levels)
 {
@@ -136,6 +136,8 @@ static int host_texture(const void *data, unsigned int bytes, int form, int w, i
         wrong++;
         return 0;
     }
+    if (fail_smaller && w < SIDE * TIMES)
+        return 0;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &name);
     given[name & 4095] = ((const uint8_t *)data)[0];
     sent++;
@@ -253,6 +255,17 @@ static void next_room(void)
     CHECK(!wrong);
 }
 
+/* No memory for any smaller one: what is shown stays, and nothing is ever sent without its last size. */
+static void no_memory(void)
+{
+    fail_smaller = 1;
+    draw(0, 39, 3000);
+    printf("  %d shown, %d sent, %d wrong\n", shown(0, 39), sent, wrong);
+    CHECK(!wrong);
+    CHECK(shown(0, 39) > 0);
+    fail_smaller = 0;
+}
+
 /* The two mods switched by the game's thread while pictures are read, wait or are sent. */
 static volatile int switching = 1;
 static void *game(void *arg)
@@ -331,7 +344,7 @@ int main(int argc, char **argv)
         const char *name;
         void (*test)(void);
         const char *room, *ahead; /* MiB in GL, MiB ready */
-    } tests[] = {{"all_smaller", all_smaller, "4", "1"}, {"next_room", next_room, "1", "1"}, {"switched", switched, "4", "1"}};
+    } tests[] = {{"all_smaller", all_smaller, "4", "1"}, {"next_room", next_room, "1", "1"}, {"no_memory", no_memory, "4", "64"}, {"switched", switched, "4", "1"}};
     char scratch[256];
     int i, bad = 0;
     snprintf(scratch, sizeof scratch, "%s/modtex_test_files", argc > 1 ? argv[1] : ".");
