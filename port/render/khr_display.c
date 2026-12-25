@@ -413,11 +413,15 @@ typedef struct Frame {
     int view; /* only the parts of the screens the layout shows are drawn (with a window; not for dumps or checks) */
     struct Ahead *ahead; /* what the helper made for its 3D list (NULL: nothing) */
     int paused; /* the game is paused (khr_layout_paused) */
+    int place;         /* khr_layout_place */
+    unsigned long held; /* VBlanks not drawn on purpose so far (khr_layout_frozen) */
+    unsigned int keys; /* the buttons held */
     int half_2d; /* a 2D-only screen drawn at most every other frame (KHR_2D_HALF, on with the render thread) */
 } Frame;
 
 #define BETWEEN_SERIAL 0x80000000u /* set in the serial of a picture between two lists */
 static Frame fr;
+static unsigned long held_so_far;
 static KhrG3dList rlists[2]; /* the drawing's copies of the last two lists shown: rlists[rcur] the newer */
 static int rcur;
 static void *sem_go, *sem_taken, *sem_free;
@@ -779,6 +783,171 @@ static unsigned int parts_shown(void)
     return n;
 }
 
+static int fill_traced(void)
+{
+    static int on = -1;
+    if (on < 0)
+        on = getenv("KHR_TRACE_FILL") && atoi(getenv("KHR_TRACE_FILL"));
+    return on;
+}
+
+static int whole2d_env(void)
+{
+    static int v = -2;
+    if (v == -2)
+        v = getenv("KHR_2D_WHOLE") ? atoi(getenv("KHR_2D_WHOLE")) : -1;
+    return v;
+}
+
+/* Where this frame's 3D differs from the one drawn before (khr_gl2d_set_3d_box): the polygons that are not the same at the same place in both
+ * lists, with the same texture; all of both where the lists have not as many or are long; the whole screen where one of the registers that make the
+ * rest of its picture changed (the rear plane, fog, edges, the 3D's control). */
+enum { BOX_POLYS = 512, BOX_VERTS = 4 * BOX_POLYS };
+static void box_3d(const KhrG3dList *list, const uint8_t *io)
+{
+    static uint8_t then[0x90 + 4];
+    static KhrG3dPolygon polys[BOX_POLYS];
+    static unsigned int texture[BOX_POLYS];
+    static KhrG3dVertex verts[BOX_VERTS];
+    static int npolys = -1, nverts; /* of the one before; -1: none kept */
+    static unsigned long uploads;
+    static float before[4];
+    static int there;
+    uint8_t regs[0x90 + 4];
+    float now[4] = {W, H, 0, 0}, moved[4] = {W, H, 0, 0};
+    const int hofs = (io[0x10] | io[0x11] << 8) & 0x1ff, right = hofs > 255 ? hofs - 512 : hofs; /* BG0 scrolled: the 3D that far to the left */
+    const int keeps = list && list->npolys <= BOX_POLYS && list->nverts <= BOX_VERTS;
+    const int compare = keeps && npolys == list->npolys && nverts == list->nverts && uploads == khr_gl3d_uploads();
+    int p, v, k;
+    memcpy(regs, io + 0x330, 0x90);
+    memcpy(regs + 0x90, io + 0x60, 2);
+    memcpy(regs + 0x92, io + 0x10, 2);
+    for (p = 0; list && p < list->npolys; p++) {
+        const KhrG3dPolygon *q = &list->polys[p];
+        const unsigned int tex = keeps ? khr_gl3d_prepared(q->tex, q->pltt) : 0;
+        const int same = compare && !memcmp(q, &polys[p], sizeof *q) && tex == texture[p] &&
+                         !memcmp(&list->verts[q->first], &verts[q->first], sizeof *verts * (size_t)q->count);
+        for (v = q->first; v < q->first + q->count; v++)
+            for (k = 0; k < (compare && !same ? 2 : 1); k++) {
+                const KhrG3dVertex *at = k ? &verts[v] : &list->verts[v];
+                float *to = k ? moved : now;
+                for (;;) {
+                    to[0] = at->x < to[0] ? at->x : to[0];
+                    to[1] = at->y < to[1] ? at->y : to[1];
+                    to[2] = at->x > to[2] ? at->x : to[2];
+                    to[3] = at->y > to[3] ? at->y : to[3];
+                    if (to == moved || !compare || same)
+                        break;
+                    to = moved;
+                }
+            }
+        if (keeps)
+            texture[p] = tex;
+    }
+    if (!list || !there || memcmp(regs, then, sizeof regs)) {
+        khr_gl2d_set_3d_box(0, 0, W, H);
+    } else {
+        if (!compare)
+            for (k = 0; k < 4; k++)
+                moved[k] = (k < 2) == (before[k] < now[k]) ? before[k] : now[k];
+        if (moved[2] < moved[0])
+            khr_gl2d_set_3d_box(0, 0, 0, 0);
+        else
+            khr_gl2d_set_3d_box((int)moved[0] - 2 - right, (int)moved[1] - 2, (int)moved[2] + 3 - right, (int)moved[3] + 3);
+    }
+    there = list != NULL;
+    npolys = keeps ? list->npolys : -1;
+    if (keeps) {
+        nverts = list->nverts;
+        memcpy(polys, list->polys, sizeof *polys * (size_t)npolys);
+        memcpy(verts, list->verts, sizeof *verts * (size_t)nverts);
+    }
+    uploads = khr_gl3d_uploads();
+    memcpy(then, regs, sizeof then);
+    memcpy(before, now, sizeof before);
+}
+
+/* KHR_TRACE_FILL=1: every frame is drawn, headless too, and a line gives the dots its passes drew and the picture's hash (the same with and
+ * without KHR_LAYOUT_KEEP=0, where nothing went wrong). */
+static void fill_trace(const Frame *f)
+{
+    static uint32_t one[KHR_LAYOUT_W * KHR_LAYOUT_H];
+    static unsigned long long then[KHR_COUNT_N];
+    uint32_t h[2] = {2166136261u, 1};
+    int i;
+    if (!fill_traced())
+        return;
+    if (!khr_layout_read_gl(f->top_is_a ? 0 : 1, one))
+        return;
+    for (i = 0; i < KHR_LAYOUT_W * KHR_LAYOUT_H; i++) {
+        h[0] = (h[0] ^ one[i]) * 16777619u;
+        h[1] = (h[1] << 5 | h[1] >> 27) + one[i];
+    }
+    fprintf(stderr, "khrevita: fill %lu", f->frame);
+    for (i = KHR_COUNT_LAYER_KPX; i <= KHR_COUNT_BLENDED_KPX; i++) {
+        fprintf(stderr, " %llu", khr_prof_counted(i) - then[i]);
+        then[i] = khr_prof_counted(i);
+    }
+    fprintf(stderr, " %s %08x%08x\n", khr_layout_name(), (unsigned)h[0], (unsigned)h[1]);
+}
+
+/* What a menu's opening, a turn of its page and a move of its cursor cost to look at (KHR_PROF): from the button, or the first change, until its
+ * picture has stood still for WATCH_STILL frames but for sprites and the 3D. The longest time from one picture to the next, and the VBlanks
+ * for which none was drawn. The same for every way of showing the menus, so that they can be compared. */
+enum { WATCH_STILL = 10 };
+static unsigned long long watch_last;
+static void menu_watch(const Frame *f)
+{
+    static unsigned long last_frame, first_frame;
+    static int place = -1, from_place, running, still, missed, pressed, frames;
+    static unsigned long long longest;
+    static unsigned int keys, faded;
+    static unsigned long held;
+    static int held_all;
+    const unsigned long long now = khr_host_counter();
+    const unsigned int fade = rd32_io(f->io + 0x6c) | rd32_io(f->io + 0x106c) << 16;
+    const int moved = f->place != place, press = (f->keys & ~keys) != 0 && (f->place >= 0 || (f->keys & ~keys & KHR_KEY_START));
+    const int change = (f->place >= 0 && (khr_gl2d_busy(0) || khr_gl2d_busy(1))) || fade != faded; /* (a field's map moves all the time) */
+    const int holds = (int)(f->held - held); /* VBlanks for which the layout let the picture before stand on purpose (khr_layout_frozen) */
+    if (!khr_prof_on())
+        return;
+    if ((press || moved || (change && f->place >= 0)) && !running) {
+        running = 1;
+        missed = frames = pressed = held_all = 0;
+        longest = 0;
+        from_place = place;
+        first_frame = f->frame;
+    }
+    if (running) {
+        pressed |= press;
+        still = change || press || moved ? 0 : still + 1;
+        frames++;
+        if (watch_last) {
+            const unsigned long long hold = khr_host_counter_hz() / 60 * (unsigned long long)holds, gap = now - watch_last > hold ? now - watch_last - hold : 0;
+            missed += (int)(f->frame - last_frame) - 1 - holds;
+            held_all += holds;
+            longest = gap > longest ? gap : longest;
+        }
+        if (still >= WATCH_STILL || (still && frames > 600)) {
+            const char *what = from_place < 0 && f->place >= 0 ? "opened" : from_place >= 0 && f->place < 0 ? "closed"
+                               : from_place != f->place ? "page turned" : f->place >= 0 && pressed ? "cursor moved" : NULL;
+            char text[200];
+            running = 0;
+            snprintf(text, sizeof text, "khrevita: menu %s: %d frames from %lu on, longest %.1f ms, %d VBlanks missed, %d held (menu %d, page %d, layout %s)\n", what ? what : "",
+                     frames - WATCH_STILL, first_frame, (double)longest * 1000.0 / (double)khr_host_counter_hz(), missed, held_all, f->place < 0 ? -1 : f->place >> 8, f->place < 0 ? -1 : (f->place & 255) - 1,
+                     khr_layout_name());
+            if (what)
+                khr_prof_note(text);
+        }
+    }
+    held = f->held;
+    place = f->place;
+    keys = f->keys;
+    faded = fade;
+    last_frame = f->frame;
+    watch_last = now;
+}
+
 /* the frame drawn and presented (from its own copies of the registers) */
 static void frame_draw(Frame *f)
 {
@@ -856,6 +1025,8 @@ static void frame_draw(Frame *f)
             }
             in.layer3d = layer3d;
         }
+        if (khr_layout_keeps())
+            box_3d(list, f->io);
         khr_gl2d_set_3d_version(khr_gl3d_version());
         if (gpu_timing)
             glFinish(); /* KHR_PROF_GPU: the GPU's time counted where its work is sent */
@@ -863,6 +1034,23 @@ static void frame_draw(Frame *f)
     }
     khr_power_gpu_starts(); /* the 3D's scene is sent: the GPU begins to shade */
     khr_prof_begin(KHR_PROF_2D);
+    {
+        /* The one-screen menus are kept as a picture (khr_layout_keeps): they take the screens without their master brightness, and only what
+         * changed of them. Not where the DS's own screens are looked at. */
+        static int kept_last;
+        const int modes = (int)((rd32_io(f->io) >> 16) & 3) < 2;
+        const int keeps = render2d == R2D_GPU && modes && khr_layout_keeps() && (whole2d_env() == 0 || (whole2d_env() < 0 && f->view && !f->want_pixels));
+        khr_gl2d_set_boxed(keeps);
+        khr_gl2d_set_unfaded(keeps);
+        for (e = 0; e < 2; e++) {
+            const uint32_t dispcnt = rd32_io(f->io + (e ? 0x1000 : 0)), master = rd32_io(f->io + (e ? 0x106c : 0x6c));
+            const int blank = !((dispcnt >> 16) & 3) || (dispcnt & 0x80), coefficient = (int)(master & 31) > 16 ? 16 : (int)(master & 31);
+            khr_layout_set_fade(e, keeps && !blank && (master >> 14 & 3) != 3 ? (int)(master >> 14 & 3) : 0, coefficient);
+            if (keeps != kept_last)
+                drew_last[e] = 0;
+        }
+        kept_last = keeps;
+    }
     for (e = 0; e < 2; e++) {
         uint32_t *dst = pixels + ((e == 0) == (f->top_is_a != 0) ? 0 : W * H);
         const KhrGpu2dState before = st[e];
@@ -879,11 +1067,9 @@ static void frame_draw(Frame *f)
                 drew_last[e] = 0; /* more of it may show than was drawn: now, whatever its turn */
         }
         {
-            static int whole2d = -2;
+            const int whole2d = whole2d_env();
             unsigned char masks[KHR_LAYOUT_PARTS];
             const int n = khr_layout_parts((e == 0) != (f->top_is_a != 0), masks);
-            if (whole2d == -2)
-                whole2d = getenv("KHR_2D_WHOLE") ? atoi(getenv("KHR_2D_WHOLE")) : -1;
             if (khr_gl2d_set_parts(e, n, masks))
                 drew_last[e] = 0; /* not those of the picture kept */
             /* (KHR_2D_WHOLE=0 also where the DS's screens are written: they are then stale, the one-screen picture must not be) */
@@ -928,6 +1114,9 @@ static void frame_draw(Frame *f)
     if (f->dump)
         dump();
     if (headless) {
+        fill_trace(f);
+        if (fill_traced())
+            menu_watch(f);
         khr_prof_frame();
         return;
     }
@@ -949,6 +1138,7 @@ static void frame_draw(Frame *f)
             khr_prof_end(KHR_PROF_PRESENT);
         }
     }
+    menu_watch(f);
     count_fps();
     khr_prof_frame();
 }
@@ -1007,6 +1197,7 @@ static void render_thread(void)
         khr_host_sem_wait(sem_go, 0);
         khr_prof_end(KHR_PROF_IDLE);
         if (fr.present_only) {
+            watch_last = 0; /* the game stands still */
             redrawn_sharp(); /* (reads the textures: the game waits, in the menu) */
             khr_host_sem_post(sem_taken);
             if (fr.dump_menu) {
@@ -1137,6 +1328,9 @@ static void gpu_vblank(int last_dump)
     khr_gpu2d_skip_frame(&in, &state[1], 1);
     f->top_is_a = top_is_a;
     f->cols = cols;
+    f->held = held_so_far;
+    f->place = khr_prof_on() ? khr_layout_place() : -1;
+    f->keys = ~rd32_io(khr_hw_io + 0x130) & 0x3ff;
     f->paused = khr_layout_paused();
     f->sharp = render2d == R2D_GPU ? khr_sharp() : KHR_SHARP_ORIGINAL;
     f->ahead = helper && shown ? &ahead[last_serial & 1] : NULL;
@@ -1478,6 +1672,7 @@ void khr_display_vblank(void)
     khr_layout_update(); /* every frame: its choice waits for a scene to hold */
     if (khr_layout_frozen()) { /* the picture before stays; one asked for is taken when the next is drawn */
         KhrGpuInput in;
+        held_so_far++;
         memset(&in, 0, sizeof in);
         in.io = khr_hw_io;
         khr_gpu2d_skip_frame(&in, &state[0], 0);
@@ -1507,7 +1702,7 @@ static void picture_begin(int last_dump)
             wanted |= dump_frames[i] == frame_no;
         if (check_period && frame_no % check_period == 0)
             wanted = 1;
-        if (khr_hud_trace())
+        if (khr_hud_trace() || fill_traced())
             wanted = 1;
         if (!wanted) {
             /* nothing looks at the picture: only the windows' state moves on */

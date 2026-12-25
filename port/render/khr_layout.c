@@ -32,6 +32,7 @@
 #include "khr_gl2d.h"
 #include "khr_menu.h"
 #include "khr_glcache.h"
+#include "../runtime/khr_prof.h"
 #include "khr_hud.h"
 #include "khr_hw.h"
 #include "khr_runtime.h"
@@ -75,6 +76,7 @@ typedef struct {
     Rule group[MAX_GROUPS]; /* the `if` lines' conditions */
     int ngroups;            /* group 0 has none */
     float split, split_y0, split_y1; /* `columns`, for the shapes after it (0: none) */
+    float counter_x, counter_y; /* `counter`: where the fps counter goes instead of a top corner, its right end and top (0: the corner) */
     int designed; /* it takes the screens apart (or says so, with a line `designed`): one designed screen, which Swap screens leaves as it is */
 } Layout;
 
@@ -920,7 +922,9 @@ static void parse_layout(Layout *l, char *text, const char *where)
         } else if (!strncmp(line, "columns ", 8)) {
             if (sscanf(line + 8, "%f %f %f", &l->split, &l->split_y0, &l->split_y1) != 3)
                 l->split = 0;
-        } else if (!strcmp(line, "designed"))
+        } else if (!strncmp(line, "counter ", 8))
+            sscanf(line + 8, "%f %f", &l->counter_x, &l->counter_y);
+        else if (!strcmp(line, "designed"))
             l->designed = 1;
         else if (!strncmp(line, "fill ", 5))
             l->fill = (uint32_t)strtoul(line + 5 + (line[5] == '#'), NULL, 16);
@@ -1612,9 +1616,24 @@ static const char *fs_multiply_source =
     "    gl_FragColor = vec4(min(texture2D(u_tex, v_uv).rgb / paper, vec3(1.0)), 1.0);\n"
     "}\n";
 
+/* the picture kept, laid down with each engine's master brightness (its alpha: 0 where a dot is the upper screen's, 1 the lower's) */
+static const char *fs_fade_source =
+    "precision mediump float;\n"
+    "uniform sampler2D u_tex;\n"
+    "uniform vec4 u_fade;\n" /* up, down in sixteenths: the upper screen's, the lower's */
+    "varying vec2 v_uv;\n"
+    "void main() {\n"
+    "    vec4 t = texture2D(u_tex, v_uv);\n"
+    "    vec2 f = mix(u_fade.xy, u_fade.zw, step(0.5, t.a));\n"
+    "    vec3 c = floor(t.rgb * 255.0 / 4.0 + 0.01);\n"
+    "    c = c + floor((63.0 - c) * f.x);\n"
+    "    c = c - floor(c * f.y);\n"
+    "    gl_FragColor = vec4((c * 4.0 + floor(c / 16.0)) / 255.0, 1.0);\n"
+    "}\n";
+
 static int gl_state;
-static GLuint gl_prog, gl_plain, gl_multiply;
-static GLint u_paper, u_key[4], u_opacity, u_tex, u_plain_opacity, u_plain_tex;
+static GLuint gl_prog, gl_plain, gl_multiply, gl_fade;
+static GLint u_fade, u_paper, u_key[4], u_opacity, u_tex, u_plain_opacity, u_plain_tex;
 
 static int gl_setup(void)
 {
@@ -1641,6 +1660,21 @@ static int gl_setup(void)
         if (gl_plain) {
             glUseProgram(gl_plain);
             glUniform1i(u_plain_tex, 0);
+        }
+    }
+    { /* (all of them now, at the start: a program made on a console takes seconds) */
+        const char *const fsm[] = {fs_multiply_source, NULL}, *const fsf[] = {fs_fade_source, NULL};
+        gl_multiply = khr_gl_program("layout multiply", vs, fsm, attribs);
+        if (gl_multiply) {
+            glUseProgram(gl_multiply);
+            glUniform1i(glGetUniformLocation(gl_multiply, "u_tex"), 0);
+            u_paper = glGetUniformLocation(gl_multiply, "u_paper");
+        }
+        gl_fade = khr_gl_program("layout fade", vs, fsf, attribs);
+        if (gl_fade) {
+            glUseProgram(gl_fade);
+            glUniform1i(glGetUniformLocation(gl_fade, "u_tex"), 0);
+            u_fade = glGetUniformLocation(gl_fade, "u_fade");
         }
     }
     gl_state = 1;
@@ -1705,9 +1739,301 @@ static int gl_part_there(int lower, unsigned int mask)
     return khr_gl2d_part(lower ? 1 - gl_upper : gl_upper, mask) != 0;
 }
 
+/* --- The picture kept ----------------------------------------------------------------
+ * A menu as one screen is several times the dots of the two DS screens, most of them blended, and the Vita's GPU could not put it together 60
+ * times a second. Most of it stands still. So it is kept: a texture as large as the picture is shown, in which only the rectangles where a
+ * screen or a part changed (khr_gl2d_take_changed) are put together again; what is presented is one opaque copy of it. The master brightness
+ * is put on in that copy, so that a fade draws nothing anew. Its alpha says which screen each dot is from: they fade apart. */
+enum { DIRTY = 6 }; /* rectangles apart; more become one with the nearest */
+static struct {
+    GLuint fbo, tex;
+    int w, h;
+    int failed;
+    int n;                /* what is drawn in it: the shapes as drawn, their textures' engines */
+    Shape shape[MAX_SHAPES];
+    uint32_t fill;
+    float dirty[DIRTY][4]; /* x0, y0, x1, y1 of the 960x544 picture still to be drawn */
+    int ndirty;
+} keep;
+static int fades[2][2]; /* an engine's: mode, coefficient */
+
+int khr_layout_keeps(void)
+{
+    static int on = -1;
+    if (on < 0)
+        on = !getenv("KHR_LAYOUT_KEEP") || atoi(getenv("KHR_LAYOUT_KEEP")) != 0;
+    if (!loaded)
+        load();
+    return on && cur()->designed && !keep.failed && (gl_state == 0 || (gl_state == 1 && gl_plain && gl_fade));
+}
+
+void khr_layout_set_fade(int engine, int mode, int coefficient)
+{
+    fades[engine & 1][0] = coefficient ? mode : 0;
+    fades[engine & 1][1] = coefficient;
+}
+
+static void keep_dirty(float x0, float y0, float x1, float y1)
+{
+    int i, best = -1;
+    float least = 0;
+    x0 = x0 < 0 ? 0 : x0;
+    y0 = y0 < 0 ? 0 : y0;
+    x1 = x1 > CW ? CW : x1;
+    y1 = y1 > CH ? CH : y1;
+    if (x1 <= x0 || y1 <= y0)
+        return;
+    for (;;) { /* one with every rectangle it would hardly be larger than */
+        for (i = 0, best = -1; i < keep.ndirty; i++) {
+            const float *d = keep.dirty[i];
+            const float ux0 = d[0] < x0 ? d[0] : x0, uy0 = d[1] < y0 ? d[1] : y0, ux1 = d[2] > x1 ? d[2] : x1, uy1 = d[3] > y1 ? d[3] : y1;
+            const float more = (ux1 - ux0) * (uy1 - uy0) - (d[2] - d[0]) * (d[3] - d[1]) - (x1 - x0) * (y1 - y0);
+            if (best < 0 || more < least) {
+                best = i;
+                least = more;
+            }
+        }
+        if (best < 0 || (least > 1000 && keep.ndirty < DIRTY))
+            break;
+        x0 = keep.dirty[best][0] < x0 ? keep.dirty[best][0] : x0;
+        y0 = keep.dirty[best][1] < y0 ? keep.dirty[best][1] : y0;
+        x1 = keep.dirty[best][2] > x1 ? keep.dirty[best][2] : x1;
+        y1 = keep.dirty[best][3] > y1 ? keep.dirty[best][3] : y1;
+        memcpy(keep.dirty[best], keep.dirty[--keep.ndirty], sizeof keep.dirty[0]);
+    }
+    keep.dirty[keep.ndirty][0] = x0;
+    keep.dirty[keep.ndirty][1] = y0;
+    keep.dirty[keep.ndirty][2] = x1;
+    keep.dirty[keep.ndirty++][3] = y1;
+}
+
+static int keep_target(int w, int h)
+{
+    if (keep.fbo && keep.w == w && keep.h == h)
+        return 1;
+    if (keep.fbo) {
+        glDeleteFramebuffers(1, &keep.fbo);
+        glDeleteTextures(1, &keep.tex);
+    }
+    memset(&keep, 0, sizeof keep);
+    glActiveTexture(GL_TEXTURE0);
+    glGenTextures(1, &keep.tex);
+    glBindTexture(GL_TEXTURE_2D, keep.tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glGenFramebuffers(1, &keep.fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, keep.fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, keep.tex, 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        fprintf(stderr, "khrevita: no room for the menus' picture (%dx%d): drawn without it\n", w, h);
+        glDeleteFramebuffers(1, &keep.fbo);
+        glDeleteTextures(1, &keep.tex);
+        memset(&keep, 0, sizeof keep);
+        keep.failed = 1;
+        return 0;
+    }
+    keep.w = w;
+    keep.h = h;
+    return 1;
+}
+
+/* One shape, on the target bound, cut to the dirty rectangle `d` (scissored) */
+static void keep_shape(const Shape *s, GLuint tex, const float *d)
+{
+    const float x0 = s->dx / CW * 2 - 1, x1 = (s->dx + s->dw) / CW * 2 - 1;
+    const float y0 = s->dy / CH * 2 - 1, y1 = (s->dy + s->dh) / CH * 2 - 1; /* rows top down, as the screens' textures */
+    const float u0 = s->sx / DS_W, u1 = (s->sx + s->sw) / DS_W, t0 = s->sy / DS_H, t1 = (s->sy + s->sh) / DS_H;
+    const float v[16] = {x0, y0, u0, t0, x1, y0, u1, t0, x0, y1, u0, t1, x1, y1, u1, t1};
+    const int opaque = !s->multiply && s->opacity >= 1.0f && (!s->part || s->ground);
+    const float w = (s->dx + s->dw < d[2] ? s->dx + s->dw : d[2]) - (s->dx > d[0] ? s->dx : d[0]);
+    const float h = (s->dy + s->dh < d[3] ? s->dy + s->dh : d[3]) - (s->dy > d[1] ? s->dy : d[1]);
+    const GLenum alpha = s->lower ? GL_ONE : GL_ZERO;
+    if (w <= 0 || h <= 0)
+        return;
+    khr_prof_count(opaque ? KHR_COUNT_LAID_KPX : KHR_COUNT_BLENDED_KPX, (unsigned long)(w * h));
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, s->smooth ? GL_LINEAR : GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, s->smooth ? GL_LINEAR : GL_NEAREST);
+    if (s->multiply && gl_multiply) {
+        glUseProgram(gl_multiply);
+        glUniform2f(u_paper, u0 + 0.5f / DS_W, t0 + 0.5f / DS_H);
+    } else {
+        glUseProgram(gl_plain);
+        glUniform1f(u_plain_opacity, opaque && !s->lower ? 0.0f : s->opacity); /* (opaque: only the alpha kept) */
+    }
+    if (opaque) {
+        glDisable(GL_BLEND); /* (the Vita's GPU then never shades what lies under it) */
+    } else {
+        glEnable(GL_BLEND);
+        if (s->multiply)
+            glBlendFuncSeparate(GL_DST_COLOR, GL_ZERO, GL_ZERO, GL_ONE);
+        else
+            glBlendFuncSeparate(s->part ? GL_ONE : GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, alpha, GL_ONE_MINUS_SRC_ALPHA);
+    }
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, v);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+}
+
+static int all_dark(int engine)
+{
+    return fades[engine][0] == 2 && fades[engine][1] >= 16;
+}
+
+/* Brings the picture kept up to date for layout `l`, `w` x `h` large; 0: it cannot be (drawn as any other layout then). */
+static int keep_update(const Layout *l, int upper_engine, int w, int h)
+{
+    static Shape list[MAX_SHAPES];
+    GLuint tex[MAX_SHAPES];
+    int boxes[2][1 + KHR_GL2D_PARTS][4];
+    unsigned int asked[2][1 + KHR_GL2D_PARTS];
+    int nasked[2] = {0, 0}, i, k, n = 0, before;
+    const int dark[2] = {all_dark(0), all_dark(1)};
+    float area = 0;
+    if (!keep_target(w, h))
+        return 0;
+    for (i = 0; i < l->nshapes; i++) {
+        Shape *s = &list[n];
+        int tw, th, engine;
+        memset(s, 0, sizeof *s);
+        if (!shape_drawn(l, &l->shape[i], s))
+            continue;
+        engine = s->lower ? 1 - upper_engine : upper_engine;
+        if (s->nkeys || s->wide || s->overlay || (!s->part && (khr_gl2d_columns(engine) || khr_gl2d_split(engine))))
+            return 0;
+        /* What lies on the ground of a screen that is dark altogether is not there: the other's ground may show under it (khr_part_dark) */
+        if (s->part && !s->ground && dark[engine] && !dark[1 - engine])
+            continue;
+        tex[n] = s->part ? khr_gl2d_part(engine, s->part) : khr_gl2d_screen(engine, &tw, &th);
+        if (tex[n])
+            n++;
+    }
+    before = keep.ndirty;
+    if (n != keep.n || l->fill != keep.fill || memcmp(list, keep.shape, sizeof(Shape) * (size_t)n)) {
+        memcpy(keep.shape, list, sizeof(Shape) * (size_t)n);
+        keep.n = n;
+        keep.fill = l->fill;
+        keep.ndirty = 0;
+        keep_dirty(0, 0, CW, CH);
+        before = -1;
+    }
+    for (i = 0; i < n; i++) {
+        const Shape *s = &list[i];
+        const int e = s->lower ? 1 - upper_engine : upper_engine;
+        const int *b;
+        float x0, y0, x1, y1;
+        for (k = 0; k < nasked[e] && asked[e][k] != s->part; k++)
+            ;
+        if (k == nasked[e]) {
+            asked[e][nasked[e]++] = s->part;
+            if (!khr_gl2d_take_changed(e, s->part, boxes[e][k]))
+                memset(boxes[e][k], 0, sizeof boxes[e][k]);
+        }
+        b = boxes[e][k];
+        x0 = (float)b[0] > s->sx ? (float)b[0] : s->sx;
+        y0 = (float)b[1] > s->sy ? (float)b[1] : s->sy;
+        x1 = (float)b[2] < s->sx + s->sw ? (float)b[2] : s->sx + s->sw;
+        y1 = (float)b[3] < s->sy + s->sh ? (float)b[3] : s->sy + s->sh;
+        if (x1 <= x0 || y1 <= y0)
+            continue;
+        {
+            const float kx = s->dw / s->sw, ky = s->dh / s->sh, more = s->smooth ? 1.0f : 0.0f; /* (filtered: half a dot further) */
+            keep_dirty(s->dx + (x0 - more - s->sx) * kx - 1, s->dy + (y0 - more - s->sy) * ky - 1, s->dx + (x1 + more - s->sx) * kx + 1,
+                       s->dy + (y1 + more - s->sy) * ky + 1);
+        }
+    }
+    for (i = 0; i < keep.ndirty; i++)
+        area += (keep.dirty[i][2] - keep.dirty[i][0]) * (keep.dirty[i][3] - keep.dirty[i][1]);
+    if (!keep.ndirty)
+        return 1;
+    /* A menu's page is made in the dark: the picture is put together the frame after its screens were drawn, not in the same one. */
+    if (dark[0] && dark[1] && area > CW * CH / 5 && before != keep.ndirty)
+        return 1;
+    glBindFramebuffer(GL_FRAMEBUFFER, keep.fbo);
+    glViewport(0, 0, w, h);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glActiveTexture(GL_TEXTURE0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glEnableVertexAttribArray(0);
+    glEnable(GL_SCISSOR_TEST);
+    for (k = 0; k < keep.ndirty; k++) {
+        const float *d = keep.dirty[k];
+        const int x0 = (int)(d[0] * (float)w / CW), y0 = (int)(d[1] * (float)h / CH);
+        int x1 = (int)(d[2] * (float)w / CW) + 1, y1 = (int)(d[3] * (float)h / CH) + 1;
+        x1 = x1 > w ? w : x1;
+        y1 = y1 > h ? h : y1;
+        glScissor(x0, y0, x1 - x0, y1 - y0);
+        glClearColor((float)((l->fill >> 16) & 255) / 255.0f, (float)((l->fill >> 8) & 255) / 255.0f, (float)(l->fill & 255) / 255.0f, 0);
+        glClear(GL_COLOR_BUFFER_BIT);
+        for (i = 0; i < n; i++)
+            keep_shape(&list[i], tex[i], d);
+    }
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_BLEND);
+    glDisableVertexAttribArray(0);
+    keep.ndirty = 0;
+    return 1;
+}
+
+/* ... and lays it down on the target and viewport bound */
+static void keep_lay(int upper_engine)
+{
+    static const float v[16] = {-1, 1, 0, 0, 1, 1, 1, 0, -1, -1, 0, 1, 1, -1, 1, 1};
+    const int *u = fades[upper_engine], *d = fades[1 - upper_engine];
+    glDisable(GL_BLEND);
+    if (all_dark(0) && all_dark(1)) {
+        glEnable(GL_SCISSOR_TEST); /* (the caller's: the picture's place) */
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glDisable(GL_SCISSOR_TEST);
+        return;
+    }
+    if (u[0] || d[0]) {
+        glUseProgram(gl_fade);
+        glUniform4f(u_fade, u[0] == 1 ? (float)u[1] / 16.0f : 0.0f, u[0] == 2 ? (float)u[1] / 16.0f : 0.0f,
+                    d[0] == 1 ? (float)d[1] / 16.0f : 0.0f, d[0] == 2 ? (float)d[1] / 16.0f : 0.0f);
+    } else {
+        glUseProgram(gl_plain);
+        glUniform1f(u_plain_opacity, 1.0f);
+    }
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, keep.tex);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, v);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDisableVertexAttribArray(0);
+    khr_prof_count(KHR_COUNT_LAID_KPX, CW * CH);
+}
+
+int khr_layout_counter(int *x, int *y)
+{
+    const Layout *l;
+    if (!loaded)
+        load();
+    l = cur();
+    *x = (int)l->counter_x;
+    *y = (int)l->counter_y;
+    return l->counter_x > 0;
+}
+
+int khr_layout_place(void)
+{
+    const int m = menus_mode();
+    const unsigned char *s = status_menu();
+    if (m < 0)
+        return -1;
+    return m * 256 + (s ? 1 + s[0] : 0);
+}
+
 static void draw(int upper_engine, GLuint fb, int dw, int dh)
 {
     const Layout *l;
+    int kept = 0;
     int vw, vh, vx, vy, i;
     gl_upper = upper_engine;
     l = with_parts(cur(), gl_part_there);
@@ -1721,11 +2047,13 @@ static void draw(int upper_engine, GLuint fb, int dw, int dh)
     }
     vx = (dw - vw) / 2;
     vy = (dh - vh) / 2;
-    glBindFramebuffer(GL_FRAMEBUFFER, fb);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_STENCIL_TEST);
     glDisable(GL_CULL_FACE);
     glDisable(GL_SCISSOR_TEST);
+    if (l->designed && khr_layout_keeps())
+        kept = keep_update(l, upper_engine, vw, vh);
+    glBindFramebuffer(GL_FRAMEBUFFER, fb);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     if (vw != dw || vh != dh) { /* black around the picture (the fill below covers it all otherwise) */
         glViewport(0, 0, dw, dh);
@@ -1735,6 +2063,14 @@ static void draw(int upper_engine, GLuint fb, int dw, int dh)
     glViewport(vx, vy, vw, vh);
     glEnable(GL_SCISSOR_TEST);
     glScissor(vx, vy, vw, vh);
+    if (kept) {
+        glDisable(GL_SCISSOR_TEST);
+        keep_lay(upper_engine);
+        glUseProgram(gl_prog);
+        glActiveTexture(GL_TEXTURE0);
+        khr_menu_draw_gl(gl_prog, u_opacity, u_tex, u_key);
+        return;
+    }
     glClearColor((float)((l->fill >> 16) & 255) / 255.0f, (float)((l->fill >> 8) & 255) / 255.0f,
                  (float)(l->fill & 255) / 255.0f, 1);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -1786,16 +2122,6 @@ static void draw(int upper_engine, GLuint fb, int dw, int dh)
         glBindTexture(GL_TEXTURE_2D, tex);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, s->smooth && !s->nkeys ? GL_LINEAR : GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, s->smooth && !s->nkeys ? GL_LINEAR : GL_NEAREST);
-        if (s->multiply && !gl_multiply) { /* made when it is first needed */
-            const char *const vs[] = {vs_source, NULL}, *const fs[] = {fs_multiply_source, NULL};
-            static const char *const attribs[] = {"a_pos", NULL};
-            gl_multiply = khr_gl_program("layout multiply", vs, fs, attribs);
-            if (gl_multiply) {
-                glUseProgram(gl_multiply);
-                glUniform1i(glGetUniformLocation(gl_multiply, "u_tex"), 0);
-                u_paper = glGetUniformLocation(gl_multiply, "u_paper");
-            }
-        }
         if (s->multiply && gl_multiply) {
             glUseProgram(gl_multiply);
             glUniform2f(u_paper, u0 + 0.5f / span, t0 + 0.5f / DS_H);

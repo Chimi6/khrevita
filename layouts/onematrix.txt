@@ -1,5 +1,7 @@
 # The Stat, Command and Gear Matrix as one designed screen: the board's screen at the left at 2x, the status page beside it and
 # the chosen chip's text at 3x along the bottom.
+# (Where the fps counter is in nobody's way.)
+counter 952 354
 columns 512 0 384
 if !status:4
 shape upper 0 0 256 145 to 512 0 456 352 only bg3 slice 60 69 60 73 2

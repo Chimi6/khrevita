@@ -48,6 +48,16 @@ void khr_layout_render(const uint32_t *upper, const uint32_t *lower, uint32_t *o
  * the engine the DS shows on its upper screen. Returns 0 when GL could not be set up. */
 int khr_layout_present_gl(int upper_engine, const uint32_t *pixels, int dw, int dh);
 
+/* A layout that takes the screens apart is kept as a picture of its own size: each frame lays it down whole and has drawn again only where
+ * something changed (docs/port/one_screen_menus.md "What it costs"). khr_layout_keeps: whether the active layout is drawn so, by GL; its screens
+ * then come without their master brightness, which khr_layout_set_fade gives (each engine's: 0 none, 1 up, 2 down; 0-16). */
+int khr_layout_keeps(void);
+void khr_layout_set_fade(int engine, int mode, int coefficient);
+/* The place the layout keeps clear for the fps counter in a top corner: its right end and top; 0: it has none. */
+int khr_layout_counter(int *right, int *top);
+/* Which menu shows, for the measurements of KHR_PROF: -1 none, else a number that changes with the menu and its page. */
+int khr_layout_place(void);
+
 /* The same drawn into a 960x544 target of its own and read back into `out` (0x00RRGGBB, rows top down):
  * the one-screen view as the host shows it, for frame dumps. 0 when GL could not be set up. */
 int khr_layout_read_gl(int upper_engine, uint32_t *out);

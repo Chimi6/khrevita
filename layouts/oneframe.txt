@@ -1,7 +1,0 @@
-# What the designed menus have in common whose lower screen has the munny and the time: the ground, the header, the bar with the help line.
-shape upper 0 0 256 20 to 0 0 960 40 only bg3 slice 80 20 1 0 2
-shape lower 0 0 256 145 to -14 40 988 414 only bg3 slice 60 69 60 73 2
-shape lower 0 145 256 47 to 0 450 960 94 only bg3 slice 92 47 1 0 2
-shape upper 80 0 176 16 to 608 0 352 32 without bg3
-shape lower 0 148 84 44 to 0 456 168 88 without bg3
-shape upper 0 164 256 28 to 188 460 768 84 without bg3

@@ -1051,6 +1051,11 @@ static void fps_place(int w, int *x, int *y)
     int bx, by, bw, bh;
     *x = right ? CW - FPS_EDGE - w : FPS_EDGE;
     *y = top ? FPS_EDGE : CH - FPS_EDGE - FPS_H;
+    if (top && khr_layout_counter(&bx, &by)) { /* a menu as one screen has words in its corners */
+        *x = bx - w;
+        *y = by;
+        return;
+    }
     if (!khr_layout_overlay_shown(&bx, &by, &bw, &bh) || *x >= bx + bw + 4 || bx - 4 >= *x + w || *y >= by + bh + 4 ||
         by - 4 >= *y + FPS_H)
         return;

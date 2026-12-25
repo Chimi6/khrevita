@@ -1,6 +1,8 @@
 # Select a World: the worlds with what to do there and the questions at the left, the records of the chosen one at the right.
+# (Where the fps counter is in nobody's way.)
+counter 600 6
 shape upper 0 0 256 20 to 0 0 960 40 only bg3 slice 80 20 1 0 2
-shape lower 0 0 256 145 to -14 40 988 414 only bg3 slice 60 56 60 85 2
+shape lower 0 0 256 145 to -14.1 40 988 414 only bg3 slice 60 56 60 85 2
 shape lower 0 145 256 47 to 0 450 960 94 only bg3 slice 92 47 1 0 2
 shape lower 0 148 84 44 to 0 456 168 88 without bg3
 shape lower 92 148 164 44 to 188 458 328 88 without bg3

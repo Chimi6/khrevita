@@ -8,7 +8,7 @@
 #include "khr_runtime.h"
 
 static const char *const names[KHR_PROF_N] = {"wait", "3d", "2d", "present", "interp", "sync", "idle", "inputs", "handoff", "ahead", "geometry", "geometry wait", "(2d upload", "2d sprites", "2d layers", "2d a", "2d b", "compare", "3d textures", "3d vertices", "3d submit", "swap", "interp finish)"};
-static const char *const count_names[KHR_COUNT_N] = {"upload_kib", "verts", "banded", "texhash_kib", "compared_kib", "unmarked", "passes", "composed", "polls", "skipped", "between", "lists", "moved", "kept", "polys", "batches"};
+static const char *const count_names[KHR_COUNT_N] = {"upload_kib", "verts", "banded", "texhash_kib", "compared_kib", "unmarked", "passes", "composed", "polls", "skipped", "between", "lists", "moved", "kept", "polys", "batches", "layer_kpx", "compose_kpx", "flat_kpx", "ground_kpx", "laid_kpx", "blended_kpx", "grounds"};
 static unsigned long long counts[KHR_COUNT_N];
 static int enabled = -1;
 static unsigned long long started[KHR_PROF_N], spent[KHR_PROF_N];
@@ -76,6 +76,11 @@ void khr_prof_count(int what, unsigned long n)
     counts[what] += n;
 }
 
+unsigned long long khr_prof_counted(int what)
+{
+    return counts[what];
+}
+
 void khr_prof_ticks(unsigned long count)
 {
     ticks += count;
@@ -125,7 +130,7 @@ void khr_prof_frame(void)
                  (double)spent[KHR_PROF_GEOMETRY_WAIT]) * 1000.0 / hz / (double)ticks);
         PUT(" |");
         for (i = 0; i < KHR_COUNT_N; i++) {
-            PUT(" %s %lu", count_names[i], (unsigned long)(i == KHR_COUNT_UNMARKED || (i >= KHR_COUNT_SKIPPED && i <= KHR_COUNT_KEPT) ? counts[i] : i >= KHR_COUNT_PASSES && i < KHR_COUNT_POLLS ? counts[i] * 100 / displayed : counts[i] / displayed / (strstr(count_names[i], "kib") ? 1024 : 1)));
+            PUT(" %s %lu", count_names[i], (unsigned long)(i == KHR_COUNT_UNMARKED || i == KHR_COUNT_GROUNDS || (i >= KHR_COUNT_SKIPPED && i <= KHR_COUNT_KEPT) ? counts[i] : i >= KHR_COUNT_PASSES && i < KHR_COUNT_POLLS ? counts[i] * 100 / displayed : counts[i] / displayed / (strstr(count_names[i], "kib") ? 1024 : strstr(count_names[i], "kpx") ? 1000 : 1)));
             counts[i] = 0;
         }
         PUT("\n");

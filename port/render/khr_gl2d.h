@@ -56,6 +56,17 @@ unsigned int khr_gl2d_part(int engine, unsigned int mask);
 /* Before khr_gl2d_frame: nobody looks at the whole screen, only at its parts, so its pass is left out where they can be drawn. */
 void khr_gl2d_parts_alone(int engine, int on);
 
+/* For whoever keeps a picture made of the screens (the one-screen menus, render/khr_layout.c). With `boxed` a screen of which only some
+ * layers changed is composed again only there. khr_gl2d_take_changed: what changed since it was asked last (x0, y0, and the first dot outside
+ * x1, y1) of the screen (`mask` 0) or of a part; 0: nothing. With `unfaded` the master brightness is left out, for them to put on at the end.
+ * The 3D's box: outside it the 3D picture of this version is the same as the one before. */
+void khr_gl2d_set_boxed(int on);
+void khr_gl2d_set_unfaded(int on);
+void khr_gl2d_set_3d_box(int x0, int y0, int x1, int y1);
+int khr_gl2d_take_changed(int engine, unsigned int mask, int box[4]);
+/* Whether the last frame changed more of the engine's screen than its sprites and the 3D (a page drawn, a fade): khr_menu_watch */
+int khr_gl2d_busy(int engine);
+
 /* Whether engine `engine`'s last khr_gl2d_frame drew anything (0: its layers and composition were all as before). */
 int khr_gl2d_drew(int engine);
 

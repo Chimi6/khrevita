@@ -18,6 +18,8 @@ unsigned char *data_020603c8[4];
 static int there[128];
 static const char *menus = "one";
 
+int khr_gl2d_take_changed(int e, unsigned int mask, int box[4]) { (void)e; (void)mask; (void)box; return 0; }
+void khr_prof_count(int what, unsigned long n) { (void)what; (void)n; }
 int khr_gl2d_columns(int e) { (void)e; return 0; }
 void khr_gl2d_lay(const float *v, int smooth, int w, int h) { (void)v; (void)smooth; (void)w; (void)h; }
 unsigned int khr_gl2d_part(int e, unsigned int mask) { (void)e; (void)mask; return 0; }
