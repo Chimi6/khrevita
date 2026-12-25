@@ -54,7 +54,7 @@ typedef struct {
     unsigned char part;   /* the layers shown (KHR_LAYOUT_PARTS); 0: the whole screen */
     int ground;           /* `only`: a piece of the background, which takes no touch */
     int group;            /* its conditions (Layout.group; 0: none) */
-    int column;           /* it stands in one of the two columns that Swap screens exchanges (Layout.split) */
+    float split[3];       /* it stands in one of the two columns that Swap screens exchanges: `columns` as it was before it (x, y0, y1; x 0: none) */
     int overlay; /* the bottom screen over the picture: shown or hidden and placed by the settings */
 } Shape;
 
@@ -75,7 +75,7 @@ typedef struct {
     int nshapes;
     Rule group[MAX_GROUPS]; /* the `if` lines' conditions */
     int ngroups;            /* group 0 has none */
-    float split, split_y0, split_y1; /* `columns`, for the shapes after it (0: none) */
+    float split[3];       /* `columns`, for the shapes after it (x 0: none) */
     float counter_x, counter_y; /* `counter`: where the fps counter goes instead of a top corner, its right end and top (0: the corner) */
     int designed; /* it takes the screens apart (or says so, with a line `designed`): one designed screen, which Swap screens leaves as it is */
 } Layout;
@@ -259,13 +259,13 @@ static int shape_drawn(const Layout *l, const Shape *in, Shape *out)
     *out = *in;
     if (in->group && !((drawn_scene.groups >> in->group) & 1))
         return 0;
-    if (in->column && swap_on && in->dy >= l->split_y0 && in->dy + in->dh <= l->split_y1) {
+    if (in->split[0] > 0 && swap_on && in->dy >= in->split[1] && in->dy + in->dh <= in->split[2]) {
         /* a designed screen's two columns change places (a dot or some may stand over the line between them) */
         const float over = 24;
-        if (in->dx + in->dw <= l->split + over)
-            out->dx += CW - l->split;
-        else if (in->dx >= l->split - over)
-            out->dx -= l->split;
+        if (in->dx + in->dw <= in->split[0] + over)
+            out->dx += CW - in->split[0];
+        else if (in->dx >= in->split[0] - over)
+            out->dx -= in->split[0];
     }
     if (!in->overlay && !in->nkeys)
         out->smooth = smooth_on;
@@ -894,7 +894,7 @@ static void parse_layout(Layout *l, char *text, const char *where)
             parse_shape(l, line + 6, where);
             for (; i < l->nshapes; i++) {
                 l->shape[i].group = group;
-                l->shape[i].column = l->split > 0;
+                memcpy(l->shape[i].split, l->split, sizeof l->split);
                 l->designed |= l->shape[i].part != 0;
             }
         } else if (!strncmp(line, "if", 2) && (line[2] == 0 || line[2] == ' ')) { /* the shapes from here to the next `if` */
@@ -922,8 +922,8 @@ static void parse_layout(Layout *l, char *text, const char *where)
                 fprintf(stderr, "khrevita: layout %s: cannot include %s\n", where, line + 8);
             }
         } else if (!strncmp(line, "columns ", 8)) {
-            if (sscanf(line + 8, "%f %f %f", &l->split, &l->split_y0, &l->split_y1) != 3)
-                l->split = 0;
+            if (sscanf(line + 8, "%f %f %f", &l->split[0], &l->split[1], &l->split[2]) != 3)
+                l->split[0] = 0;
         } else if (!strncmp(line, "counter ", 8))
             sscanf(line + 8, "%f %f", &l->counter_x, &l->counter_y);
         else if (!strcmp(line, "designed"))

@@ -256,9 +256,17 @@ int main(int argc, char **argv)
         frames(20);
         CHECK(touch(234 + 284, 284) == 100100 && touch(100, 250) == -1);
     }
+    khr_layout_set_swap(1); /* each page has its own two columns */
+    frames(2);
+    CHECK(touch(284, 284) == 100100 && touch(800, 250) == -1);
+    khr_layout_set_swap(0);
     sector_state[0] = 6;
     frames(6);
     CHECK(touch(300, 300) == -1 && touch(726 + 85, 284) == 30100);
+    khr_layout_set_swap(1);
+    frames(2);
+    CHECK(touch(85, 284) == 30100 && touch(300, 300) == -1);
+    khr_layout_set_swap(0);
     /* an included layout under "if" is there only while that holds (the avatar's card, over the challenge) */
     CHECK(khr_layout_parts(0, m) == 0);
 

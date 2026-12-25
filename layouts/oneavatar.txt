@@ -1,5 +1,6 @@
 # The Avatar Menu (docs/port/one_screen_menus.md): the menu at 2.5x, its line of help along the bottom at 3x, the sky with the sign at the right.
 designed
+columns 640 0 401
 shape upper 64 16 128 160 to 640.2 0.2 320 400 only bg1
 shape upper to 640.1 80.1 320 240 without bg1
 shape lower 0 0 256 160 to 0.2 0.2 640 400

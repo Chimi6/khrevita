@@ -18,7 +18,7 @@ touch mapping). Files: `layouts/` (the Vita's package has them as `app0:layouts`
 | `include <layout>` | the lines of that file, here; after an `if` its shapes belong to that `if` |
 | `designed` | Swap leaves this layout as it is, though it has no parts |
 | `counter <right> <top>` | where the fps counter goes instead of a top corner, so that it covers no words |
-| `columns <x> <y0> <y1>` | in the shapes after it, "Swap screens" exchanges what stands left and right of `x` between the heights `y0` and `y1` |
+| `columns <x> <y0> <y1>` | in the shapes after it, "Swap screens" exchanges what stands left and right of `x` between the heights `y0` and `y1`; another `columns` line holds from there on (a page of its own) |
 
 Options: `fit` (the source's aspect kept, centred in the rectangle), `smooth` (linear filtering, else
 nearest), `opacity <0-1>`, `key <rrggbb>` (up to 4: texels of that colour, compared in the DS's 5 bits a
