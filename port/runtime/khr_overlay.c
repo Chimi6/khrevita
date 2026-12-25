@@ -31,6 +31,11 @@ int khr_overlay_there(int id)
     return khr_overlay_stamp[id] != 0;
 }
 
+unsigned int khr_overlay_loaded(int id)
+{
+    return khr_overlay_stamp[id];
+}
+
 int khr_overlay_newer(int a, int b)
 {
     return khr_overlay_stamp[a] > khr_overlay_stamp[b];

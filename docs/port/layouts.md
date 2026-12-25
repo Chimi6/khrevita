@@ -156,7 +156,7 @@ The Vita's right stick, which the game does not know, has an action for each of 
 | Right stick | Default | |
 |---|---|---|
 | up | Swap screens | the bottom screen instead of the top one in fields, and back; side by side they change places |
-| down | Minimap on/off | the overlay box |
+| down | Minimap | the overlay box |
 | left | Full screen | the menus' big screen alone; a film without its black bars; a field without the minimap |
 | right | Next view | Widescreen, 4:3 centred, 4:3 + side screen, Stretch, and round again |
 
@@ -168,7 +168,8 @@ one direction (88 of 128; slanted pushes do nothing) and come back near the cent
 and with the settings menu open it does nothing. The action is done when the render thread has finished a frame, so no picture
 is half before and half after it. A note says what was done for 1.25 seconds at the bottom ("Bottom screen", "4:3 centred"): a
 texture of 320x40, drawn once, as the fps counter's. On Linux: I, K, J, L or a controller's right stick; in scripts `RS_UP`,
-`RS_DOWN`, `RS_LEFT`, `RS_RIGHT` in `KHR_HOST_INPUT`. Test: `build/linux/shortcuts_test`.
+`RS_DOWN`, `RS_LEFT`, `RS_RIGHT` in `KHR_HOST_INPUT`. Test: `build/linux/shortcuts_test`; `build/linux/menu_test` presses at random through every page of the
+settings menu and checks that each row fits, is reached and has its description whole.
 
 ### The right stick as the camera
 
@@ -283,7 +284,7 @@ only when the menu changes.
 | Extras | Avatar letters (Original / Faster / Fast: how often Tag Mode finds a letter with nobody near; `tag_letters`); Tag Mode Wi-Fi (On / Off; `tag_wifi`); Tag Mode online >; Game speed (Normal / 2x); Photo mode; Save backups > (the last 8, the newest first; choosing one asks first) |
 | Tag Mode online (under Extras) | Online (On / Off; how the connection stands); Server; Password (each typed: the Vita's keyboard dialog, the keyboard on Linux); Delete my card; Trust the server anew (only when another one answers at the address) |
 | Controls | Right stick (Hot keys / Camera; `stick_camera`); Hot keys >; Buttons > (circle, cross, triangle, square, L, R; Reset buttons) |
-| Hot keys (under Controls) | Right stick up, down, left, right, and the same with Select held: Nothing / Swap screens / Next view / Minimap on/off / FPS counter / Power mode / Full screen / Speed 2x / Smooth or crisp / Interpolation / Layout mode / Game menus / Mute sound (not kept) |
+| Hot keys (under Controls) | Right stick up, down, left, right, and the same with Select held: Nothing / Swap screens / Next view / Minimap / FPS counter / Power mode / Full screen / Speed 2x / Smooth or crisp / Interpolation / Layout mode / Game menus / Mute sound (not kept) |
 | Minimap (under Display) | Minimap (On / Off: `bottom` and `minimap` together); Move minimap (the D-pad moves the box 8 dots a press over the live picture, a gold frame round it and a small bar at the bottom; circle or cross when done); Reset position |
 | Sound | Master volume, Music, Effects and voices (0-100 %, steps of 10; `volume`, `volume_music`, `volume_sfx` in `settings.txt`; greyed with the sound off; heard when the menu closes: the game, and so its sound, is held while it is open; docs/port/sound.md "Volumes") |
 | Performance | Power (Sharp Auto / Auto / Battery Saver / Max Performance; `power`, docs/port/vita.md "Four modes"; the 3D's sharpness goes with it, seen at once behind the menu); 60 fps interpolation (On / Off; greyed in the Battery Saver modes); FPS counter (Off / Top right / Top left / Bottom right / Bottom left: drawn and game frames a second, in a film the film's own, which are 15 at most; it moves off the minimap's box) |

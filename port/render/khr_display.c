@@ -878,8 +878,9 @@ static void box_3d(const KhrG3dList *list, const uint8_t *io)
     }
     there = list != NULL;
     npolys = keeps ? list->npolys : -1;
-    if (keeps) {
+    if (keeps)
         nverts = list->nverts;
+    if (keeps && list->npolys) { /* (an empty list may have no arrays) */
         memcpy(polys, list->polys, sizeof *polys * (size_t)npolys);
         memcpy(verts, list->verts, sizeof *verts * (size_t)nverts);
     }
@@ -1217,6 +1218,8 @@ static int redrawn_sharp(void)
     return 1;
 }
 
+static volatile int photo_mods; /* photo mode: the last picture still has originals that a mod's textures are to replace */
+
 static void render_thread(void)
 {
     for (;;) {
@@ -1229,6 +1232,7 @@ static void render_thread(void)
             khr_host_sem_post(sem_taken);
             watch_last = 0;
             frame_draw(&fr); /* (the game waits in photo_loop, which does not end before this has) */
+            photo_mods = khr_gl3d_mods_waiting();
             if (fr.dump_menu) {
                 static uint32_t one[KHR_LAYOUT_W * KHR_LAYOUT_H];
                 if (khr_layout_read_gl(fr.top_is_a ? 0 : 1, one))
@@ -1645,6 +1649,7 @@ static void photo_draw(int have_free)
         return;
     }
     frame_draw(&fr);
+    photo_mods = khr_gl3d_mods_waiting();
     if (fr.dump_menu) {
         static uint32_t one[KHR_LAYOUT_W * KHR_LAYOUT_H];
         if (khr_layout_read_gl(fr.top_is_a ? 0 : 1, one))
@@ -1689,6 +1694,7 @@ static void photo_loop(void)
     unsigned int held = ~0u, keys = 0, look = 0, polls = 0;
     unsigned long long before = khr_host_counter();
     int first = 1, help = 1, dirty = 1;
+    double still = 0; /* seconds since something else than a mod's texture changed the picture */
     const int test = photo_polls > 0;
     if (threaded)
         khr_host_sem_wait(sem_free, 0); /* the last picture is through: the frame and its lists are ours */
@@ -1725,6 +1731,10 @@ static void photo_loop(void)
             khr_photo_reset();
         photo_steer(keys, seconds > 0.05 ? 0.05 : seconds);
         dirty |= memcmp(&was, khr_photo_view(), sizeof was) != 0 || khr_menu_look() != look || menu_dump_due();
+        still = dirty ? 0 : still + seconds;
+        /* A mod's textures come as they are read, and what lay behind the game's camera is wanted for the first time now: a camera that
+         * stands still would keep the originals. Not for ever: those that find no room stay originals. */
+        dirty |= !first && photo_mods && still < 10;
         if (threaded) {
             if (!first && dirty && khr_host_sem_wait(sem_free, menu_dump_due() ? 0 : 1000) != 0) {
                 khr_host_sleep_ms(2); /* still drawing the last one */
@@ -1740,7 +1750,7 @@ static void photo_loop(void)
             photo_draw(0);
             dirty = first = 0;
         }
-        if (!headless)
+        if (!headless || photo_mods) /* (the mods' files are read in their own time, headless too) */
             khr_host_sleep_ms(dirty ? 2 : 8);
     }
     if (threaded && !first)
@@ -1749,6 +1759,8 @@ static void photo_loop(void)
     if (threaded)
         khr_host_sem_post(sem_free);
     khr_menu_photo(0);
+    if (photo_mods)
+        fprintf(stderr, "khrevita: photo: the last picture had originals that mods' textures were still to replace\n");
     fprintf(stderr, "khrevita: photo mode left (frame %lu)\n", frame_no);
     menu_suppress = keys;      /* the button that ended it is not the game's */
     khr_stick_camera_rest();   /* nor is a stick still held */
@@ -1793,9 +1805,10 @@ static void photo_vblank(void)
     }
     if (photo_left > 1 && khr_layout_in_field() && ++photo_waited < PHOTO_WAIT)
         return;
-    if (photo_left == 1)
+    if (photo_left == 1) {
         photo_loop();
-    else
+        khr_menu_request = 0; /* (Start and Select just before it, or F2: not a menu that opens as it ends) */
+    } else
         khr_menu_note("No photo mode here");
     photo_left = photo_polls = 0;
     khr_photo_requested(); /* (pressed again meanwhile) */

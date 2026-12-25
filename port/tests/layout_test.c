@@ -46,6 +46,7 @@ GLuint khr_gl_program(const char *n, const char *const *v, const char *const *f,
 }
 int khr_movie_shown(void) { return 0; }
 int khr_overlay_there(int id) { return there[id]; }
+unsigned int khr_overlay_loaded(int id) { return (unsigned int)there[id]; }
 int khr_overlay_newer(int a, int b) { return there[a] > there[b]; }
 const char *khr_setting(const char *key, const char *otherwise) { return strcmp(key, "menus") ? otherwise : menus; }
 int khr_setting_int(const char *key, int otherwise) { (void)key; return otherwise; }
@@ -297,6 +298,24 @@ int main(int argc, char **argv)
     khr_layout_set_swap(0);
     /* an included layout under "if" is there only while that holds (the avatar's card, over the challenge) */
     CHECK(khr_layout_parts(0, m) == 0);
+
+    /* the menus' state is given back some frames before their overlay goes: whatever comes to lie there is not taken for theirs */
+    scene(79, 0);
+    frames(20);
+    {
+        static unsigned char kept[sizeof state];
+        const int place = khr_layout_place();
+        memcpy(kept, state, sizeof state);
+        CHECK(place >= 0);
+        khr_layout_menus_leave();
+        memset(state, 0x11, sizeof state);
+        CHECK(khr_layout_place() >> 8 == place >> 8);
+        frames(8);
+        CHECK(khr_layout_place() >> 8 == place >> 8);
+        memcpy(state, kept, sizeof state);
+        there[39]++; /* opened again: another load */
+        CHECK(khr_layout_place() == place);
+    }
 
     if (!failed)
         printf("layout_test: ok\n");

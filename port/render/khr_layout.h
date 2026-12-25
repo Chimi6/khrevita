@@ -58,6 +58,8 @@ int khr_layout_fades(void);
 void khr_layout_set_fade(int engine, int mode, int coefficient);
 /* The place the layout keeps clear for the fps counter in a top corner: its right end and top; 0: it has none. */
 int khr_layout_counter(int *right, int *top);
+/* The menus' state goes with this VBlank (called by the port patch of ov039's ShutdownOverlay). */
+void khr_layout_menus_leave(void);
 /* Which menu shows, for the measurements of KHR_PROF: -1 none, else a number that changes with the menu and its page. */
 int khr_layout_place(void);
 

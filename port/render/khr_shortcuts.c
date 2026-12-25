@@ -13,7 +13,7 @@
 static const char *const names[KHR_ACT_COUNT] = {"none", "swap", "view", "minimap", "fps", "power", "full", "speed",
                                                 "filter", "interp", "layout", "menus", "mute", "tree", "photo"};
 static const char *const titles[KHR_ACT_COUNT] = {"Nothing",        "Swap screens", "Next view",
-                                                  "Minimap on/off", "FPS counter",  "Power mode", "Full screen", "Speed 2x",
+                                                  "Minimap",        "FPS counter",  "Power mode", "Full screen", "Speed 2x",
                                                   "Smooth / crisp", "Interpolation", "Layout mode", "Game menus", "Mute sound", "Map / tree", "Photo mode"};
 static const char *const keys_of[KHR_FLICK_COUNT] = {"stick_up", "stick_down", "stick_left", "stick_right",
                                                    "select_up", "select_down", "select_left", "select_right"};

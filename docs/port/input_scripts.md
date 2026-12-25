@@ -66,7 +66,8 @@ finger on the 960x544 picture, mapped by the layout as on the console. With `KHR
 written at those polls (`menu_<N>.ppm`; docs/port/layouts.md "Settings menu").
 
 `KHR_PHOTO=FRAME:POLLS[+FRAME:POLLS...]` opens photo mode at those frames, moves its camera at random for so many polls and leaves
-(docs/port/layouts.md "Photo mode"); a live session's `photo POLLS` does it at once. `KHR_TRACE_PHOTO=1` prints the stage's kind of camera as it is asked for, and each change of its line of help.
+(docs/port/layouts.md "Photo mode"); a live session's `photo POLLS` does it at once. `KHR_TRACE_PHOTO=1` prints the stage's kind of camera as it is asked for, and each change of its line of help. Leaving, the log says when the last picture
+still had originals that a mod's textures were to replace (with `KHR_MODS_THREADS=1`: the camera has to stand still for a while, a `photo` hot key in `KHR_HOST_INPUT`).
 
 ## Checked-in scripts (`tools/input/`)
 
@@ -340,6 +341,7 @@ as a script (`--export`); usage in the file.
 `tools/mashbot.py` presses random buttons over many saves in live sessions and reports crashes, hangs and blank screens; each run
 is kept as an input script (`OUT/NAME_SEED/run.txt`). `--hotkeys` adds the player's own shortcuts by `KHR_HOST_INPUT`: the right stick
 with and without Select, R held, the settings menu mashed. Usage in the file; do not rebuild while it runs.
+With `--looks` each seed also has its own field view, HUD and text sizes, minimap place and look of the menus, and every frame is drawn (about eight times slower).
 
 `tools/floorbot.py` clears system sector floors that way (run it in the container; usage in the file): rooms with bug baddies
 first, over levels, gaps and bounce blox, then the terminal. It is no player: it needs `KHR_CHEAT=god,strong`, cannot push blox or
