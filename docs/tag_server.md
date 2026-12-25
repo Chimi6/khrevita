@@ -32,8 +32,8 @@ If no letters come, look at the line under **Online** after some time in Tag Mod
 | No network. | Wi-Fi is off, or flight mode is on. |
 | The server's name was not found. | A typo in the address, or the host's name service is down. |
 | The server did not answer. | The server is off, the port is not forwarded, or the port number is wrong. |
-| The server did not take the password. | A typo: capital letters count. Many wrong tries in a row and the server ignores new players from your address for some minutes. |
-| The server is full. | The host decides how many players there is room for. |
+| The server did not take the password. | A typo: capital letters count. After 20 wrong tries the server ignores new players from your address for an hour or more; your host can lift that. |
+| The server is full. | The host decides how many players there is room for. It also says this for a while to a game that asks far too often. |
 | The server's host has blocked you. | Ask them. |
 
 **What is sent**: your avatar, its name and message, your title, how many chapters you finished, and the floor you chose. That's the card a DS sent. The other players see that and nothing else, not your internet
@@ -68,11 +68,13 @@ Stop it with Ctrl+C. The cards are in `khrevita_tag_server.json`; copy that file
 Or in a container, from the repository's folder:
 
     podman build -t khrevita-tag server
-    podman run -d --name khrevita-tag -p 27260:27260/udp -v khrevita-tag:/data khrevita-tag
+    podman run -d --name khrevita-tag --read-only --cap-drop all --security-opt no-new-privileges --memory 256m --pids-limit 20 --cpus 1 --log-opt max-size=5m -p 27260:27260/udp -v khrevita-tag:/data khrevita-tag
     podman exec khrevita-tag cat /data/khrevita_tag_server.ini        # the password
 
+With Docker it's the same, with `docker` for `podman`. The long line takes away everything the server doesn't need: it isn't root in there, can't write anywhere but in `/data`, and has limits for memory, processes and processor.
+
 Many container setups show every player under one address, the container's own. That's why the server runs with `--shared` there: it doesn't count by address what would
-hurt everybody at once, and `new_an_hour` does nothing. Who has been on the server before always gets in. Only somebody new may have to wait
+hurt everybody at once, never blocks that address, and `new_an_hour` does nothing. Who has been on the server before always gets in. Only somebody new may have to wait
 while a stranger is trying wrong passwords, and gets in once that stops. If you want to see your players' real addresses in the log, run the file without a container.
 
 ### 2. Forward the port
@@ -103,6 +105,9 @@ In your own home, your public address may not work from inside, depending on the
 | `... delete ID` | deletes a card. It comes back if the player does |
 | `... block ID` | deletes it and keeps that player out |
 | `... unblock ID` | lets them in again |
+| `... blocks` | who is kept out at the moment, and until when |
+| `... unblock 203.0.113.7` | lifts the block of an internet address |
+| `... password` | makes up a good password, for you to put into the settings file |
 
 These work while the server runs (within some seconds). In a container: `podman exec khrevita-tag python3 /khrevita_tag_server.py --dir /data list`.
 
@@ -115,8 +120,47 @@ The log says when players come, go and meet, by ID and internet address. It has 
 - **Your friends learn your home's internet address.** That's how they reach you.
 - **You see theirs**, in the log, and you can read every card. Don't publish either.
 - **Keep it to people you know.** Names and messages are written by the players and shown to the others as they are. Don't post the password publicly.
-- Without the password the server says almost nothing: it answers a knock with as many bytes as it got, and wrong passwords with silence. It can't be used to
-  flood somebody else, and one address gets only so many tries.
 - Whatever players send is checked by the server and again by every game before it's used.
 - The password itself is never sent. Cards are encrypted on the way with a key made from it, so somebody who has the password *and* can listen in on the way could read them. This is home-made, from
   standard parts (SHA-256, HMAC, PBKDF2), and no expert has looked it over. Don't use a password you use anywhere else.
+
+### How it protects itself
+
+You don't have to set any of this up. It's on from the start.
+
+- **Guessing the password.** 20 wrong ones from one address within ten minutes, and that address is blocked for an hour. Next time it's four hours, then sixteen, then a day. Someone who types it wrong a few times is fine.
+- **Your friends still get in.** If a friend has been on your server before and has the right password, they get in even from a blocked address. That matters when a whole house or school shares one. Only somebody new has to wait, or you lift the block with `unblock`.
+- **Players who overdo it.** A game that floods the server or keeps sending broken cards is held off for ten minutes, longer if it happens again. A bad connection or coming and going a lot won't do that. Whether somebody stays out for good is up to you: `block`.
+- **Strangers get nothing.** Without the password there's no list, no name and no card to see. The server can't be used to flood somebody else either: it never sends more than it got.
+- **It stays small.** Memory, files and the log have limits, so nobody can fill your disk.
+
+And what it can't do:
+
+- A big enough flood fills your internet line, and no program at home can stop that. Everything works again once it's over.
+- The password is the lock. The made-up one would take longer than anybody has. A short or common one can be guessed, and then the server tells you so when it starts, though it doesn't notice every bad one.
+- If you change the password to a common word and somebody listens in on the way, they can find it at home, without asking your server at all.
+- Someone with the password can come back under a new ID. Then change the password.
+- No security expert has reviewed any of this.
+
+The files are readable by your account only. On Windows that's true if the server's folder is inside your own user folder, like `C:\Users\you`. `khrevita_tag_server.blocks.json` has the blocked internet addresses in it; don't publish it. And don't start
+the server as root or administrator: it doesn't need that, and it tells you if you do.
+
+### Starting it with the computer (Linux)
+
+If you'd like it to run without a window, put the server into `~/khrevita-tag` and this into `~/.config/systemd/user/khrevita-tag.service`:
+
+    [Unit]
+    Description=khReVita Tag Mode server
+
+    [Service]
+    ExecStart=/usr/bin/python3 %h/khrevita-tag/khrevita_tag_server.py
+    Restart=on-failure
+    RestartSec=10
+    NoNewPrivileges=yes
+    MemoryMax=300M
+    TasksMax=10
+
+    [Install]
+    WantedBy=default.target
+
+Then `systemctl --user enable --now khrevita-tag`, and `loginctl enable-linger` so that it runs while you're logged out. The log: `journalctl --user -u khrevita-tag`.

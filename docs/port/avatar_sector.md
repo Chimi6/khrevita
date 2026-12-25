@@ -208,16 +208,60 @@ once a run); the session's is its HMAC of `session`, nonce, time, cookie and sal
 - *Without the password* a sender gets one thing: 64 bytes for 64. HELLO leaves nothing behind (the cookie is an HMAC of the address, nonce and time, good for 20 s, once). A wrong password is answered with silence, so nothing made with it is ever handed to somebody who only asks.
   CHALLENGE is therefore the one packet that is not authenticated; its bytes go into the session's key, so with any of them changed the login fails.
 - *Amplification*: no answer is longer than its question, for anybody.
-- *Limits* for each address, in tables of a fixed size with places shared by a secret rule: 30 HELLO at once and 3 a second (1000 a second from all), 30 wrong passwords and then one in 20 s, new players by the hour; for a session 10 packets and 2 a second. Sessions: one a player; players: `players`.
-  Past the wrong passwords' limit a right one still gets a player in who is in the book; a new one is met with silence, as a wrong one is. `--shared` (containers: one address for all) counts HELLO by address and port and new players not at all.
+- *Limits* and *blocks*: "Who is kept out" below.
 - *Replay*: counters only go up; the last question again brings the last answer again, the same bytes, only to its own address. A cookie logs in once.
 - *The game believes nothing*: only packets from the server's resolved address and port that answer the question under way, authenticated; the card goes through `khr_air_card`. The server has the same rules for cards (`clean_card`).
-- *What it does not do*: who has the password and listens on the way can read cards (no forward secrecy); who poses as the server on the way can try passwords on a recorded login, so a short one is weak (the made-up one has 59 bits); the password stands in `settings.txt` as typed.
+- *What it does not do*: who has the password and listens on the way can read cards (no forward secrecy); who only records a login on the way can try passwords on it at home, so a weak one falls ("Passwords" below); the password stands in `settings.txt` as typed.
   A member can come back under a new `tag_key`; the remedy is a new password. No expert has looked at it.
+
+**Who is kept out** (server: `Watch`, `Allowance`, `Bucket`). Only what a packet *proves* can lead to a block; what anybody can write on an envelope only runs into a limit.
+
+| What | Proven by | From when | What follows |
+|---|---|---|---|
+| wrong passwords | the cookie: the sender receives at that address | 20 different ones in 10 minutes from one address | the address is blocked for 1 hour, then 4, 16, 24 |
+| a player asks without a pause | the session's MAC and a new counter | past 10 questions at once and 2 a second: a point each | at 120 points in 10 minutes the player is held off for 10 minutes, then 40, 160, 640, a day |
+| cards that are none | the same | 6 points each, so 20 cards | the same |
+| logs in over and over | a login that was let in | 1 point each | the same |
+| HELLO | nothing: the address can be forged | 30 at once and 3 a second for an address and port, 200 a second for an address, 5,000 for all | no answer to that packet, never a block |
+| LOGIN with one cookie | the cookie | 6 at once, one in 2 s after | the packet is not looked at |
+| wrong passwords from all together | | 300, then one in 2 s; with `--shared` 100, then one in 10 s | until it stops only players who were here before get in |
+
+- *Who was here before* and has the right password gets in from a blocked address and while very many are guessing. Somebody new with the right password meets the silence a wrong one meets, so a guesser learns nothing there.
+- *What a blocked address sends counts nowhere*: not toward a longer block (a game with an old password asks on by itself) and not toward the limit for all, or one stranger could make every new player wait. To use that limit up takes some
+  16 addresses that go on guessing.
+- *The game is far from all of it.* `khr_post.c` says a LOGIN six times in 12 s, the same bytes: that is one guess. Then it waits 60 s and more: 5 or 6 guesses in 10 minutes. A question comes every 5 s, or at once when a card was taken; said again it is the same packet
+  and no new question. The fastest a game can log in again on a line that always breaks is every 22 s, 27 times in 10 minutes; two consoles with one `tag_key` that put each other out, at double speed, 108. 120 is above that. The tests play these patterns with
+  up to 70 % lost and packets that come six times.
+- *Somebody on the way* who sees a player's packets can send old ones again or make up some with the session's name: they are looked at before anything is counted and take nothing from the player. But who can read a player's CHALLENGE can guess in that address's name and have the
+  address blocked; the player gets in all the same unless new.
+- *Held off* is told as FULL, which the game shows as "The server is full." and asks again after a minute, later five. No packet had to change. A lasting block stays the host's.
+- *With `--shared`* no address is blocked, for it is everybody's. One stranger who keeps guessing can then make new players wait; a new start of the server gives 100 guesses' room again.
+- *Time.* A block counts on the clock nobody can set. `khrevita_tag_server.blocks.json` has its end by the calendar; read again, it lasts no longer than its own length, whatever the computer's clock says. A clock that is set (or a computer that slept) does not count as days in which
+  players stayed away. A damaged file is put aside as `.damaged`, and the list starts empty. After seven quiet days the next block is a short one again.
+
+**Everything has an end.** Watched addresses and watched players 4,096 each (when full, those not blocked go first), limits in tables of 4,096 or 65,536 places shared by a secret rule, 4,096 used cookies, 1,024 last wrong guesses, one session a player, `players` players (and 1,000 blocked by the host), 300 meetings remembered
+for each. Log: 200 lines at once, 60 a minute, the rest counted. Files: 0.5 MB for 100 players who have all met, 15 MB for 1,000; written ten seconds apart at least and for no more than a fiftieth of the time.
+
+**Under a flood** (`tools/tagflood.py`, the server and one process that sends without a pause, on a PC that was very busy with other work; one try each, so rough). Before any flood 27 MB:
+
+| Flood | Sent a second | Dealt with | Of one core | A friend who was here gets in after | Has a card |
+|---|---|---|---|---|---|
+| junk | 67,000 | 66,000 | 14 % | at once | yes |
+| HELLO from new addresses | 153,000 | 79,000 | 33 % | at once to some seconds | yes |
+| LOGIN with made-up cookies | 162,000 | 75,000 | 37 % | 3 to 6 s | yes |
+| wrong passwords from one address | 1,600 | all | 1 % | at once; the address is blocked | yes |
+| a player who asks without a pause | 2,300 | all | 2 % | at once; the player is held off | yes |
+
+Memory stayed at 27 MB. One HELLO costs 13 µs, one wrong LOGIN 27 µs. What the server cannot do anything about: a flood that fills the home's line.
+
+**Passwords.** The made-up one is 12 of 31 letters and digits: 7.9 * 10^17, 59 bits.
+- *Asking the server*: however many addresses guess, 43,200 a day count (8,640 with `--shared`). Half of all made-up passwords would take 25,000,000,000 years. A list of the 10,000 most used passwords takes 6 hours, or a bit more than a day.
+- *A recorded login*: no limit helps, only the 20,000 rounds of PBKDF2. A fast graphics card tries some 400,000 a second (reckoned from hashcat's published figures, not measured): some 28,000 years for half of the made-up ones, 28 with a thousand cards; under a second for the list of 10,000; 3 days for eight random small letters.
+- `weakness` warns at each start of short ones, digits only, few different characters, keyboard rows and common words. It refuses none, so that a settings file that works goes on working, and it does not see all bad ones.
 
 **Checked** (Linux, this machine only):
 - `post_test` (also with ASan and UBSan): the published examples of SHA-256, HMAC and PBKDF2; addresses; loss to 50 %, delays, doubles; server and network that go and come back; wrong password, full, blocked; a server that floods; 2,000,000 hostile packets in a session, 200,000 cards from a server that lies.
-- `tools/tests/test_tag_server.py`: the server's rules, limits, replays, its file, 60,000 hostile packets, some from a member; no answer in any test longer than its question. On Python 3.8 and 3.14.
+- `tools/tests/test_tag_server.py`: the server's rules, limits, replays, its files, 60,000 hostile packets, some from a member; no answer in any test longer than its question; the blocks and attempts to abuse them: forged addresses, a friend locked out, full tables, clocks that jump, damaged files, restarts, the game's own patterns on bad lines. On Python 3.8 and 3.14.
 - `post_test` and `air_test` on armhf (qemu, the Vita's flags).
 - `tools/tagservertest.py`: the running server and real sockets: a bad line, a server killed and started again, twenty players (380 of 380 meetings), names, deletion; and with `--rom` copies of the game: a letter from somebody who had left, two at once on a bad line, beside Wi-Fi, no server.
 
