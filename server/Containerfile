@@ -1,0 +1,8 @@
+# khReVita's Tag Mode server (docs/tag_server.md): podman build -t khrevita-tag server
+FROM docker.io/library/python:3-alpine
+COPY khrevita_tag_server.py /khrevita_tag_server.py
+RUN adduser -D -H tag && mkdir /data && chown tag /data
+USER tag
+VOLUME /data
+EXPOSE 27260/udp
+CMD ["python3", "/khrevita_tag_server.py", "--dir", "/data"]
