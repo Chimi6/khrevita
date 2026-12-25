@@ -163,19 +163,22 @@ commands, their recharge bars and the counters at the top left are flat 3D of th
 screen that hold anything are gathered into parts that touch: one at the left edge moves out by the picture's extra columns with it, one at the right edge likewise, one in the middle or
 with a message in it stays. A small one just beside a part that moves goes with it (the "LV" mark of a command that went up a level, what a partner thinks). A room's name long enough to touch the
 health (white writing, palette 15) is a part of its own, so that the health need not wait in the middle until the name has gone. The 2D is composed by the same programs in pieces, each reading the layers from its place (`draw_pieces`); the 3D's plates go with the part they lie under, its counters with
-the left edge, marks over people stay. The wipe the HUD comes with (a window over the 2D alone) goes with it. Scenes with sprites, a window over the 3D or a see-through rear plane are left as they are. Test: `build/linux/hud_test`.
+the left edge, marks over people stay. The wipe the HUD comes with (a window over the 2D alone) goes with it. Scenes with sprites, a window over the 3D or a see-through rear plane are left as they are. The plates a finish command's ring touches
+("Combo limit", an ability's name) go to the edge from under it (`from_under`): they are the HUD's own BG, so their old place is drawn once without that BG and their new one with it alone. Under the box
+INFORMATION, across the whole top, the counters stay in the middle, where it covers them as on the DS. Test: `build/linux/hud_test`.
 `KHR_TRACE_HUD=1` logs each change of its place, `KHR_TRACE_HUD=2` the cells of every plan too (headless runs then draw every frame).
 
 **Text and HUD size** (`render/khr_hudsize.c`; test: `build/linux/hud_test`). A DS dot is 2.83 pixels of the Vita's screen. Large draws the HUD's dots 4 pixels large, Extra large 5: whole
 pixels, so every dot is as large as the next. Where only less fits a part takes 4 or 3.5.
 - *What grows.* The parts at the edges, from their own corner: commands, health, an enemy's name and health, counters and gauges at the top left, notices, the party's
-box of turn battles. The partners' faces go beside the health, which grows into their place. The line of information across the top is 3.5 pixels a dot, all that fits across; the counters wait behind it
-at their normal size. A room's name stands between the commands and the health, or over the health. The minimap's box is 1.25 or 1.31 times as large and 14 pixels lower; a place the player gave it keeps
+box of turn battles. The partners' faces go beside the health, which grows into their place. The line of information across the top is 3.5 pixels a dot, all that fits across; the counters wait under it,
+as on the DS. A room's name stands between the commands and the health, or over the health. The minimap's box is 1.25 or 1.31 times as large and 14 pixels lower; a place the player gave it keeps
 its share of the room at each side. Marks over people, the reticles and what else belongs to a place in the 3D stay.
 - *What slides in from the left* (`slid_in`) has places of its own, so that the commands keep their size: "Obtained" (rows 5 to 8) and a counter command's name (rows 10 to 12) stand over
 the commands at Large; at Extra large, where nothing is free there, the name stands beside the commands and "Obtained" at the top beside the counters, at up to 3.5 and else their normal size.
-- *A floor challenge's gauge* pushes the points down (to dot 31, what they gain to 41), where Normal leaves them in the middle. With the gauge larger they go to the edge with it, 4 pixels a dot at Large
-and 3.5 at Extra large (there the commands leave no more).
+- *The counters* have the 40 dots from the top to themselves, for what they gain or lose appears under them, and a floor challenge's gauge pushes the points down. So they are 4 pixels a dot at Large and at
+Extra large (there the commands leave no more). At Normal the points under a gauge, and a gain or loss while it is still large, stay in the middle.
+- *A finish command's ring* takes the picture's whole height: all is at its normal size until it is over; the minimap alone stays large.
 - *Nothing over another.* The parts are placed one after the other (the minimap, messages, commands, health, ...), each at the largest step at which it is inside the picture and over nothing it was not
 over before; where one finds no place, all go a step down. So Extra large is Large for a moment while a long room name shows.
 - *Bubbles* (Talk text) grow about the end of their tail (the narrow rows beyond the body, `bubble_tip`), without one about their middle, and are pushed back into the picture. Where that would push a
@@ -188,12 +191,12 @@ screen, is cut into rectangles that cover the picture once (`khr_hudsize_pieces`
 
 | Pixels | Normal | Large | Extra large |
 |---|---|---|---|
-| plates, Traverse Town's sector (commands, health, counter) | 29,200 | 58,100 | 81,500 |
-| plates, an Avatar Sector fight | 25,100 | 49,900 | 73,300 |
+| plates, Traverse Town's sector (commands, health, counter) | 29,200 | 58,100 | 77,700 |
+| plates, an Avatar Sector fight | 25,100 | 49,900 | 71,400 |
 | plates, a turn battle | 8,000 | 16,000 | 16,000 |
-| the minimap's box | 21,400 | 33,500 | 37,200 |
+| the minimap's box | 21,400 | 33,500 | 36,700 |
 
-So 8 % of a screen more at Large and 13 % at Extra large. The places are worked out again only when the HUD's cells, the settings or the view change.
+So 8 % of a screen more at Large and 12 % at Extra large. The places are worked out again only when the HUD's cells, the settings or the view change.
 
 After a change to or from Widescreen the 3D may stand squeezed or stretched for about three VBlanks, until the pictures the
 game had under way are through.
