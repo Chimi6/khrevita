@@ -33,7 +33,7 @@ enum { PAGE_MAIN, PAGE_DISPLAY, PAGE_OVERLAYS, PAGE_PERF, PAGE_QUIT, PAGE_MOVE, 
 
 enum {
     IT_RESUME, IT_DISPLAY, IT_CONTROLS, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_EXTRAS, IT_MODS, IT_QUIT, /* main */
-    IT_LETTERS, IT_SPEED, IT_SAVES,                                       /* extras */
+    IT_LETTERS, IT_TAG_WIFI, IT_SPEED, IT_SAVES,                          /* extras */
     IT_SHORTCUTS, IT_BUTTONS,                                             /* controls */
     IT_BUTTON, IT_BUTTON_LAST = IT_BUTTON + KHR_BUTTONS - 1, IT_BUTTONS_RESET, /* buttons */
     IT_NO_SAVES, IT_SAVE, IT_SAVE_LAST = IT_SAVE + KHR_SAVES - 1,         /* save backups */
@@ -63,7 +63,7 @@ static const int page_items[PAGE_COUNT][ROWS + 1] = {
     {IT_STICK + KHR_FLICK_UP, IT_STICK + KHR_FLICK_DOWN, IT_STICK + KHR_FLICK_LEFT, IT_STICK + KHR_FLICK_RIGHT,
      IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_UP, IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_DOWN, IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_LEFT,
      IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_RIGHT, -1},
-    {IT_LETTERS, IT_SPEED, IT_SAVES, -1},
+    {IT_LETTERS, IT_TAG_WIFI, IT_SPEED, IT_SAVES, -1},
     {IT_SHORTCUTS, IT_BUTTONS, -1},
     {IT_BUTTON, IT_BUTTON + 1, IT_BUTTON + 2, IT_BUTTON + 3, IT_BUTTON + 4, IT_BUTTON + 5, IT_BUTTONS_RESET, -1},
     {IT_NO_SAVES, -1}, /* or the backups there are: item_at */
@@ -243,6 +243,7 @@ static int change(int item, int dir)
         khr_setting_set_int("tag_letters", letters_seconds[(now + LETTERS + dir) % LETTERS]);
         return 1;
     }
+    case IT_TAG_WIFI: khr_setting_set_int("tag_wifi", !khr_tag_wifi()); return 1;
     case IT_FILTER: khr_layout_set_smooth(!khr_layout_smooth()); return 1;
     case IT_HUD: khr_layout_set_hud_edges(!khr_layout_hud_edges()); return 1;
     case IT_SWAP: khr_layout_set_sides(!khr_layout_sides()); return 1;
@@ -413,7 +414,7 @@ static void item_text(int item, const char **label, const char **value, const ch
         static const char *const cheats[KHR_CHEATS][2] = {
             {"No damage", "Hits still knock you about, but take no HP."},
             {"Strong attacks", "Your attacks do 50 times the damage."},
-            {"Fast clock gauge", "Every hit you land fills the clock gauge a level."},
+            {"Fast clock gauge", "Every hit you land fills the clock gauge."},
             {"Extra SP", "SP prizes in System Sectors are worth ten times as much."},
             {"EXP x4", "Every enemy gives four times the EXP."},
             {"Munny x10", "Munny you pick up is worth ten times as much."}};
@@ -437,7 +438,8 @@ static void item_text(int item, const char **label, const char **value, const ch
             "60 fps interpolation on or off.",
             "Auto shows both screens in menus, Locked keeps the field view everywhere.",
             "The game's menus: side by side, or one big and one small.",
-            "All sound off, and on again. Never stays off for the next start."};
+            "All sound off, and on again. Never stays off for the next start.",
+            "Fields: the bottom screen shows the map, or the Overclock tree."};
         const int a = khr_shortcuts_action(item - IT_STICK);
         *label = labels[item - IT_STICK];
         *value = khr_shortcuts_title(a);
@@ -461,7 +463,12 @@ static void item_text(int item, const char **label, const char **value, const ch
     case IT_RESUME: *label = "Resume"; *desc = "Back to the game."; break;
     case IT_DISPLAY: *label = "Display"; *desc = "How the two DS screens fill the Vita's screen."; break;
     case IT_OVERLAYS: *label = "Minimap"; *desc = "The map box over the field: show, hide or move it."; break;
-    case IT_EXTRAS: *label = "Extras"; *desc = "Avatar letters, game speed and save backups."; break;
+    case IT_EXTRAS: *label = "Extras"; *desc = "Avatar letters, Tag Mode, game speed and save backups."; break;
+    case IT_TAG_WIFI:
+        *label = "Tag Mode Wi-Fi";
+        *value = khr_tag_wifi() ? "On" : "Off";
+        *desc = khr_tag_wifi() ? "Tag Mode swaps avatars with other players on the same Wi-Fi." : "Tag Mode does not use the network.";
+        break;
     case IT_LETTERS:
         *label = "Avatar letters";
         *value = letters_choice() == 0 ? "Original" : letters_choice() == 1 ? "Faster" : "Fast";

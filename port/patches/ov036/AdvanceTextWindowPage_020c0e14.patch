@@ -1,0 +1,16 @@
+# R held down goes through a talk's text by itself, as presses of R (which finish the text and turn the page on the DS too) would; khr_rush (render/khr_display.c) is 0 until it has been held for a while.
+--- a/src/ov036/text_rendering/AdvanceTextWindowPage_020c0e14.c
++++ b/src/ov036/text_rendering/AdvanceTextWindowPage_020c0e14.c
+@@ -51,4 +51,5 @@
+ 
+ extern u16 data_02060500;
++extern int khr_rush(void); /* port */
+ extern OverlayWork *data_ov036_020c3844;
+ extern TextRect G2D_MeasureTextRectangle_02016c18(const Font *font, int hSpace, int vSpace, const void *text);
+@@ -66,5 +67,5 @@
+ void AdvanceTextWindowPage_020c0e14(TextWindow *window)
+ {
+-    if (!(data_02060500 & 1) && !(data_02060500 & 0x200) && !(data_02060500 & 0x100) && !(data_02060500 & 0x80)) {
++    if (!(data_02060500 & 1) && !(data_02060500 & 0x200) && !(data_02060500 & 0x100) && !khr_rush() && !(data_02060500 & 0x80)) {
+         return;
+     }

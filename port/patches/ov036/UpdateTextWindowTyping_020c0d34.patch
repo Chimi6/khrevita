@@ -1,0 +1,23 @@
+# R held down goes through a talk's text by itself, as presses of R (which finish the text and turn the page on the DS too) would; khr_rush (render/khr_display.c) is 0 until it has been held for a while.
+--- a/src/ov036/text_rendering/UpdateTextWindowTyping_020c0d34.c
++++ b/src/ov036/text_rendering/UpdateTextWindowTyping_020c0d34.c
+@@ -13,4 +13,5 @@
+ 
+ extern u16 data_02060500;
++extern int khr_rush(void); /* port */
+ extern BOOL func_ov036_020bf0f0(TextWindowEntry *window);
+ extern BOOL func_ov036_020beeec(TextWindowEntry *window);
+@@ -26,5 +27,5 @@
+         input = window->input;
+         done = func_ov036_020bf0f0(window);
+-        if ((data_02060500 & 1) || (data_02060500 & 0x200) || (data_02060500 & 0x100) || (data_02060500 & 0x80)) {
++        if ((data_02060500 & 1) || (data_02060500 & 0x200) || (data_02060500 & 0x100) || khr_rush() || (data_02060500 & 0x80)) {
+             input->skipRequested = TRUE;
+         }
+@@ -37,5 +38,5 @@
+         input = window->input;
+         done = func_ov036_020beeec(window);
+-        if ((data_02060500 & 1) || (data_02060500 & 0x200) || (data_02060500 & 0x100) || (data_02060500 & 0x80)) {
++        if ((data_02060500 & 1) || (data_02060500 & 0x200) || (data_02060500 & 0x100) || khr_rush() || (data_02060500 & 0x80)) {
+             input->skipRequested = TRUE;
+         }

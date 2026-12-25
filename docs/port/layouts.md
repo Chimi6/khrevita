@@ -114,13 +114,14 @@ by the app when a setting changes; unknown keys are kept, so the format grows wi
 | `one_menus` | 0 (default) or 1: menus as one designed screen where there is a layout for them, so far the save and load screens. Only in the file, not in the settings menu yet; read at the start |
 | `movie` | `whole` (default) or `full` |
 | `stick_up`, `stick_down`, `stick_left`, `stick_right` | what a push of the right stick does ("Shortcuts" below): `none`, `swap`, `view`, `minimap`, `fps`, `power`, `full`, `speed`, `filter`, `interp`, `layout`, `menus`, `mute`; missing or unknown: `swap`, `minimap`, `full`, `view` |
-| `select_up`, `select_down`, `select_left`, `select_right` | the same with Select held; missing or unknown: `speed`, `fps`, `filter`, `power` |
+| `select_up`, `select_down`, `select_left`, `select_right` | the same with Select held; missing or unknown: `speed`, `fps`, `tree`, `power` |
 | `button_circle`, `button_cross`, `button_triangle`, `button_square`, `button_l`, `button_r` | the DS button it presses: `a`, `b`, `x`, `y`, `l`, `r`, `start`, `select`, `none`; missing or unknown: `a`, `b`, `x`, `y`, `l`, `r` |
 | `interp` | 1 (default) or 0: 60 fps interpolation (`KHR_INTERP` overrides it) |
 | `fps` | 0 (default) or 1: the fps counter |
 | `hud` | `edges` (default) or `middle`: Widescreen's commands, health and counters at the picture's edges, or where the DS has them (Display > HUD) |
 | `tag_letters` | seconds a balloon letter takes on average in Tag Mode with nobody near (50 at least); 0: the DS's odds, some 40 minutes; missing: 300 (0 in headless runs). Extras > Avatar letters: Original 0, Faster 300, Fast 60 (`docs/port/avatar_sector.md`) |
 | `cheat_god`, `cheat_strong`, `cheat_clock`, `cheat_sp`, `cheat_exp`, `cheat_munny` | 1: that cheat is on (Mods > Cheats; `runtime/khr_cheat.c`): no HP lost, 50 times the damage, the clock gauge filled a level a hit, SP prizes x10, EXP x4, munny prizes x10. Missing or 0: off. They count at once |
+| `tag_wifi` | 1: Tag Mode finds other copies of khReVita on the local network and swaps avatars with them; 0: it uses no network; missing: 1 (0 in headless runs). Extras > Tag Mode Wi-Fi (`docs/port/avatar_sector.md` "Over Wi-Fi") |
 | `player_name`, `player_message` | the DS owner's nickname (10 characters, default Sora) and message (26) |
 
 A tap in the rear touch pad's top right corner shows or hides the bottom screen (`bottom`).
@@ -128,7 +129,7 @@ A tap in the rear touch pad's top right corner shows or hides the bottom screen 
 ## Shortcuts
 
 The Vita's right stick, which the game does not know, has an action for each of four directions
-(`render/khr_shortcuts.c`; Settings menu > Controls > Hot keys), and four more with Select held (2x speed, FPS counter, smooth or crisp, power mode):
+(`render/khr_shortcuts.c`; Settings menu > Controls > Hot keys), and four more with Select held (2x speed, FPS counter, map or tree, power mode):
 
 | Right stick | Default | |
 |---|---|---|
@@ -149,6 +150,12 @@ texture of 320x40, drawn once, as the fps counter's. On Linux: I, K, J, L or a c
 
 **Buttons** (Controls > Buttons, `khr_buttons_map`): which DS button each of circle, cross, triangle, square, L and R presses. Applied after the menu's chord and the hot keys; the
 settings menu keeps its own. A DS button that nothing presses any more is named under the list.
+
+**Map / tree** (`tree`): a tap of the game's own TREE / MAP button (224, 150 on the bottom screen, 6 VBlanks), so it does what the button does and nothing while the game hides it.
+With the bottom screen out of sight it is shown first.
+
+**R held in a talk** (`khr_rush`, `render/khr_display.c`): the DS finishes a page of text and turns it at a press of A, L or R, in the talk scenes (ov036) and in a field's balloons (ov001). Three patches take R held for
+20 VBlanks as a press every 8. Questions look at other buttons and wait.
 
 **Twice the speed** (`khr_speed_set`, `runtime/khr_irq.c`): the host's counter, by which the game, its alarms and the sound's driver all go, runs twice as fast. The sound's samples lie
 twice as far apart in the game's time (an octave up, no more mixing); the pictures between lists rest and only the game's own (60 a second then) are drawn; the clocks are at their top. A film
@@ -189,7 +196,7 @@ only when the menu changes.
 |---|---|
 | Settings (main) | Resume; Display >; Controls >; Sound >; Performance >; Extras >; Mods >; Quit game |
 | Display | Layout mode (Auto / Locked); Field view (Widescreen / 4:3 centred / 4:3 + side screen / Stretch); HUD (At the edges / In the middle); Minimap >; Game menus (Big and small / Side by side); Swap screens (Off / On); Filter (Crisp / Smooth) |
-| Extras | Avatar letters (Original / Faster / Fast: how often Tag Mode finds a letter with nobody near; `tag_letters`); Game speed (Normal / 2x); Save backups > (the last 8, the newest first; choosing one asks first) |
+| Extras | Avatar letters (Original / Faster / Fast: how often Tag Mode finds a letter with nobody near; `tag_letters`); Tag Mode Wi-Fi (On / Off; `tag_wifi`); Game speed (Normal / 2x); Save backups > (the last 8, the newest first; choosing one asks first) |
 | Controls | Hot keys >; Buttons > (circle, cross, triangle, square, L, R; Reset buttons) |
 | Hot keys (under Controls) | Right stick up, down, left, right, and the same with Select held: Nothing / Swap screens / Next view / Minimap on/off / FPS counter / Power mode / Full screen / Speed 2x / Smooth or crisp / Interpolation / Layout mode / Game menus / Mute sound (not kept) |
 | Minimap (under Display) | Minimap (On / Off: `bottom` and `minimap` together); Move minimap (the D-pad moves the box 8 dots a press over the live picture, a gold frame round it and a small bar at the bottom; circle or cross when done); Reset position |

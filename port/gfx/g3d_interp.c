@@ -197,14 +197,14 @@ typedef struct Pair {
     float weight, upto; /* by its distance: the world lies around, while a body before the camera has more polygons than a room, and goes with it */
 } Pair;
 
-static inline void to_floats(const KhrG3dPreVertex *v, float *f)
+static inline void to_floats(const int32_t *v, float *f)
 {
 #if defined(__ARM_NEON)
-    vst1q_f32(f, vcvtq_n_f32_s32(vld1q_s32(v->word), 12));
+    vst1q_f32(f, vcvtq_n_f32_s32(vld1q_s32(v), 12));
 #else
     int k;
     for (k = 0; k < 4; ++k)
-        f[k] = (float)v->word[k] * (1.0f / 4096.0f);
+        f[k] = (float)v[k] * (1.0f / 4096.0f);
 #endif
 }
 
@@ -220,6 +220,22 @@ static inline void through(const float *m, const float *v, float *out)
     int k;
     for (k = 0; k < 4; ++k)
         out[k] = m[4 * k] * v[0] + m[4 * k + 1] * v[1] + m[4 * k + 2] * v[2] + m[4 * k + 3] * v[3];
+#endif
+}
+
+/* `v` in fixed point, to the nearest. */
+static inline void to_fixed(const float *v, int32_t *out)
+{
+#if defined(__ARM_NEON)
+    const float32x4_t w = vmulq_n_f32(vld1q_f32(v), 4096.0f);
+    const uint32x4_t sign = vandq_u32(vreinterpretq_u32_f32(w), vdupq_n_u32(0x80000000u));
+    vst1q_s32(out, vcvtq_s32_f32(vaddq_f32(w, vreinterpretq_f32_u32(vorrq_u32(sign, vreinterpretq_u32_f32(vdupq_n_f32(0.5f)))))));
+#else
+    int k;
+    for (k = 0; k < 4; ++k) {
+        const float w = v[k] * 4096.0f;
+        out[k] = (int32_t)(w < 0.0f ? w - 0.5f : w + 0.5f);
+    }
 #endif
 }
 
@@ -275,6 +291,54 @@ static int agree(const float *m, const Pair *p)
     return d < STILL * STILL * eye;
 }
 
+/* The way of what stands still for a polygon of the newer list: its camera's, or the one that was worked out. */
+static inline const float *back_of(const KhrG3dInterp *work, const KhrG3dPolygon *p)
+{
+    return work->known ? &work->back[16 * (p->flags & 0xff)] : work->back;
+}
+
+/* a * b, and the inverse of a (0: it has none); rows, vectors are rows. */
+static void product(const double *a, const double *b, double *out)
+{
+    int r, c;
+    for (r = 0; r < 4; ++r)
+        for (c = 0; c < 4; ++c)
+            out[4 * r + c] = a[4 * r] * b[c] + a[4 * r + 1] * b[4 + c] + a[4 * r + 2] * b[8 + c] + a[4 * r + 3] * b[12 + c];
+}
+
+static int inverse(const double *a, double *out)
+{
+    double w[4][8];
+    int r, c, k;
+    for (r = 0; r < 4; ++r)
+        for (c = 0; c < 4; ++c) {
+            w[r][c] = a[4 * r + c];
+            w[r][4 + c] = r == c;
+        }
+    for (c = 0; c < 4; ++c) {
+        int best = c;
+        for (r = c + 1; r < 4; ++r)
+            if (fabs(w[r][c]) > fabs(w[best][c]))
+                best = r;
+        if (fabs(w[best][c]) < 1e-9)
+            return 0;
+        for (k = 0; k < 8; ++k) {
+            const double t = w[c][k];
+            w[c][k] = w[best][k];
+            w[best][k] = t;
+        }
+        for (r = 0; r < 4; ++r) {
+            const double f = w[r][c] / w[c][c];
+            for (k = c; k < 8 && r != c; ++k)
+                w[r][k] -= f * w[c][k];
+        }
+    }
+    for (r = 0; r < 4; ++r)
+        for (c = 0; c < 4; ++c)
+            out[4 * r + c] = w[r][4 + c] / w[r][r];
+    return 1;
+}
+
 /* work->back and work->camera from the pairs of polygons in work->match. */
 static void find_camera(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer)
 {
@@ -292,8 +356,8 @@ static void find_camera(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3
         const KhrG3dPreVertex *v = &newer->pre_verts[newer->pre[i].first];
         if (j < 0 || (v[0].word[3] == v[1].word[3] && v[1].word[3] == v[2].word[3]))
             continue; /* (flat on the screen: no camera's) */
-        to_floats(v, pairs[n].b);
-        to_floats(&older->pre_verts[older->pre[j].first], pairs[n].a);
+        to_floats(v->word, pairs[n].b);
+        to_floats(older->pre_verts[older->pre[j].first].word, pairs[n].a);
         {
             const float *b = pairs[n].b, d = sqrtf(b[0] * b[0] + b[1] * b[1] + b[3] * b[3]), w = d < 24.0f ? d : 24.0f;
             pairs[n].weight = w;
@@ -378,17 +442,232 @@ static void find_camera(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3
     work->camera = 1;
 }
 
+static void camera_matrices(const KhrG3dCamera *camera, double *view, double *proj)
+{
+    int r, c;
+    for (r = 0; r < 4; ++r)
+        for (c = 0; c < 4; ++c) {
+            view[4 * r + c] = c < 3 ? camera->view[3 * r + c] / 4096.0 : r == 3;
+            proj[4 * r + c] = camera->proj[4 * r + c] / 4096.0;
+        }
+}
+
+/* `m` as `through` takes it. */
+static void to_way(const double *m, float *way_to)
+{
+    int r, c;
+    for (r = 0; r < 4; ++r)
+        for (c = 0; c < 4; ++c)
+            way_to[4 * r + c] = (float)m[4 * c + r];
+}
+
+/* `half` = the motion that, done twice, is the rigid motion `d`: half the turn about the same axis in space, so that a camera that swings round
+ * Sora is on its circle halfway, not on the chord. The whole turn's angle; -1: `d` is no such motion, or turns more than some 150 degrees. */
+static double half_motion(const double *d, double *half)
+{
+    double q[4], size, sum[16], back[16];
+    int r, c;
+    for (r = 0; r < 3; ++r)
+        for (c = 0; c < 3; ++c)
+            if (fabs(d[4 * r] * d[4 * c] + d[4 * r + 1] * d[4 * c + 1] + d[4 * r + 2] * d[4 * c + 2] - (r == c)) > 0.01)
+                return -1.0;
+    if (1.0 + d[0] + d[5] + d[10] < 0.25)
+        return -1.0;
+    q[0] = 1.0 + d[0] + d[5] + d[10]; /* the turn as a quaternion, at some size */
+    q[1] = d[6] - d[9];
+    q[2] = d[8] - d[2];
+    q[3] = d[1] - d[4];
+    size = sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    for (r = 0; r < 4; ++r)
+        half[r] = q[r] / size;
+    q[0] = half[0] + 1.0; /* halfway to it from no turn at all */
+    size = sqrt(q[0] * q[0] + half[1] * half[1] + half[2] * half[2] + half[3] * half[3]);
+    {
+        const double angle = 2.0 * atan2(sqrt(half[1] * half[1] + half[2] * half[2] + half[3] * half[3]), half[0]);
+        const double w = q[0] / size, x = half[1] / size, y = half[2] / size, z = half[3] / size;
+        const double turn[16] = {1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y), 0,
+                                 2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x), 0,
+                                 2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y), 0, 0, 0, 0, 1};
+        memcpy(half, turn, sizeof turn);
+        /* its way, done twice (the second time after the half turn), is d's */
+        memcpy(sum, turn, sizeof turn);
+        for (r = 0; r < 3; ++r)
+            sum[5 * r] += 1.0;
+        if (!inverse(sum, back))
+            return -1.0;
+        for (c = 0; c < 3; ++c)
+            half[12 + c] = d[12] * back[c] + d[13] * back[4 + c] + d[14] * back[8 + c];
+        return angle;
+    }
+}
+
+#define SWING_LEAST 0.25 /* the turns in a list that may be a camera swinging, radians: up to 53 degrees seen */
+#define SWING_MOST 1.1
+#define SHOVE 3.0        /* and the most it moves with less of a turn, in the world's units */
+#define ARC 0.035        /* from this turn on halfway is by the cameras: below, the mean of two places is as good (a part in 6,000) and cheaper */
+
+/* Whether a camera that moved by `d` (from the newer eye to the older) is still the same one, however far what it sees went: it swung round something
+ * (a fair turn, and the two looks meet before both eyes, at like distances: the R button brings it behind Sora at up to 53 degrees a list) or was
+ * shoved a little. What a cut leaves is mostly no turn at all or a large one. */
+static int same_shot(const double *d, double angle)
+{
+    double eye[3], look[3], b, u = 0.0, v, s, t, gap = 0.0;
+    int k;
+    if (angle > SWING_MOST)
+        return 0;
+    if (angle < SWING_LEAST) /* only moved: as when a wall pushes it to Sora */
+        return angle >= 0.0 && d[12] * d[12] + d[13] * d[13] + d[14] * d[14] < SHOVE * SHOVE;
+    for (k = 0; k < 3; ++k) { /* the older eye and its look as the newer one sees them (which looks along -z from 0) */
+        eye[k] = -(d[12] * d[4 * k] + d[13] * d[4 * k + 1] + d[14] * d[4 * k + 2]);
+        look[k] = -d[4 * k + 2];
+        u -= eye[k] * look[k];
+    }
+    b = -look[2];
+    v = eye[2];
+    s = (u - b * v) / (1.0 - b * b); /* so far along the older look and the newer they are nearest */
+    t = (b * u - v) / (1.0 - b * b);
+    for (k = 0; k < 3; ++k) {
+        const double apart = eye[k] + s * look[k] + (k == 2 ? t : 0.0);
+        gap += apart * apart;
+    }
+    return s > 0.3 && t > 0.3 && s < 2.5 * t && t < 2.5 * s && sqrt(gap) < 0.1 * (s + t);
+}
+
+/* work->back for each of the newer list's cameras from the cameras themselves: back to the eye by the newer list's, and to the older list's
+ * place by the camera that drew there what this one draws here (`votes`: how many polygons with partners each two cameras share). Then what stands
+ * still is placed exactly, however few polygons there are. 0: the lists do not say (work->known 0). */
+static int know_cameras(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer,
+                        int32_t votes[KHR_G3D_CAMERAS + 1][KHR_G3D_CAMERAS + 1])
+{
+    uint8_t there[KHR_G3D_CAMERAS + 1] = {0};
+    int32_t most = 0, i;
+    int c, k, main = 0, n = 0, same = 0;
+    float turned = 0.0f;
+    work->known = work->arc = 0;
+    for (c = 1; c <= newer->ncameras; ++c) {
+        double view[16], proj[16], was_view[16], was_proj[16], no_view[16], no_proj[16], was_no_proj[16];
+        double motion[16], m[16], half[16], mid[16], back_half[16], angle;
+        double to_older[16]; /* from the newer list's place to the older's */
+        int32_t sum = 0;
+        int with = 0;
+        for (k = 1; k <= older->ncameras; ++k) {
+            sum += votes[c][k];
+            if (with == 0 || votes[c][k] > votes[c][with])
+                with = k;
+        }
+        if (sum == 0)
+            continue; /* (a camera with nothing of the older list: the main one's, below) */
+        camera_matrices(&newer->cameras[c - 1], view, proj);
+        camera_matrices(&older->cameras[with - 1], was_view, was_proj);
+        if (!inverse(view, no_view) || !inverse(proj, no_proj) || !inverse(was_proj, was_no_proj))
+            continue;
+        product(no_view, was_view, motion); /* from the newer eye to the older */
+        product(motion, was_proj, m);
+        product(no_proj, m, to_older);
+        to_way(to_older, &work->back[16 * c]);
+        there[c] = 1;
+        angle = half_motion(motion, half);
+        if (angle < 0.0) { /* (no motion to halve: the mean of the two places) */
+            for (k = 0; k < 16; ++k)
+                mid[k] = (to_older[k] + (k % 5 == 0)) / 2.0;
+            to_way(mid, &work->halfway[16 * c]);
+            if (inverse(to_older, m))
+                for (k = 0; k < 16; ++k)
+                    mid[k] = (m[k] + (k % 5 == 0)) / 2.0;
+            to_way(mid, &work->forth[16 * c]);
+        } else {
+            for (k = 0; k < 16; ++k)
+                mid[k] = (proj[k] + was_proj[k]) / 2.0;
+            product(half, mid, m);
+            product(no_proj, m, back_half);
+            to_way(back_half, &work->halfway[16 * c]);
+            inverse(half, m); /* from the older eye it is the same half the other way */
+            product(m, mid, back_half);
+            product(was_no_proj, back_half, m);
+            to_way(m, &work->forth[16 * c]);
+        }
+        /* the main one shows the most of the world: not what lies flat on the screen */
+        if (newer->cameras[c - 1].proj[11] != 0 && sum > most) {
+            most = sum;
+            main = c;
+            work->arc = angle > ARC;
+            same = same_shot(motion, angle);
+        }
+    }
+    if (main == 0)
+        return 0;
+    for (c = 0; c <= newer->ncameras; ++c)
+        if (!there[c]) {
+            memcpy(&work->back[16 * c], &work->back[16 * main], 16 * sizeof(float));
+            memcpy(&work->halfway[16 * c], &work->halfway[16 * main], 16 * sizeof(float));
+            memcpy(&work->forth[16 * c], &work->forth[16 * main], 16 * sizeof(float));
+        }
+    /* another camera altogether? */
+    for (i = 0; i < newer->npre; i += newer->npre / SAMPLES + 1) {
+        float b[4], at[4], eye, d;
+        if ((newer->pre[i].flags & 0xff) != main)
+            continue;
+        to_floats(newer->pre_verts[newer->pre[i].first].word, b);
+        through(work->back, b, at);
+        d = way(at, b, &eye);
+        turned += sqrtf(d / (eye > 1e-6f ? eye : 1e-6f));
+        ++n;
+    }
+    work->known = 1;
+    work->turned = n > 0 ? turned / (float)n : 0.0f;
+    work->camera = work->turned > CUT && !same ? -1 : 1;
+    return 1;
+}
+
 /* The vertex between where it was, had it stood still, and `b`. */
 static void between_still(const float *back, const KhrG3dPreVertex *b, double t, KhrG3dPreVertex *out)
 {
     float at[4], was[4];
+    int32_t stood[4];
     int k;
-    to_floats(b, at);
+    to_floats(b->word, at);
     through(back, at, was);
+    to_fixed(was, stood);
     *out = *b;
-    for (k = 0; k < 4; ++k) {
-        const float w = was[k] * 4096.0f;
-        out->word[k] = between_fixed((int32_t)(w < 0.0f ? w - 0.5f : w + 0.5f), b->word[k], t);
+    for (k = 0; k < 4; ++k)
+        out->word[k] = between_fixed(stood[k], b->word[k], t);
+}
+
+/* The vertex halfway by the cameras' own way: `v` as it stands to the camera halfway, or the middle of two such places. */
+static inline void at_halfway(const float *halfway, const int32_t *v, int32_t *out)
+{
+    float at[4], mid[4];
+    to_floats(v, at);
+    through(halfway, at, mid);
+    to_fixed(mid, out);
+}
+
+static inline void moving_halfway(const KhrG3dInterp *work, const KhrG3dPolygon *p, const KhrG3dPreVertex *a, const KhrG3dPreVertex *b,
+                                  KhrG3dPreVertex *out)
+{
+    const int of = p->flags & 0xff;
+    float at[4], was[4], now[4];
+    int k;
+    between_vertex(a, b, 0.5, out);
+    if (of == 0)
+        return; /* no camera is known: something that lies on the screen */
+    to_floats(a->word, at);
+    through(&work->forth[16 * of], at, was);
+    to_floats(b->word, at);
+    through(&work->halfway[16 * of], at, now);
+    for (k = 0; k < 4; ++k)
+        now[k] = (was[k] + now[k]) * 0.5f;
+    to_fixed(now, out->word);
+}
+
+/* The vertex halfway (or at t) of what stands still. */
+static inline void standing(const KhrG3dInterp *work, const KhrG3dPolygon *p, const KhrG3dPreVertex *v, double t, KhrG3dPreVertex *out)
+{
+    if (work->arc) {
+        *out = *v;
+        at_halfway(&work->halfway[16 * (p->flags & 0xff)], v->word, out->word);
+    } else {
+        between_still(back_of(work, p), v, t, out);
     }
 }
 
@@ -396,15 +675,16 @@ static void between_still(const float *back, const KhrG3dPreVertex *b, double t,
 static float went(const float *back, const KhrG3dPreVertex *from, const KhrG3dPreVertex *v)
 {
     float a[4], b[4], at[4], eye;
-    to_floats(v, b);
-    to_floats(from, a);
+    to_floats(v->word, b);
+    to_floats(from->word, a);
     through(back, b, at);
     return way(at, a, &eye);
 }
 
 /* How each polygon of the newer list is placed (work->how): as the newer list has it, between its partner's place and its own, or as if it
- * had stood still. */
-enum { AS_IS, PARTNER, STOOD };
+ * had stood still; HELD: it stood where its partner is, so either does; FLAT: it lies on the
+ * screen, and goes between the two places there whatever the camera does. */
+enum { AS_IS, PARTNER, STOOD, HELD, FLAT };
 
 /* Whether polygon `i` of the newer list stood where polygon `j` of the older one is (`was`: its first and third corners, taken back). */
 static inline int stood_at(const KhrG3dList *older, int32_t j, const float was[2][4], const float room[2])
@@ -414,10 +694,10 @@ static inline int stood_at(const KhrG3dList *older, int32_t j, const float was[2
     const float w = (float)a[0].word[3] * (1.0f / 4096.0f) - was[0][3];
     if (w * w > room[0])
         return 0;
-    to_floats(&a[0], at);
+    to_floats(a[0].word, at);
     if (way(at, was[0], &eye) > room[0])
         return 0;
-    to_floats(&a[2], at);
+    to_floats(a[2].word, at);
     return way(at, was[1], &eye) <= room[1];
 }
 
@@ -434,11 +714,22 @@ static int beside_too(const KhrG3dInterp *work, const KhrG3dList *older, const K
         if (k < 0 || k >= newer->npre || j < 0 || j >= older->npre || newer->pre[k].count > 4 ||
             newer->pre_info[k].occurrence != newer->pre_info[i].occurrence || older->pre_info[j].occurrence != newer->pre_info[i].occurrence)
             continue;
-        taken_back(work->back, &newer->pre_verts[newer->pre[k].first], was, room);
+        taken_back(back_of(work, &newer->pre[k]), &newer->pre_verts[newer->pre[k].first], was, room);
         if (stood_at(older, j, was, room))
             return 1;
     }
     return 0;
+}
+
+/* Whether a polygon's third corner stood where its partner's was, as its first did: things that turn about a corner, or meet there, share only that. */
+static inline int third_too(const float *back, const KhrG3dPreVertex *v, const KhrG3dPreVertex *a)
+{
+    float b[4], at[4], was[4], eye;
+    to_floats(v[2].word, b);
+    through(back, b, was);
+    to_floats(a[2].word, at);
+    eye = was[0] * was[0] + was[1] * was[1] + was[3] * was[3];
+    return way(at, was, b) <= STILL * STILL * eye + 1e-5f;
 }
 
 static void taken_back(const float *back, const KhrG3dPreVertex *v, float was[2][4], float room[2])
@@ -446,13 +737,14 @@ static void taken_back(const float *back, const KhrG3dPreVertex *v, float was[2]
     int k;
     for (k = 0; k < 2; ++k) {
         float b[4], eye;
-        to_floats(&v[2 * k], b);
+        to_floats(v[2 * k].word, b);
         through(back, b, was[k]);
         way(was[k], was[k], &eye);
         room[k] = STILL * STILL * eye + 1e-5f;
     }
 }
 
+#define SOLID 4
 #define CHAINS 256
 #define STRIDE 4 /* of a run of moving polygons only every so many is looked for among those that stood still, */
 #define STRIDE_MOST 32 /* and twice as many after each that was not found: a body of 600 polygons takes some twenty looks */
@@ -473,6 +765,10 @@ static int sort_out(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dLis
     int32_t i, k, left = 0, off = 0, miss = 0, stride = STRIDE, nspots = 0;
     Spot *const spots = (Spot *)work->spots;
     uint32_t missed_key = 0;
+    int32_t held_in = -1, held = 0, solid = -1; /* a model with SOLID polygons in a row that stand is the room's: one corner of the next tells */
+    uint8_t in_world[256] = {0}; /* whether a camera (by a polygon's flags) sees the world, in perspective */
+    for (k = 0; k < newer->ncameras; ++k)
+        in_world[k + 1] = newer->cameras[k].proj[11] != 0;
     ++work->round;
     memset(work->taken, 0, sizeof(int32_t) * (size_t)older->npre); /* -1: stood; else the next of its chain, + 1 */
     for (i = 0; i < newer->npre; ++i) {
@@ -487,6 +783,14 @@ static int sort_out(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dLis
             work->how[i] = j >= 0 && !moved_far(&older->pre_verts[older->pre[j].first], v) ? PARTNER : AS_IS;
             if (j >= 0)
                 work->taken[j] = -1;
+            if (work->known && in_world[p->flags & 0xff]) {
+                /* or in the world, facing the camera (a spark, a prize): it goes on in the world, unless it lies where it lay on the screen */
+                const float d = j < 0 ? 1e9f : went(back_of(work, p), &older->pre_verts[older->pre[j].first], v);
+                if (d > FAR_OFF * FAR_OFF && work->how[i] == PARTNER)
+                    work->how[i] = FLAT;
+                else
+                    work->how[i] = d > FAR_OFF * FAR_OFF ? STOOD : PARTNER;
+            }
         } else {
             if (j >= 0) {
                 /* (its first corner tells: this is its own partner. Most polygons end here, so what comes is asked for early) */
@@ -494,14 +798,23 @@ static int sort_out(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dLis
                 float b[4], at[4], eye;
                 __builtin_prefetch(v + 16);
                 __builtin_prefetch(a + 16);
-                to_floats(v, b);
-                through(work->back, b, was[0]);
-                to_floats(a, at);
+                to_floats(v->word, b);
+                through(back_of(work, p), b, was[0]);
+                to_floats(a->word, at);
                 eye = was[0][0] * was[0][0] + was[0][1] * was[0][1] + was[0][3] * was[0][3];
-                if (way(at, was[0], &room[0]) <= STILL * STILL * eye + 1e-5f) {
+                if (way(at, was[0], &room[0]) <= STILL * STILL * eye + 1e-5f && (!work->known || KHR_G3D_MODEL_OF(p) == solid || third_too(back_of(work, p), v, a))) {
                     work->taken[j] = -1;
+                    work->how[i] = HELD;
+                    if (KHR_G3D_MODEL_OF(p) != held_in) {
+                        held_in = KHR_G3D_MODEL_OF(p);
+                        held = 0;
+                    }
+                    if (++held == SOLID)
+                        solid = held_in;
                     continue;
                 }
+                held = 0;
+                solid = -1;
             }
             work->how[i] = STOOD; /* not known yet, or without a partner */
             ++left;
@@ -516,7 +829,7 @@ static int sort_out(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dLis
             int32_t *head = &heads[older->pre_info[i].occurrence % CHAINS];
             Spot *spot = &spots[nspots++];
             float at[4];
-            to_floats(a, at);
+            to_floats(a->word, at);
             spot->x = at[0];
             spot->y = at[1];
             spot->w = at[3];
@@ -531,7 +844,7 @@ static int sort_out(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dLis
         int32_t j, found = -1;
         if (work->how[i] != STOOD || work->match[i] < 0)
             continue;
-        taken_back(work->back, v, was, room);
+        taken_back(back_of(work, &newer->pre[i]), v, was, room);
         j = i + off;
         if (off != 0 && j >= 0 && j < older->npre && older->pre_info[j].occurrence == key && work->stood_by[j] != work->round &&
             stood_at(older, j, was, room)) {
@@ -573,7 +886,7 @@ static int sort_out(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dLis
             if (work->how[k] != PARTNER || newer->pre_info[k].occurrence != key || work->match[k] < 0 ||
                 older->pre_info[k + off].occurrence != key)
                 break;
-            taken_back(work->back, &newer->pre_verts[newer->pre[k].first], was, room);
+            taken_back(back_of(work, &newer->pre[k]), &newer->pre_verts[newer->pre[k].first], was, room);
             if (work->stood_by[k + off] == work->round || !stood_at(older, k + off, was, room))
                 break;
             work->how[k] = STOOD;
@@ -595,7 +908,7 @@ static int sort_out(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dLis
                 work->how[end] = STOOD;
                 continue;
             }
-            d = went(work->back, &older->pre_verts[older->pre[j].first], &newer->pre_verts[newer->pre[end].first]);
+            d = went(back_of(work, &newer->pre[end]), &older->pre_verts[older->pre[j].first], &newer->pre_verts[newer->pre[end].first]);
             nearest = d < nearest ? d : nearest;
             if (d > 9.0f * FAR_OFF * FAR_OFF)
                 work->how[end] = STOOD;
@@ -619,7 +932,7 @@ typedef struct Lone {
     uint8_t has[4];
 } Lone;
 
-static Lone *lone_of(KhrG3dInterp *work, int32_t i)
+static Lone *lone_of(const KhrG3dInterp *work, int32_t i)
 {
     Lone *l = (Lone *)work->lone;
     int n;
@@ -658,7 +971,8 @@ static void find_lone(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dL
         }
     for (i = 0; i < newer->npre; ++i) {
         const KhrG3dPreVertex *v, *from;
-        if (work->how[i] != PARTNER || work->match[i] < 0)
+        KhrG3dPreVertex mid, still;
+        if ((work->how[i] != PARTNER && work->how[i] != HELD) || work->match[i] < 0)
             continue;
         v = &newer->pre_verts[newer->pre[i].first];
         from = &older->pre_verts[older->pre[work->match[i]].first];
@@ -671,9 +985,17 @@ static void find_lone(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dL
                     continue;
                 to->has[at] = 1;
                 ++to->met;
+                if (work->arc)
+                    moving_halfway(work, &newer->pre[i], &from[c], &v[c], &mid);
+                else
+                    between_vertex(&from[c], &v[c], t, &mid);
+                /* with the cameras known, its way beside theirs: a corner met by nothing goes that way from where it would stand */
+                still = v[c];
+                if (work->known)
+                    standing(work, &newer->pre[i], &v[c], t, &still);
                 for (k = 0; k < 4; ++k) {
-                    to->mid[at][k] = between_fixed(from[c].word[k], v[c].word[k], t);
-                    to->way[k] += to->mid[at][k] - v[c].word[k];
+                    to->mid[at][k] = mid.word[k];
+                    to->way[k] += to->mid[at][k] - still.word[k];
                 }
             }
         }
@@ -694,7 +1016,9 @@ static void find_lone(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dL
         }
     for (k = 0; k < n;) {
         int32_t sum[4] = {0, 0, 0, 0}, end = k, met = 0;
-        for (; end < n && l[end].i - l[k].i == end - k; ++end) {
+        for (; end < n && l[end].i - l[k].i == end - k &&
+               (!work->known || KHR_G3D_MODEL_OF(&newer->pre[l[end].i]) == KHR_G3D_MODEL_OF(&newer->pre[l[k].i]));
+             ++end) {
             for (c = 0; c < 4; ++c)
                 sum[c] += l[end].way[c];
             met += l[end].met;
@@ -795,10 +1119,13 @@ static int room_for(KhrG3dInterp *work, int32_t older, int32_t newer)
     return 1;
 }
 
+int khr_g3d_interp_cameras = -1;
+
 /* What of the newer list goes how (work->match, ->how, ->back, ->lone); 0: no memory. */
 static int plan(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, double t)
 {
     int32_t size = 0, next = 0;
+    int32_t votes[KHR_G3D_CAMERAS + 1][KHR_G3D_CAMERAS + 1];
     work->matched = 0;
     work->jumped = 0;
     work->polygons = newer->npre;
@@ -812,18 +1139,70 @@ static int plan(KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *n
         cracks = cracks_wide = 0;
     }
     work->stood = 0;
+    memset(votes, 0, sizeof votes);
     for (int32_t i = 0; i < newer->npre; ++i) {
         const KhrG3dPolygon *p = &newer->pre[i];
         const int32_t j = find_older_near(work, &size, &next, older, &newer->pre_info[i], p);
         work->match[i] = j < 0 || older->pre[j].count != p->count || p->count > 4 ? -1 : j;
+        if (work->match[i] >= 0)
+            ++votes[p->flags & 0xff][older->pre[j].flags & 0xff];
     }
-    find_camera(work, older, newer);
+    if (khr_g3d_interp_cameras < 0)
+        khr_g3d_interp_cameras = getenv("KHR_INTERP_CAMERA") == NULL || atoi(getenv("KHR_INTERP_CAMERA")) != 0;
+    work->known = work->arc = 0;
+    if (!khr_g3d_interp_cameras || !know_cameras(work, older, newer, votes))
+        find_camera(work, older, newer);
+    if (t != 0.5)
+        work->arc = 0; /* (it knows the way to the middle) */
     if (work->camera > 0 && !sort_out(work, older, newer))
         work->camera = 0;
     work->lones = 0;
     if (work->camera > 0)
         find_lone(work, older, newer, t);
     return size >= 0;
+}
+
+/* The vertices of the newer list's polygon `i` between the two lists; how it was placed (AS_IS: `mid` is not written). */
+static inline int place_polygon(const KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, double t, int32_t i, KhrG3dPreVertex *mid)
+{
+    const KhrG3dPolygon *p = &newer->pre[i];
+    const KhrG3dPreVertex *v = &newer->pre_verts[p->first], *from;
+    const int32_t j = work->match[i];
+    int how = work->camera > 0 ? work->how[i] : AS_IS;
+    int32_t k;
+    from = j < 0 ? NULL : &older->pre_verts[older->pre[j].first];
+    if (work->camera == 0 && p->count <= 4 && from != NULL && !moved_far(from, v))
+        how = PARTNER;
+    if (how == STOOD || (how == HELD && work->arc)) {
+        const Lone *with = j < 0 && work->lones ? lone_of(work, i) : NULL;
+        for (k = 0; k < p->count; ++k) {
+            int c;
+            standing(work, p, &v[k], t, &mid[k]);
+            for (c = 0; with != NULL && c < 4; ++c)
+                mid[k].word[c] = with->has[k] ? with->mid[k][c] : (work->known ? mid[k].word[c] : v[k].word[c]) + with->way[c] / with->met;
+        }
+    } else if (how == PARTNER || how == HELD || how == FLAT) {
+        const int arc = work->arc && work->camera > 0 && how != FLAT;
+        for (k = 0; k < 4; ++k) { /* the next polygons' */
+            __builtin_prefetch((const char *)(v + 8) + 32 * k);
+            __builtin_prefetch((const char *)(from + 8) + 32 * k);
+        }
+        for (k = 0; k < p->count; ++k)
+            if (arc)
+                moving_halfway(work, p, &from[k], &v[k], &mid[k]);
+            else
+                between_vertex(&from[k], &v[k], t, &mid[k]);
+    }
+    return how;
+}
+
+int khr_g3d_between_vertices(const KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, int32_t i, KhrG3dPreVertex *mid)
+{
+    const KhrG3dPolygon *p = &newer->pre[i];
+    const int how = place_polygon(work, older, newer, 0.5, i, mid);
+    if (how == AS_IS)
+        memcpy(mid, &newer->pre_verts[p->first], sizeof *mid * (size_t)(p->count < 4 ? p->count : 4));
+    return how;
 }
 
 /* The newer list's polygons from `first` to before `end` placed and finished into `f`; with `to` the opaque ones given on at once and only the
@@ -835,16 +1214,12 @@ static inline void place(KhrG3dInterp *work, const KhrG3dList *older, const KhrG
     for (int32_t i = first; i < end; ++i) {
         const KhrG3dPolygon *p = &newer->pre[i];
         const KhrG3dPreInfo *info = &newer->pre_info[i];
-        const KhrG3dPreVertex *v = &newer->pre_verts[p->first], *from;
-        const int32_t j = work->match[i];
+        const KhrG3dPreVertex *v = &newer->pre_verts[p->first];
         KhrG3dPreVertex mid[4];
         int32_t k;
-        int how = work->camera > 0 ? work->how[i] : AS_IS;
-        from = j < 0 ? NULL : &older->pre_verts[older->pre[j].first];
-        if (work->camera == 0 && p->count <= 4 && from != NULL && !moved_far(from, v))
-            how = PARTNER;
+        const int how = place_polygon(work, older, newer, t, i, mid);
         if (how == AS_IS) {
-            jumped += j >= 0;
+            jumped += work->match[i] >= 0;
             for (k = 0; trace_between && k < p->count; ++k)
                 corner(&v[k], &v[k]);
             khr_g3d_finish_polygon(f, v, p, info);
@@ -852,24 +1227,8 @@ static inline void place(KhrG3dInterp *work, const KhrG3dList *older, const KhrG
                 give(f->out, &kept, &kept_verts, to);
             continue;
         }
-        if (how == STOOD) {
-            ++stood;
-            const Lone *with = j < 0 && work->lones ? lone_of(work, i) : NULL;
-            for (k = 0; k < p->count; ++k) {
-                int c;
-                between_still(work->back, &v[k], t, &mid[k]);
-                for (c = 0; with != NULL && c < 4; ++c)
-                    mid[k].word[c] = with->has[k] ? with->mid[k][c] : v[k].word[c] + with->way[c] / with->met;
-            }
-        } else {
-            for (k = 0; k < 4; ++k) { /* the next polygons' */
-                __builtin_prefetch((const char *)(v + 8) + 32 * k);
-                __builtin_prefetch((const char *)(from + 8) + 32 * k);
-            }
-            ++matched;
-            for (k = 0; k < p->count; ++k)
-                between_vertex(&from[k], &v[k], t, &mid[k]);
-        }
+        stood += how == STOOD;
+        matched += how == PARTNER || how == HELD || how == FLAT;
         for (k = 0; trace_between && k < p->count; ++k)
             corner(&v[k], &mid[k]);
         khr_g3d_finish_polygon(f, mid, p, info);

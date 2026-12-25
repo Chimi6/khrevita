@@ -10,14 +10,14 @@
 #include "khr_runtime.h"
 
 static const char *const names[KHR_ACT_COUNT] = {"none", "swap", "view", "minimap", "fps", "power", "full", "speed",
-                                                "filter", "interp", "layout", "menus", "mute"};
+                                                "filter", "interp", "layout", "menus", "mute", "tree"};
 static const char *const titles[KHR_ACT_COUNT] = {"Nothing",        "Swap screens", "Next view",
                                                   "Minimap on/off", "FPS counter",  "Power mode", "Full screen", "Speed 2x",
-                                                  "Smooth / crisp", "Interpolation", "Layout mode", "Game menus", "Mute sound"};
+                                                  "Smooth / crisp", "Interpolation", "Layout mode", "Game menus", "Mute sound", "Map / tree"};
 static const char *const keys_of[KHR_FLICK_COUNT] = {"stick_up", "stick_down", "stick_left", "stick_right",
                                                    "select_up", "select_down", "select_left", "select_right"};
 static const int defaults[KHR_FLICK_COUNT] = {KHR_ACT_SWAP, KHR_ACT_MINIMAP, KHR_ACT_FULL, KHR_ACT_VIEW,
-                                              KHR_ACT_SPEED, KHR_ACT_FPS, KHR_ACT_FILTER, KHR_ACT_POWER};
+                                              KHR_ACT_SPEED, KHR_ACT_FPS, KHR_ACT_TREE, KHR_ACT_POWER};
 static const unsigned int bits[KHR_FLICK_SELECT] = {KHR_KEY_RS_UP, KHR_KEY_RS_DOWN, KHR_KEY_RS_LEFT, KHR_KEY_RS_RIGHT};
 
 unsigned int khr_stick_flick(int x, int y, unsigned int *held)
@@ -68,6 +68,17 @@ void khr_shortcuts_set_action(int flick, int action)
 const char *khr_shortcuts_title(int action)
 {
     return titles[action];
+}
+
+static int tap_left; /* VBlanks */
+int khr_shortcuts_tap(int *x, int *y)
+{
+    if (tap_left <= 0)
+        return 0;
+    tap_left--;
+    *x = 224; /* the middle of TREE and MAP: the same place in the map (ov023), the system sectors' board (ov024) and the tree (ov025) */
+    *y = 150;
+    return 1;
 }
 
 void khr_shortcuts_do(int action)
@@ -158,6 +169,17 @@ void khr_shortcuts_do(int action)
     case KHR_ACT_MENUS:
         khr_layout_set_menus_side(!khr_layout_menus_side());
         khr_menu_note(khr_layout_menus_side() ? "Menus: Side by side" : "Menus: Big and small");
+        break;
+    case KHR_ACT_TREE:
+        if (khr_layout_kind() != KHR_LAYOUT_OTHER || !(khr_overlay_there(23) || khr_overlay_there(24) || khr_overlay_there(25))) {
+            khr_menu_note("No map here");
+            break;
+        }
+        if (!khr_layout_swap() && khr_layout_view() != KHR_VIEW_43SIDE && !(khr_layout_minimap() && khr_layout_bottom())) {
+            khr_shortcuts_do(KHR_ACT_MINIMAP); /* out of sight: shown first, as it is */
+            break;
+        }
+        tap_left = 6; /* (no note: the game answers with its sound, and in a talk it does not switch) */
         break;
     case KHR_ACT_MUTE:
         khr_sound_mute(!khr_sound_muted());

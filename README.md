@@ -79,11 +79,13 @@ The game never used the right stick, so khReVita does. Flick it, or hold **Selec
 |---|---|---|
 | Up | Swap the two screens | **2x speed**, on and off |
 | Down | Minimap on/off | FPS counter |
-| Left | Full screen | Smooth or crisp picture |
+| Left | Full screen | Map or tree on the bottom screen |
 | Right | Next view (widescreen, 4:3, 4:3 + side screen, stretch) | Next power mode |
 
-Change any of them in **Start + Select > Controls > Hot keys**, where there's more to pick from: 60 fps interpolation, layout mode,
+Change any of them in **Start + Select > Controls > Hot keys**, where there's more to pick from: smooth or crisp picture, 60 fps interpolation, layout mode,
 game menus layout and mute. Under **Controls > Buttons** you pick what each button does.
+
+**Hold R while people talk** to rush through the text. It stops at every question, so it never picks an answer for you.
 
 **2x speed** is for grinding and for text you've read before. The sound speeds up too, cutscene movies don't, a small "2x" stays in
 the corner while it's on, and it eats more battery. In my own playing so far the picture holds about 50 to 60 fps with it on; the
@@ -118,6 +120,10 @@ So khReVita speeds that up. Pick under **Start + Select > Extras > Avatar letter
 | Original | 40 minutes | ~60 hours |
 | **Faster** (default) | 5 minutes | ~7.5 hours |
 | Fast | 1 minute | ~1.5 hours |
+
+**Real people count too.** Two copies of khReVita on the same Wi-Fi find each other in Tag Mode, usually within half a minute, and swap
+avatars the way two DS systems did. Only your avatar, its name and its message are sent, only on your own network, only while you're in
+Tag Mode. Off switch: **Extras > Tag Mode Wi-Fi**. (On a PC, the firewall has to allow UDP port 27259.)
 
 Seeing flickers?
 ----------------

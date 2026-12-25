@@ -243,6 +243,7 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_pxi.c
   port/runtime/khr_rtc.c
   port/runtime/khr_wm.c
+  port/runtime/khr_air.c
   port/runtime/khr_live.c
   port/runtime/khr_reset.c
   port/runtime/khr_romfill.c
@@ -255,6 +256,7 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_vram.c)
 if(VITA)
   list(APPEND KHR_PORT_SOURCES
+    port/host/vita/net.c
     port/host/arm/context_arm.c
     port/host/arm/context_switch.S)
 elseif(KHR_ARM_LINUX)
@@ -267,6 +269,7 @@ elseif(KHR_ARM_LINUX)
     port/host/linux/sample.c
     port/host/linux/div_fixup.c
     port/host/linux/gl_offscreen.c
+    port/host/linux/net.c
     port/host/linux/watch.c)
 else()
   list(APPEND KHR_PORT_SOURCES
@@ -275,6 +278,7 @@ else()
     port/host/linux/sample.c
     port/host/linux/div_fixup.c
     port/host/linux/gl_offscreen.c
+    port/host/linux/net.c
     port/host/linux/watch.c)
 endif()
 if(KHR_CALLTRACE)
@@ -393,7 +397,7 @@ if(VITA)
   target_link_options(khrevita PRIVATE -Wl,--wrap=shark_compile_shader_extended) # port/host/vita/shacccg_ext.c
   target_link_libraries(khrevita PRIVATE vitaGL vitashark mathneon SceShaccCg_stub
     SceKernelDmacMgr_stub SceGxm_stub SceDisplay_stub SceCtrl_stub SceTouch_stub SceAppMgr_stub SceAppUtil_stub
-    SceCommonDialog_stub SceSysmodule_stub SceIme_stub ScePower_stub SceRtc_stub SceKernelThreadMgr_stub SceAudio_stub m c)
+    SceCommonDialog_stub SceSysmodule_stub SceIme_stub ScePower_stub SceRtc_stub SceKernelThreadMgr_stub SceAudio_stub SceNet_stub SceNetCtl_stub m c)
   set(KHR_VITA_TITLEID KHRV00001 CACHE STRING "Vita title id")
   set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
   vita_create_self(eboot.bin khrevita UNSAFE)
@@ -517,6 +521,12 @@ target_compile_options(g3d_replay PRIVATE ${KHR_ARCH_FLAGS} -O2 -g -Wall)
 target_link_options(g3d_replay PRIVATE ${KHR_ARCH_FLAGS})
 target_link_libraries(g3d_replay PRIVATE m)
 
+# How far off the pictures between two lists are, on the same recordings (port/tests/interp_error.c; docs/port/render.md).
+add_executable(interp_error port/tests/interp_error.c port/gfx/g3d_geometry.c port/gfx/g3d_interp.c port/gfx/g3d_bench.c)
+target_compile_options(interp_error PRIVATE ${KHR_ARCH_FLAGS} -O2 -g -Wall)
+target_link_options(interp_error PRIVATE ${KHR_ARCH_FLAGS})
+target_link_libraries(interp_error PRIVATE m)
+
 # The sound channels' integer rendering against the float one (port/tests/sound_test.c; ARM).
 add_executable(sound_test port/tests/sound_test.c port/sound/channels.c)
 target_compile_options(sound_test PRIVATE ${KHR_ARCH_FLAGS} -O2 -g -Wall)
@@ -557,6 +567,13 @@ target_link_options(layout_test PRIVATE ${KHR_ARCH_FLAGS})
 target_link_libraries(layout_test PRIVATE ${KHR_GLES2_LIB})
 add_test(NAME layout_test COMMAND layout_test WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME layout_test_off COMMAND layout_test off WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
+# Tag Mode over the local network (port/tests/air_test.c): two and more copies on a made-up network, losses, hostile packets.
+add_executable(air_test port/tests/air_test.c port/runtime/khr_air.c)
+target_compile_options(air_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
+target_include_directories(air_test PRIVATE port/include port/runtime)
+target_link_options(air_test PRIVATE ${KHR_ARCH_FLAGS})
+add_test(NAME air_test COMMAND air_test)
 
 # The save's backups (port/tests/saves_test.c), in a folder of its own.
 add_executable(saves_test port/tests/saves_test.c port/runtime/khr_saves.c)

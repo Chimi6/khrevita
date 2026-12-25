@@ -33,7 +33,7 @@ typedef struct KhrG3dPolygon {
     int32_t first, count;     /* in the vertex list */
     float ymin, ymax;
     int32_t translucent;
-    int32_t flags; /* KHR_G3D_BEYOND_DS */
+    int32_t flags; /* KHR_G3D_BEYOND_DS; in a list's `pre`: KHR_G3D_CAMERA_OF and KHR_G3D_MODEL_OF */
 } KhrG3dPolygon;
 
 /* 1: every polygon is drawn, however many (played: the wide picture sees more of a room than the game made sure would fit, and a mod's models have
@@ -72,6 +72,19 @@ typedef struct KhrG3dPreInfo {
     int32_t widen;       /* the clip factor, in 1/4096 */
 } KhrG3dPreInfo;
 
+/* A camera the game drew with: what it loaded as the projection and as the view (world to eye), as matrix commands give them. A list may hold
+ * several: what is drawn before the game moves its camera has the one of the frame before, and what lies on the screen has one of its own. */
+#define KHR_G3D_CAMERAS 8
+typedef struct KhrG3dCamera {
+    int32_t proj[16]; /* 20.12, rows; vectors are rows: v' = v * M */
+    int32_t view[12]; /* the same, its last column (0 0 0 1) left out */
+} KhrG3dCamera;
+
+/* Which of the list's cameras a polygon before clipping was drawn with (-1: not known), and which of the list's models it is part of: the game
+ * loads the camera again before each model it draws. */
+#define KHR_G3D_CAMERA_OF(p) (((p)->flags & 0xff) - 1)
+#define KHR_G3D_MODEL_OF(p) ((p)->flags >> 8)
+
 /* A list in drawing order: opaque, then translucent (Y-sorted unless manual). It holds its polygons
  * and vertices in memory of its own. */
 typedef struct KhrG3dList {
@@ -89,6 +102,8 @@ typedef struct KhrG3dList {
     KhrG3dPreVertex *pre_verts;
     int32_t pre_capacity, pre_vert_capacity;
     uint32_t serial; /* the SwapBuffers that closed it, counted from 1 (0: none) */
+    int32_t ncameras; /* the cameras its polygons were drawn with, in the order they came */
+    KhrG3dCamera cameras[KHR_G3D_CAMERAS];
 } KhrG3dList;
 
 /* `to` becomes a copy of `from`, its memory grown as needed; 0 when there is no memory for it (`to` is
