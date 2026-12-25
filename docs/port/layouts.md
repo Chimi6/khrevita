@@ -115,6 +115,7 @@ by the app when a setting changes; unknown keys are kept, so the format grows wi
 | `tag_online` | 1: Tag Mode also swaps cards over the server below; 0 or missing: no (`docs/tag_server.md`). Extras > Tag Mode online |
 | `tag_server`, `tag_password` | the server's address (a name or an IPv4 address, `:port` behind it unless 27260) and the room's password, as typed (63 characters) |
 | `tag_key` | made by the program at the first use: how the server knows this player again. Whoever has it is this player there |
+| `tag_known1` to `tag_known8` | made by the program: the Tag Mode servers met so far, the latest first: 16 digits for address and port, then the server's own key. A server with another key at that address is told nothing until Trust the server anew forgets the line |
 | `tag_forget` | 1 while the server has still to delete this player's card (Delete my card) |
 | `player_name`, `player_message` | the DS owner's nickname (10 characters, default Sora) and message (26) |
 
@@ -193,7 +194,7 @@ only when the menu changes.
 | Settings (main) | Resume; Display >; Controls >; Sound >; Performance >; Extras >; Mods >; Quit game |
 | Display | Layout mode (Auto / Locked); Field view (Widescreen / 4:3 centred / 4:3 + side screen / Stretch); HUD (At the edges / In the middle); Minimap >; Game menus (Big and small / Side by side); Swap screens (Off / On); Filter (Crisp / Smooth) |
 | Extras | Avatar letters (Original / Faster / Fast: how often Tag Mode finds a letter with nobody near; `tag_letters`); Tag Mode Wi-Fi (On / Off; `tag_wifi`); Tag Mode online >; Game speed (Normal / 2x); Save backups > (the last 8, the newest first; choosing one asks first) |
-| Tag Mode online (under Extras) | Online (On / Off; how the connection stands); Server; Password (each typed: the Vita's keyboard dialog, the keyboard on Linux); Delete my card |
+| Tag Mode online (under Extras) | Online (On / Off; how the connection stands); Server; Password (each typed: the Vita's keyboard dialog, the keyboard on Linux); Delete my card; Trust the server anew (only when another one answers at the address) |
 | Controls | Hot keys >; Buttons > (circle, cross, triangle, square, L, R; Reset buttons) |
 | Hot keys (under Controls) | Right stick up, down, left, right, and the same with Select held: Nothing / Swap screens / Next view / Minimap on/off / FPS counter / Power mode / Full screen / Speed 2x / Smooth or crisp / Interpolation / Layout mode / Game menus / Mute sound (not kept) |
 | Minimap (under Display) | Minimap (On / Off: `bottom` and `minimap` together); Move minimap (the D-pad moves the box 8 dots a press over the live picture, a gold frame round it and a small bar at the bottom; circle or cross when done); Reset position |

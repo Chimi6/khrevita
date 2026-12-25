@@ -133,14 +133,23 @@ Host a Tag Mode server
 One person runs a small server at home, everybody drops their avatar card on it, and you all get each other's. It keeps everyone's last
 card, so you don't have to be on at the same time. There's no official server: it's off until you set one up with friends.
 
-**If you're hosting**, you need a computer that stays on and [Python](https://www.python.org/downloads/) 3.8 or newer:
+**If you're hosting**, you need a computer that stays on:
 
-1. Download [khrevita_tag_server.py](https://github.com/Chimi6/khrevita/blob/main/server/khrevita_tag_server.py) (the download button is
+1. Get **Python**, the free program that runs the server. You don't need to know anything about it. The current version is 3.15 (3.8 is the oldest that works).
+   - **Windows:** get the Python install manager from [python.org/downloads](https://www.python.org/downloads/), then open Terminal and type `py install 3.15`.
+   - **macOS:** get the installer from [the same page](https://www.python.org/downloads/) and click through it.
+   - **Linux:** you probably have it. If not, install `python3` with your system's package manager.
+
+   To check, type `py --version` on Windows or `python3 --version` anywhere else. Keep it updated for as long as you host.
+2. Download [khrevita_tag_server.py](https://github.com/Chimi6/khrevita/blob/main/server/khrevita_tag_server.py) (the download button is
    at the top right of the file) and put it in a folder of its own.
-2. Start it: on Windows, double-click it. Anywhere else, open a terminal in that folder and type `python3 khrevita_tag_server.py`. If the
-   firewall asks, allow it.
-3. The window shows your **password** and what to set in your router: forward **UDP port 27260** to that computer. Only the host does this, once.
-4. Give your friends your public IP address (search "what is my IP") and the password.
+3. On Windows, open the one port it needs: right-click the Start button, choose Terminal (Admin) and paste
+   `New-NetFirewallRule -DisplayName "khReVita Tag Mode" -Direction Inbound -Action Allow -Protocol UDP -LocalPort 27260`.
+   (Clicking **Allow** when Windows asks works too, but that opens every port to everything you run with Python.
+   [How to undo either](docs/tag_server.md#windows-firewall).)
+4. Start it: on Windows, double-click it. Anywhere else, open a terminal in that folder and type `python3 khrevita_tag_server.py`.
+5. The window shows your **password** and what to set in your router: forward **UDP port 27260** to that computer. Only the host does this, once.
+6. Give your friends your public IP address (search "what is my IP") and the password.
 
 Leave the window open. It tells you who comes and goes, blocks strangers who try to guess the password, and takes orders: type `help`.
 
