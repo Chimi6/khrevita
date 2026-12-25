@@ -14,6 +14,10 @@ rule onematrix if one-menus overlay:76
 rule onematrix if one-menus overlay:77
 rule onesavemenu if one-menus overlay:74 menus:1
 rule onemain if one-menus overlay:74 menus:0
+rule oneconfig if one-menus overlay:79
+rule onetutorials if one-menus overlay:81
+rule onequests if one-menus overlay:78
+rule oneworlds if one-menus overlay:86
 rule title if title 3d-upper
 rule field if 3d-upper playable !cutscene
 rule field if 3d-upper cutscene hide-overlays

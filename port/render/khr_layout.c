@@ -1036,8 +1036,8 @@ static int menus_mode(void)
  * The menus' state (overlay 39) points to it, and has NULL there while it is not. */
 static const unsigned char *status_menu(void)
 {
-    if (menus_mode() < 0 || !khr_overlay_there(73) || khr_overlay_newer(83, 73)) /* (the shop's takes its place, and nobody unloads it) */
-        return NULL;
+    if (menus_mode() < 0 || !khr_overlay_there(73) || khr_overlay_newer(82, 73) || khr_overlay_newer(83, 73) || khr_overlay_newer(86, 73))
+        return NULL; /* (the tutorials', the shop's and Select a World's take its place, and nobody unloads it) */
     return *(unsigned char *const *)(data_ov039_020bea00 + 0xc99c);
 }
 

@@ -1,0 +1,7 @@
+# The quest list: the chosen world's quests and their reward beside the status page, the worlds along the bottom.
+include onestatus
+if
+shape upper 48 25 162 16 to 72 70 324 32 only bg3
+shape upper 34 105 192 45 to 44 262 384 90 only bg3
+shape upper 34 22 192 80 to 44 64 384 160 without bg3
+shape upper 34 105 192 45 to 44 262 384 90 without bg3
