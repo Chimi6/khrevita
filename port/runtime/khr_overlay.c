@@ -31,6 +31,11 @@ int khr_overlay_there(int id)
     return khr_overlay_stamp[id] != 0;
 }
 
+int khr_overlay_newer(int a, int b)
+{
+    return khr_overlay_stamp[a] > khr_overlay_stamp[b];
+}
+
 /* Called by the link's dispatch thunks (stubs.c): the index in ids[] of the
  * overlay loaded most recently, the first when none of them is. */
 int khr_overlay_pick(const unsigned char *ids, int n, unsigned int address)

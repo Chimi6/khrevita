@@ -1,0 +1,6 @@
+# The shop before its goods: Buy and Sell at 3x, the moogle, the stock and the status.
+include oneshopframe
+columns 448 88 444
+shape upper 158 36 58 120 to 340 110 116 240 without bg3
+shape upper 4 22 114 60 to 14 92 342 180 without bg3
+shape lower 0 16 256 110 to 448 110 512 220 without bg3

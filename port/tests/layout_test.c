@@ -30,6 +30,7 @@ GLuint khr_gl_program(const char *n, const char *const *v, const char *const *f,
 }
 int khr_movie_shown(void) { return 0; }
 int khr_overlay_there(int id) { return there[id]; }
+int khr_overlay_newer(int a, int b) { return there[a] > there[b]; }
 const char *khr_setting(const char *key, const char *otherwise) { return strcmp(key, "menus") ? otherwise : menus; }
 int khr_setting_int(const char *key, int otherwise) { (void)key; return otherwise; }
 void khr_setting_set(const char *key, const char *value) { (void)key; (void)value; }

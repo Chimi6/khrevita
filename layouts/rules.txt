@@ -7,6 +7,8 @@
 # everywhere.
 rule movie if movie
 rule onesave if one-menus overlay:80 !3d-upper
+rule oneshopfront if one-menus overlay:84
+rule oneshop if one-menus overlay:85
 rule onematrix if one-menus overlay:75
 rule onematrix if one-menus overlay:76
 rule onematrix if one-menus overlay:77

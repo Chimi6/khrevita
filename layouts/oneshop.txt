@@ -1,0 +1,7 @@
+# The shop's goods, their price and the questions at 3x; the categories and the hint above them, the stock and the status beside them.
+include oneshopframe
+shape upper 4 22 246 18 to 12 46 492 36 without bg3
+columns 712 88 450
+shape upper 4 40 236 120 to 4 88 708 360 without bg3
+shape lower 16 24 104 40 to 728 132 208 80 without bg3
+shape lower 120 24 122 100 to 714 218 244 200 without bg3

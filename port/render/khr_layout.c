@@ -1036,7 +1036,7 @@ static int menus_mode(void)
  * The menus' state (overlay 39) points to it, and has NULL there while it is not. */
 static const unsigned char *status_menu(void)
 {
-    if (menus_mode() < 0 || !khr_overlay_there(73))
+    if (menus_mode() < 0 || !khr_overlay_there(73) || khr_overlay_newer(83, 73)) /* (the shop's takes its place, and nobody unloads it) */
         return NULL;
     return *(unsigned char *const *)(data_ov039_020bea00 + 0xc99c);
 }
@@ -1177,6 +1177,8 @@ int khr_layout_frozen(void)
 void khr_layout_update(void)
 {
     static int trace = -1, last_mask = -1, last_page = -1, last_menus = -1;
+    static unsigned int last_there;
+    unsigned int there = 0;
     int mask;
     const int page = status_menu() ? status_menu()[0] : -1;
     Scene next;
@@ -1224,12 +1226,19 @@ void khr_layout_update(void)
             fprintf(stderr, "khrevita: frame %lu: layout %s, groups %x\n", khr_frame_number(), layouts[now.layout].name, now.groups);
     }
     last_page = page;
-    if (trace && (mask != last_mask || menus_mode() != last_menus)) {
+    for (i = 0; trace && i < 32; i++) /* the menus' overlays */
+        there |= (unsigned)(khr_overlay_there(73 + i) != 0) << i;
+    if (trace && (mask != last_mask || menus_mode() != last_menus || there != last_there)) {
         fprintf(stderr, "khrevita: frame %lu: scene", khr_frame_number());
         for (i = 1; i < C_COUNT; i++)
             if ((mask >> i) & 1)
                 fprintf(stderr, " %s", cond_names[i]);
-        fprintf(stderr, " (area %u, menus:%d)\n", data_0205a8c0[0], menus_mode());
+        fprintf(stderr, " (area %u, menus:%d, overlays", data_0205a8c0[0], menus_mode());
+        for (i = 0; i < 32; i++)
+            if ((there >> i) & 1)
+                fprintf(stderr, " %d", 73 + i);
+        fprintf(stderr, ")\n");
+        last_there = there;
         last_mask = mask;
         last_menus = menus_mode();
     }
