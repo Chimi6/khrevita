@@ -379,6 +379,7 @@ then ask the user what to start.
 - Tag Mode over Wi-Fi (branch `tagwifi`; `docs/port/avatar_sector.md` "On air", "Over Wi-Fi"): two copies on the same local network meet in the game's own Tag Mode and swap avatar cards: the wireless manager
   (`runtime/khr_wm.c`) answers with what happens over UDP (`runtime/khr_air.c`, `host/net.h`). Setting `tag_wifi`, off in headless runs. `air_test` and `tools/tagtest.py` (two copies at once, losses, one that dies). A console and a PC met and saved each other's letter.
 - Lighter mod textures (branch `modspeed`; `docs/port/mods.md` "Light textures"): compressed, with smaller sizes, kept on the card; setting `mod_textures`. On the Vita a pack of 72 textures shows whole at the cost of no mods (`docs/port/vita.md`).
+- Many polygons (branch `hipoly`; `docs/port/vita.md` "Many polygons: to measure"): the CPU's work for each polygon and vertex of the 3D is a fifth to a quarter less, counted under qemu, no picture changed. Not yet measured on the Vita.
 - Next: the owner's own play-through on the console; whether to offer a ready package. Fair play from the genie's second stage (`fair20.txt`) and Hollow Bastion's Waterway (`fair21.txt`) on.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,

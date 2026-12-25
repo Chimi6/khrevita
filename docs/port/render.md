@@ -62,6 +62,9 @@ Commands run at once (no FIFO, never busy). Each SwapBuffers closes a list:
   (material hash and place among that material's polygons), so that a picture between two lists
   can be made by placing vertices between them and finishing again (`khr_g3d_finish`).
 
+A vertex is 24 bytes in either list (four floats or integers for its place, a byte for each colour, 16 bits for each texel coordinate), a polygon 28: 7,500 to 15,000 vertices a
+list pass through the A9's caches several times, and what is not in them is what costs most. `khr_g3d_list_hash` hashes them as they lay before (40 and 36 bytes), so that old hashes still hold.
+
 At VBlank the oldest closed list becomes the one shown (`khr_g3d_shown`), and the one shown before
 is kept (`khr_g3d_previous`): the last two frames' lists for 60 fps interpolation (milestone 5;
 khdays-port's `gfx/g3d_interp.c` is the model, not ported yet).

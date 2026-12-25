@@ -21,6 +21,7 @@ typedef struct KhrG3dInterp {
     int32_t slot_capacity;
     int32_t matched, polygons, jumped; /* the last picture's: placed between, of all, moved too far */
     int32_t *match; /* for each of the newer list's polygons its place in the older list, -1 none */
+    int32_t *from;  /* and where that one's vertices begin there */
     uint8_t *how; /* and how each is placed */
     int32_t match_capacity;
     int32_t *taken; /* the older list's polygons: -1 what stood with its own partner */
