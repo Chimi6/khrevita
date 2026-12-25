@@ -363,6 +363,8 @@ if(VITA)
   add_executable(khrevita
     port/host/vita/main.c
     port/host/vita/video.c
+    port/host/vita/shacccg_ext.c
+    port/render/khr_glslpp.c
     port/host/vita/stub_vita.c
     port/host/arm/div_ds.c
     port/host/arm/ldiv_ds.S
@@ -387,7 +389,8 @@ if(VITA)
       target_link_options(khrevita PRIVATE -Wl,--wrap=${name})
     endforeach()
   endif()
-  target_link_libraries(khrevita PRIVATE vitaGL vitashark SceShaccCgExt mathneon taihen_stub SceShaccCg_stub
+  target_link_options(khrevita PRIVATE -Wl,--wrap=shark_compile_shader_extended) # port/host/vita/shacccg_ext.c
+  target_link_libraries(khrevita PRIVATE vitaGL vitashark mathneon SceShaccCg_stub
     SceKernelDmacMgr_stub SceGxm_stub SceDisplay_stub SceCtrl_stub SceTouch_stub SceAppMgr_stub SceAppUtil_stub
     SceCommonDialog_stub SceSysmodule_stub SceIme_stub ScePower_stub SceRtc_stub SceKernelThreadMgr_stub SceAudio_stub m c)
   set(KHR_VITA_TITLEID KHRV00001 CACHE STRING "Vita title id")
@@ -404,6 +407,8 @@ if(VITA)
     FILE ${KHR_ROOT}/port/host/vita/sce_sys/icon0.png sce_sys/icon0.png
     FILE ${KHR_ROOT}/port/host/vita/sce_sys/livearea sce_sys/livearea
     FILE ${KHR_ROOT}/layouts layouts
+    FILE ${KHR_ROOT}/licenses licenses
+    FILE ${KHR_ROOT}/THIRD_PARTY.md licenses/THIRD_PARTY.md
     ${khr_shaders})
 else()
 add_executable(khrevita
@@ -572,3 +577,6 @@ add_executable(tex_test port/tests/tex_test.c port/gpu/texdecode.c)
 target_compile_options(tex_test PRIVATE ${KHR_ARCH_FLAGS} -O2 -g -Wall)
 target_link_options(tex_test PRIVATE ${KHR_ARCH_FLAGS})
 add_test(NAME tex_test COMMAND tex_test)
+
+add_executable(glslpp_test port/tests/glslpp_test.c port/render/khr_glslpp.c)
+add_test(NAME glslpp_test COMMAND glslpp_test)

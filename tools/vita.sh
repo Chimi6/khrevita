@@ -3,7 +3,8 @@
 #   tools/vita.sh build          configure and build build/vita/khrevita.vpk (the first time also the compile survey, in tools/container.sh's container)
 #   tools/vita.sh run <cmd...>   one command in the container, from the repo root
 set -euo pipefail
-IMAGE=${KHR_VITASDK_IMAGE:-docker.io/vitasdk/vitasdk:latest}
+# (one exact image: THIRD_PARTY.md lists the libraries it puts in the package. After a change, check that list again)
+IMAGE=${KHR_VITASDK_IMAGE:-docker.io/vitasdk/vitasdk@sha256:8bb36fa8f0d5a781224ec17df7cbdc29e236f1ecb9aef2d9a73f3d2073be70c3}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # the parent directory too: a worktree's .git and the submodule's object alternates live there
 MOUNT=$(dirname "$ROOT")

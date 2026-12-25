@@ -54,8 +54,7 @@ A first Vita build of the same code as the Linux build, to measure real costs ea
 
 VitaSDK's official container image, run with podman (no sudo, nothing installed on the host):
 
-    podman pull docker.io/vitasdk/vitasdk:latest    # 1.46 GB; GCC 15.2.0 (arm-vita-eabi), vitaGL, SDL2
-    tools/vita.sh build                             # build/vita/khrevita.vpk and eboot.bin
+    tools/vita.sh build                             # build/vita/khrevita.vpk and eboot.bin; the first time fetches the image (1.46 GB; GCC 15.2.0, vitaGL)
     tools/vita.sh run <cmd...>                      # anything else in the container
 
 `tools/vita.sh` mounts the repository's parent directory (a worktree's `.git` and the submodule's
@@ -1098,3 +1097,10 @@ in one refresh. vitaGL has three buffers, so the next picture was then drawn int
 second are handed over, and none meet. Now vitaGL's display thread waits for each refresh (`KHR_VITA_VSYNC=0`: as before); the drawing does not wait.
 The traverse5 sector's floor 3 with the camera turning, per 5 s: 0 to 28 pictures in the same refresh as the one before, now 0; 300 of 300 drawn and the
 cores as before. The log has it every 5 s (`display: ...`).
+
+## No GPL code in the package (2026-12-25)
+
+VitaSDK's vitaGL and vitaShaRK are LGPL, but they bring two GPL parts along: SceShaccCgExt 1.0.1 (Sony's Cg extensions; LGPL only since its
+commit d3c83ef, and with a header of Sony's in it) and the GLSL preprocessor inside vitaGL. Our shaders need neither, so the link takes
+`port/host/vita/shacccg_ext.c` (two empty functions, and a helper of vitaGL's that needs an extension blanked from each shader) and `port/render/khr_glslpp.c` (a small preprocessor of our own, `glslpp_test`) in their place.
+The image is named by its digest in `tools/vita.sh`; after a change of it, look at the link map again (`-Wl,-Map`) and at `THIRD_PARTY.md`.

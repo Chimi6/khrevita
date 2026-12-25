@@ -55,7 +55,7 @@ You need a Vita with HENkaku or Ensō, and VitaShell.
    the US version (`BK9E`).
 5. Start khReVita. Press **Start + Select** in the game to set it up the way you like.
 
-The first start takes about 20 seconds longer, because your Vita is building its shaders. It happens once. It is what it is.
+The first start takes about a minute longer, because your Vita is building its shaders. It happens once. It is what it is.
 
 Controls
 --------

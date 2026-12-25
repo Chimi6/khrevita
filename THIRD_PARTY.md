@@ -40,8 +40,30 @@ source note at the top of each file:
 The mods' folder layout, `mod.ini`'s fields and the names of files, 2D pictures and sounds follow khdays-port's (its README.md);
 no code of it is used in `port/mods/`.
 
-SDL2 (https://github.com/libsdl-org/SDL) is used under the zlib licence.
+SDL2 (https://github.com/libsdl-org/SDL) is used under the zlib licence, by the Linux build only.
 
 The settings menu's bitmap fonts (`port/render/khr_font.h`, made by `tools/gen_font.py`) are printable
 ASCII rasterised from Noto Sans (Bold, SemiBold, Medium; Copyright 2022 The Noto Project Authors), under the
 SIL Open Font License 1.1, whose text is in `port/render/fonts/OFL.txt`.
+
+In the Vita package
+-------------------
+
+`khrevita.vpk` holds this file and the licence texts in its `licenses` folder (on the console: `ux0:app/KHRV00001/licenses`; here: `licenses/`).
+Beside the code above, these libraries of VitaSDK are linked into its program, unchanged:
+
+| Library | Version | Licence | Text |
+|---|---|---|---|
+| [vitaGL](https://github.com/Rinnegatamante/vitaGL), Copyright 2017-2023 Rinnegatamante | a226645aa83088ec6824b3e2c695c9bdf5b51217 | LGPL 3.0 or later | `LGPL-3.0.txt`, `GPL-3.0.txt`; parts by others: `vitaGL-parts.txt`, `Apache-2.0.txt` |
+| [vitaShaRK](https://github.com/Rinnegatamante/vitaShaRK), Copyright 2017-2020 Rinnegatamante | v.1.7 | LGPL 3.0 or later | `LGPL-3.0.txt`, `GPL-3.0.txt` |
+| [math-neon](https://github.com/Rinnegatamante/math-neon), Copyright (c) 2015 Lachlan Tychsen-Smith | 0faab814782c071ff4015527f1ca955ab1ccc470 | MIT | `math-neon.txt` |
+| [newlib](https://github.com/vitasdk/newlib) (the C library) | 64aa7aa33d4f380451a1f100d19589226cdad334 | BSD and similar | `newlib.txt` |
+| [vita-headers](https://github.com/vitasdk/vita-headers) (the system's import stubs) | ebc8f4f7ac8313fe4f74ca95724116b224bad184 | MIT | `vita-headers.txt` |
+| libgcc and libstdc++ of GCC 15.2.0 | with VitaSDK | GPL 3.0 with the GCC Runtime Library Exception | (the exception lets a program carry them under any terms) |
+
+khReVita uses vitaGL and vitaShaRK, which are covered by the GNU Lesser General Public License. You may change them and build khReVita again with
+your own versions: this repository has all of its source and build steps (docs/port/vita.md), and the sources of both libraries are attached to each
+release as `library-sources.tar.gz`. Nothing in khReVita's own terms forbids taking the program apart to do so.
+
+Two GPL parts that come with those libraries are left out of the program: SceShaccCgExt and vitaGL's GLSL preprocessor. Code of ours takes their
+place (`port/host/vita/shacccg_ext.c`, `port/render/khr_glslpp.c`).

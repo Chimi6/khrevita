@@ -92,7 +92,7 @@ static void show_notice(const char *title, const char *line, int before, int tot
 
 static void notice(int before, int total)
 {
-    show_notice("Preparing the graphics", "First start only. This takes some 20 seconds.", before, total);
+    show_notice("Preparing the graphics", "First start only. This takes about a minute.", before, total);
 }
 
 /* What keeps the game from starting, said on the screen until a button is pressed; then the app closes. Before vitaGL is up. */
