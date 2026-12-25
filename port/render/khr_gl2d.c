@@ -314,7 +314,9 @@ static void sync_area(const KhrVramPages *vram, int area, unsigned slice)
         }
         for (k = 0; k < n; k += GRAIN) {
             const int g = g0 + (int)(k / GRAIN);
-            const int written = grain_seen[g] != khr_vram_grain_write[g];
+            /* The sprites' extended palettes are looked at every time, as the standard ones are (8 KiB an engine): the game fades single
+             * colours there with plain writes (the floor's code on an avatar's card), which would show up to 16 frames late. */
+            const int written = grain_seen[g] != khr_vram_grain_write[g] || area == KHR_AREA_AOBJEXT || area == KHR_AREA_BOBJEXT;
             if (hot[g])
                 hot[g]--;
             if (written || hot[g] || (unsigned)g % SCAN_SLICES == slice) {
