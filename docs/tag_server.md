@@ -147,7 +147,7 @@ Type these into the server's window and press Enter:
 Players choose their own names, and somebody can call themselves almost like a friend of yours, with letters that only look the same. `list` marks names with unusual letters with a `*` and shows a `?` for what you couldn't see. If a name in an order could mean
 more than one player, nothing happens yet: you get everybody it could be, with their messages, and type the ID instead.
 
-A block stops one copy of the game. Somebody who knows the password can come back as a new player, so to really get rid of someone, **change the password** and tell the others.
+A block stops one copy of the game. Somebody who knows the password can come back as a new player, so to really get rid of someone, **change the password** and tell the others. Somebody with the password can also slow down the others' logins if they really try, so give it only to people you trust.
 
 **Your own settings.** You don't need any. If you want to change the password, the port, how many players there's room for (100) or after how many days without a visit a card goes (60), they're in
 `khrevita_tag_server.ini`, next to the server. Start the server again after a change. A new password means that everybody starts anew. The old cards are put aside, and if you go back to an earlier password, its cards come back. The made-up password is much harder to guess than most that people think of.
