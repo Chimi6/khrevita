@@ -512,7 +512,7 @@ static void item_text(int item, const char **label, const char **value, const ch
             "The filter: softens the DS's pixels, or keeps them crisp.",
             "60 fps interpolation on or off.",
             "Auto shows both screens in menus, Locked keeps the field view everywhere.",
-            "The game's menus: side by side, or one big and one small.",
+            "The game's menus: one screen, side by side, or one big and one small.",
             "All sound off, and on again. Never stays off for the next start.",
             "Fields: the bottom screen shows the map, or the Overclock tree.",
             "Fields: the game stands still and a free camera looks round."};
