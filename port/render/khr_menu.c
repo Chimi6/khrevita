@@ -413,7 +413,7 @@ static void item_text(int item, const char **label, const char **value, const ch
         static const char *const cheats[KHR_CHEATS][2] = {
             {"No damage", "Hits still knock you about, but take no HP."},
             {"Strong attacks", "Your attacks do 50 times the damage."},
-            {"Fast clock gauge", "Every hit you land fills the clock gauge a level."},
+            {"Fast clock gauge", "Every hit you land fills the clock gauge."},
             {"Extra SP", "SP prizes in System Sectors are worth ten times as much."},
             {"EXP x4", "Every enemy gives four times the EXP."},
             {"Munny x10", "Munny you pick up is worth ten times as much."}};
@@ -438,7 +438,7 @@ static void item_text(int item, const char **label, const char **value, const ch
             "Auto shows both screens in menus, Locked keeps the field view everywhere.",
             "The game's menus: side by side, or one big and one small.",
             "All sound off, and on again. Never stays off for the next start.",
-            "Fields: the bottom screen's map, or the Stat Matrix's tree."};
+            "Fields: the bottom screen shows the map, or the Overclock tree."};
         const int a = khr_shortcuts_action(item - IT_STICK);
         *label = labels[item - IT_STICK];
         *value = khr_shortcuts_title(a);
