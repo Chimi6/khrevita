@@ -166,6 +166,8 @@ Touch by finger against the DS's stylus: Tag Mode from its settings to "Exit Tag
 that a stylus step of a second run touches: the same DS pictures in every frame compared (12 and 4). The Avatar Menu's rows, Customize Avatar's arrows, R and the
 way back, the floors' rows answer. The shop's list takes no touch on the DS (143 taps over the whole lower screen change nothing).
 
+After a floor of the Avatar Sector the game leaves the lower screen black; the rewards then stand in the middle (`lower-dark` in `onerewards.txt`).
+
 **Dragging the Stat Matrix's board** works as on the DS, which starts it only once the finger has moved 4 dots both across and down
 (`UpdateMatrixMenu`: `distX >= 4 && distY >= 4`): a drag dead level or upright does nothing there either. After that it follows in any direction.
 

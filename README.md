@@ -16,6 +16,7 @@ What you get
 - Real widescreen, with the bottom screen as a small map you can move or hide.
 - 3D at up to the Vita's full 960x544.
 - Mods: textures, music, text. [How to use and make them](docs/mods.md).
+- Menus on one screen: the DS spread them over two, here each is one full 960x544 picture. [Prefer two?](#one-screen-menus)
 - Widescreen fields with the commands and health out in the corners (or in the middle like the DS, your pick).
 - Built-in cheats, all off until you want them: no damage, strong attacks, EXP x4, munny x10 and more. They're under Mods > Cheats.
 - The 100-floor Avatar Sector, [no DS friends required](#the-avatar-menu-floors-without-streetpass).
@@ -25,6 +26,19 @@ The menu
 
 **Press Start + Select together** at any time. That's where the power modes, screen layout, minimap, sound, mods and the fps
 counter live. The game pauses while it's open, and your choices are kept.
+
+### One screen menus
+
+The main menu, save and load, the matrices, the shop, config, the quests, Select a World, the rewards, the title,
+the Avatar Menu, Tag Mode and the Avatar Sector's floors are laid out as one screen.
+That's the default. If you like to see both DS screens, go to **Start + Select > Display > Game menus** and pick another:
+
+- **One screen**: what you get out of the box.
+- **Side by side**: both DS screens, the same size.
+- **Big and small**: one large, the other small beside it.
+
+You can also put **Game menus** on a hot key and flip through them while you play. Touch works in all of them, wherever the DS took it.
+The Debug Reports, the Theater and a battle's report still show both screens side by side.
 
 Speed vs battery
 ----------------
@@ -138,6 +152,16 @@ flickers, tears or flashes, that's almost always the part to blame.
 - **Running heavy mods?** High-poly models and the like cost extra for every picture drawn. If the game starts to slow down, try
   **Max Performance** first. When a scene is still too much for 60, khReVita drops to an even 30 by itself and goes back up when it can.
   If you notice it switching a lot, turn interpolation off and it stays at 30.
+
+**How well does a heavy mod run?** I tested with *High Poly Models* by **SonicNerdLOL**, which gives Sora and the Kingdom Key much more
+detailed models. On a real Vita, in widescreen with 60 fps interpolation on:
+
+| Where | 1.1 | 1.2 |
+|---|---|---|
+| Castle Oblivion, a room full of enemies | 56 fps, down to 50 | **59.6 fps**, down to 58 |
+| Destiny Islands, the beach | 60 fps | 60 fps |
+
+That's at 444 MHz for the CPU and 222 MHz for the GPU, about a minute of play in the Castle Oblivion room. The mod isn't part of khReVita.
 
 A few flashes are supposed to be there. The game is about corrupted data, and that misty red square on Destiny Islands is the
 original's.

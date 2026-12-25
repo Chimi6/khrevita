@@ -1233,14 +1233,27 @@ static inline float hud_x(float x, int hud)
     return hud ? (x + (float)hud) * (float)W / (float)(W + 2 * hud) : x;
 }
 
+#if HAVE_NEON
+/* A vertex's two words of attributes: its colours (and a 0), its texture coordinates, 32 bits each. */
+static inline uint32x4_t colors_wide(int32x2_t word)
+{
+    return vmovl_u16(vget_low_u16(vmovl_u8(vreinterpret_u8_s32(word))));
+}
+
+static inline int32x2_t st_wide(int32x2_t word)
+{
+    return vget_high_s32(vmovl_s16(vreinterpret_s16_s32(word)));
+}
+#endif
+
 static inline void add_vertex(GlVertex *o, const KhrG3dVertex *v, float alpha, int hud)
 {
 #if HAVE_NEON
     if (khr_g3d_neon) {
+        const int32x2_t word = vld1_s32((const int32_t *)(const void *)&v->r); /* r g b 0, s t */
         vst1q_f32(&o->x, vld1q_f32(&v->x));
-        vst1q_f32(&o->r, vld1q_f32(&v->r));
-        vst1_f32(&o->s, vld1_f32(&v->s));
-        o->a = alpha * v->a;
+        vst1q_f32(&o->r, vsetq_lane_f32(alpha, vcvtq_f32_u32(colors_wide(word)), 3));
+        vst1_f32(&o->s, vcvt_f32_s32(st_wide(word)));
         if (hud)
             o->x = hud_x(v->x, hud);
         return;
@@ -1253,7 +1266,7 @@ static inline void add_vertex(GlVertex *o, const KhrG3dVertex *v, float alpha, i
     o->r = v->r;
     o->g = v->g;
     o->b = v->b;
-    o->a = alpha * v->a;
+    o->a = alpha;
     o->s = v->s;
     o->t = v->t;
 }
@@ -1268,6 +1281,12 @@ static inline void add_vertex(GlVertex *o, const KhrG3dVertex *v, float alpha, i
  * linear across a band) shrinks with the band's height. Planar polygons (most) stay one fan. */
 #define BAND_ROWS 2.0f
 #define MAX_BAND_VERTS 4096 /* per polygon, beyond which it is drawn as a fan */
+
+
+/* A vertex between two others: colours and coordinates of any value. */
+typedef struct BandVertex {
+    float x, y, z, w, r, g, b, s, t;
+} BandVertex;
 
 static int affine(const KhrG3dVertex *v, int n)
 {
@@ -1285,7 +1304,7 @@ static int affine(const KhrG3dVertex *v, int n)
         float a, b, tol;
         for (k = 0; k < n; k++) {
             const KhrG3dVertex *p = &v[k];
-            q[k] = j == 0 ? iw[k] : (j == 1 ? p->s : j == 2 ? p->t : j == 3 ? p->r : j == 4 ? p->g : j == 5 ? p->b : p->a) * iw[k];
+            q[k] = j == 0 ? iw[k] : (j == 1 ? p->s : j == 2 ? p->t : j == 3 ? p->r : j == 4 ? p->g : j == 5 ? p->b : 1.0f) * iw[k];
         }
         a = ((q[1] - q[0]) * y2 - (q[2] - q[0]) * y1) * inv;
         b = ((q[2] - q[0]) * x1 - (q[1] - q[0]) * x2) * inv;
@@ -1302,7 +1321,7 @@ static int affine(const KhrG3dVertex *v, int n)
 
 /* The point of edge a-b at row y, interpolated as the DS does: 1/w and attributes over w linearly
  * in screen y, z linearly. */
-static void edge_at(const KhrG3dVertex *a, const KhrG3dVertex *b, float y, KhrG3dVertex *o)
+static void edge_at(const KhrG3dVertex *a, const KhrG3dVertex *b, float y, BandVertex *o)
 {
     const float f = b->y == a->y ? 0.0f : (y - a->y) / (b->y - a->y);
     const float ia = 1.0f / a->w, ib = 1.0f / b->w;
@@ -1317,22 +1336,33 @@ static void edge_at(const KhrG3dVertex *a, const KhrG3dVertex *b, float y, KhrG3
     o->b = PC(b);
     o->s = PC(s);
     o->t = PC(t);
-    o->a = PC(a);
 #undef PC
 }
 
 /* The polygon's left and right ends at row y (a convex polygon spans y). */
-static void section(const KhrG3dVertex *v, int n, float y, KhrG3dVertex *l, KhrG3dVertex *r)
+static BandVertex band_vertex(const KhrG3dVertex *v)
+{
+    const BandVertex o = {v->x, v->y, v->z, v->w, v->r, v->g, v->b, v->s, v->t};
+    return o;
+}
+
+static void add_band_vertex(GlVertex *o, const BandVertex *v, float alpha, int hud)
+{
+    const GlVertex to = {hud_x(v->x, hud), v->y, v->z, v->w, v->r, v->g, v->b, alpha, v->s, v->t};
+    *o = to;
+}
+
+static void section(const KhrG3dVertex *v, int n, float y, BandVertex *l, BandVertex *r)
 {
     int k, found = 0;
     for (k = 0; k < n; k++) {
         const KhrG3dVertex *a = &v[k], *b = &v[(k + 1) % n];
         const float lo = a->y < b->y ? a->y : b->y, hi = a->y < b->y ? b->y : a->y;
-        KhrG3dVertex p;
+        BandVertex p;
         if (y < lo || y > hi)
             continue;
         if (lo == hi)
-            p = *a;
+            p = band_vertex(a);
         else
             edge_at(a, b, y, &p);
         if (!found || p.x < l->x)
@@ -1341,9 +1371,9 @@ static void section(const KhrG3dVertex *v, int n, float y, KhrG3dVertex *l, KhrG
             *r = p;
         if (lo == hi) {
             if (b->x < l->x)
-                *l = *b;
+                *l = band_vertex(b);
             if (b->x > r->x)
-                *r = *b;
+                *r = band_vertex(b);
         }
         found = 1;
     }
@@ -1512,15 +1542,12 @@ static inline void to_ow(const KhrG3dVertex *v, Ow *o)
     o->ky = order_key(float_bits(&v->y));
 #if HAVE_NEON
     if (khr_g3d_neon) {
-        const float32x4_t place = vld1q_f32(&v->x), c = vmulq_n_f32(vld1q_f32(&v->r), iw); /* r g b s, over w */
+        const float32x4_t place = vld1q_f32(&v->x);
+        const int32x2_t word = vld1_s32((const int32_t *)(const void *)&v->r); /* r g b 0, s t */
         vst1q_f32(&o->px, place);
-        vst1q_f32(&o->r, c);
-        vst1q_lane_f32(&o->z, place, 2);
-        vst1q_lane_f32(&o->x, place, 0);
-        o->iw = iw;
-        vst1q_lane_f32(&o->s, c, 3);
-        o->t = v->t * iw;
-        o->a = v->a;
+        vst1q_f32(&o->r, vsetq_lane_f32(vgetq_lane_f32(place, 2), vmulq_n_f32(vcvtq_f32_u32(colors_wide(word)), iw), 3));
+        vst1q_f32(&o->x, vcombine_f32(vset_lane_f32(iw, vget_low_f32(place), 1), vmul_n_f32(vcvt_f32_s32(st_wide(word)), iw)));
+        o->a = 1.0f;
         return;
     }
 #endif
@@ -1534,7 +1561,7 @@ static inline void to_ow(const KhrG3dVertex *v, Ow *o)
     o->b = v->b * iw;
     o->z = o->pz = v->z;
     o->pw = v->w;
-    o->a = v->a;
+    o->a = 1.0f;
 }
 
 /* a 16th of a texel (s, t) or of a colour step, at the vertex's w */
@@ -1764,6 +1791,29 @@ static inline void quad_row(QuadVertex *lc, const Ow *l, const Ow *r, float alph
         lc->x = lc->l0[0] = rc->l0[0] = hud_x(l->x, hud);
         rc->x = lc->r0[0] = rc->r0[0] = hud_x(r->x, hud);
     }
+}
+
+/* A row whose two corners are one and the same (most quads begin and end in a vertex): that corner once. */
+static inline void quad_point(QuadVertex *o, const Ow *v, float alpha, int hud)
+{
+#if HAVE_NEON
+    if (khr_g3d_neon) {
+        const float32x4_t v0 = vld1q_f32(&v->x), v1 = vld1q_f32(&v->r);
+        vst1q_f32(&o->x, vld1q_f32(&v->px));
+        vst1q_f32(o->l0, v0);
+        vst1q_f32(o->l1, v1);
+        vst1q_f32(o->r0, v0);
+        vst1q_f32(o->r1, v1);
+    } else
+#endif
+    {
+        memcpy(&o->x, &v->px, 4 * sizeof(float));
+        memcpy(o->l0, &v->x, 8 * sizeof(float));
+        memcpy(o->r0, &v->x, 8 * sizeof(float));
+    }
+    o->alpha = alpha * v->a;
+    if (hud)
+        o->x = o->l0[0] = o->r0[0] = hud_x(v->x, hud);
 }
 
 /* The rows a polygon's sections run between: a vertex of each different row, from the top. */
@@ -2043,38 +2093,59 @@ typedef struct Build {
     int textures_on, cols, shadows;
     const KhrHudPlan *plan;
     float scale;
+    /* the last polygon's material, and what follows from it: hundreds of polygons come with the same one after the other.
+     * known: the last batch is of it (not yet when a polygon was left out for want of room) */
+    int known;
+    uint32_t attr, tex, pltt, translucent;
+    uint32_t attr_bits;
+    int wire, textured, front; /* front: a back of it is drawn a little farther (DS_FRONT_WINS) */
+    float alpha;
 } Build;
+
+static void build_material(Build *how, const KhrG3dPolygon *p)
+{
+    const unsigned alpha = (p->attr >> 16) & 31;
+    how->known = 0;
+    how->attr = p->attr;
+    how->tex = p->tex;
+    how->pltt = p->pltt;
+    how->translucent = p->translucent;
+    how->attr_bits = batch_attr(p, how->shadows);
+    how->wire = alpha == 0;
+    how->alpha = (float)alpha;
+    how->textured = how->textures_on && ((p->tex >> 26) & 7) != 0;
+    how->front = (like_ds & DS_FRONT_WINS) && (alpha == 31 || alpha == 0) && (p->attr & 0x30) != 0x30;
+}
 
 /* A polygon's vertices, a run of polygons drawn alike in one batch: into verts (fans, bands, lines) and qverts/qindex (the
  * quad program), the batches into batches[]. CPU only, no GL, nothing shared but `t` (a thread of its own may do it). 0 when
  * `t` has no room (lent memory), -1 when there are too many batches (the rest of the list is left out). */
-static inline int build_polygon(const Build *how, const KhrG3dPolygon *p, const KhrG3dVertex *v)
+static inline int build_polygon(Build *how, const KhrG3dPolygon *p, const KhrG3dVertex *v)
 {
     struct KhrGl3dBuilt *t = how->t;
-    const int textures_on = how->textures_on, cols = how->cols, shadows = how->shadows;
+    const int cols = how->cols, same = how->known && how->attr == p->attr && how->tex == p->tex && how->pltt == p->pltt && how->translucent == p->translucent;
     const float scale = how->scale;
     Ow ow[16], work[2][16];
     KhrG3dVertex fixed[16];
     uint8_t row_at[17];
-    int k;
-    const unsigned alpha = (p->attr >> 16) & 31;
-    const int wire = alpha == 0;
-    const int textured = textures_on && ((p->tex >> 26) & 7) != 0;
-    int rows = 0, banded, need, quad = 0, hud;
-    uint32_t attr_bits;
+    int k, wire, rows = 0, banded, need, quad = 0, hud;
+    float alpha;
     Batch *b;
     if (khr_gl3d_hash_places)
         for (k = 0; k < p->count; k++)
             t->places = ((t->places ^ (uint32_t)float_bits(&v[k].x)) * 16777619u ^ (uint32_t)float_bits(&v[k].y)) * 16777619u;
     if (p->flags & KHR_G3D_BEYOND_DS)
         return 1; /* the DS's RAM would not have held it */
-    if (p->count < 3 && !wire)
+    if (p->count < 3 && (p->attr & (31u << 16)) != 0)
         return 1; /* lines and dots: not drawn (approximated) */
-    attr_bits = batch_attr(p, shadows);
+    if (!same)
+        build_material(how, p);
+    wire = how->wire;
+    alpha = how->alpha;
     if (p->count <= 16) {
         if ((like_ds & DS_ROWS) && !wire && fix_rows(p, v, fixed, scale))
             v = fixed;
-        if ((like_ds & DS_FRONT_WINS) && (alpha == 31 || wire) && (p->attr & 0x30) != 0x30 && khr_g3d_back_facing(p, v)) {
+        if (how->front && khr_g3d_back_facing(p, v)) {
             if (v != fixed)
                 memcpy(fixed, v, sizeof *v * (size_t)p->count);
             for (k = 0; k < p->count; k++)
@@ -2107,25 +2178,29 @@ static inline int build_polygon(const Build *how, const KhrG3dPolygon *p, const 
         return 1;
     }
     b = t->nb > 0 ? &t->batches[t->nb - 1] : NULL;
-    if (!b || b->quad != quad || b->wire != wire || b->textured != textured || b->translucent != p->translucent ||
-        b->attr_bits != attr_bits || (textured && (b->tex != p->tex || b->pltt != p->pltt))) {
-        if (t->nb == MAX_BATCHES || (t->nb >= t->batch_capacity && !grow((void **)&t->batches, &t->batch_capacity, t->nb + 1,
-                                                                   sizeof(Batch), 0)))
-            return -1;
-        b = &t->batches[t->nb++];
-        b->tex = p->tex;
-        b->pltt = p->pltt;
-        b->attr_bits = attr_bits;
-        b->full = b->partial = 0;
-        b->translucent = p->translucent;
-        b->wire = wire;
-        b->textured = textured;
-        b->quad = quad;
-        b->first = quad ? t->nqi : t->nv;
-        b->count = 0;
+    if (!same || !b || b->quad != quad) {
+        const int textured = how->textured;
+        if (!b || b->quad != quad || b->wire != wire || b->textured != textured || b->translucent != p->translucent ||
+            b->attr_bits != how->attr_bits || (textured && (b->tex != p->tex || b->pltt != p->pltt))) {
+            if (t->nb == MAX_BATCHES || (t->nb >= t->batch_capacity && !grow((void **)&t->batches, &t->batch_capacity, t->nb + 1,
+                                                                       sizeof(Batch), 0)))
+                return -1;
+            b = &t->batches[t->nb++];
+            b->tex = p->tex;
+            b->pltt = p->pltt;
+            b->attr_bits = how->attr_bits;
+            b->full = b->partial = 0;
+            b->translucent = p->translucent;
+            b->wire = wire;
+            b->textured = textured;
+            b->quad = quad;
+            b->first = quad ? t->nqi : t->nv;
+            b->count = 0;
+        }
+        b->full |= wire || (p->attr >> 16 & 31) == 31;
+        b->partial |= !wire && (p->attr >> 16 & 31) != 31;
+        how->known = 1;
     }
-    b->full |= wire || alpha == 31;
-    b->partial |= !wire && alpha != 31;
     /* widescreen: a polygon drawn with an orthographic projection (the same w at every vertex, 1.0 or
      * the 1024.0 the game's HUD uses: its screen-space 3D, e.g. the command deck's backings) stays at
      * its DS place in the middle, unstretched */
@@ -2150,6 +2225,7 @@ static inline int build_polygon(const Build *how, const KhrG3dPolygon *p, const 
     }
     if (quad) {
         const Ow *l, *r, *above_l = NULL, *above_r = NULL;
+        int tl = 0, tr = 0; /* the row above's corners in qverts; the same where it is a point */
         for (k = 0; k < 6; k++)
             __builtin_prefetch((const char *)&t->qverts[t->nq + 2 * rows] + 32 * k, 1);
         const Ow *lefts[4], *rights[4];
@@ -2168,25 +2244,36 @@ static inline int build_polygon(const Build *how, const KhrG3dPolygon *p, const 
                     bands = 1;
             }
             for (j = 1; j <= bands; j++) {
+                const int bl = t->nq, br = j == bands && l == r ? bl : bl + 1;
                 if (j < bands) {
-                    Ow bl, br;
-                    ow_between(above_l, l, (float)j / (float)bands, &bl);
-                    ow_between(above_r, r, (float)j / (float)bands, &br);
-                    quad_row(&t->qverts[t->nq], &bl, &br, (float)alpha, hud);
+                    Ow between_l, between_r;
+                    ow_between(above_l, l, (float)j / (float)bands, &between_l);
+                    ow_between(above_r, r, (float)j / (float)bands, &between_r);
+                    quad_row(&t->qverts[bl], &between_l, &between_r, alpha, hud);
+                } else if (bl == br) {
+                    quad_point(&t->qverts[bl], l, alpha, hud);
                 } else {
-                    quad_row(&t->qverts[t->nq], l, r, (float)alpha, hud);
+                    quad_row(&t->qverts[bl], l, r, alpha, hud);
                 }
-                t->nq += 2;
-                if (k > 0) { /* the section above this row: top left, top right, bottom right, bottom left */
-                    const uint16_t tl = (uint16_t)(t->nq - 4), tr = (uint16_t)(t->nq - 3), bl = (uint16_t)(t->nq - 2),
-                                   br = (uint16_t)(t->nq - 1);
-                    t->qindex[t->nqi++] = tl;
-                    t->qindex[t->nqi++] = tr;
-                    t->qindex[t->nqi++] = br;
-                    t->qindex[t->nqi++] = tl;
-                    t->qindex[t->nqi++] = br;
-                    t->qindex[t->nqi++] = bl;
+                t->nq = br + 1;
+                if (k > 0) { /* the section above this row in two triangles, or the one that is left where an end of it is a point */
+                    uint16_t *to = &t->qindex[t->nqi];
+                    if (tl != tr) {
+                        to[0] = (uint16_t)tl;
+                        to[1] = (uint16_t)tr;
+                        to[2] = (uint16_t)br;
+                        to += 3;
+                    }
+                    if (bl != br) {
+                        to[0] = (uint16_t)tl;
+                        to[1] = (uint16_t)br;
+                        to[2] = (uint16_t)bl;
+                        to += 3;
+                    }
+                    t->nqi = (int)(to - t->qindex);
                 }
+                tl = bl;
+                tr = br;
             }
             above_l = l;
             above_r = r;
@@ -2197,24 +2284,24 @@ static inline int build_polygon(const Build *how, const KhrG3dPolygon *p, const 
             add_vertex(&t->verts[t->nv++], &v[(k + 1) % p->count], 31.0f, hud);
         }
     } else if (banded) {
-        KhrG3dVertex l0, r0, l1, r1;
+        BandVertex l0, r0, l1, r1;
         section(v, p->count, band_ys[0], &l0, &r0);
         for (k = 1; k < rows; k++) {
             section(v, p->count, band_ys[k], &l1, &r1);
-            add_vertex(&t->verts[t->nv++], &l0, (float)alpha, hud);
-            add_vertex(&t->verts[t->nv++], &r0, (float)alpha, hud);
-            add_vertex(&t->verts[t->nv++], &r1, (float)alpha, hud);
-            add_vertex(&t->verts[t->nv++], &l0, (float)alpha, hud);
-            add_vertex(&t->verts[t->nv++], &r1, (float)alpha, hud);
-            add_vertex(&t->verts[t->nv++], &l1, (float)alpha, hud);
+            add_band_vertex(&t->verts[t->nv++], &l0, alpha, hud);
+            add_band_vertex(&t->verts[t->nv++], &r0, alpha, hud);
+            add_band_vertex(&t->verts[t->nv++], &r1, alpha, hud);
+            add_band_vertex(&t->verts[t->nv++], &l0, alpha, hud);
+            add_band_vertex(&t->verts[t->nv++], &r1, alpha, hud);
+            add_band_vertex(&t->verts[t->nv++], &l1, alpha, hud);
             l0 = l1;
             r0 = r1;
         }
     } else {
         for (k = 1; k + 1 < p->count; k++) {
-            add_vertex(&t->verts[t->nv++], &v[0], (float)alpha, hud);
-            add_vertex(&t->verts[t->nv++], &v[k], (float)alpha, hud);
-            add_vertex(&t->verts[t->nv++], &v[k + 1], (float)alpha, hud);
+            add_vertex(&t->verts[t->nv++], &v[0], alpha, hud);
+            add_vertex(&t->verts[t->nv++], &v[k], alpha, hud);
+            add_vertex(&t->verts[t->nv++], &v[k + 1], alpha, hud);
         }
     }
     b->count = (quad ? t->nqi : t->nv) - b->first;
@@ -2234,6 +2321,7 @@ static void build_begin(Build *how, struct KhrGl3dBuilt *t, const KhrG3dList *li
     how->plan = khr_hud_now;
     how->shadows = (like_ds & DS_OWN_SHADOW) && has_shadows(list);
     how->scale = row_scale;
+    how->known = 0;
     t->nb = t->nv = t->nq = t->nqi = 0;
     t->places = 2166136261u;
 }

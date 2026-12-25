@@ -377,11 +377,13 @@ then ask the user what to start.
 - Menus as one screen (branch `onemenu`, `docs/port/one_screen_menus.md`): what every menu is made of, mockups of each (`tools/layers.py`, `tools/mockup.py`; the owner chose main menu A, shop B, title B). Built, and the
   default (`menus=one`; Side by side and Big and small stay): main menu, save point's menu, save and load, the three matrices, shop, config, tutorials, quests, worlds,
   rewards, title, the Avatar Menu, Tag Mode, the Avatar Sector's floors. The finished picture and the grounds are kept and only what changed is drawn again ("What they cost"). Still side by side: the Debug Reports, the Theater, the battle report.
+  White marks over TIME on the console came from the sprites' shader (`docs/port/render.md`, `sprite_test`). Version 1.2 (branch `onemenu12`) has these menus without the Avatar Menu, Tag Mode and the Avatar Sector's floors.
 - Toward 1.1 (branch `release`; `docs/port/layouts.md`): the player's cheats (Mods > Cheats), the HUD at the edges in Widescreen, a minimap that goes while people talk, R held to go through a talk, a hot key for the
   bottom screen's map and tree, a build with git and podman or docker alone (`tools/vita.sh`; Windows through WSL, not tried on a real one).
 - Tag Mode over Wi-Fi (branch `tagwifi`; `docs/port/avatar_sector.md` "On air", "Over Wi-Fi"): two copies on the same local network meet in the game's own Tag Mode and swap avatar cards: the wireless manager
   (`runtime/khr_wm.c`) answers with what happens over UDP (`runtime/khr_air.c`, `host/net.h`). Setting `tag_wifi`, off in headless runs. `air_test` and `tools/tagtest.py` (two copies at once, losses, one that dies). A console and a PC met and saved each other's letter.
 - Lighter mod textures (branch `modspeed`; `docs/port/mods.md` "Light textures"): compressed, with smaller sizes, kept on the card; setting `mod_textures`. On the Vita a pack of 72 textures shows whole at the cost of no mods (`docs/port/vita.md`).
+- Many polygons (branch `hipoly`; `docs/port/vita.md` "Many polygons: to measure"): the CPU's work for each polygon and vertex of the 3D is a fifth to a quarter less, counted under qemu, no picture changed. Not yet measured on the Vita.
 - Next: the owner's own play-through on the console; whether to offer a ready package. Fair play from the genie's second stage (`fair20.txt`) and Hollow Bastion's Waterway (`fair21.txt`) on.
   Send the decomp fixes in `docs/tech_debt.md` to the
   fork (the stage table's and sine table's bogus relocations, the EU InitResultsScene as a US unit, the MTX_Transpose43To33 name,
