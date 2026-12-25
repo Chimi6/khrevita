@@ -53,6 +53,8 @@ int khr_menu_interp(void) { return interp; }
 void khr_setting_set_int(const char *key, int value) { CHECK(!strcmp(key, "interp")); interp = value; }
 void khr_sound_mute(int on) { muted = on; }
 int khr_sound_muted(void) { return muted; }
+static int panel;
+int khr_overlay_there(int id) { return id == panel; }
 int khr_power_mode(void) { return power; }
 void khr_power_set_mode(int m) { power = m; }
 const char *khr_power_title(int m) { return m == 1 ? "Auto" : "?"; }
@@ -125,6 +127,24 @@ int main(void)
     khr_shortcuts_do(KHR_ACT_FPS);
     khr_shortcuts_do(KHR_ACT_POWER);
     CHECK(fps && power == 1 && !strcmp(noted, "Power: Auto"));
+    /* the map and the tree: a tap where the field has their button, once the bottom screen shows */
+    {
+        int x, y, n = 0;
+        kind = KHR_LAYOUT_OTHER, view = KHR_VIEW_43, swap = 0, minimap = 0;
+        khr_shortcuts_do(KHR_ACT_TREE);
+        CHECK(!khr_shortcuts_tap(&x, &y) && !strcmp(noted, "No map here"));
+        panel = 23;
+        khr_shortcuts_do(KHR_ACT_TREE);
+        CHECK(minimap && !khr_shortcuts_tap(&x, &y));
+        khr_shortcuts_do(KHR_ACT_TREE);
+        while (khr_shortcuts_tap(&x, &y))
+            CHECK(x == 224 && y == 150 && ++n < 100);
+        CHECK(n == 6);
+        kind = KHR_LAYOUT_MENUS;
+        khr_shortcuts_do(KHR_ACT_TREE);
+        CHECK(!khr_shortcuts_tap(&x, &y));
+        kind = KHR_LAYOUT_MOVIE;
+    }
     /* with Select held: four more */
     khr_shortcuts_push(0);
     CHECK(khr_shortcuts_push(KHR_KEY_SELECT) == KHR_ACT_NONE && khr_shortcuts_push(KHR_KEY_SELECT | KHR_KEY_RS_UP) == KHR_ACT_SPEED);

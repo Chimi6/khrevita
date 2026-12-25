@@ -79,10 +79,10 @@ The game never used the right stick, so khReVita does. Flick it, or hold **Selec
 |---|---|---|
 | Up | Swap the two screens | **2x speed**, on and off |
 | Down | Minimap on/off | FPS counter |
-| Left | Full screen | Smooth or crisp picture |
+| Left | Full screen | Map or tree on the bottom screen |
 | Right | Next view (widescreen, 4:3, 4:3 + side screen, stretch) | Next power mode |
 
-Change any of them in **Start + Select > Controls > Hot keys**, where there's more to pick from: 60 fps interpolation, layout mode,
+Change any of them in **Start + Select > Controls > Hot keys**, where there's more to pick from: smooth or crisp picture, 60 fps interpolation, layout mode,
 game menus layout and mute. Under **Controls > Buttons** you pick what each button does.
 
 **Hold R while people talk** to rush through the text. It stops at every question, so it never picks an answer for you.

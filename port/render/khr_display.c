@@ -1405,13 +1405,22 @@ void khr_display_vblank(void)
         if (menu_test > 0 && frame_no == (unsigned long)menu_test + 1)
             khr_menu_keys(KHR_KEY_B);
     }
-    if (!headless)
+    static int tapped;
+    int tap_x, tap_y;
+    if (khr_shortcuts_tap(&tap_x, &tap_y)) {
+        khr_pxi_touch_vblank(1, tap_x, tap_y);
+        tapped = 1;
+    } else if (tapped) { /* let go of, also in a run without a window */
+        khr_pxi_touch_vblank(0, 0, 0);
+        tapped = 0;
+    } else if (!headless)
         khr_pxi_touch_vblank(khr_touch.down, khr_touch.x, khr_touch.y);
     else if (khr_script_has_touch(&script, frame_no)) {
         int x = 0, y = 0, down = khr_script_touch(&script, frame_no, &x, &y);
         khr_pxi_touch_vblank(down, x, y);
     }
     keys = host_keys | khr_script_keys(&script, frame_no) | khr_live_keys(frame_no);
+    r_held = keys & KHR_KEY_R ? r_held + 1 : 0;
     *(volatile uint16_t *)(khr_hw_io + 0x130) = (uint16_t)(~keys & 0x3ff);
     *(volatile uint16_t *)KHR_HW(0x027fffa8u) =
         (uint16_t)(0x2c00 & ~((keys & KHR_KEY_X ? 0x0400 : 0) | (keys & KHR_KEY_Y ? 0x0800 : 0)));
@@ -1420,7 +1429,6 @@ void khr_display_vblank(void)
         last_dump = 0; /* the session says when to stop */
     khr_layout_update(); /* every frame: its choice waits for a scene to hold */
     if (threaded <= 0)
-    r_held = keys & KHR_KEY_R ? r_held + 1 : 0;
         shortcut_due();
     for (i = 0; i < dump_count; i++)
         if (dump_frames[i] > frame_no)

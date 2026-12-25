@@ -4,7 +4,7 @@
 #define KHR_SHORTCUTS_H
 
 enum { KHR_ACT_NONE, KHR_ACT_SWAP, KHR_ACT_VIEW, KHR_ACT_MINIMAP, KHR_ACT_FPS, KHR_ACT_POWER, KHR_ACT_FULL, KHR_ACT_SPEED,
-       KHR_ACT_FILTER, KHR_ACT_INTERP, KHR_ACT_LAYOUT, KHR_ACT_MENUS, KHR_ACT_MUTE, KHR_ACT_COUNT };
+       KHR_ACT_FILTER, KHR_ACT_INTERP, KHR_ACT_LAYOUT, KHR_ACT_MENUS, KHR_ACT_MUTE, KHR_ACT_TREE, KHR_ACT_COUNT };
 enum { KHR_FLICK_UP, KHR_FLICK_DOWN, KHR_FLICK_LEFT, KHR_FLICK_RIGHT, KHR_FLICK_SELECT, /* + the same four, Select held */
        KHR_FLICK_COUNT = 2 * KHR_FLICK_SELECT };
 
@@ -22,6 +22,9 @@ void khr_shortcuts_do(int action);
 int khr_shortcuts_action(int flick);
 void khr_shortcuts_set_action(int flick, int action);
 const char *khr_shortcuts_title(int action);
+
+/* The hot key for the map and the tree is a tap of the game's own button on the bottom screen: nonzero in the VBlanks it lasts, with where. */
+int khr_shortcuts_tap(int *x, int *y);
 
 /* The game at twice its speed: on until asked for again (not kept in the settings). */
 int khr_fast_play(void);
