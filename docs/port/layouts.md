@@ -15,10 +15,10 @@ touch mapping). Files: `layouts/` (the Vita's package has them as `app0:layouts`
 | `fill <rrggbb>` | the picture's ground (default black) |
 | `shape <upper\|lower> [<sx> <sy> <sw> <sh>] to <dx> <dy> <dw> <dh> [options]` | a rectangle of a DS screen (DS dots; the whole screen when left out) into a rectangle of the 960x544 picture; later shapes are drawn over earlier ones |
 | `if [<condition> ...]` | the shapes from here to the next `if` are drawn only while the conditions (those of the rules, below) hold; `if` alone: always again. At most 15 with conditions |
-| `include <layout>` | the lines of that file, here |
+| `include <layout>` | the lines of that file, here; after an `if` its shapes belong to that `if` |
 | `designed` | Swap leaves this layout as it is, though it has no parts |
 | `counter <right> <top>` | where the fps counter goes instead of a top corner, so that it covers no words |
-| `columns <x> <y0> <y1>` | in the shapes after it, "Swap screens" exchanges what stands left and right of `x` between the heights `y0` and `y1` |
+| `columns <x> <y0> <y1>` | in the shapes after it, "Swap screens" exchanges what stands left and right of `x` between the heights `y0` and `y1`; another `columns` line holds from there on (a page of its own) |
 
 Options: `fit` (the source's aspect kept, centred in the rectangle), `smooth` (linear filtering, else
 nearest), `opacity <0-1>`, `key <rrggbb>` (up to 4: texels of that colour, compared in the DS's 5 bits a
@@ -51,7 +51,9 @@ the layout. A new choice is taken once it has held 8 frames (2 between layouts m
 | `title-menu` | the title's menu shows (`khr_layout.c`) |
 | `results:<n>` | the screens after a system sector's floor are at state n (3: the rewards; others: wager, outcome, questions) |
 | `status-focus` | a list on that page has the buttons ("Toggle screens") |
-| `lower-dark` | the game leaves the lower screen black beside a lit upper one (the rewards after a floor of the Avatar Sector) |
+| `tag:<n>` | Tag Mode shows page n: 0 its settings and "Save?", 1 the sky with the balloons, 2 a letter with its scratch card |
+| `sector:<n>` | the Avatar Sector shows page n: 0 the floors, 1 a floor's challenge before it or what it brought, 2 the floors with a tenth one chosen (nobody's: words in place of a card) |
+| `lower-dark` | the game leaves the lower screen black beside a lit upper one |
 | `always`, `never` | a rule with `never` only loads a layout (for `KHR_LAYOUT`) |
 
 The bytes are read from the game's data image (`data_0205a8c0` etc.); `KHR_TRACE_LAYOUT=1` logs each scene

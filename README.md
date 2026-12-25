@@ -29,7 +29,8 @@ counter live. The game pauses while it's open, and your choices are kept.
 
 ### One screen menus
 
-The main menu, save and load, the matrices, the shop, config, the quests, Select a World, the rewards and the title are laid out as one screen.
+The main menu, save and load, the matrices, the shop, config, the quests, Select a World, the rewards, the title,
+the Avatar Menu, Tag Mode and the Avatar Sector's floors are laid out as one screen.
 That's the default. If you like to see both DS screens, go to **Start + Select > Display > Game menus** and pick another:
 
 - **One screen**: what you get out of the box.
@@ -37,7 +38,7 @@ That's the default. If you like to see both DS screens, go to **Start + Select >
 - **Big and small**: one large, the other small beside it.
 
 You can also put **Game menus** on a hot key and flip through them while you play. Touch works in all of them, wherever the DS took it.
-Tag Mode, the Avatar Menu, the Debug Reports and the Theater still show both screens side by side.
+The Debug Reports, the Theater and a battle's report still show both screens side by side.
 
 Speed vs battery
 ----------------

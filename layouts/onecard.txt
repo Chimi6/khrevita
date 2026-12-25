@@ -1,0 +1,9 @@
+# An avatar's card as a column at the left (docs/port/one_screen_menus.md), for the screens beside it: name and message, the avatar, the
+# floor's code and its challenge. The ground is two dots of the card's own, so that it fades with it.
+shape upper 250 20 1 1 to 0 0 235 361
+shape upper 0 0 156 120 to 0.2 0.2 234 180
+shape upper 166 8 88 114 to 47 179 140.8 182.4
+shape upper 237.9 122 18.1 57.2 to 0 361 235.3 183.04
+shape upper 0 122 72 70 to 0 361 86.4 84
+shape upper 160 182 96 10 to 91.2 372.2 144 15
+shape upper 72 128 168 56 to 0 454 235.2 78.4

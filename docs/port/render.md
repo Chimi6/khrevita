@@ -194,7 +194,7 @@ from the same register, palette, OAM and VRAM model, following the reference's r
   HAL's copies, clears and decompressors, DMA, VRAMCNT bank moves, the movie blit, the SDK's BG pointer getters
   and two NNS screen writers, as patches): only those 1 KiB granules, pages whose storage moved, and a sixteenth
   of the rest each frame (stores the game's C makes through pointers of its own; a granule found that way is
-  then looked at every frame for 600 frames) are compared. `KHR_RENDER2D=check` (and `KHR_DIRTY=0`) compares
+  then looked at every frame for 600 frames) are compared, and the sprites' extended palettes always (the game fades single colours there with plain writes). `KHR_RENDER2D=check` (and `KHR_DIRTY=0`) compares
   everything and reports changes no write announced (none left in the scripts). On the Vita the texture is a
   ring of four written in place (`vglGetTexDataPointer`, checked at start): vitaGL copies a whole texture the
   GPU may still read at every `glTexSubImage2D` (7 ms a frame for 1.1 MiB).

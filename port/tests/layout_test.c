@@ -19,6 +19,9 @@ static unsigned char status[32], state[0xca00], *status_at = status;
 unsigned char *data_ov039_020bea00 = state;
 unsigned char *data_ov034_020c0f80[2];
 unsigned char *data_020603c8[4];
+unsigned char *data_ov013_02074ce0[8];
+static unsigned char tag_state[4], sector_state[0x300];
+unsigned char *data_ov015_0207e960 = tag_state;
 static int there[128];
 static const char *menus = "one";
 
@@ -70,7 +73,9 @@ static int touch(int x, int y)
 
 static void scene(int overlay, int menu)
 {
-    there[74] = there[75] = there[76] = there[77] = there[80] = 0;
+    int i;
+    for (i = 0; i < 128; i++)
+        there[i] = i == 39 || i == 73;
     there[overlay] = 1;
     memcpy(state + 0xc994, &menu, sizeof menu);
 }
@@ -192,6 +197,78 @@ int main(int argc, char **argv)
     scene(74, 0);
     frames(20);
     CHECK(touch(632 + 2 * 30, 362 + 2 * 20) == 122176);
+
+    /* The other menus: pieces of the lower screen take a touch where they are, their grounds and the upper screen's pieces none. */
+    status_at = status;
+    memcpy(state + 0xc99c, &status_at, sizeof status_at);
+    scene(85, 0); /* the shop */
+    frames(20);
+    CHECK(touch(728 + 2 * 10, 132 + 2 * 10) == 26034 && touch(714 + 2 * 50, 218 + 2 * 50) == 170074);
+    CHECK(touch(300, 200) == -1 && touch(400, 480) == -1);
+    scene(79, 0); /* config, and the quest list: the status page at the right */
+    frames(20);
+    CHECK(touch(448 + 2 * 180, 52 + 2 * 10) == 180010 && touch(200, 200) == -1);
+    scene(78, 0);
+    frames(20);
+    CHECK(touch(448 + 2 * 180, 52 + 2 * 10) == 180010 && touch(200, 200) == -1);
+    scene(81, 0); /* the tutorials: the text and its page number */
+    frames(20);
+    CHECK(touch(488 + 2 * 100, 104 + 2 * 50) == 114071 && touch(780 + 2 * 20, 52 + 2 * 5) == 190005 && touch(200, 200) == -1);
+    scene(86, 0); /* Select a World: the records */
+    data_0205a8c0[0] = 3;
+    frames(20);
+    CHECK(touch(476 + 2 * 100, 96 + 2 * 50) == 114070 && touch(200, 200) == -1);
+    data_0205a8c0[0] = 2;
+
+    /* the Avatar Menu, Customize Avatar */
+    scene(2, 0);
+    frames(20);
+    CHECK(touch(200, 100) == 80040 && touch(24 + 3 * 50, 424 + 3 * 10) == 50170 && touch(700, 200) == -1 && touch(10, 500) == -1);
+    scene(14, 0);
+    frames(20);
+    CHECK(touch(250, 32 + 250) == 100100 && touch(700, 250) == -1 && touch(10, 10) == -1);
+
+    /* Tag Mode: its settings, the sky, the scratch card, where every dot of the card can be reached and a drag goes dot by dot */
+    scene(15, 0);
+    tag_state[0] = 1;
+    frames(20);
+    CHECK(touch(320 + 250, 250) == 100100 && touch(100, 250) == -1);
+    tag_state[0] = 3;
+    frames(6);
+    CHECK(touch(234 + 284, 284) == 100100 && touch(100, 250) == -1);
+    tag_state[0] = 5;
+    frames(6);
+    CHECK(touch(100, 250) == -1 && touch(500, 500) == -1);
+    for (i = 0; i < 256; i++)
+        CHECK(touch(384 + (i * 9 + 4) / 4, (i % 192 * 9 + 4) / 4) == i * 1000 + i % 192);
+    CHECK(touch(384 + 9, 9) == 4004);
+    for (i = 393; i < 960; i++) {
+        const int d = slide(i, 9, 1) - slide(i - 1 < 393 ? 393 : i - 1, 9, 1);
+        CHECK(d == 0 || d == 1000);
+    }
+    CHECK(slide(200, 9, 1) == 4); /* outside the card: its edge */
+
+    /* the Avatar Sector: the floors, a tenth one, a floor's challenge */
+    scene(13, 0);
+    data_ov013_02074ce0[0] = sector_state;
+    for (i = 0; i < 2; i++) {
+        sector_state[0x2f0] = i ? 99 : 0;
+        frames(20);
+        CHECK(touch(234 + 284, 284) == 100100 && touch(100, 250) == -1);
+    }
+    khr_layout_set_swap(1); /* each page has its own two columns */
+    frames(2);
+    CHECK(touch(284, 284) == 100100 && touch(800, 250) == -1);
+    khr_layout_set_swap(0);
+    sector_state[0] = 6;
+    frames(6);
+    CHECK(touch(300, 300) == -1 && touch(726 + 85, 284) == 30100);
+    khr_layout_set_swap(1);
+    frames(2);
+    CHECK(touch(85, 284) == 30100 && touch(300, 300) == -1);
+    khr_layout_set_swap(0);
+    /* an included layout under "if" is there only while that holds (the avatar's card, over the challenge) */
+    CHECK(khr_layout_parts(0, m) == 0);
 
     if (!failed)
         printf("layout_test: ok\n");

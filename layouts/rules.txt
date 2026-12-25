@@ -19,6 +19,10 @@ rule onetutorials if one-menus overlay:81
 rule onequests if one-menus overlay:78
 rule oneworlds if one-menus world-select overlay:86
 rule onerewards if one-menus overlay:34
+rule onefloors if one-menus overlay:13
+rule onetag if one-menus overlay:15
+rule onecustomize if one-menus overlay:14
+rule oneavatar if one-menus overlay:2
 rule onetitle if one-menus title-menu 3d-upper
 rule onelogos if one-menus title !title-menu !overlay:39
 rule title if title 3d-upper
