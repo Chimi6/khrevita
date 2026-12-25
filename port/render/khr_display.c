@@ -772,10 +772,12 @@ static void frame_draw(Frame *f)
     khr_gl2d_plan_hud(f->io, render2d == R2D_GPU ? f->cols : 0);
     if (khr_hud_trace()) { /* KHR_TRACE_HUD=1: each change of the HUD's place, and why; every frame is drawn then (headless too) */
         static int was = -1;
-        const int now = khr_hud_now->on | khr_hud_message << 1;
+        int now = khr_hud_now->on | khr_hud_message << 1;
+        for (i = 0; i < KHR_HUD_ROWS; i++)
+            now |= khr_hud_notice[i] ? 4 : 0;
         if (now != was)
-            fprintf(stderr, "khrevita: HUD %lu %s%s dispcnt %08x bldcnt %04x rear %08x bg %08x %08x\n", f->frame, khr_hud_now->on ? "edges" : "middle",
-                    khr_hud_message ? " message" : "", (unsigned)rd32_io(f->io), (unsigned)(rd32_io(f->io + 0x50) & 0xffff), (unsigned)rd32_io(f->io + 0x350),
+            fprintf(stderr, "khrevita: HUD %lu %s%s%s dispcnt %08x bldcnt %04x rear %08x bg %08x %08x\n", f->frame, khr_hud_now->on ? "edges" : "middle",
+                    khr_hud_message ? " message" : "", now & 4 ? " notice" : "", (unsigned)rd32_io(f->io), (unsigned)(rd32_io(f->io + 0x50) & 0xffff), (unsigned)rd32_io(f->io + 0x350),
                     (unsigned)rd32_io(f->io + 8), (unsigned)rd32_io(f->io + 12));
         was = now;
     }

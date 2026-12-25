@@ -22,6 +22,10 @@ extern const KhrHudPlan *volatile khr_hud_now; /* the picture's being drawn (nev
 
 extern int khr_hud_message; /* a message (a talk's balloon, a note) stands over the field */
 
+/* A notice slid in from the left or right edge ("Gained a Level Up chip!"): its cells, a bit a column (the leftmost bit 0), 0 where none is. */
+extern volatile uint32_t khr_hud_notice[KHR_HUD_ROWS];
+void khr_hud_find_notice(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS]); /* (NULL: there is none) */
+
 /* The plan for the next picture, from its cells (NULL: nothing moves). */
 void khr_hud_set(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS]);
 

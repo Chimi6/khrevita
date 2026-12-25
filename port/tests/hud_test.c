@@ -38,6 +38,13 @@ int main(void)
     khr_hud_plan(c, &p);
     CHECK(p.part[20][3] == KHR_HUD_STAYS && p.part[20][30] == KHR_HUD_RIGHT && p.left[20] == 0);
     memset(c, 0, sizeof c);
+    put(c, 168, 40, 255, 71, KHR_HUD_SHOWS); /* a notice; a partner's face as high up is none */
+    put(c, 225, 88, 255, 103, KHR_HUD_SHOWS);
+    khr_hud_find_notice(c);
+    CHECK(khr_hud_notice[4] == 0 && khr_hud_notice[5] == 0xffe00000u && khr_hud_notice[8] == 0xffe00000u && khr_hud_notice[11] == 0);
+    khr_hud_find_notice(NULL);
+    CHECK(khr_hud_notice[5] == 0);
+    memset(c, 0, sizeof c);
     put(c, 16, 40, 30, 47, KHR_HUD_SHOWS); /* a part with something else beyond it on its row: nothing moves */
     c[5][0] = KHR_HUD_TEXT;
     khr_hud_plan(c, &p);

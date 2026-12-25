@@ -1773,6 +1773,7 @@ void khr_gl2d_plan_hud(const uint8_t *io, int cols)
     if (changed || state != 1 || ((dispcnt >> 16) & 3) != 1 || (dispcnt & 0x1080) || kinds[0] != K_3D || ((rd32(io + 0x350) >> 16) & 31) != 31) {
         planned = 0;
         khr_hud_message = 0;
+        khr_hud_find_notice(NULL);
         khr_hud_set(NULL);
         return;
     }
@@ -1795,6 +1796,7 @@ void khr_gl2d_plan_hud(const uint8_t *io, int cols)
         for (b = 0; b < KHR_HUD_ROWS * KHR_HUD_COLS; b++)
             khr_hud_message |= (cells[b / KHR_HUD_COLS][b % KHR_HUD_COLS] & KHR_HUD_TEXT) != 0;
         planned = 1 + (khr_hud_edges && cols > 0);
+        khr_hud_find_notice(cells);
         khr_hud_set(planned == 2 ? cells : NULL);
         memcpy(regs_then, regs, sizeof regs);
     }

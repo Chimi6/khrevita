@@ -1,6 +1,7 @@
 /* Which parts of the HUD stand at the DS screen's left and right edges (khr_hud.h). */
 #include "khr_hud.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -13,7 +14,7 @@ int khr_hud_trace(void)
 {
     static int on = -1;
     if (on < 0)
-        on = getenv("KHR_TRACE_HUD") && atoi(getenv("KHR_TRACE_HUD"));
+        on = getenv("KHR_TRACE_HUD") ? atoi(getenv("KHR_TRACE_HUD")) : 0;
     return on;
 }
 
@@ -28,9 +29,38 @@ void khr_hud_set(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS])
         khr_hud_plan(cells, p);
     if (!memcmp(p, khr_hud_now, sizeof *p))
         return;
+    if (khr_hud_trace() > 1 && cells) { /* a line a row: '.' nothing, '|' stays, '<' and '>' go with an edge, '#' a message */
+        int r, c;
+        for (r = 0; r < KHR_HUD_ROWS; r++) {
+            char line[KHR_HUD_COLS + 1] = {0};
+            for (c = 0; c < KHR_HUD_COLS; c++)
+                line[c] = cells[r][c] & KHR_HUD_TEXT ? '#' : ".|<>"[p->part[r][c]];
+            fprintf(stderr, "HUD %2d %s%s\n", r, line, r || p->on ? "" : " (all in the middle)");
+        }
+    }
     __sync_synchronize(); /* (its contents before the pointer, for the threads that make 3D ahead: ARM may show them the other way round) */
     khr_hud_now = p;
     next = (next + 1) % 8;
+}
+
+/* Between the enemy's name and the commands' and health's rows only plates that slid in reach so far from an edge. */
+volatile uint32_t khr_hud_notice[KHR_HUD_ROWS];
+void khr_hud_find_notice(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS])
+{
+    enum { FIRST = 3, LAST = 13, LEAST = 8 };
+    int r, c;
+    for (r = 0; r < KHR_HUD_ROWS; r++) {
+        uint32_t left = 0, right = 0;
+        if (cells && r >= FIRST && r <= LAST) {
+            for (c = 0; c < KHR_HUD_COLS && cells[r][c] == KHR_HUD_SHOWS; c++)
+                left |= 1u << c;
+            left = c < LEAST ? 0 : left;
+            for (c = 0; c < KHR_HUD_COLS && cells[r][KHR_HUD_COLS - 1 - c] == KHR_HUD_SHOWS; c++)
+                right |= 0x80000000u >> c;
+            right = c < LEAST ? 0 : right;
+        }
+        khr_hud_notice[r] = left | right;
+    }
 }
 
 /* The cells that touch each other (corners too) are one part. One that begins at the left edge and does not reach far
