@@ -1112,6 +1112,7 @@ static void gpu_vblank(int last_dump)
             return;
         }
     }
+    khr_layout_latch();
     shortcut_due();
     /* widescreen (a layout's `wide` shape): with a window only, so that headless runs stay the DS's */
     if (khr_layout_can_widen && top_is_a && render2d != R2D_CHECK)
@@ -1465,8 +1466,20 @@ void khr_display_vblank(void)
     if (khr_live_on())
         last_dump = 0; /* the session says when to stop */
     khr_layout_update(); /* every frame: its choice waits for a scene to hold */
-    if (threaded <= 0)
+    if (khr_layout_frozen()) { /* the picture before stays; one asked for is taken when the next is drawn */
+        KhrGpuInput in;
+        memset(&in, 0, sizeof in);
+        in.io = khr_hw_io;
+        khr_gpu2d_skip_frame(&in, &state[0], 0);
+        khr_gpu2d_skip_frame(&in, &state[1], 1);
+        for (i = 0; i < dump_count; i++)
+            dump_frames[i] += dump_frames[i] == frame_no;
+        return;
+    }
+    if (threaded <= 0) {
+        khr_layout_latch();
         shortcut_due();
+    }
     for (i = 0; i < dump_count; i++)
         if (dump_frames[i] > frame_no)
             last_dump = 0;

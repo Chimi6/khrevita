@@ -11,6 +11,8 @@
  *       rectangle's aspect gives how much; the 2D stays at its place in the middle), `only <layer>` and `without <layer>` (bg0 to bg3,
  *       obj: that layer of the screen by itself, or all the others, see-through where none of them shows), `slice <l> <t> <r> <b> <n>`
  *       (that many dots at the source's edges are drawn at n times their size, and only what is between them is stretched).
+ *   if [<condition> ...] (the shapes after it are drawn while these hold, to the next `if`; alone: always), include <layout> (that
+ *       file's lines), columns <x> <y0> <y1> (what stands between y0 and y1 at the two sides of x changes places with Swap screens)
  * layouts/rules.txt holds `rule <layout> [if <condition> ...]` lines, the first whose conditions all
  * hold choosing the layout. Conditions (`!` before one negates it): 3d-upper, 3d-lower (engine A shows
  * the 3D on that screen), playable, menu, world-select (the game's area state, KH Melon Mix's
@@ -49,24 +51,11 @@ typedef struct {
     int smooth, wide;
     unsigned char part;   /* the layers shown (KHR_LAYOUT_PARTS); 0: the whole screen */
     int ground;           /* `only`: a piece of the background, which takes no touch */
+    int group;            /* its conditions (Layout.group; 0: none) */
+    int column;           /* it stands in one of the two columns that Swap screens exchanges (Layout.split) */
     int overlay; /* the bottom screen over the picture: shown or hidden and placed by the settings */
 } Shape;
 
-#define MAX_SHAPES 64
-typedef struct {
-    char name[32];
-    uint32_t fill;
-    Shape shape[MAX_SHAPES];
-    int nshapes;
-} Layout;
-
-enum { C_ALWAYS, C_3D_UPPER, C_3D_LOWER, C_PLAYABLE, C_MENU, C_WORLD, C_CUTSCENE, C_PAUSE, C_NEVER, C_MOVIE, C_TITLE, C_ONE_MENUS, C_STATUS_FOCUS, C_OVERLAY, C_STATUS, C_COUNT };
-static const char *const cond_names[C_COUNT] = {"always", "3d-upper", "3d-lower", "playable",
-                                                "menu",   "world-select", "cutscene", "pause", "never", "movie", "title", "one-menus", "status-focus", "overlay:",
-                                          "status:"};
-
-#define MAX_LAYOUTS 32
-#define MAX_RULES 32
 typedef struct {
     int layout;
     int ncond;
@@ -74,12 +63,41 @@ typedef struct {
     int hide; /* `hide-overlays`: the layout drawn without its overlays (cutscenes) */
 } Rule;
 
+#define MAX_SHAPES 96
+#define MAX_GROUPS 16
+typedef struct {
+    char name[32];
+    uint32_t fill;
+    Shape shape[MAX_SHAPES];
+    int nshapes;
+    Rule group[MAX_GROUPS]; /* the `if` lines' conditions */
+    int ngroups;            /* group 0 has none */
+    float split, split_y0, split_y1; /* `columns`, for the shapes after it (0: none) */
+    int designed; /* it takes the screens apart: one designed screen */
+} Layout;
+
+enum { C_ALWAYS, C_3D_UPPER, C_3D_LOWER, C_PLAYABLE, C_MENU, C_WORLD, C_CUTSCENE, C_PAUSE, C_NEVER, C_MOVIE, C_TITLE, C_ONE_MENUS, C_STATUS_FOCUS, C_OVERLAY, C_STATUS, C_MENUS, C_COUNT };
+static const char *const cond_names[C_COUNT] = {"always", "3d-upper", "3d-lower", "playable",
+                                                "menu",   "world-select", "cutscene", "pause", "never", "movie", "title", "one-menus", "status-focus", "overlay:",
+                                                "status:", "menus:"};
+
+#define MAX_LAYOUTS 32
+#define MAX_RULES 32
+
 static Layout layouts[MAX_LAYOUTS];
 static int nlayouts;
 static Rule rules[MAX_RULES];
 static int nrules;
 static int loaded;
-static int active, candidate, candidate_frames, forced = -1; /* candidate: layout * 2 + hide */
+/* What the scene asks for, and what is drawn: the first becomes the second as a frame is handed to the drawing (khr_layout_latch), so
+ * that no frame is half of each when it is drawn on a thread of its own. */
+typedef struct {
+    int layout, hide;
+    unsigned int groups; /* the groups of a layout's shapes that hold, a bit each */
+} Scene;
+static Scene now, drawn_scene;
+static int frozen; /* VBlanks for which the picture stays as it is */
+static int candidate, candidate_frames, forced = -1; /* candidate: layout * 2 + hide */
 static char dir[256];
 
 /* the game's camera aspect (fx32), which LoadDefaultProjectionValues_0202a7b4 takes (a port patch):
@@ -132,14 +150,12 @@ static const char *const view_titles[KHR_VIEW_COUNT] = {"Widescreen", "4:3 centr
                                                         "Stretch"};
 static int variant[KHR_VIEW_COUNT]; /* the field layout's in each view (0: not found) */
 static int field_index = -1;
-/* "menu" (the game's menus) and "movie" have variants too: the menus big and small (`menus=big`, the default), side by side (`side`) or one screen
- * alone (Full screen, for this run), a film whole or without its black bars (`movie=whole|full`). */
+/* "menu" (the game's menus) and "movie" have variants too: the menus as one designed screen where there is a layout for them (`menus=one`, the default; the rules with
+ * `one-menus`, docs/port/one_screen_menus.md) and else side by side, side by side (`side`), big and small (`big`) or one screen alone (Full screen, for this run), a film whole or without its black bars (`movie=whole|full`). */
 static int menu_index = -1, movie_index = -1, menu_big, menu_alone, movie_full;
-static int menus_side = -1, one_screen, film_full;
+static int menus = KHR_MENUS_BIG, one_screen, film_full;
 static int title_index = -1, title_big; /* the title screen: side by side unless asked otherwise in this run */
 static int view = -1, bottom_on, minimap_on, smooth_on, swap_on, auto_on;
-static int hide_overlays; /* the rule that chose the active layout hides the overlays (cutscenes) */
-static int one_menus; /* the menus as one designed screen where there is a layout for them (docs/port/one_screen_menus.md) */
 static int preview_field; /* the settings menu shows the field view whatever the scene (moving the box) */
 int khr_layout_can_widen = 1;
 static int lower_dark;    /* the game shows nothing on the bottom screen (khr_layout_settle) */
@@ -165,21 +181,11 @@ static void settings(void)
     talk_hides = khr_setting_int("minimap_talk", getenv("KHR_HEADLESS") != NULL) == 0; /* (headless pictures stay as they were) */
     khr_hud_edges = strcmp(khr_setting("hud", "edges"), "middle") != 0;
     swap_on = khr_setting_int("swap", 0) != 0;
-    one_menus = khr_setting_int("one_menus", 0) != 0;
     v = khr_setting("layout", "auto");
     auto_on = !strcmp(v, "auto");
-    menus_side = !strcmp(khr_setting("menus", "big"), "side");
+    v = khr_setting("menus", getenv("KHR_HEADLESS") ? "big" : "one"); /* (headless pictures stay as they were) */
+    menus = !strcmp(v, "side") ? KHR_MENUS_SIDE : !strcmp(v, "big") ? KHR_MENUS_BIG : KHR_MENUS_ONE;
     film_full = !strcmp(khr_setting("movie", "whole"), "full");
-}
-
-/* A layout that takes the screens apart: one designed screen, in which they do not change places. */
-static int designed(const Layout *l)
-{
-    int i;
-    for (i = 0; i < l->nshapes; i++)
-        if (l->shape[i].part)
-            return 1;
-    return 0;
 }
 
 /* the layout drawn for layout `i`: the field layout's variant for the field view */
@@ -189,10 +195,10 @@ static int effective(int i)
     settings();
     if (i == title_index && i > 0)
         return one_screen && menu_alone > 0 ? menu_alone : title_big && menu_big > 0 ? menu_big : i;
-    if (i > 0 && designed(&layouts[i]))
+    if (i > 0 && layouts[i].designed)
         return one_screen && menu_alone > 0 ? menu_alone : i;
     if (i == menu_index && i > 0)
-        return one_screen && menu_alone > 0 ? menu_alone : !menus_side && menu_big > 0 ? menu_big : i;
+        return one_screen && menu_alone > 0 ? menu_alone : menus == KHR_MENUS_BIG && menu_big > 0 ? menu_big : i;
     if (i == movie_index && i > 0)
         return film_full && movie_full > 0 ? movie_full : i;
     if (i != field_index || field_index < 0)
@@ -233,7 +239,7 @@ static int alone(const Layout *l)
 static int swapped(const Layout *l)
 {
     int i;
-    if (preview_field || designed(l) || khr_layout_kind() == KHR_LAYOUT_MOVIE || !(alone(l) ? field_swap : swap_on))
+    if (preview_field || l->designed || khr_layout_kind() == KHR_LAYOUT_MOVIE || !(alone(l) ? field_swap : swap_on))
         return 0;
     if (lower_dark && field_index > 0)
         for (i = 0; i < KHR_VIEW_COUNT; i++)
@@ -247,6 +253,16 @@ static int swapped(const Layout *l)
 static int shape_drawn(const Layout *l, const Shape *in, Shape *out)
 {
     *out = *in;
+    if (in->group && !((drawn_scene.groups >> in->group) & 1))
+        return 0;
+    if (in->column && swap_on && in->dy >= l->split_y0 && in->dy + in->dh <= l->split_y1) {
+        /* a designed screen's two columns change places (a dot or some may stand over the line between them) */
+        const float over = 24;
+        if (in->dx + in->dw <= l->split + over)
+            out->dx += CW - l->split;
+        else if (in->dx >= l->split - over)
+            out->dx -= l->split;
+    }
     if (!in->overlay && !in->nkeys)
         out->smooth = smooth_on;
     if (swapped(l)) {
@@ -272,7 +288,7 @@ static int shape_drawn(const Layout *l, const Shape *in, Shape *out)
     }
     if (!in->overlay)
         return 1;
-    if (!bottom_on || !minimap_on || hide_overlays || overlay_fade <= 0.0f)
+    if (!bottom_on || !minimap_on || drawn_scene.hide || overlay_fade <= 0.0f)
         return 0;
     {
         char key[64];
@@ -396,24 +412,33 @@ void khr_layout_set_swap(int on)
 int khr_layout_kind(void)
 {
     const int i = shown_index();
-    return i > 0 && (i == menu_index || i == title_index || designed(&layouts[i])) ? KHR_LAYOUT_MENUS : i == movie_index && i > 0 ? KHR_LAYOUT_MOVIE : KHR_LAYOUT_OTHER;
+    return i > 0 && (i == menu_index || i == title_index || layouts[i].designed) ? KHR_LAYOUT_MENUS : i == movie_index && i > 0 ? KHR_LAYOUT_MOVIE : KHR_LAYOUT_OTHER;
 }
 
-int khr_layout_menus_side(void)
+int khr_layout_menus(void)
 {
     settings();
-    return title_index > 0 && shown_index() == title_index ? !title_big : menus_side;
+    return title_index > 0 && shown_index() == title_index ? (title_big ? KHR_MENUS_BIG : KHR_MENUS_SIDE) : menus;
 }
 
-void khr_layout_set_menus_side(int on)
+const char *khr_layout_menus_title(int m)
 {
+    static const char *const titles[KHR_MENUS_COUNT] = {"One screen", "Side by side", "Big and small"};
+    return m >= 0 && m < KHR_MENUS_COUNT ? titles[m] : "?";
+}
+
+static void choose_now(void);
+
+void khr_layout_set_menus(int m)
+{
+    static const char *const names[KHR_MENUS_COUNT] = {"one", "side", "big"};
     settings();
-    if (title_index > 0 && shown_index() == title_index) {
-        title_big = !on;
+    if (m < 0 || m >= KHR_MENUS_COUNT)
         return;
-    }
-    menus_side = on != 0;
-    khr_setting_set("menus", menus_side ? "side" : "big");
+    menus = m;
+    title_big = m == KHR_MENUS_BIG;
+    khr_setting_set("menus", names[m]);
+    choose_now(); /* the settings menu shows it behind itself, with the game standing still */
 }
 
 int khr_layout_full(void)
@@ -495,17 +520,17 @@ int khr_layout_overlay_box(int *x, int *y, int *w, int *h)
     const Layout *l;
     const Shape *s = field_overlay(&l);
     Shape d;
-    int was = bottom_on, was_min = minimap_on, was_hide = hide_overlays;
+    int was = bottom_on, was_min = minimap_on, was_hide = drawn_scene.hide;
     float was_fade = overlay_fade;
     if (!s)
         return 0;
     bottom_on = minimap_on = 1;
-    hide_overlays = 0;
+    drawn_scene.hide = 0;
     overlay_fade = 1;
     shape_drawn(l, s, &d);
     bottom_on = was;
     minimap_on = was_min;
-    hide_overlays = was_hide;
+    drawn_scene.hide = was_hide;
     overlay_fade = was_fade;
     *x = (int)d.dx;
     *y = (int)d.dy;
@@ -792,9 +817,38 @@ static void parse_shape(Layout *l, char *args, const char *where)
     l->nshapes++;
 }
 
+/* A condition, `!` before it negating it, for rule `r` */
+static void parse_cond(Rule *r, const char *tok, const char *where)
+{
+    int neg = 0, c;
+    if (*tok == '!') {
+        neg = 1;
+        tok++;
+    }
+    for (c = 0; c < C_COUNT && (c >= C_OVERLAY ? strncmp(tok, cond_names[c], strlen(cond_names[c])) : strcmp(tok, cond_names[c])); c++)
+        ;
+    if (c == C_COUNT || r->ncond == 8) {
+        fprintf(stderr, "khrevita: %s: unknown condition %s\n", where, tok);
+        return;
+    }
+    r->cond[r->ncond] = c;
+    r->arg[r->ncond] = c >= C_OVERLAY ? atoi(tok + strlen(cond_names[c])) & 255 : 0;
+    r->neg[r->ncond++] = neg;
+}
+
+static char *read_layout(const char *name, char *path, size_t n)
+{
+    snprintf(path, n, "%s/%s.txt", dir, name);
+    return dir[0] ? read_file(path) : NULL;
+}
+
 static void parse_layout(Layout *l, char *text, const char *where)
 {
+    static int depth;
     char *line, *save = NULL;
+    int group = 0;
+    if (l->ngroups == 0)
+        l->ngroups = 1;
     for (line = strtok_r(text, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
         char *hash = strchr(line, '#'), *cr = strchr(line, '\r');
         if (cr)
@@ -806,9 +860,42 @@ static void parse_layout(Layout *l, char *text, const char *where)
             *hash = 0;
         while (*line == ' ' || *line == '\t')
             line++;
-        if (!strncmp(line, "shape ", 6))
+        if (!strncmp(line, "shape ", 6)) {
+            int i = l->nshapes;
             parse_shape(l, line + 6, where);
-        else if (!strncmp(line, "fill ", 5))
+            for (; i < l->nshapes; i++) {
+                l->shape[i].group = group;
+                l->shape[i].column = l->split > 0;
+                l->designed |= l->shape[i].part != 0;
+            }
+        } else if (!strncmp(line, "if", 2) && (line[2] == 0 || line[2] == ' ')) { /* the shapes from here to the next `if` */
+            char *tok, *s2 = NULL;
+            group = 0;
+            for (tok = strtok_r(line + 2, " \t", &s2); tok; tok = strtok_r(NULL, " \t", &s2)) {
+                if (!group) {
+                    if (l->ngroups == MAX_GROUPS) {
+                        fprintf(stderr, "khrevita: layout %s: more than %d if lines\n", where, MAX_GROUPS - 1);
+                        break;
+                    }
+                    group = l->ngroups++;
+                    memset(&l->group[group], 0, sizeof l->group[group]);
+                }
+                parse_cond(&l->group[group], tok, where);
+            }
+        } else if (!strncmp(line, "include ", 8)) {
+            char path[320], name[32], *more;
+            if (sscanf(line + 8, "%31s", name) == 1 && depth < 4 && (more = read_layout(name, path, sizeof path))) {
+                depth++;
+                parse_layout(l, more, path);
+                depth--;
+                free(more);
+            } else {
+                fprintf(stderr, "khrevita: layout %s: cannot include %s\n", where, line + 8);
+            }
+        } else if (!strncmp(line, "columns ", 8)) {
+            if (sscanf(line + 8, "%f %f %f", &l->split, &l->split_y0, &l->split_y1) != 3)
+                l->split = 0;
+        } else if (!strncmp(line, "fill ", 5))
             l->fill = (uint32_t)strtoul(line + 5 + (line[5] == '#'), NULL, 16);
         else if (*line)
             fprintf(stderr, "khrevita: layout %s: unknown line \"%s\"\n", where, line);
@@ -824,9 +911,7 @@ static int layout_index(const char *name)
             return i;
     if (nlayouts == MAX_LAYOUTS)
         return 0;
-    snprintf(path, sizeof path, "%s/%s.txt", dir, name);
-    text = dir[0] ? read_file(path) : NULL;
-    if (!text) {
+    if (!(text = read_layout(name, path, sizeof path))) {
         fprintf(stderr, "khrevita: layout %s not found: both screens stacked instead\n", path);
         return 0;
     }
@@ -889,26 +974,13 @@ static void load(void)
             r->layout = layout_index(name);
         }
         while ((tok = strtok_r(NULL, " \t\r", &s2))) {
-            int neg = 0, c;
             if (!strcmp(tok, "if"))
                 continue;
             if (!strcmp(tok, "hide-overlays")) {
                 r->hide = 1;
                 continue;
             }
-            if (*tok == '!') {
-                neg = 1;
-                tok++;
-            }
-            for (c = 0; c < C_COUNT && (c >= C_OVERLAY ? strncmp(tok, cond_names[c], strlen(cond_names[c])) : strcmp(tok, cond_names[c])); c++)
-                ;
-            if (c == C_COUNT || r->ncond == 8) {
-                fprintf(stderr, "khrevita: layouts/rules.txt: unknown condition %s\n", tok);
-                continue;
-            }
-            r->cond[r->ncond] = c;
-            r->arg[r->ncond] = c < C_COUNT && c >= C_OVERLAY ? atoi(tok + strlen(cond_names[c])) & 255 : 0;
-            r->neg[r->ncond++] = neg;
+            parse_cond(r, tok, "layouts/rules.txt");
         }
         nrules++;
     }
@@ -952,12 +1024,19 @@ int khr_layout_paused(void)
     return ((const unsigned char *)data_020569cc)[4] == 1;
 }
 
+extern unsigned char *data_ov039_020bea00; /* the menus' state */
+
+/* Which of its menus the game has open (InitOverlayState: the main menu 0, the save point's 1, CONTINUE, the shop, ...); -1: none */
+static int menus_mode(void)
+{
+    return khr_overlay_there(39) && data_ov039_020bea00 ? *(const int *)(data_ov039_020bea00 + 0xc994) : -1;
+}
+
 /* The menus' status page (overlay 73), as its InitStatusMenu lays it out: at 0 the page shown, at 0x14 whether its list has the buttons.
  * The menus' state (overlay 39) points to it, and has NULL there while it is not. */
 static const unsigned char *status_menu(void)
 {
-    extern unsigned char *data_ov039_020bea00;
-    if (!khr_overlay_there(39) || !khr_overlay_there(73) || !data_ov039_020bea00)
+    if (menus_mode() < 0 || !khr_overlay_there(73))
         return NULL;
     return *(unsigned char *const *)(data_ov039_020bea00 + 0xc99c);
 }
@@ -978,9 +1057,10 @@ static int cond_holds(int c)
     case C_NEVER: return 0;
     case C_MOVIE: return khr_movie_shown();
     case C_TITLE: return khr_overlay_there(0);
-    case C_ONE_MENUS: return one_menus;
+    case C_ONE_MENUS: return menus == KHR_MENUS_ONE;
     case C_STATUS_FOCUS: return status_menu() && *(const int *)(status_menu() + 0x14) != 0;
     case C_OVERLAY:
+    case C_MENUS:
     case C_STATUS: return 0; /* (each its own number: rule_cond) */
     default: return 1;
     }
@@ -989,16 +1069,15 @@ static int cond_holds(int c)
 /* How much of the bottom screen shows (1 all, 0 none): 0 when its engine shows nothing (display off,
  * forced blank) or the game has faded it to black (master brightness or a darkening of every layer);
  * overlays of it fade with it rather than copy a black box over the picture. */
-static float lower_shown(void)
+static float engine_shown(int b)
 {
-    const int top_is_a = (*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) != 0;
-    const uint8_t *io = khr_hw_io + (top_is_a ? 0x1000 : 0);
+    const uint8_t *io = khr_hw_io + (b ? 0x1000 : 0);
     const uint32_t dispcnt = (uint32_t)io[0] | (uint32_t)io[1] << 8 | (uint32_t)io[2] << 16 | (uint32_t)io[3] << 24;
     const unsigned master = (unsigned)(io[0x6c] | io[0x6d] << 8), bldcnt = (unsigned)(io[0x50] | io[0x51] << 8);
     unsigned display = (dispcnt >> 16) & 3, f;
     float shown = 1;
-    if (top_is_a)
-        display &= 1; /* engine B */
+    if (b)
+        display &= 1;
     if (display == 0 || (dispcnt & 0x80))
         return 0;
     if ((master >> 14) == 2) {
@@ -1013,23 +1092,100 @@ static float lower_shown(void)
     return shown;
 }
 
+static float lower_shown(void)
+{
+    return engine_shown((*(volatile uint16_t *)(khr_hw_io + 0x304) & 0x8000) != 0);
+}
+
 /* Condition `j` of rule `r`, before its `!`; `mask`: those without a number */
 static int rule_cond(const Rule *r, int j, int mask)
 {
     if (r->cond[j] == C_OVERLAY)
         return khr_overlay_there(r->arg[j]) != 0;
+    if (r->cond[j] == C_MENUS)
+        return menus_mode() == r->arg[j];
     if (r->cond[j] == C_STATUS)
         return status_menu() && status_menu()[0] == r->arg[j];
     return (mask >> r->cond[j]) & 1;
 }
 
+static int rule_holds(const Rule *r, int mask)
+{
+    int j;
+    for (j = 0; j < r->ncond; j++)
+        if (r->cond[j] != C_ALWAYS && rule_cond(r, j, mask) == r->neg[j])
+            return 0;
+    return 1;
+}
+
+static int cond_mask(void)
+{
+    int i, mask = 0;
+    for (i = 1; i < C_OVERLAY; i++)
+        mask |= cond_holds(i) << i;
+    return mask;
+}
+
+/* What the rules choose for the game as it is now */
+static Scene choose(int mask)
+{
+    Scene s = {0, 0, 0};
+    int i;
+    for (i = 0; i < nrules; i++)
+        if (rule_holds(&rules[i], mask)) {
+            s.layout = rules[i].layout;
+            s.hide = rules[i].hide;
+            break;
+        }
+    if (forced >= 0 || (!auto_on && field_index > 0)) {
+        s.layout = forced >= 0 ? forced : field_index; /* locked: the field view everywhere */
+        s.hide = 0;
+    }
+    return s;
+}
+
+static unsigned int groups_of(const Layout *l, int mask)
+{
+    unsigned int g = 1;
+    int i;
+    for (i = 1; i < l->ngroups; i++)
+        g |= (unsigned int)rule_holds(&l->group[i], mask) << i;
+    return g;
+}
+
+void khr_layout_latch(void)
+{
+    drawn_scene = now;
+}
+
+static void choose_now(void)
+{
+    const int mask = cond_mask();
+    if (!loaded)
+        return;
+    now = choose(mask);
+    now.groups = groups_of(&layouts[now.layout], mask);
+    candidate = now.layout * 2 + now.hide;
+    khr_layout_latch();
+}
+
+int khr_layout_frozen(void)
+{
+    return frozen > 0;
+}
+
 void khr_layout_update(void)
 {
-    static int trace = -1, last_mask = -1;
-    int i, j, choice = 0, hide = 0, mask = 0;
+    static int trace = -1, last_mask = -1, last_page = -1, last_menus = -1;
+    int mask;
+    const int page = status_menu() ? status_menu()[0] : -1;
+    Scene next;
+    unsigned int groups;
+    int i, hold;
     if (!loaded)
         load();
     settings();
+    mask = cond_mask();
     overlay_fade = lower_shown();
     { /* gone in 8 VBlanks; back when no message has stood there for 20 (between the pages of a talk) */
         static int quiet;
@@ -1039,52 +1195,49 @@ void khr_layout_update(void)
     }
     if (trace < 0)
         trace = getenv("KHR_TRACE_LAYOUT") != NULL;
-    for (i = 1; i < C_COUNT; i++)
-        mask |= cond_holds(i) << i;
-    for (i = 0; i < nrules; i++) {
-        for (j = 0; j < rules[i].ncond; j++)
-            if (rules[i].cond[j] != C_ALWAYS && rule_cond(&rules[i], j, mask) == rules[i].neg[j])
-                break;
-        if (j == rules[i].ncond) {
-            choice = rules[i].layout;
-            hide = rules[i].hide;
-            break;
-        }
-    }
-    if (forced >= 0) {
-        choice = forced;
-        hide = 0;
-    } else if (!auto_on && field_index > 0) {
-        choice = field_index; /* locked: the field view everywhere */
-        hide = 0;
-    }
-    if (choice * 2 + hide == candidate) {
+    next = choose(mask);
+    if (next.layout * 2 + next.hide == candidate) {
         candidate_frames++;
     } else {
-        candidate = choice * 2 + hide;
+        candidate = next.layout * 2 + next.hide;
         candidate_frames = 1;
     }
-    /* (the states of a designed screen follow the game as soon as they are drawn) */
-    if ((candidate_frames >= (designed(&layouts[active]) && designed(&layouts[choice]) ? 2 : 8) || forced >= 0 || !auto_on) && active * 2 + hide_overlays != candidate) {
-        active = candidate / 2;
-        hide_overlays = candidate & 1;
+    /* How long a scene has to last: from one designed screen to another at once (both are drawn from the same parts), and also while
+     * nothing is to be seen of the change; the menus come out of the dark sooner than 8 VBlanks after they are there. */
+    hold = layouts[now.layout].designed && layouts[next.layout].designed ? 2
+           : menus == KHR_MENUS_ONE && engine_shown(0) <= 0.0f && engine_shown(1) <= 0.0f ? 1 : 8;
+    if (frozen > 0)
+        frozen--;
+    if ((candidate_frames >= hold || forced >= 0 || !auto_on) &&
+        now.layout * 2 + now.hide != candidate) {
+        now = next;
+        now.groups = groups_of(&layouts[now.layout], mask);
         if (trace)
-            fprintf(stderr, "khrevita: frame %lu: layout %s%s\n", khr_frame_number(), layouts[active].name,
-                    hide_overlays ? " (no overlays)" : "");
+            fprintf(stderr, "khrevita: frame %lu: layout %s%s\n", khr_frame_number(), layouts[now.layout].name,
+                    now.hide ? " (no overlays)" : "");
+    } else if ((groups = groups_of(&layouts[now.layout], mask)) != now.groups || (layouts[now.layout].designed && page != last_page)) {
+        /* The status page turns, or its list gets the buttons: the game draws the new page over the old one in the next two
+         * VBlanks. The picture before stays until that is done. */
+        now.groups = groups;
+        frozen = 3;
+        if (trace)
+            fprintf(stderr, "khrevita: frame %lu: layout %s, groups %x\n", khr_frame_number(), layouts[now.layout].name, now.groups);
     }
-    if (trace && mask != last_mask) {
+    last_page = page;
+    if (trace && (mask != last_mask || menus_mode() != last_menus)) {
         fprintf(stderr, "khrevita: frame %lu: scene", khr_frame_number());
         for (i = 1; i < C_COUNT; i++)
             if ((mask >> i) & 1)
                 fprintf(stderr, " %s", cond_names[i]);
-        fprintf(stderr, " (area %u)\n", data_0205a8c0[0]);
+        fprintf(stderr, " (area %u, menus:%d)\n", data_0205a8c0[0], menus_mode());
         last_mask = mask;
+        last_menus = menus_mode();
     }
 }
 
 static int shown_index(void)
 {
-    return preview_field && field_index > 0 ? field_index : active;
+    return preview_field && field_index > 0 ? field_index : drawn_scene.layout;
 }
 
 const char *khr_layout_name(void)
@@ -1163,7 +1316,7 @@ int khr_layout_parts(int lower, unsigned char masks[KHR_LAYOUT_PARTS])
     l = cur();
     for (i = 0; i < l->nshapes; i++) {
         const Shape *s = &l->shape[i];
-        if (!s->part || s->lower != lower)
+        if (!s->part || s->lower != lower || (s->group && !((drawn_scene.groups >> s->group) & 1)))
             continue;
         for (k = 0; k < n && masks[k] != s->part; k++)
             ;
@@ -1179,8 +1332,8 @@ static const Layout *with_parts(const Layout *l, int (*there)(int lower, unsigne
 {
     int i;
     for (i = 0; i < l->nshapes; i++)
-        if (l->shape[i].part && !there(l->shape[i].lower, l->shape[i].part))
-            return &layouts[menu_big > 0 ? menu_big : 0];
+        if (l->shape[i].part && (!l->shape[i].group || ((drawn_scene.groups >> l->shape[i].group) & 1)) && !there(l->shape[i].lower, l->shape[i].part))
+            return &layouts[effective(menu_index > 0 ? menu_index : 0)];
     return l;
 }
 

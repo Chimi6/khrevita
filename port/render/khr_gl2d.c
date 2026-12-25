@@ -1731,16 +1731,22 @@ unsigned int khr_gl2d_part(int engine, unsigned int mask)
 
 /* The parts wanted of a screen: with the layers' textures, the quad and the uniforms as just recorded for its composition (NULL: the
  * screen is blank, white, which only the ground, a layer alone, takes on). */
-static void draw_parts(int engine, const Rec *r)
+static void draw_parts(int engine, const Rec *r, GLuint tex3d)
 {
     int i, b, k;
     parts[engine].there = 0;
     if (!parts[engine].n || (part_state == 0 && !part_setup()) || part_state != 1)
         return;
-    for (i = 0; i < parts[engine].n; i++) {
-        const unsigned mask = parts[engine].mask[i];
+    glActiveTexture(GL_TEXTURE0);
+    for (i = 0; i < parts[engine].n; i++) /* (making one binds it: not in the 3D's place) */
         if (!parts[engine].fbo[i] && !(parts[engine].fbo[i] = target(&parts[engine].tex[i], W, H)))
             return;
+    if (r) {
+        glActiveTexture(GL_TEXTURE7);
+        glBindTexture(GL_TEXTURE_2D, tex3d);
+    }
+    for (i = 0; i < parts[engine].n; i++) {
+        const unsigned mask = parts[engine].mask[i];
         glBindFramebuffer(GL_FRAMEBUFFER, parts[engine].fbo[i]);
         glViewport(0, 0, W, H);
         glDisable(GL_SCISSOR_TEST);
@@ -2014,7 +2020,7 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glClearColor(1, 1, 1, 1);
         glClear(GL_COLOR_BUFFER_BIT);
-        draw_parts(engine, NULL);
+        draw_parts(engine, NULL, 0);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         return 1;
     }
@@ -2278,11 +2284,8 @@ static int frame_gl(const KhrGpuInput *in, KhrGpu2dState *st, int engine, unsign
     }
     if (back && !behind_3d(io, cols, fast && !hud ? fast_keys : NULL, fast_backs, engine))
         split.back = 0;
-    if (parts[engine].n) {
-        glActiveTexture(GL_TEXTURE7);
-        glBindTexture(GL_TEXTURE_2D, tex3d);
-        draw_parts(engine, &rec);
-    }
+    if (parts[engine].n)
+        draw_parts(engine, &rec, tex3d);
     part_done();
     khr_prof_end(engine ? KHR_PROF_2D_B : KHR_PROF_2D_A);
     glDisableVertexAttribArray(0);

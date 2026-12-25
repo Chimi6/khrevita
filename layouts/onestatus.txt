@@ -1,0 +1,40 @@
+# The status page as the right half of a designed screen (docs/port/one_screen_menus.md), with the ground, the header and the bar at the
+# bottom: what the menus have in common whose own page is the upper screen. They include this and add their part at the left.
+shape upper 0 0 256 20 to 0 0 960 40 only bg3 slice 80 20 1 0 2
+if !status:4
+shape lower 0 0 256 145 to -14 40 988 414 only bg3 slice 60 69 60 73 2
+if !status:4 !status-focus
+shape lower 0 145 256 47 to 0 450 960 94 only bg3 slice 92 47 1 0 2
+if !status:4 status-focus
+shape lower 100 145 100 47 to 0 450 960 94 only bg3
+if status:4
+# The Overclocks: their blue ground at 2x, side by side and once more below (its pattern comes again every 24 dots), the bar's line and
+# its black ground.
+shape lower 0 0 256 160 to -64 40 512 320 only bg3
+shape lower 0 0 256 160 to 448 40 512 320 only bg3
+shape lower 0 16 256 45 to -64 360 512 90 only bg3
+shape lower 0 16 256 45 to 448 360 512 90 only bg3
+shape upper 0 170 256 20 to 0 450 960 94 only bg3
+shape lower 0 159 256 5 to 0 444 960 10 without bg3
+if
+# (Swap screens exchanges what follows, not the ground.)
+columns 448 41 444
+# The place.
+shape upper 80 0 176 16 to 608 0 352 32 without bg3
+if !status:4 !status-focus
+# The page at 2x, its hints, the munny and the time; the menu's help line at 3x.
+shape lower 0 0 256 145 to 448 52 512 290 without bg3
+shape lower 0 148 84 44 to 0 456 168 88 without bg3
+shape lower 92 156 164 32 to 632 362 328 64 without bg3
+shape upper 0 164 256 28 to 188 460 768 84 without bg3
+if !status:4 status-focus
+# While the page's list has the buttons the bar is its description.
+shape lower 0 0 256 141 to 448 52 512 282 without bg3
+shape lower 0 150 256 42 to 24 456 512 84 without bg3
+if status:4
+shape lower 0 0 256 145 to 448 52 512 290 without bg3
+if status:4 !status-focus
+shape upper 0 164 256 28 to 24 460 768 84 without bg3
+shape lower 0 164 86 28 to 788 468 172 56 without bg3
+if status:4 status-focus
+shape lower 0 165 256 27 to 24 463 768 81 without bg3

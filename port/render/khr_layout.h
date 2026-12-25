@@ -87,8 +87,15 @@ int khr_layout_sides(void);
 enum { KHR_LAYOUT_OTHER, KHR_LAYOUT_MENUS, KHR_LAYOUT_MOVIE };
 int khr_layout_kind(void);
 /* The menus: both screens side by side (1), or one big and one small */
-int khr_layout_menus_side(void);
-void khr_layout_set_menus_side(int on);
+enum { KHR_MENUS_ONE, KHR_MENUS_SIDE, KHR_MENUS_BIG, KHR_MENUS_COUNT };
+int khr_layout_menus(void);
+void khr_layout_set_menus(int m);
+const char *khr_layout_menus_title(int m);
+
+/* The layout the scene asks for is the one drawn from here on: called as a frame is handed over, when nothing is being drawn. */
+void khr_layout_latch(void);
+/* The picture before should stay (a page of a menu is half drawn): the frame of this VBlank is not drawn. */
+int khr_layout_frozen(void);
 /* Full screen: the menus' big screen alone (for this run), a film without its black bars (kept) */
 int khr_layout_full(void);
 void khr_layout_set_full(int on);
