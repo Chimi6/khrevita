@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-spec = importlib.util.spec_from_file_location("tag_server", Path(__file__).resolve().parents[2] / "server/khrevita_tag_server.py")
+spec = importlib.util.spec_from_file_location("tag_server", os.environ.get("KHR_TAG_SERVER") or Path(__file__).resolve().parents[2] / "server/khrevita_tag_server.py")
 ts = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ts)
 
@@ -246,7 +246,7 @@ def test_twenty_wrong_passwords_block_an_address_longer_each_time():
         w.t += 1
     assert lengths == [3600, 4 * 3600, 16 * 3600, 86400, 86400]
     assert new.login() == ts.OK
-    assert sum("is blocked for" in x for x in w.lines) == 5 and "10.5.5.5 is blocked for 1 hour: 20 wrong passwords" in w.lines
+    assert sum("is blocked for" in x for x in w.lines) == 5 and "10.5.5.5 is blocked for 1 hour: too many wrong passwords" in w.lines
     w.t += 8 * 86400  # long ago: a short one again
     guess(w, "10.5.5.5", 20)
     assert w.server.guessers.left("10.5.5.5", w.t) == 3600
@@ -323,6 +323,49 @@ def test_one_address_for_all_is_never_blocked():
     w.t += 600
     w.server.sweep()
     assert new.login() == ts.OK and sum("have stopped" in x for x in w.lines) == 1
+
+
+def test_a_patient_guesser_meets_the_days_limit():
+    """19 in ten minutes, just below the block, for a whole day. And a game with a mistyped password, left alone for five hours."""
+    w = World()
+    seen = 0
+    for _ in range(144):
+        before = w.server.counts["wrong passwords"]
+        guess(w, "10.5.5.5", 19)
+        seen += w.server.counts["wrong passwords"] - before
+        w.t += 601
+    assert seen <= 400 and any("10.5.5.5 is blocked" in x for x in w.lines)
+    for _ in range(5 * 3600 // 320):
+        guess(w, "10.5.5.6", 1)
+        w.t += 320
+    assert not w.server.guessers.left("10.5.5.6", w.t)
+
+
+def test_a_friends_address_on_forged_packets():
+    """Thousands of HELLOs a second with a friend's address on them, from ports at random: the friend's own still gets an answer within the
+    game's six tries. (From an address nobody has played from there is less room.)"""
+    w = World()
+    friend = Player(w, 1, ip="10.0.0.9")
+    assert friend.login() == ts.OK
+    rng = random.Random(3)
+    for rate in (1000, 4000):
+        answered = []
+        for _ in range(6):
+            for _ in range(rate):
+                w.send(ts.head(ts.HELLO, 64) + bytes(56), ("10.0.0.9", rng.randrange(1024, 65536)))
+                w.t += 1 / rate
+            answered.append(friend.knock() is not None)
+        assert sum(answered) >= 5, (rate, answered)
+    assert sum(w.send(ts.head(ts.HELLO, 64) + bytes(56), ("10.0.0.10", n + 1)) is not None for n in range(3000)) <= 200
+
+
+def test_new_players_all_together_from_one_address():
+    """In a container one member with the password took every place in a tenth of a second."""
+    w = World(shared=True, new_an_hour=10)
+    said = [Player(w, n, ip="172.17.0.1").login() for n in range(130)]
+    assert said == [ts.OK] * 20 + [ts.FULL] * 110 and Player(w, 3, ip="172.17.0.1").login() == ts.OK
+    w.t += 1800
+    assert Player(w, 500, ip="172.17.0.1").login() == ts.OK
 
 
 def test_one_guesser_cannot_use_up_what_all_may_guess():
@@ -572,7 +615,7 @@ def test_the_log_stays_short():
 
 
 def test_passwords_easy_to_guess():
-    for bad in ("password", "12345678", "1234567890123", "qwertyuiop12", "aaaaaaaaaaaa", "Passw0rd2026!", "kingdomhearts", "KingdomHearts3", "sora-riku-kairi", "abcdefghijkl", "tr0ub4d", "khrevita2026"):
+    for bad in ("password", "12345678", "1234567890123", "qwertyuiop12", "aaaaaaaaaaaa", "Passw0rd2026!", "kingdomhearts", "KingdomHearts3", "sora-riku-kairi", "abcdefghijkl", "tr0ub4d", "khrevita2026", "liverpool1", "butterfly1", "christopher", "purplecow12", "elizabeth1!", "2024Zanzibar", "dragon-tiger7", "kingdomhearts123"):
         assert ts.weakness(bad), bad
     for good in [ts.make_password() for _ in range(5000)] + ["correct horse", "purple-otter-canoe", "Vz8!kqPw2x", "zwölf Boxkämpfer"]:
         assert ts.weakness(good) is None, good
@@ -622,7 +665,7 @@ def test_the_list_of_blocks_and_the_order(tmp_path, capsys):
 
 
 def test_all_from_one_address():
-    w = World(new_an_hour=2, shared=True)
+    w = World(new_an_hour=20, shared=True)
     friends = [Player(w, n, ip="172.17.0.1") for n in range(40)]
     assert all(p.login() == ts.OK for p in friends)  # at the same moment
     assert sum(friends[0].knock() is not None for _ in range(200)) <= 35
@@ -779,6 +822,26 @@ def test_the_file(tmp_path):
         assert path.read_text() == broken  # left as it is
 
 
+def test_cards_put_aside_are_never_lost(tmp_path):
+    """A password changed with a typo, and changed again; and back."""
+    path = str(tmp_path / "book.json")
+
+    def visit(password, *who):
+        book = ts.open_book(path, password)
+        for w in who:
+            book.players[w * 12] = ts.Player("k", 5.0)
+        book.write()
+        return sorted(book.players)
+    assert visit("first password", "a", "b") == ["a" * 12, "b" * 12]
+    assert visit("frist password") == [] and visit("third password") == []
+    assert [f.name for f in tmp_path.iterdir() if ".old" in f.name] == ["book.json.old"]  # nothing empty is put aside
+    assert visit("first password") == ["a" * 12, "b" * 12]
+    assert visit("third password", "c") == ["c" * 12] and visit("fourth password", "d") == ["d" * 12] and visit("fifth password") == []
+    (tmp_path / "book.json.old9").write_text("{")
+    assert visit("third password") == ["c" * 12] and visit("fourth password") == ["d" * 12] and visit("first password") == ["a" * 12, "b" * 12]
+    assert (tmp_path / "book.json.old9").read_text() == "{"
+
+
 def test_words_are_safe_on_a_terminal():
     card = make_card(1, "\x9b2J\u202eab\x7f"[1:], "Sora")
     assert ts.words(make_card(1, "A\u202eB\u200b\u0085\x1bC"), 0x26, 26) == "A?B???C" and ts.words(card, 0x10, 10) == "Sora"
@@ -831,7 +894,7 @@ def test_what_the_window_says():
     a.login()
     assert w.lines[-1] == "Kairi is here."
     guess(w, "10.5.5.5", 20)
-    assert w.lines[-1] == "Blocked an address for 1 hour after 20 wrong passwords: 10.5.5.5"
+    assert w.lines[-1] == "Blocked an address for 1 hour after too many wrong passwords: 10.5.5.5"
     assert all(c.isprintable() for line in w.lines for c in line) and a.who() not in " ".join(w.lines)
     w.t += 61
     w.server.sweep()
@@ -851,7 +914,7 @@ def test_orders_typed_into_the_window(capsys):
     assert "here now" in say(" LIST ") and say("list").count("ora") == 2
     assert "Kairi is blocked" in say("block kairi") and ps[0].login() == ts.BLOCKED and "Kairi" in say("blocks") and "you blocked them" in say("list")
     assert "nothing to do" in say("block Kairi") and "may come in again" in say("unblock KAIRI") and ps[0].login() == ts.OK
-    assert "2 players are called that" in say("delete Sora") and ps[1].who() in w.book.players
+    assert "or can look the same" in say("delete Sora") and ps[1].who() in w.book.players
     assert "is deleted" in say("delete " + ps[1].who()) and ps[1].who() not in w.book.players
     assert "There is no player" in say("block \x1b]0;x\x07") and "\x1b" not in say("block \x1b]0;x\x07") + say("\x1b[2J")
     assert "Who?" in say("block") and "the password" in say("info") and "block NAME" in say("help") and "Type help" in say("dance") and say("") == ""
@@ -873,6 +936,39 @@ def test_nobody_from_outside_is_told_once():
     again.t += 7200
     again.server.sweep()
     assert not again.lines  # (a container cannot know)
+
+
+def test_names_that_look_alike(capsys):
+    """Somebody called nearly like a friend: an order by name never hits the wrong one, whichever the host means."""
+    for evil in ("\u039aairi", "Kairi\u034f", "Kairi\u115f", "Kairi\u1160", "Kairi\u2800", "Kairi\u3164", "Kairi\uffa0", "Kairi\u0301", "Ka\u0456ri", "Kalri", "KA1RI", "kairi", "Kairi"):
+        for order in (1, -1):
+            w = World(window=True)
+            friend, troll = Player(w, 1, card=make_card(1, "the real friend", "Kairi")), Player(w, 2, card=make_card(2, "rude words", evil))
+            for p in (friend, troll)[::order]:
+                p.login(), p.post()
+            for command in ("block", "delete"):
+                ts.typed(w.server, command + " Kairi", [])
+                said = capsys.readouterr().out
+                assert friend.who() in said and troll.who() in said and "rude words" in said and "the real friend" in said, evil
+            assert len(w.book.players) == 2 and not any(p.blocked for p in w.book.players.values())
+            ts.typed(w.server, "list", [])
+            shown = capsys.readouterr().out
+            assert ts.plain(evil) or "*" in shown.splitlines()[1] + shown.splitlines()[2] and "go by the ID" in shown
+            ts.typed(w.server, "block " + troll.who(), [])
+            assert w.book.players[troll.who()].blocked and not w.book.players[friend.who()].blocked
+            capsys.readouterr()
+    w = World(window=True)
+    for n, name_ in ((1, "Kairi"), (2, "Sora")):
+        p = Player(w, n, card=make_card(n, name=name_))
+        p.login(), p.post()
+    ts.typed(w.server, "block kairi", [])
+    assert "Kairi is blocked" in w.lines[-1]  # nobody else could be meant
+
+
+def test_nothing_unseen_reaches_the_window():
+    for c in "\u034f\u115f\u1160\u2800\u3164\uffa0\u0300\u20dd\ufe0f\u180b\u200b\u202e\u00ad\x1b\x9b":
+        assert ts.harmless(c) == "?", hex(ord(c))
+    assert ts.harmless("Zo\u00eb \u30bd\u30e9 \u041a") == "Zo\u00eb \u30bd\u30e9 \u041a"
 
 
 def test_the_introduction():
@@ -938,8 +1034,69 @@ def test_a_real_window(tmp_path):
     with open(tmp_path / "log", "wb") as f:
         p = subprocess.Popen(start(tmp_path, "--port", str(port)), stdin=subprocess.DEVNULL, stdout=f, stderr=f)
     assert until(lambda: b"listening" in (tmp_path / "log").read_bytes())
-    p.send_signal(signal.SIGINT)
+    p.send_signal(signal.SIGTERM)  # (Ctrl+C is not heard by what a shell has started in its background, nor by its children)
     assert p.wait(10) == 0 and password.encode() not in (tmp_path / "log").read_bytes() and b"stopped" in (tmp_path / "log").read_bytes()
+
+
+def test_a_window_that_stands_still(tmp_path):
+    """Ctrl+S, or a click into the window on Windows: friends must not notice, and the server must end when told to."""
+    ini = tmp_path / "khrevita_tag_server.ini"
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    ini.write_text("[server]\npassword = %s\nnew_an_hour = 1000\n" % PASSWORD)
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execv(sys.executable, start(tmp_path, "--port", str(port)))
+    said = b""
+    while b"Type help" not in said:
+        said += os.read(fd, 65536)
+    time.sleep(0.3)
+    os.write(fd, b"\x13")
+    time.sleep(0.3)
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(("127.0.0.1", 0))
+    s.connect(("127.0.0.1", port))
+    s.settimeout(3)
+
+    class Line:  # (Player's world, over a real socket)
+        @staticmethod
+        def send(data, address):
+            s.send(data)
+            return s.recv(2048)
+    rounds, ts.ROUNDS = ts.ROUNDS, 20000
+    try:
+        for n in range(8):
+            assert Player(Line, n).login() == ts.OK
+    finally:
+        ts.ROUNDS = rounds
+        s.close()
+        os.kill(pid, signal.SIGTERM)
+    ended = until(lambda: os.waitpid(pid, os.WNOHANG)[0] == pid, 8)
+    if not ended:
+        os.kill(pid, signal.SIGKILL)
+        os.waitpid(pid, 0)
+    os.close(fd)
+    assert ended and len(json.loads((tmp_path / "khrevita_tag_server.json").read_text())["players"]) == 8
+
+
+def test_the_printer_forgets_rather_than_waits():
+    go, out = ts.threading.Event(), []
+
+    def slow(text):
+        go.wait(5)
+        out.append(text)
+    p = ts.Printer(slow, most=10)
+    begun = time.monotonic()
+    for n in range(100):
+        p.say(str(n))
+    assert time.monotonic() - begun < 1
+    go.set()
+    assert until(lambda: p.lines.empty())
+    p.say("last")
+    p.end()
+    assert "last\n" in out[-1] and "lines are missing here" in "".join(out) and len(out) <= 12
 
 
 def test_troubles_say_what_to_do(tmp_path, capsys):
