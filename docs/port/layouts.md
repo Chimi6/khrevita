@@ -185,6 +185,9 @@ it stops everything counts as in view (`khr_view_all`, two patches in `port/patc
 The camera stays within 12 units of what the game's looked at and above the ground there; it goes through walls. Sparks and other pictures that always face the camera
 stay turned to the game's, and beyond the edge of a room there is nothing. Not in events, menus, side-scrolling stages or painted rooms: a note says so.
 
+It turns by the game's inverted axes too (Config): the same way as the right stick turns the game's camera. To try them without the menu, set them in a copy of a save:
+`savedit.py edit --bits 0x143da:1=1` for up and down, `0x143d9:1=1` for left and right.
+
 **Buttons** (Controls > Buttons, `khr_buttons_map`): which DS button each of circle, cross, triangle, square, L and R presses. Applied after the menu's chord and the hot keys; the
 settings menu keeps its own. A DS button that nothing presses any more is named under the list.
 
