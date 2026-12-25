@@ -131,7 +131,7 @@ KhrNet *khr_net_open_far(void)
 
 uint16_t khr_net_port(uint16_t port)
 {
-    return sceNetHtons(port);
+    return __builtin_bswap16(port); /* (not sceNetHtons: this is asked before the library is there) */
 }
 
 void khr_net_close(KhrNet *n)
