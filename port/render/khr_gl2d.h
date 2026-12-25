@@ -28,7 +28,7 @@ void khr_gl2d_sync(const KhrGpuInput *in, int check);
 unsigned long khr_gl2d_unmarked(void);
 
 /* Widescreen: which parts of the HUD stand at the picture's edges in the next frame (khr_hud.h), from engine A's registers and the memory
- * just synced; before the 3D is drawn, which moves its own parts by it. */
+ * just synced; before the 3D is drawn, which moves its own parts by it. In every view: whether a message stands there (khr_hud_message). */
 void khr_gl2d_plan_hud(const uint8_t *io, int columns);
 
 int khr_gl2d_frame(const KhrGpuInput *in, KhrGpu2dState *state, int engine, unsigned int tex3d, int w3d, int h3d,

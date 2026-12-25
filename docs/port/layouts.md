@@ -97,6 +97,7 @@ by the app when a setting changes; unknown keys are kept, so the format grows wi
 | `view` | `wide` (default), `43`, `43side`, `stretch` (older files: `display=wide/43/stretch` is read when `view` is missing) |
 | `bottom` | `overlay` (default) or `hidden` (older files: `overlay=1/0`) |
 | `minimap` | 1 (default) or 0: the minimap overlay box |
+| `minimap_talk` | 0 (default): the box fades out while a message stands over the field (BG1 or BG2 of engine A shows anything: `khr_hud_message`) and back a third of a second after; 1 (default in headless runs): it stays. Minimap > "Not in talks" |
 | `overlay_pos_<layout file>` | `x,y`: the box's place in that file's picture (empty or missing: the file's own, top right) |
 | `filter` | `sharp` (default) or `smooth` |
 | `swap` | 0 (default) or 1: the menus' two screens change places |
@@ -151,7 +152,7 @@ game's 122 writes (`khr_backup_flush`), or before the program ends; a file writt
 commands, their recharge bars and the counters at the top left are flat 3D of the game's own (the same w, 1024.0, at every vertex). Before a picture is drawn the 32x24 cells of the
 screen that hold anything are gathered into parts that touch: one at the left edge moves out by the picture's extra columns with it, one at the right edge likewise, one in the middle or
 with a message in it stays. The 2D is composed by the same programs in pieces, each reading the layers from its place (`draw_pieces`); the 3D's plates go with the part they lie under, its counters with
-the left edge, marks over people stay. Scenes with sprites, windows or a see-through rear plane are left as they are. Test: `build/linux/hud_test`.
+the left edge, marks over people stay. The wipe the HUD comes with (a window over the 2D alone) goes with it. Scenes with sprites, a window over the 3D or a see-through rear plane are left as they are. Test: `build/linux/hud_test`.
 
 After a change to or from Widescreen the 3D may stand squeezed or stretched for about three VBlanks, until the pictures the
 game had under way are through.

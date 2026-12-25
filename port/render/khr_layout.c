@@ -136,6 +136,8 @@ static int hide_overlays; /* the rule that chose the active layout hides the ove
 static int preview_field; /* the settings menu shows the field view whatever the scene (moving the box) */
 int khr_layout_can_widen = 1;
 static int lower_dark;    /* the game shows nothing on the bottom screen (khr_layout_settle) */
+static int talk_hides;    /* the minimap goes while a message stands over the field (khr_hud_message) */
+static float talk_fade = 1;
 static float overlay_fade = 1; /* the bottom screen's overlays faded out where the game blanks that screen */
 
 static void settings(void)
@@ -153,6 +155,7 @@ static void settings(void)
     bottom_on = strcmp(khr_setting("bottom", khr_setting_int("overlay", 1) ? "overlay" : "hidden"), "hidden") != 0;
     minimap_on = khr_setting_int("minimap", 1) != 0;
     smooth_on = !strcmp(khr_setting("filter", "sharp"), "smooth");
+    talk_hides = khr_setting_int("minimap_talk", getenv("KHR_HEADLESS") != NULL) == 0; /* (headless pictures stay as they were) */
     khr_hud_edges = strcmp(khr_setting("hud", "edges"), "middle") != 0;
     swap_on = khr_setting_int("swap", 0) != 0;
     v = khr_setting("layout", "auto");
@@ -259,6 +262,11 @@ static int shape_drawn(const Layout *l, const Shape *in, Shape *out)
             out->dy = (float)atof(strchr(pos, ',') + 1);
         }
     }
+    if (talk_hides && !preview_field) {
+        if (talk_fade <= 0.0f)
+            return 0;
+        out->opacity *= talk_fade;
+    }
     out->opacity *= overlay_fade;
     return 1;
 }
@@ -322,6 +330,19 @@ void khr_layout_set_smooth(int on)
     settings();
     smooth_on = on != 0;
     khr_setting_set("filter", smooth_on ? "smooth" : "sharp");
+}
+
+int khr_layout_talk_hides(void)
+{
+    settings();
+    return talk_hides;
+}
+
+void khr_layout_set_talk_hides(int on)
+{
+    settings();
+    talk_hides = on != 0;
+    khr_setting_set_int("minimap_talk", !talk_hides);
 }
 
 int khr_layout_hud_edges(void)
@@ -919,6 +940,12 @@ void khr_layout_update(void)
         load();
     settings();
     overlay_fade = lower_shown();
+    { /* gone in 8 VBlanks; back when no message has stood there for 20 (between the pages of a talk) */
+        static int quiet;
+        quiet = khr_hud_message ? 0 : quiet < 20 ? quiet + 1 : 20;
+        talk_fade += quiet < 20 ? -0.125f : 0.125f;
+        talk_fade = talk_fade < 0 ? 0 : talk_fade > 1 ? 1 : talk_fade;
+    }
     if (trace < 0)
         trace = getenv("KHR_TRACE_LAYOUT") != NULL;
     for (i = 1; i < C_COUNT; i++)

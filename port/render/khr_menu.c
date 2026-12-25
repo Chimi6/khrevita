@@ -248,10 +248,13 @@ static int change(int item, int dir)
     case IT_SWAP: khr_layout_set_sides(!khr_layout_sides()); return 1;
     case IT_MENUS: khr_layout_set_menus_side(!khr_layout_menus_side()); return 1;
     case IT_MINIMAP: {
-        const int on = !minimap_on();
+        /* always, but in talks, never */
+        const int now = !minimap_on() ? 2 : khr_layout_talk_hides() ? 1 : 0, next = (now + 3 + (dir < 0 ? -1 : 1)) % 3, on = next != 2;
         if (khr_layout_view() == KHR_VIEW_43SIDE)
             return 0;
         khr_layout_set_minimap(on);
+        if (on)
+            khr_layout_set_talk_hides(next == 1);
         if (on)
             khr_layout_set_bottom(1);
         return 1;
@@ -524,9 +527,10 @@ static void item_text(int item, const char **label, const char **value, const ch
     case IT_GO_BACK: *label = "Yes, go back"; *desc = "The save you have now is kept as a backup too."; break;
     case IT_MINIMAP:
         *label = "Minimap";
-        *value = minimap_on() ? "On" : "Off";
+        *value = !minimap_on() ? "Off" : khr_layout_talk_hides() ? "Not in talks" : "On";
         *greyed = v == KHR_VIEW_43SIDE;
-        *desc = *greyed ? "4:3 + side screen shows the whole bottom screen already." : "The bottom screen's map box over the field.";
+        *desc = *greyed ? "4:3 + side screen shows the whole bottom screen already." : minimap_on() && khr_layout_talk_hides() ? "The map box steps aside while a message is shown."
+                                                                                   : "The bottom screen's map box over the field.";
         break;
     case IT_MOVE:
         *label = "Move minimap";
@@ -1015,7 +1019,7 @@ void khr_menu_note(const char *text)
     fprintf(stderr, "khrevita: frame %lu: note \"%s\"\n", khr_frame_number(), note);
 }
 
-/* "2x" in a corner for as long as the game is sped up */
+/* "2x", "3x" or "4x" in a corner for as long as the game is sped up */
 enum { SPEED_W = 48, SPEED_H = 28 };
 static int speed_shown(void)
 {

@@ -1,11 +1,21 @@
 /* Which parts of the HUD stand at the DS screen's left and right edges (khr_hud.h). */
 #include "khr_hud.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 int khr_hud_edges = 1;
+int khr_hud_message;
 static KhrHudPlan plans[8]; /* (3D made ahead on another thread may still read the one before) */
 const KhrHudPlan *khr_hud_now = &plans[0];
+
+int khr_hud_trace(void)
+{
+    static int on = -1;
+    if (on < 0)
+        on = getenv("KHR_TRACE_HUD") && atoi(getenv("KHR_TRACE_HUD"));
+    return on;
+}
 
 void khr_hud_set(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS])
 {

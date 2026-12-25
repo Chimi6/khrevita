@@ -45,6 +45,7 @@
 #include "../gpu/gpu2d.h"
 #include "khr_render3d.h"
 #include "khr_gl2d.h"
+#include "khr_hud.h"
 #include "khr_layout.h"
 #include "khr_menu.h"
 #include "../mods/khr_mods.h"
@@ -769,6 +770,15 @@ static void frame_draw(Frame *f)
     st[1] = f->state[1];
     khr_gl3d_set_columns(f->cols);
     khr_gl2d_plan_hud(f->io, render2d == R2D_GPU ? f->cols : 0);
+    if (khr_hud_trace()) { /* KHR_TRACE_HUD=1: each change of the HUD's place, and why; every frame is drawn then (headless too) */
+        static int was = -1;
+        const int now = khr_hud_now->on | khr_hud_message << 1;
+        if (now != was)
+            fprintf(stderr, "khrevita: HUD %lu %s%s dispcnt %08x bldcnt %04x rear %08x bg %08x %08x\n", f->frame, khr_hud_now->on ? "edges" : "middle",
+                    khr_hud_message ? " message" : "", (unsigned)rd32_io(f->io), (unsigned)(rd32_io(f->io + 0x50) & 0xffff), (unsigned)rd32_io(f->io + 0x350),
+                    (unsigned)rd32_io(f->io + 8), (unsigned)rd32_io(f->io + 12));
+        was = now;
+    }
     /* Widescreen has nothing beyond the DS's columns where the 2D makes the picture: no 3D, or one laid over the 2D
      * (its rear plane see-through: the story's talk scenes, 2D rooms with their people as flat 3D). Black bars there,
      * where the 2D's backdrop colour would show (a bright blue in every such scene). Fields, battles and 3D events have an
@@ -1419,6 +1429,8 @@ static void picture_begin(int last_dump)
         for (i = 0; i < dump_count; i++)
             wanted |= dump_frames[i] == frame_no;
         if (check_period && frame_no % check_period == 0)
+            wanted = 1;
+        if (khr_hud_trace())
             wanted = 1;
         if (!wanted) {
             /* nothing looks at the picture: only the windows' state moves on */

@@ -1764,19 +1764,20 @@ void khr_gl2d_plan_hud(const uint8_t *io, int cols)
     int b, changed;
     for (b = 0; b < 4; b++)
         kinds[b] = bg_kind(io, 0, b, 1);
-    /* fields and battles: the 3D, opaque behind, text BGs, no sprites and no windows */
-    if (!khr_hud_edges || cols <= 0 || state != 1 || ((dispcnt >> 16) & 3) != 1 || (dispcnt & 0xf080) || kinds[0] != K_3D ||
-        ((rd32(io + 0x350) >> 16) & 31) != 31) {
+    /* fields and battles: the 3D, opaque behind, text BGs, no sprites. The HUD comes with a wipe, a window that hides only the 2D
+     * and goes with it; one that hides the 3D too (a scene's end) is the whole screen's, and all stays */
+    changed = (dispcnt & 0x8000) || ((dispcnt & 0x2000) && !(rd16(io + 0x48) & 1)) || ((dispcnt & 0x4000) && !(rd16(io + 0x48) & 0x100)) ||
+              ((dispcnt & 0xe000) && !(rd16(io + 0x4a) & 1));
+    for (b = 1; b < 4; b++)
+        changed |= kinds[b] != K_NONE && kinds[b] != K_TEXT4 && kinds[b] != K_TEXT8;
+    if (changed || state != 1 || ((dispcnt >> 16) & 3) != 1 || (dispcnt & 0x1080) || kinds[0] != K_3D || ((rd32(io + 0x350) >> 16) & 31) != 31) {
         planned = 0;
+        khr_hud_message = 0;
         khr_hud_set(NULL);
         return;
     }
-    for (b = 1; b < 4; b++)
-        if (kinds[b] != K_NONE && kinds[b] != K_TEXT4 && kinds[b] != K_TEXT8) {
-            planned = 0;
-            khr_hud_set(NULL);
-            return;
-        }
+    if (planned != 1 + (khr_hud_edges && cols > 0))
+        planned = 0;
     changed = !planned || memcmp(regs, regs_then, sizeof regs) != 0;
     for (b = 1; b < 4 && !changed; b++) {
         const uint16_t cnt = rd16(io + 0x08 + 2 * b);
@@ -1790,8 +1791,11 @@ void khr_gl2d_plan_hud(const uint8_t *io, int cols)
         for (b = 1; b < 4; b++)
             if (kinds[b] != K_NONE)
                 bg_cells(io, b, kinds[b] == K_TEXT8, b == 3 ? KHR_HUD_SHOWS : KHR_HUD_TEXT, cells);
-        khr_hud_set(cells);
-        planned = 1;
+        khr_hud_message = 0;
+        for (b = 0; b < KHR_HUD_ROWS * KHR_HUD_COLS; b++)
+            khr_hud_message |= (cells[b / KHR_HUD_COLS][b % KHR_HUD_COLS] & KHR_HUD_TEXT) != 0;
+        planned = 1 + (khr_hud_edges && cols > 0);
+        khr_hud_set(planned == 2 ? cells : NULL);
         memcpy(regs_then, regs, sizeof regs);
     }
     then = sync_count;

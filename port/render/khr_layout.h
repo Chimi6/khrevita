@@ -67,6 +67,8 @@ void khr_layout_overlay_reset(void);
 /* The screens filtered when scaled: sharp (0, nearest) or smooth (1, linear). */
 int khr_layout_smooth(void);
 void khr_layout_set_smooth(int on);
+int khr_layout_talk_hides(void); /* the minimap goes while somebody talks */
+void khr_layout_set_talk_hides(int on);
 int khr_layout_hud_edges(void); /* Widescreen: the HUD at the picture's edges, or in the DS's middle */
 void khr_layout_set_hud_edges(int on);
 /* The two screens swapped, in what shows now: where one is alone (a field), the bottom one instead, as large as its shape allows, until the

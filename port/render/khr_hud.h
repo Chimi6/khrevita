@@ -20,8 +20,12 @@ typedef struct {
 extern int khr_hud_edges;       /* the setting (khr_layout_set_hud_edges) */
 extern const KhrHudPlan *khr_hud_now; /* the picture's being drawn (never NULL); what it points at stays as it is for some pictures more */
 
+extern int khr_hud_message; /* a message (a talk's balloon, a note) stands over the field */
+
 /* The plan for the next picture, from its cells (NULL: nothing moves). */
 void khr_hud_set(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS]);
+
+int khr_hud_trace(void); /* KHR_TRACE_HUD */
 
 void khr_hud_plan(uint8_t cells[KHR_HUD_ROWS][KHR_HUD_COLS], KhrHudPlan *plan);
 
