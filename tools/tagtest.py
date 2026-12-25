@@ -46,18 +46,19 @@ def prepare(source, out, changes):
 
 
 class Copy:
-    def __init__(self, a, trial, number, who):
+    def __init__(self, a, trial, number, who, wifi=1, loss=None, script=None, more=None):
+        loss = loss if loss is not None else 20 if trial == "loss" else 0
         self.who, self.dir = who, a.out / trial / who
         self.dir.mkdir(parents=True, exist_ok=True)
         self.save = self.dir / "game.sav"
         name, message, changes = PEOPLE[who]
         prepare(a.save, self.save, changes)
         self.parts = bytes(savedit.Save(self.save.read_bytes()).slots[0].data[savedit.MY_PARTS:savedit.MY_PARTS + 16])
-        script = TRIALS[trial]
+        script = script or TRIALS[trial]
         env = dict(os.environ, KHR_HEADLESS="1", KHR_FAST="0", KHR_RTC="2026-12-24T12:00:00", KHR_INPUT="@tools/input/" + script,
-                   KHR_DUMP_FRAME=SHOTS[script], KHR_DUMP_DIR=str(self.dir), KHR_SAVE=str(self.save), KHR_SET_TAG_WIFI="1",
+                   KHR_DUMP_FRAME=SHOTS[script], KHR_DUMP_DIR=str(self.dir), KHR_SAVE=str(self.save), KHR_SET_TAG_WIFI=str(wifi),
                    KHR_SET_PLAYER_NAME=name, KHR_SET_PLAYER_MESSAGE=message, KHR_TAG_PORT=str(a.port + number),
-                   KHR_TAG_LOSS="20" if trial == "loss" else "0")
+                   KHR_TAG_LOSS=str(loss), **(more or {}))
         self.log = self.dir / "log.txt"
         self.process = subprocess.Popen([a.binary, a.rom], cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                         stderr=self.log.open("wb"))

@@ -37,6 +37,11 @@ source note at the top of each file:
 `port/third_party/stb_image.h` (v2.30) and `port/third_party/stb_vorbis.c`, unchanged, from https://github.com/nothings/stb at
 2c980bb59875b0d32144a71867fbdebb2f77cd20, public domain or MIT (`port/third_party/stb_LICENSE.txt`): mods' PNG and Ogg Vorbis files.
 
+`port/third_party/monocypher.c` and `.h` (4.0.2, by Loup Vaillant), unchanged, from https://monocypher.org/download/monocypher-4.0.2.tar.gz
+(its published SHA-512 begins bf275d4c53ff94af; both files compared byte for byte with `src/` in that archive and in the same release on GitHub, 24 December 2026: SHA-256
+afe2b098c8569577a84488e0b98d276d1fba6506adea68bb9241a52111734c59 and f78bb31255cfb7beba66afd2137f5194c8a025cf40488b6cc1e295234d43f374), BSD 2-Clause or CC0 (`port/third_party/monocypher_LICENCE.md`, in the package `licenses/monocypher.txt`): X25519 for
+Tag Mode's server (`port/runtime/khr_post.c`).
+
 The mods' folder layout, `mod.ini`'s fields and the names of files, 2D pictures and sounds follow khdays-port's (its README.md);
 no code of it is used in `port/mods/`.
 

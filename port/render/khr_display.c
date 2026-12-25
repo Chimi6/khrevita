@@ -1574,7 +1574,8 @@ static void menu_loop(void)
                 pressed ^= KHR_KEY_A | KHR_KEY_B;
             khr_menu_keys(pressed);
         }
-        held = keys;
+        held = khr_menu_typing() ? ~0u : keys; /* (what ends the typing is not the menu's) */
+        khr_menu_step();
         if (khr_battery_menu(khr_power_pictures()))
             khr_menu_keys(KHR_KEY_START); /* the battery test goes on with its next step */
         if (threaded < 0 || !threaded) {
@@ -1590,7 +1591,7 @@ static void menu_loop(void)
                 }
                 khr_host_present_gl(top_is_a ? 0 : 1, NULL);
             }
-        } else if (khr_menu_look() == look && ++still < 30 && !menu_dump_due()) {
+        } else if (khr_menu_look() == look && ++still < 30 && !menu_dump_due() && !khr_menu_typing()) {
             ; /* the menu as it was: the picture stays */
         } else if (khr_host_sem_wait(sem_free, menu_dump_due() ? 0 : 100000) == 0) { /* a dump waits its turn */
             look = khr_menu_look();
