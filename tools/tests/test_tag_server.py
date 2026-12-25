@@ -29,9 +29,31 @@ def random_bytes(n, rng=random):
     return bytes(rng.randrange(256) for _ in range(n))
 
 
+rooms = {}
+
+
+def room_key(password, salt):
+    """The server's, each once: many players come from one room."""
+    k = password, salt, ts.ROUNDS
+    if k not in rooms:
+        rooms[k] = ts.room_key(password, salt)
+    return rooms[k]
+
+
 @pytest.fixture(autouse=True)
-def quick_password(monkeypatch):
+def quick(monkeypatch):
+    """The password's rounds and the curve cost milliseconds each, and most tests have hundreds of logins: they get few rounds, and a sum in the curve's
+    place that has only its shape (both sides come to the same). `real_curve` puts it back."""
     monkeypatch.setattr(ts, "ROUNDS", 10)
+    monkeypatch.setattr(ts, "x25519", lambda secret, point: (int.from_bytes(secret, "little") * int.from_bytes(point, "little") % ts.PRIME).to_bytes(32, "little"))
+
+
+real_x25519, REAL_ROUNDS = ts.x25519, ts.ROUNDS
+
+
+def real_curve(monkeypatch):
+    monkeypatch.setattr(ts, "x25519", real_x25519)
+    monkeypatch.setattr(ts, "ROUNDS", REAL_ROUNDS)
 
 
 class World:
@@ -67,26 +89,47 @@ class Player:
         self.address = (ip or "10.0.%d.%d" % (n // 250, n % 250 + 1), 5000 + n)
         self.card, self.tag = card or make_card(n), bytes(8)
 
-    def knock(self):
+    def hello(self):
         self.nonce = random_bytes(16)
-        r = self.w.send(ts.head(ts.HELLO, 64) + self.nonce + bytes(40), self.address)
+        return ts.head(ts.HELLO, 96) + self.nonce + bytes(72)
+
+    def heard(self, r):
+        assert len(r) == 96 and r[:8] == ts.head(ts.CHALLENGE, 96) and r[8:24] == self.nonce
+        self.stamp, self.cookie, self.salt, self.server = r[24:28], r[32:48], r[48:64], r[64:]
+
+    def knock(self):
+        r = self.w.send(self.hello(), self.address)
         if r:
-            assert len(r) == 64 and r[:8] == ts.head(ts.CHALLENGE, 64) and r[8:24] == self.nonce
-            self.stamp, self.cookie, self.salt = r[24:28], r[32:48], r[48:]
+            self.heard(r)
         return r
 
+    def secret(self):
+        return hashlib.sha256(b"secret %d" % self.n).digest()
+
     def login_packet(self):
-        room = ts.room_key(self.password, self.salt)
-        self.up, self.down = ts.session_keys(room, self.nonce, self.stamp, self.cookie, self.salt)
-        key = ts.digest(b"secret %d" % self.n, b"player", room)[:16]
-        p = ts.head(ts.LOGIN, 80) + self.nonce + self.stamp + bytes(4) + self.cookie + self.up.stream(key, 0)
-        return p + self.up.sign(p)
+        room, self.passing = room_key(self.password, self.salt), random_bytes(32)
+        p = ts.head(ts.LOGIN, 144) + self.nonce + self.stamp + bytes(4) + self.cookie + ts.public(self.passing)
+        first = ts.first_key(room, p, self.salt, self.server, ts.x25519(self.passing, self.server))
+        p += ts.Keys(first, b"c").stream(ts.public(self.secret()), 0)
+        self.second = ts.second_key(first, p, ts.x25519(self.secret(), self.server))
+        p += ts.Keys(self.second, b"c").sign(p)
+        self.asked = p + ts.gate(room, p)
+        return self.asked
+
+    def welcomed(self, r):
+        """The status; from here on there are the session's keys."""
+        assert len(r) == 88 and r[:24] == ts.head(ts.WELCOME, 88) + self.cookie[:8] + bytes(8)
+        self.counter = 0
+        self.up, self.down = ts.session_keys(self.second, self.asked, r[24:56], ts.x25519(self.passing, r[24:56]), ts.x25519(self.secret(), r[24:56]))
+        assert self.down.good(r)
+        plain = self.down.stream(r[56:72], 0)
+        assert plain[1:] == bytes(15)
+        return plain[0]
 
     def login(self):
         assert self.knock()
-        self.counter = 0
         r = self.w.send(self.login_packet(), self.address)
-        return None if r is None else self.open(r, ts.WELCOME)[0]
+        return None if r is None else self.welcomed(r)
 
     def open(self, r, kind):
         assert r[:8] == ts.head(kind, len(r)) and r[8:16] == self.cookie[:8]
@@ -119,7 +162,7 @@ class Player:
         return card
 
     def who(self):
-        return self.w.book.name_of(hashlib.sha256(ts.digest(b"secret %d" % self.n, b"player", ts.room_key(self.password, self.salt))[:16]).hexdigest())
+        return self.w.book.name_of(ts.public(self.secret()).hex())
 
 
 def name(card):
@@ -275,8 +318,8 @@ def test_forged_addresses_block_nobody():
     friend = Player(w, 1, ip="10.0.0.9")
     for n in range(3000):
         address = ("10.0.0.9", n + 1)
-        w.send(ts.head(ts.HELLO, 64) + random_bytes(16) + bytes(40), address)
-        w.send(ts.head(ts.LOGIN, 80) + random_bytes(16) + struct.pack("<II", int(w.t), 0) + random_bytes(48), address)
+        w.send(ts.head(ts.HELLO, 96) + random_bytes(16) + bytes(72), address)
+        w.send(ts.head(ts.LOGIN, 144) + random_bytes(16) + struct.pack("<II", int(w.t), 0) + random_bytes(112), address)
         # a cookie of one's own does not fit another address
         if n % 100 == 0:
             p = Player(w, 77, password="wrong horse", ip="10.6.6.6")
@@ -303,6 +346,7 @@ def test_wrong_passwords_lock_out_nobody_who_was_here():
     friend, new = Player(w, 1, ip="10.0.0.1"), Player(w, 2, ip="10.0.0.1")
     assert friend.login() == ts.OK
     guess(w, "10.0.0.1", 150)
+    w.t += 1
     assert w.server.guessers.left("10.0.0.1", w.t) and friend.login() == ts.OK and friend.post()[0] == ts.OK
     before = dict(w.server.counts)
     assert new.login() is None  # as a wrong one: a guesser cannot tell
@@ -353,17 +397,20 @@ def test_a_friends_address_on_forged_packets():
         answered = []
         for _ in range(6):
             for _ in range(rate):
-                w.send(ts.head(ts.HELLO, 64) + bytes(56), ("10.0.0.9", rng.randrange(1024, 65536)))
+                w.send(ts.head(ts.HELLO, 96) + bytes(88), ("10.0.0.9", rng.randrange(1024, 65536)))
                 w.t += 1 / rate
             answered.append(friend.knock() is not None)
         assert sum(answered) >= 5, (rate, answered)
-    assert sum(w.send(ts.head(ts.HELLO, 64) + bytes(56), ("10.0.0.10", n + 1)) is not None for n in range(3000)) <= 200
+    assert sum(w.send(ts.head(ts.HELLO, 96) + bytes(88), ("10.0.0.10", n + 1)) is not None for n in range(3000)) <= 200
 
 
 def test_new_players_all_together_from_one_address():
     """In a container one member with the password took every place in a tenth of a second."""
     w = World(shared=True, new_an_hour=10)
-    said = [Player(w, n, ip="172.17.0.1").login() for n in range(130)]
+    said = []
+    for n in range(130):
+        said.append(Player(w, n, ip="172.17.0.1").login())
+        w.t += 0.05
     assert said == [ts.OK] * 20 + [ts.FULL] * 110 and Player(w, 3, ip="172.17.0.1").login() == ts.OK
     w.t += 1800
     assert Player(w, 500, ip="172.17.0.1").login() == ts.OK
@@ -488,12 +535,11 @@ def play(w, p, seconds, line=lambda: True, repeats=1, speed=1):
                 w.t += pause / speed
             return None
         p.nonce = random_bytes(16)
-        r = ask(ts.head(ts.HELLO, 64) + p.nonce + bytes(40))
+        r = ask(ts.head(ts.HELLO, 96) + p.nonce + bytes(72))
         if r:
-            p.stamp, p.cookie, p.salt = r[24:28], r[32:48], r[48:]
-            p.counter = 0
+            p.heard(r)
             r = ask(p.login_packet())
-            assert r is None or p.open(r, ts.WELCOME)[0] == ts.OK
+            assert r is None or p.welcomed(r) == ts.OK
         while r and w.t < end:
             r = ask(p.packet(ts.POST, p.tag + b"\1" + bytes(7) + p.card))
             if r:
@@ -684,8 +730,8 @@ def test_login_needs_a_fresh_cookie_of_this_address():
     assert w.send(packet, p.address) is None
     p.knock()
     packet = p.login_packet()
-    assert w.send(packet, p.address) and w.send(packet, p.address)  # an answer that was lost is said again
-    p.counter = 0
+    assert w.send(packet, p.address) == w.send(packet, p.address)  # an answer that was lost is said again
+    assert p.welcomed(w.send(packet, p.address)) == ts.OK
     assert p.post()[0] == ts.OK
     assert w.send(packet, p.address) is None  # but not once the session goes on
     first = next(iter(w.server.sessions.values()))
@@ -693,6 +739,157 @@ def test_login_needs_a_fresh_cookie_of_this_address():
     assert w.send(packet, p.address) in (None, w.server.used[p.cookie][3]) and not w.server.sessions and first.counter == 2
     w.start()  # another start of the server: other cookies
     assert w.send(packet, p.address) is None
+
+
+# --- the keys ---
+
+
+def test_the_curve_on_the_published_examples():
+    """RFC 7748, sections 5.2 and 6.1."""
+    x = bytes.fromhex
+    for k, u, out in (("a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4", "e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c",
+                       "c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552"),
+                      ("4b66e9d4d1b4673c5ad22691957d6af5c11b6421e0ea01d42ca4169e7918ba0d", "e5210f12786811d3f4b7959d0538ae2c31dbe7106fc03c3efc4cd549c715a493",
+                       "95cbde9476e8907d7aade45cb4b873f88b595a68799fa152e6f8f7647aac7957")):
+        assert real_x25519(x(k), x(u)).hex() == out
+    k = u = b"\x09" + bytes(31)
+    for n in range(1000):
+        k, u = real_x25519(k, u), k
+        if n == 0:
+            assert k.hex() == "422c8e7a6227d7bca1350b3e2bb7279f7897b87bb6854b783c60e80311ae3079"
+    assert k.hex() == "684cf59ba83309552800ef566f2f4d3c1c3887c49360e3875f2eb94d99532c51"
+    a, b = x("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a"), x("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb")
+    nine = b"\x09" + bytes(31)
+    assert real_x25519(a, nine).hex() == "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a"
+    assert real_x25519(b, nine).hex() == "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f"
+    assert real_x25519(a, real_x25519(b, nine)) == real_x25519(b, real_x25519(a, nine)) == x("4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742")
+    for low in (bytes(32), b"\x01" + bytes(31), (ts.PRIME - 1).to_bytes(32, "little"), ts.PRIME.to_bytes(32, "little"), (ts.PRIME + 1).to_bytes(32, "little")):
+        assert real_x25519(a, low) == bytes(32)
+
+
+def test_a_member_who_listens_learns_nothing(monkeypatch):
+    """Whoever has the password and a recording of a whole visit: not the player's key, not the card, not a way in under that name; and the
+    server's and the player's lasting keys, stolen later, do not open it either."""
+    real_curve(monkeypatch)
+    w = World()
+    heard = []
+    send = w.send
+
+    def tapped(data, address):
+        r = send(data, address)
+        heard.append((data, r))
+        return r
+    w.send = tapped
+    v = Player(w, 1, card=make_card(1, "private", "Kairi"))
+    assert v.login() == ts.OK and v.post()[0] == ts.OK
+    (_, challenge), (login, answer), (post, _) = heard
+    salt, server, room = challenge[48:64], challenge[64:], room_key(PASSWORD, challenge[48:64])
+    assert ts.gate(room, login) == login[128:]  # (this much is seen: that the password was right)
+    public = ts.public(v.secret())
+    assert public not in login + answer + post and v.card[:0x30] not in post
+    # all that can be tried with the password and what went over the line in the place of what did not
+    for known in (bytes(32), room, server, login[48:80], answer[24:56], public):
+        first = ts.first_key(room, login, salt, server, known)
+        assert ts.Keys(first, b"c").stream(login[80:112], 0) != public
+        up, down = ts.session_keys(ts.second_key(first, login, known), login, answer[24:56], known, known)
+        assert not up.good(post) and not down.good(answer)
+    # the lasting keys of both, later: the login opens, the session does not
+    first = ts.first_key(room, login, salt, server, ts.x25519(w.server.key, login[48:80]))
+    assert ts.Keys(first, b"c").stream(login[80:112], 0) == public
+    second = ts.second_key(first, login, ts.x25519(w.server.key, public))
+    for passing in (bytes(32), ts.x25519(w.server.key, answer[24:56]), ts.x25519(v.secret(), login[48:80])):
+        up, down = ts.session_keys(second, login, answer[24:56], passing, ts.x25519(v.secret(), answer[24:56]))
+        assert not up.good(post) and not down.good(answer)
+
+
+def test_nobody_comes_in_under_a_name_that_is_not_theirs(monkeypatch):
+    """With the password and the public key of another player, but not their secret; and with keys that are no keys."""
+    real_curve(monkeypatch)
+    w = World()
+    v = Player(w, 1)
+    v.login()
+    a = Player(w, 2)
+    a.knock()
+    room = room_key(PASSWORD, a.salt)
+
+    def forged(passing, passing_public, claimed, last):
+        p = ts.head(ts.LOGIN, 144) + a.nonce + a.stamp + bytes(4) + a.cookie + passing_public
+        first = ts.first_key(room, p, a.salt, a.server, ts.x25519(passing, a.server) if passing else bytes(32))
+        p += ts.Keys(first, b"c").stream(claimed, 0)
+        p += ts.Keys(ts.second_key(first, p, last), b"c").sign(p)
+        return p + ts.gate(room, p)
+    e = random_bytes(32)
+    for p in (forged(e, ts.public(e), ts.public(v.secret()), ts.x25519(a.secret(), a.server)), forged(e, ts.public(e), ts.public(v.secret()), ts.x25519(e, a.server)),
+              forged(None, bytes(32), ts.public(v.secret()), bytes(32)), forged(e, ts.public(e), bytes(32), bytes(32)), forged(None, b"\x01" + bytes(31), bytes(32), bytes(32))):
+        assert w.send(p, a.address) is None
+    assert list(w.book.players) == [v.who()] and v.post()[0] == ts.OK
+    assert a.login() == ts.OK and len(w.book.players) == 2
+
+
+def test_a_login_changed_anywhere_is_refused(monkeypatch):
+    w = World()
+    p = Player(w, 1)
+    p.login()
+    for i in range(144):
+        w.t += 1
+        p.knock()
+        packet = bytearray(p.login_packet())
+        packet[i] ^= 1
+        assert w.send(bytes(packet), p.address) is None, i
+        if 80 <= i < 128:  # somebody who has the password and makes its proof fit
+            packet[128:] = ts.gate(room_key(PASSWORD, p.salt), bytes(packet))
+            assert w.send(bytes(packet), p.address) is None, i
+        w.server.do("unblock", p.address[0])
+    p.knock()
+    r = bytearray(w.send(p.login_packet(), p.address))
+    for i in range(24, 88):
+        r[i] ^= 1
+        with pytest.raises(AssertionError):
+            p.welcomed(bytes(r))
+        r[i] ^= 1
+    assert p.welcomed(bytes(r)) == ts.OK
+
+
+def test_time_does_not_tell_a_right_password_while_blocked(monkeypatch):
+    """From a blocked address a right guess and a wrong one cost the server the same work, and there are few of either."""
+    w = World()
+    Player(w, 1, ip="10.0.0.2").login()
+    guess(w, "10.0.0.1", 20)
+    work, real = [], ts.x25519
+    p = Player(w, 5, ip="10.0.0.1")
+    for password in (PASSWORD, "wrong horse"):
+        w.t += 100
+        p.password = password
+        p.knock()
+        packet = p.login_packet()
+        n = []
+        monkeypatch.setattr(ts, "x25519", lambda *a: n.append(1) or real(*a))
+        assert w.send(packet, p.address) is None
+        monkeypatch.setattr(ts, "x25519", real)
+        work.append(len(n))
+    assert work == [1, 1]
+    n = []
+    for port in range(100):
+        p.address = ("10.0.0.1", 7000 + port)
+        p.knock()
+        packet = p.login_packet()
+        monkeypatch.setattr(ts, "x25519", lambda *a: n.append(1) or real(*a))
+        w.send(packet, p.address)
+        monkeypatch.setattr(ts, "x25519", real)
+    assert len(n) <= 20
+
+
+def test_the_servers_key_file(tmp_path, capsys):
+    path = str(tmp_path / "k.key")
+    key = ts.open_key(path, {})
+    assert len(key) == 32 and ts.open_key(path, {}) == key and (tmp_path / "k.key").stat().st_mode & 0o077 == 0 and not capsys.readouterr().out
+    for bad in ("", "{", "[]", '{"key": 5}', '{"key": "ab"}', '{"key": "%s"}' % ("zz" * 32), "[" * 5000):
+        (tmp_path / "k.key").write_text(bad)
+        with pytest.raises(ts.Trouble):
+            ts.open_key(path, {})
+        assert (tmp_path / "k.key").read_text() == bad  # left as it is
+    (tmp_path / "k.key").unlink()
+    assert ts.open_key(path, {"a": 1}) != key and "Trust the server anew" in capsys.readouterr().out
 
 
 def test_replays_and_forgeries():
@@ -1040,8 +1237,9 @@ def test_a_real_window(tmp_path):
     assert p.wait(10) == 0 and password.encode() not in (tmp_path / "log").read_bytes() and b"stopped" in (tmp_path / "log").read_bytes()
 
 
-def test_a_window_that_stands_still(tmp_path):
+def test_a_window_that_stands_still(tmp_path, monkeypatch):
     """Ctrl+S, or a click into the window on Windows: friends must not notice, and the server must end when told to."""
+    real_curve(monkeypatch)
     ini = tmp_path / "khrevita_tag_server.ini"
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.bind(("127.0.0.1", 0))
@@ -1067,12 +1265,10 @@ def test_a_window_that_stands_still(tmp_path):
         def send(data, address):
             s.send(data)
             return s.recv(2048)
-    rounds, ts.ROUNDS = ts.ROUNDS, 20000
     try:
         for n in range(8):
             assert Player(Line, n).login() == ts.OK
     finally:
-        ts.ROUNDS = rounds
         s.close()
         os.kill(pid, signal.SIGTERM)
     ended = until(lambda: os.waitpid(pid, os.WNOHANG)[0] == pid, 8)
@@ -1146,7 +1342,7 @@ def test_hostile_packets():
     w = World()
     a, b = Player(w, 1), Player(w, 2)
     a.login(), b.login()
-    known = [a.packet(ts.POST, bytes(16) + a.card), b.login_packet(), ts.head(ts.HELLO, 64) + bytes(56)]
+    known = [a.packet(ts.POST, bytes(16) + a.card), b.login_packet(), ts.head(ts.HELLO, 96) + bytes(88)]
     for n in range(60000):
         kind = rng.randrange(4)
         if kind == 0:

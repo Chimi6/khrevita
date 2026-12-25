@@ -1,4 +1,4 @@
-/* Tag Mode's server from the player's side (runtime/khr_post.c): SHA-256, HMAC and PBKDF2 on the published examples, addresses,
+/* Tag Mode's server from the player's side (runtime/khr_post.c): SHA-256, HMAC, PBKDF2 and X25519 on the published examples, addresses,
  * and a player with a small server of the test's own on a made-up network that loses, delays, doubles and reorders; then
  * whatever bytes one likes. The real server: tools/tests/test_tag_server.py and tools/tagservertest.py. */
 #include <stdio.h>
@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "../runtime/khr_post.h"
+#include "../third_party/monocypher.h"
 
 static int failed;
 #define CHECK(x) ((x) ? (void)0 : (void)(failed = 1, printf("post_test: line %d: %s\n", __LINE__, #x)))
@@ -86,6 +87,46 @@ static void ciphers(void)
     memcpy(key, out, 32);
     key[31] ^= 1;
     CHECK(!khr_same_secret(out, key, 32) && khr_same_secret(out, key, 31));
+}
+
+static void of_hex(uint8_t out[32], const char *text)
+{
+    unsigned int i, v;
+    for (i = 0; i < 32; i++) {
+        sscanf(text + i * 2, "%2x", &v);
+        out[i] = (uint8_t)v;
+    }
+}
+
+/* RFC 7748, sections 5.2 and 6.1: what the server's own Python is tried on too */
+static void curve(void)
+{
+    static const char *const examples[][3] = {
+        {"a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4", "e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c",
+         "c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552"},
+        {"4b66e9d4d1b4673c5ad22691957d6af5c11b6421e0ea01d42ca4169e7918ba0d", "e5210f12786811d3f4b7959d0538ae2c31dbe7106fc03c3efc4cd549c715a493",
+         "95cbde9476e8907d7aade45cb4b873f88b595a68799fa152e6f8f7647aac7957"},
+        {"77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a", "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f",
+         "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742"},
+    };
+    uint8_t k[32] = {9}, u[32] = {9}, out[32];
+    int i;
+    for (i = 0; i < 3; i++) {
+        of_hex(k, examples[i][0]);
+        of_hex(u, examples[i][1]);
+        crypto_x25519(out, k, u);
+        CHECK(is_hex(out, examples[i][2]));
+    }
+    crypto_x25519_public_key(out, k);
+    CHECK(is_hex(out, "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a"));
+    memset(k, 0, 32), memset(u, 0, 32);
+    k[0] = u[0] = 9;
+    for (i = 0; i < 1000; i++) {
+        crypto_x25519(out, k, u);
+        memcpy(u, k, 32);
+        memcpy(k, out, 32);
+    }
+    CHECK(is_hex(k, "684cf59ba83309552800ef566f2f4d3c1c3887c49360e3875f2eb94d99532c51"));
 }
 
 static void addresses(void)
@@ -220,11 +261,18 @@ int khr_net_looked_up(uint32_t *ip)
     return name_state;
 }
 
-void khr_net_random(void *out, unsigned int size)
+static int no_random_after = -1; /* so many more times there are numbers; -1: always */
+
+int khr_net_random(void *out, unsigned int size)
 {
     uint8_t *p = out;
+    if (no_random_after == 0)
+        return 0;
+    if (no_random_after > 0)
+        no_random_after--;
     while (size--)
         *p++ = (uint8_t)roll(256);
+    return 1;
 }
 
 /* --- the test's server: one player's session, cards made up by number --------------------------------------------------------- */
@@ -232,7 +280,7 @@ void khr_net_random(void *out, unsigned int size)
 static struct {
     int up, status, cards, given; /* cards: so many there are to hand out; given: the player says it had them */
     char password[64];
-    uint8_t salt[16], cookie[16], nonce[16], stamp[4], room[32], key[16], last[KHR_POST_PACKET_MAX], reply[KHR_POST_PACKET_MAX];
+    uint8_t salt[16], cookie[16], nonce[16], stamp[4], room[32], secret[32], lasting[32], who[32], last[KHR_POST_PACKET_MAX], reply[KHR_POST_PACKET_MAX];
     unsigned int reply_size, last_size;
     int in, posts, forgets, byes, logins, wrong;
     uint32_t counter;
@@ -262,6 +310,40 @@ static void server_start(const char *password)
     khr_pbkdf2_begin(&p, password, (unsigned int)strlen(password), salt, 25, KHR_POST_ROUNDS);
     khr_pbkdf2_step(&p, KHR_POST_ROUNDS);
     memcpy(server.room, p.out, 32);
+    khr_net_random(server.secret, 32);
+    crypto_x25519_public_key(server.lasting, server.secret);
+}
+
+/* HMAC with a label's worth of key work around it, as the packets have it */
+static void hmac(uint8_t out[32], const uint8_t *key, const void *data, unsigned int size)
+{
+    KhrHmacKey k;
+    KhrHmac h;
+    khr_hmac_key(&k, key, 32);
+    khr_hmac_begin(&h, &k);
+    khr_hmac_add(&h, data, size);
+    khr_hmac_end(&h, out);
+}
+
+static void crypt(uint8_t *data, unsigned int size, const KhrPostKeys *k) /* the counter is 0, one block at most */
+{
+    static const uint8_t at[8];
+    uint8_t block[32];
+    KhrHmac h;
+    unsigned int i;
+    khr_hmac_begin(&h, &k->stream);
+    khr_hmac_add(&h, at, 8);
+    khr_hmac_end(&h, block);
+    for (i = 0; i < size; i++)
+        data[i] ^= block[i];
+}
+
+static void sign(uint8_t out[32], const uint8_t *data, unsigned int size, const KhrPostKeys *k)
+{
+    KhrHmac h;
+    khr_hmac_begin(&h, &k->mac);
+    khr_hmac_add(&h, data, size);
+    khr_hmac_end(&h, out);
 }
 
 static void server_reply(const uint8_t *data, unsigned int size, KhrNetAddress to)
@@ -273,7 +355,7 @@ static void server_reply(const uint8_t *data, unsigned int size, KhrNetAddress t
 static void server_hears(uint8_t *d, unsigned int size, KhrNetAddress from)
 {
     uint8_t out[KHR_POST_PACKET_MAX] = {0};
-    if (d[5] == KHR_POST_HELLO && size == 64) {
+    if (d[5] == KHR_POST_HELLO && size == KHR_POST_HELLO_SIZE) {
         memcpy(out, d, 24);
         out[5] = KHR_POST_CHALLENGE;
         if (memcmp(server.nonce, d + 8, 16) != 0) { /* (the same knock again gets the same cookie: the real one works it out) */
@@ -285,39 +367,56 @@ static void server_hears(uint8_t *d, unsigned int size, KhrNetAddress from)
         memcpy(out + 24, server.stamp, 4);
         memcpy(out + 32, server.cookie, 16);
         memcpy(out + 48, server.salt, 16);
-        server_reply(out, 64, from);
-    } else if (d[5] == KHR_POST_LOGIN && size == 80 && memcmp(d + 32, server.cookie, 16) == 0) {
-        KhrHmacKey room, session;
-        KhrHmac h;
-        uint8_t key[32], mac[32];
+        memcpy(out + 64, server.lasting, 32);
+        server_reply(out, KHR_POST_HELLO_SIZE, from);
+    } else if (d[5] == KHR_POST_LOGIN && size == KHR_POST_LOGIN_SIZE && memcmp(d + 32, server.cookie, 16) == 0) {
+        KhrHmacKey k;
+        KhrPostKeys c, unused;
+        uint8_t key[32], mac[32], shared[32], both[32], passing[32], sent[32];
         if (server.in) {
             if (!server.counter)
                 server_reply(server.reply, server.reply_size, from);
             return;
         }
-        khr_hmac_key(&room, server.room, 32);
-        khr_hmac_begin(&h, &room);
-        khr_hmac_add(&h, "session", 7);
-        khr_hmac_add(&h, server.nonce, 16);
-        khr_hmac_add(&h, server.stamp, 4);
-        khr_hmac_add(&h, server.cookie, 16);
-        khr_hmac_add(&h, server.salt, 16);
-        khr_hmac_end(&h, key);
-        khr_hmac_key(&session, key, 32);
-        khr_post_keys(&server.c, &session, 'c');
-        khr_post_keys(&server.s, &session, 's');
-        khr_hmac_begin(&h, &server.c.mac);
-        khr_hmac_add(&h, d, 64);
-        khr_hmac_end(&h, mac);
-        if (memcmp(mac, d + 64, 16) != 0) {
+        hmac(key, server.room, "gate", 4);
+        hmac(mac, key, d, 128);
+        if (memcmp(mac, d + 128, 16) != 0) {
             server.wrong++;
             return;
         }
+        crypto_x25519(shared, server.secret, d + 48);
+        khr_post_first(key, server.room, d, server.salt, server.lasting, shared);
+        memcpy(sent, d + 80, 32);
+        khr_hmac_key(&k, key, 32);
+        khr_post_keys(&c, &k, 'c');
+        crypt(sent, 32, &c);
+        crypto_x25519(shared, server.secret, sent);
+        khr_post_second(key, key, d, shared);
+        khr_hmac_key(&k, key, 32);
+        khr_post_keys(&c, &k, 'c');
+        sign(mac, d, 112, &c);
+        CHECK(memcmp(mac, d + 112, 16) == 0);
+        CHECK(!server.logins || memcmp(server.who, sent, 32) == 0); /* the same player each time */
+        memcpy(server.who, sent, 32);
+        khr_net_random(passing, 32);
+        memcpy(out, "KhTS\2", 5);
+        out[5] = KHR_POST_WELCOME;
+        out[6] = KHR_POST_WELCOME_SIZE;
+        memcpy(out + 8, server.cookie, 8);
+        crypto_x25519_public_key(out + 24, passing);
+        crypto_x25519(shared, passing, d + 48);
+        crypto_x25519(both, passing, sent);
+        khr_post_session(&server.c, &server.s, key, d, out + 24, shared, both);
+        khr_post_session(&unused, &c, key, d, out + 24, shared, both);
+        CHECK(memcmp(&c, &server.s, sizeof c) == 0);
         server.logins++;
         server.in = server.status == KHR_POST_OK;
         server.counter = 0;
-        out[24] = (uint8_t)server.status;
-        server.reply_size = khr_post_seal(out, KHR_POST_WELCOME, server.cookie, 0, 16, &server.s);
+        out[56] = (uint8_t)server.status;
+        crypt(out + 56, 16, &server.s);
+        sign(mac, out, 72, &server.s);
+        memcpy(out + 72, mac, 16);
+        server.reply_size = KHR_POST_WELCOME_SIZE;
         memcpy(server.reply, out, server.reply_size);
         server_reply(out, server.reply_size, from);
     } else if (server.in && size > 40) {
@@ -365,6 +464,7 @@ static void server_hears(uint8_t *d, unsigned int size, KhrNetAddress from)
 }
 
 static KhrPost player;
+static const uint8_t *known; /* the server's key, from an earlier time */
 static int got[256], taken;
 
 static void begin(const char *password)
@@ -374,7 +474,7 @@ static void begin(const char *password)
     memset(to_server, 0, sizeof to_server);
     memset(got, 0, sizeof got);
     taken = 0;
-    CHECK(khr_post_open(&player, "home.example", password, secret));
+    CHECK(khr_post_open(&player, "home.example", password, secret, known));
     make_card(mine, 77);
     khr_post_mine(&player, mine);
 }
@@ -447,9 +547,10 @@ static void meetings(void)
 static void troubles(void)
 {
     static const uint8_t secret[16];
+    uint8_t kept[2][32];
     unsigned int n;
     dice = 5;
-    CHECK(!khr_post_open(&player, "home.example", "", secret) && !khr_post_open(&player, "a b", "password", secret));
+    CHECK(!khr_post_open(&player, "home.example", "", secret, NULL) && !khr_post_open(&player, "a b", "password", secret, NULL));
     khr_post_step(&player);
     khr_post_close(&player);
 
@@ -472,7 +573,9 @@ static void troubles(void)
     for (n = 0; n < 60 * 3600; n++)
         moment();
     CHECK(sent_by_player < 200);
-    server_start("correct horse");
+    memcpy(kept[0], server.secret, 32), memcpy(kept[1], server.lasting, 32);
+    server_start("correct horse"); /* (another salt; its lasting key it has kept) */
+    memcpy(server.secret, kept[0], 32), memcpy(server.lasting, kept[1], 32);
     server.cards = 1;
     until(all_there, 60 * 400);
     CHECK(player.trouble == KHR_POST_NO_TROUBLE);
@@ -515,6 +618,69 @@ static void troubles(void)
     until(is_off, 60 * 600);
     CHECK(player.forgotten && server.forgets == 1 && !the_net.open);
     loss = 0;
+}
+
+/* The server's lasting key: remembered from the first meeting, and nobody else is told anything. */
+static void another_server(void)
+{
+    static uint8_t first[32];
+    int logins, n;
+    dice = 6;
+    server_start("correct horse");
+    begin("correct horse");
+    until(is_on, 5000);
+    CHECK(player.met && player.have_known && !memcmp(player.known, server.lasting, 32));
+    memcpy(first, server.lasting, 32);
+    khr_post_close(&player);
+
+    known = first; /* again, and it is the same */
+    begin("correct horse");
+    until(is_on, 5000);
+    CHECK(!player.met);
+    khr_post_close(&player);
+
+    server_start("correct horse"); /* somebody else who has even the password */
+    begin("correct horse");
+    until(in_trouble, 5000);
+    CHECK(player.trouble == KHR_POST_IS_ANOTHER && !player.met && !the_net.open);
+    for (n = 0; n < 60 * 3600; n++)
+        moment();
+    CHECK(!server.logins && !server.wrong && player.trouble == KHR_POST_IS_ANOTHER); /* no login ever went out to it */
+
+    khr_post_accept(&player); /* the player says it is right */
+    until(is_on, 60 * 30);
+    CHECK(player.met && !memcmp(player.known, server.lasting, 32) && player.trouble == KHR_POST_NO_TROUBLE);
+    khr_post_close(&player);
+    known = NULL;
+
+    memset(server.lasting, 0, 32); /* a "key" with which every secret comes to the same */
+    logins = server.logins;
+    begin("correct horse");
+    until(in_trouble, 5000);
+    CHECK(player.trouble == KHR_POST_NOT_LET_IN && server.logins == logins && !server.wrong && !player.met);
+    khr_post_close(&player);
+}
+
+/* The system has no numbers that nobody can guess: no packet goes out that needs one. */
+static void no_numbers(void)
+{
+    int n;
+    dice = 7;
+    server_start("correct horse");
+    for (n = 0; n < 2; n++) { /* none for the knock; none for the login's passing key */
+        sent_by_player = 0;
+        no_random_after = n;
+        begin("correct horse");
+        until(in_trouble, 5000);
+        CHECK(player.trouble == KHR_POST_NO_RANDOM && sent_by_player == (unsigned int)n && !the_net.open && !server.logins && !server.wrong);
+        no_random_after = 0;
+        until(in_trouble, 5000);
+        no_random_after = -1; /* and when they are back */
+        until(is_on, 60 * 60);
+        khr_post_close(&player);
+        moment();
+        server.logins = 0;
+    }
 }
 
 /* A server that wants to flood the player with letters: no more than one in 45 seconds comes through. */
@@ -561,7 +727,7 @@ static void hostile(void)
                 for (j = 0; j < size; j++)
                     b[j] = (uint8_t)roll(256);
                 if (roll(2) && size >= 8) {
-                    memcpy(b, "KhTS\1", 5);
+                    memcpy(b, "KhTS\2", 5);
                     b[5] = (uint8_t)roll(KHR_POST_TYPES + 1);
                     b[6] = (uint8_t)size, b[7] = 0;
                 }
@@ -628,9 +794,12 @@ static void hostile(void)
 int main(void)
 {
     ciphers();
+    curve();
     addresses();
     meetings();
     troubles();
+    another_server();
+    no_numbers();
     pace();
     hostile();
     printf("post_test: %s\n", failed ? "FAILED" : "ok");

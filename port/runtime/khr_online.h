@@ -21,5 +21,8 @@ void khr_online_set_password(const char *text);
 const char *khr_online_status(void);
 void khr_online_forget(void);
 int khr_online_forgetting(void);
+/* The server's lasting key is not the one it had at the first meeting; khr_online_accept: the player says that this is right. */
+int khr_online_is_another(void);
+void khr_online_accept(void);
 
 #endif

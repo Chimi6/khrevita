@@ -159,7 +159,10 @@ void khr_wm_overlay(int id, int loaded)
     if (id != TAG_MODE || (loaded && !khr_tag_wifi() && khr_headless()))
         return;
     if (loaded && !(station.id[0] | station.id[1] | station.id[2] | station.id[3] | station.id[4] | station.id[5])) {
-        khr_net_random(station.id, sizeof station.id);
+        if (!khr_net_random(station.id, sizeof station.id)) {
+            memset(station.id, 0, sizeof station.id); /* (then it stays off the network: air_open) */
+            return;
+        }
         station.id[0] = (uint8_t)((station.id[0] & 0xfc) | 2); /* one machine's, given by nobody */
     }
     if (loaded)
@@ -243,14 +246,14 @@ static void air_open(void)
     /* a test's (tools/tagtest.py): so many in a hundred packets are lost; a port of its own beside other tests */
     const char *loss = getenv("KHR_TAG_LOSS"), *port = getenv("KHR_TAG_PORT");
     air.loss = loss ? (unsigned int)atoi(loss) : 0;
-    if (air.net || !khr_tag_wifi())
+    if (air.net || !khr_tag_wifi() || !station.id[0])
         return;
     if (khr_air_open(&air, &station, GAME, port ? (uint16_t)atoi(port) : KHR_AIR_PORT)) {
         uint32_t stir;
         missing = 0;
         /* Two copies started alike would draw the same numbers, be parents at the same time and never meet. */
-        khr_net_random(&stir, sizeof stir);
-        data_020604d8 ^= stir;
+        if (khr_net_random(&stir, sizeof stir))
+            data_020604d8 ^= stir;
         fprintf(stderr, "khrevita: Tag Mode: on the local network\n");
     } else if (!missing) {
         missing = 1;

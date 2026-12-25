@@ -263,11 +263,18 @@ int khr_net_looked_up(uint32_t *ip)
     return state;
 }
 
-void khr_net_random(void *out, unsigned int size)
+int khr_net_random(void *out, unsigned int size)
 {
-    static unsigned char bytes[64];
-    if (size > sizeof bytes)
-        size = sizeof bytes;
-    sceKernelGetRandomNumber(bytes, size);
-    memcpy(out, bytes, size);
+    unsigned char *to = out;
+    while (size) {
+        const unsigned int some = size < 64 ? size : 64; /* (the most it gives at a time) */
+        const int result = sceKernelGetRandomNumber(to, some);
+        if (result < 0) {
+            fprintf(stderr, "khrevita: no random bytes: %08x\n", (unsigned int)result);
+            return 0;
+        }
+        to += some;
+        size -= some;
+    }
+    return 1;
 }

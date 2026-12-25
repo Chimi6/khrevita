@@ -51,12 +51,12 @@ import unicodedata
 # --- what goes over the wire (docs/port/avatar_sector.md "Over the internet"; the game's side is port/runtime/khr_post.c) ----
 
 PORT = 27260
-MAGIC, VERSION = b"KhTS", 1
+MAGIC, VERSION = b"KhTS", 2
 HELLO, CHALLENGE, LOGIN, WELCOME, POST, MAIL, FORGET, DONE, BYE = range(1, 10)
 OK, FULL, BLOCKED, BAD_CARD = range(4)
 ROUNDS = 20000
 CARD = 128
-SIZES = {HELLO: 64, LOGIN: 80, POST: 184, FORGET: 56, BYE: 56}  # what a player sends; every other size is not looked at
+SIZES = {HELLO: 96, LOGIN: 144, POST: 184, FORGET: 56, BYE: 56}  # what a player sends; every other size is not looked at
 COOKIE_LASTS = 20  # seconds between a CHALLENGE and its LOGIN
 SILENCE = 60  # a session without a word this long is over
 HERE = 20  # a player heard this lately is here now
@@ -117,9 +117,58 @@ class Keys:
         return hmac.compare_digest(self.sign(packet[:-16]), packet[-16:])
 
 
-def session_keys(room, nonce, stamp, cookie, salt):
-    session = digest(room, b"session", nonce, stamp, cookie, salt)
+PRIME = 2 ** 255 - 19
+
+
+def x25519(secret, point):
+    """RFC 7748's function of that name, for a lasting or a passing secret and somebody's public key. Python's numbers take a time that depends on
+    them, so the ladder starts from a random multiple each time and nobody can measure the secret from one call to the next."""
+    k = int.from_bytes(secret, "little") & ~(7 | 1 << 255) | 1 << 254
+    x1 = (int.from_bytes(point, "little") & (1 << 255) - 1) % PRIME
+    blind, blind3 = secrets.randbelow(PRIME - 1) + 1, secrets.randbelow(PRIME - 1) + 1
+    x2, z2, x3, z3, swapped = blind, 0, x1 * blind3 % PRIME, blind3, 0
+    for i in range(254, -1, -1):
+        bit = k >> i & 1
+        if bit != swapped:
+            x2, z2, x3, z3 = x3, z3, x2, z2
+        swapped = bit
+        a, b = x2 + z2, x2 - z2
+        aa, bb, da, cb = a * a % PRIME, b * b % PRIME, (x3 - z3) * a % PRIME, (x3 + z3) * b % PRIME
+        e = aa - bb
+        x2, z2, x3, z3 = aa * bb % PRIME, e * (aa + 121665 * e) % PRIME, (da + cb) ** 2 % PRIME, x1 * (da - cb) ** 2 % PRIME
+    if swapped:
+        x2, z2 = x3, z3
+    return (x2 * pow(z2, PRIME - 2, PRIME) % PRIME).to_bytes(32, "little")
+
+
+def public(secret):
+    return x25519(secret, b"\x09" + bytes(31))
+
+
+# A login in steps. Each key is made of the one before and of one more thing: the password, then what only the server's lasting key opens, then what only the
+# player's proves, then two passing keys that are forgotten, so that a recording stays shut whatever becomes known later. (The order of Noise's IK, as in WireGuard.)
+
+def gate(room, login):
+    """Shows that the sender knows the password, for the price of two hashes: nothing that costs more is done for anybody else."""
+    return digest(digest(room, b"gate"), login[:128])[:16]
+
+
+def first_key(room, login, salt, server, shared):
+    return digest(room, b"first", hashlib.sha256(login[:80] + salt + server).digest(), shared)
+
+
+def second_key(first, login, shared):
+    return digest(first, b"second", login[80:112], shared)
+
+
+def session_keys(second, login, passing, shared, shared_lasting):
+    session = digest(second, b"session", hashlib.sha256(login[:128]).digest(), passing, shared, shared_lasting)
     return Keys(session, b"c"), Keys(session, b"s")
+
+
+def welcome(down, name, passing, status):
+    packet = head(WELCOME, 88) + name + bytes(8) + passing + down.stream(bytes([status]) + bytes(15), 0)
+    return packet + down.sign(packet)
 
 
 def text_ends(card, at, most):
@@ -453,11 +502,13 @@ class Session:
 class Server:
     """answer() is all there is to a packet: bytes and where they came from in, the answer or None out. No socket in here."""
 
-    def __init__(self, book, password, players=100, days=60, new_an_hour=10, log=print, clock=time.monotonic, shared=False, blocks=None, window=False):
+    def __init__(self, book, password, players=100, days=60, new_an_hour=10, log=print, clock=time.monotonic, shared=False, blocks=None, window=False, key=None):
         self.window = window  # somebody is looking: names and plain words instead of numbers for a log
         self.shared = shared  # everybody comes from one address (a container's), so an address says nothing about who it is
         self.book, self.limit, self.days, self.write_line, self.clock = book, players, days, log, clock
         self.room = room_key(password, book.salt)
+        self.key = key or secrets.token_bytes(32)  # the lasting one, by which games know this server again
+        self.public = public(self.key)
         self.boot = secrets.token_bytes(32)
         now = self.clock()
         self.sessions = {}  # name (8 bytes) -> Session: at most one a player
@@ -468,6 +519,8 @@ class Server:
         self.all_hellos = Bucket(ALL_HELLOS, ALL_HELLOS, now)
         self.homes = {}  # addresses players were let in from: the limit for all is not theirs
         self.tries = Allowance(6, 0.5, 65536)  # LOGINs with one cookie
+        # Logins cost the server some milliseconds each: so many for each address and for all together. One that players came from has more, and its own only.
+        self.logins, self.home_logins, self.all_logins = Allowance(100, 40) if shared else Allowance(20, 4), Allowance(60, 20), Bucket(100, 40, now)
         self.guessers, self.held = Watch(GUESSES, HOUR, a_day=GUESSES_A_DAY), Watch(HOLD, 10 * MINUTE)
         self.all_wrong = Bucket(100, 1 / 10, now) if shared else Bucket(300, 1 / 2, now)
         self.guessing = False  # so many that players who are new have to wait
@@ -523,7 +576,7 @@ class Server:
             self.book.outside = self.book.dirty = True
             self.log("the first packet from outside the home network", True, "Somebody from outside your home has reached the server. The port forwarding works!")
         nonce, stamp = data[8:24], struct.pack("<I", int(now) & 0xFFFFFFFF)
-        return head(CHALLENGE, 64) + nonce + stamp + bytes(4) + self.cookie(address, nonce, stamp) + self.book.salt
+        return head(CHALLENGE, 96) + nonce + stamp + bytes(4) + self.cookie(address, nonce, stamp) + self.book.salt + self.public
 
     def login(self, data, address, now):
         nonce, stamp, cookie = data[8:24], data[24:28], data[32:48]
@@ -538,21 +591,41 @@ class Server:
         if len(self.used) >= USED_MAX or not self.tries.take(cookie, now):
             self.counts["over a limit"] += 1
             return None
+        # From a blocked address, or while very many passwords are tried, a right one is met with the same silence as a wrong one, or guessing would go on; but
+        # not from who has been here before: guessing does not lock those out, not even from the same address (a flood still can, while it lasts). Whether a
+        # password was right must not show in the time it takes either, so there a wrong one costs as much, and there are only so many a second.
         blocked = not self.shared and self.guessers.left(address[0], now) > 0
-        up, down = session_keys(self.room, nonce, stamp, cookie, self.book.salt)
-        if not up.good(data):
+        quiet = blocked or not self.all_wrong.any(now)
+        if quiet and not self.may_cost(address[0], now):
+            self.counts["over a limit"] += 1
+            return None
+        if not hmac.compare_digest(gate(self.room, data), data[128:]):
+            if quiet:
+                x25519(self.key, data[48:80])
             self.wrong(data, address, now, blocked)
             return None
-        key = hashlib.sha256(up.stream(data[48:64], 0)).hexdigest()
-        # A right password from a blocked address, or while very many are tried, is met with the same silence, or guessing would go on; but
-        # not from who has been here before: guessing does not lock those out, not even from the same address (a flood still can, while it lasts).
-        if (blocked or not self.all_wrong.any(now)) and self.book.name_of(key) not in self.book.players:
+        if not quiet and not self.may_cost(address[0], now):
+            self.counts["over a limit"] += 1
+            return None
+        shared = x25519(self.key, data[48:80])
+        first = first_key(self.room, data, self.book.salt, self.public, shared)
+        player = Keys(first, b"c").stream(data[80:112], 0)
+        key = player.hex()
+        if quiet and self.book.name_of(key) not in self.book.players:
             self.counts["from blocked addresses" if blocked else "over a limit"] += 1
             return None
+        shared_lasting = x25519(self.key, player)
+        second = second_key(first, data, shared_lasting)
+        if not any(shared) or not any(shared_lasting) or not hmac.compare_digest(Keys(second, b"c").sign(data[:112]), data[112:128]):
+            self.counts["turned away"] += 1  # (the password, but not the player's own key)
+            return None
         status, who = self.admit(key, address, now)
-        reply = down.seal(WELCOME, cookie[:8], 0, bytes([status]) + bytes(15))
-        if status == OK:  # (a refusal is not kept: the same question gets it again)
-            self.used[cookie] = (now + COOKIE_LASTS + 2, address, data, reply)
+        passing = secrets.token_bytes(32)
+        passing_public = public(passing)
+        up, down = session_keys(second, data, passing_public, x25519(passing, data[48:80]), x25519(passing, player))
+        reply = welcome(down, cookie[:8], passing_public, status)
+        self.used[cookie] = (now + COOKIE_LASTS + 2, address, data, reply)
+        if status == OK:
             again = [s for s in self.sessions.values() if s.who == who]
             for s in again:
                 del self.sessions[s.name]
@@ -565,6 +638,9 @@ class Server:
             known = self.book.players[who].card
             self.log("player %s is here (%s:%d)" % ((who,) + address), plain="" if again else "%s is here." % (self.call(who) if known else "Somebody new"))
         return reply
+
+    def may_cost(self, ip, now):
+        return self.home_logins.take(ip, now) if ip in self.homes else self.logins.take(ip, now) and self.all_logins.take(now)
 
     def wrong(self, data, address, now, blocked):
         """A wrong password from an address that is the sender's own, as the cookie has shown."""
@@ -1033,6 +1109,28 @@ def open_book(path, password):
     return book
 
 
+def open_key(path, players):
+    """The server's lasting key, made at the first start. It is worth as much as the password: who has it can pass for this server."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            key = bytes.fromhex(json.loads(f.read(1000))["key"])
+        if len(key) != 32:
+            raise ValueError("size")
+        return key
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        raise Trouble("The server's key can't be read: %s\n%s" % (path, what_to_do(e, os.path.dirname(path))))
+    except (ValueError, KeyError, TypeError, RecursionError):
+        raise Trouble("The file with the server's key is damaged: %s\nIf you have a copy of it, put that back. If not, delete it and start the server again. It makes a new key, "
+                      "and each friend's game will say that this is another server until they choose \"Trust the server anew\"." % path)
+    if players:
+        say("The server's key is gone, so it made a new one. Friends' games will say that this is another server until they choose \"Trust the server anew\".")
+    key = secrets.token_bytes(32)
+    write_whole(path, {"about": "The key of this Tag Mode server. Show it to nobody, and copy it along when the server moves to another computer.", "key": key.hex()})
+    return key
+
+
 def put_aside(path):
     """The files with other passwords' cards, the latest first. (Each costs a hundredth of a second to try.)"""
     folder, name = os.path.split(path)
@@ -1270,13 +1368,14 @@ def serve(args, files, window):
     password, port, players, days, new = settings(files["settings"], args)
     sock = open_port(args.bind, port, files["settings"])  # (first of all: a second server must not touch the first one's files)
     notes = [(line, True) for line in warnings(password, args.dir, window=window)]
-    notes += [(line, False) for line in map(exposed, [files["settings"], files["book"], files["blocks"]] + put_aside(files["book"])) if line]
+    notes += [(line, False) for line in map(exposed, [files["settings"], files["book"], files["blocks"], files["key"]] + put_aside(files["book"])) if line]
     try:
         book = open_book(files["book"], password)
+        key = open_key(files["key"], book.players)
     except OSError as e:
-        raise Trouble("The cards can't be written to %s\n%s" % (files["book"], what_to_do(e, args.dir)))
+        raise Trouble("The server's files can't be written to %s\n%s" % (args.dir, what_to_do(e, args.dir)))
     server = Server(book, password, players, days, new, log=log, clock=lambda: time.monotonic() * args.test_speed, shared=args.shared,
-                    blocks=open_blocks(files["blocks"], log), window=window)
+                    blocks=open_blocks(files["blocks"], log), window=window, key=key)
     keeper = Keeper(server, log)
     stop, stopped, lines = threading.Event(), threading.Event(), queue.Queue(100)
     when_told_to_stop(stop, stopped)
@@ -1403,7 +1502,7 @@ def start(argv=None):
     ap.add_argument("--shared", action="store_true", help="all players come from one address, as in a container: do not count by address what would hurt them all")
     ap.add_argument("--test-speed", type=float, default=1.0, help=argparse.SUPPRESS)  # tools/tagservertest.py's: its minutes are shorter
     args = ap.parse_args(argv)
-    files = {k: os.path.join(args.dir, "khrevita_tag_server." + v) for k, v in (("settings", "ini"), ("book", "json"), ("orders", "todo"), ("blocks", "blocks.json"))}
+    files = {k: os.path.join(args.dir, "khrevita_tag_server." + v) for k, v in (("settings", "ini"), ("book", "json"), ("orders", "todo"), ("blocks", "blocks.json"), ("key", "key"))}
     for out in (sys.stdout, sys.stderr):
         if hasattr(out, "reconfigure"):
             out.reconfigure(errors="replace")  # (a name in letters this terminal does not have)

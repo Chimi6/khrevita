@@ -247,6 +247,7 @@ set(KHR_PORT_SOURCES
   port/runtime/khr_online.c
   port/runtime/khr_post.c
   port/runtime/khr_sha256.c
+  port/third_party/monocypher.c
   port/runtime/khr_live.c
   port/runtime/khr_reset.c
   port/runtime/khr_romfill.c
@@ -306,7 +307,7 @@ set_source_files_properties(port/gpu/gpu2d.c port/gpu/vram_map.c port/gfx/g3d_ge
   port/gpu/texdecode.c port/render/khr_gl3d.c port/render/khr_hud.c port/render/khr_gx.c port/render/khr_gl2d.c port/render/khr_layout.c
   port/movie/mobiclip_frame_core.cpp port/movie/mobiclip_reference.cpp
   port/mods/khr_mods_sheet.c port/mods/khr_mods_sound.c port/mods/khr_mods_tex.c port/mods/khr_mods_texmake.c
-  port/sound/channels.c port/sound/snd7_channel.c port/sound/snd7_seq.c port/runtime/khr_sound.c port/runtime/khr_sha256.c
+  port/sound/channels.c port/sound/snd7_channel.c port/sound/snd7_seq.c port/runtime/khr_sound.c port/runtime/khr_sha256.c port/third_party/monocypher.c
   port/runtime/khr_hw.c port/runtime/khr_vram.c port/hal/mi_copy.c port/hal/gx_mtx.c port/hal/os_cpu.c port/hal/os_irq.c
   PROPERTIES COMPILE_OPTIONS -O2)
 target_include_directories(port PRIVATE port/include port/runtime port/hal)
@@ -577,13 +578,13 @@ target_link_options(air_test PRIVATE ${KHR_ARCH_FLAGS})
 add_test(NAME air_test COMMAND air_test)
 
 # Tag Mode's server from the player's side (port/tests/post_test.c): the ciphers' published examples, a made-up server and network, hostile packets.
-add_executable(post_test port/tests/post_test.c port/runtime/khr_post.c port/runtime/khr_air.c port/runtime/khr_sha256.c)
+add_executable(post_test port/tests/post_test.c port/runtime/khr_post.c port/runtime/khr_air.c port/runtime/khr_sha256.c port/third_party/monocypher.c)
 target_compile_options(post_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
 target_include_directories(post_test PRIVATE port/include port/runtime)
 target_link_options(post_test PRIVATE ${KHR_ARCH_FLAGS})
 add_test(NAME post_test COMMAND post_test)
 # Players for the real server, over the real network code (port/tests/post_peer.c; tools/tagservertest.py starts it).
-add_executable(post_peer port/tests/post_peer.c port/runtime/khr_post.c port/runtime/khr_air.c port/runtime/khr_sha256.c port/host/linux/net.c)
+add_executable(post_peer port/tests/post_peer.c port/runtime/khr_post.c port/runtime/khr_air.c port/runtime/khr_sha256.c port/third_party/monocypher.c port/host/linux/net.c)
 target_compile_options(post_peer PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
 target_include_directories(post_peer PRIVATE port/include port/runtime)
 target_link_options(post_peer PRIVATE ${KHR_ARCH_FLAGS})

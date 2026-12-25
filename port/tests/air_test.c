@@ -93,11 +93,12 @@ int khr_net_receive(KhrNet *n, void *data, unsigned int size, KhrNetAddress *fro
     return got ? got : KHR_NET_FOREIGN;
 }
 
-void khr_net_random(void *out, unsigned int size)
+int khr_net_random(void *out, unsigned int size)
 {
     uint8_t *p = out;
     while (size--)
         *p++ = (uint8_t)roll(256);
+    return 1;
 }
 
 /* --- cards ---------------------------------------------------------------------------------------------------------------- */

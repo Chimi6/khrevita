@@ -1,21 +1,26 @@
 /* Tag Mode's server from the player's side (khr_post.h; the packets in docs/port/avatar_sector.md "Over the internet").
  *
  * The player asks and the server answers, one question at a time; the same bytes are sent again until the answer comes, so
- * nothing else has to be put in order. HELLO brings a CHALLENGE; from it and the room's password both sides make the
- * session's keys; LOGIN proves the password, WELCOME proves the server's; then POST leaves the player's card and brings
- * MAIL, somebody's card or none. From LOGIN on every packet is encrypted, authenticated and counted.
+ * nothing else has to be put in order. HELLO brings a CHALLENGE with the server's lasting key; LOGIN proves the password and
+ * the player's own lasting key, WELCOME the server's; the session's keys come from two passing ones as well, so that neither
+ * the password nor a recording opens anything. Then POST leaves the player's card and brings MAIL, somebody's card or none.
+ * From LOGIN on every packet is encrypted, authenticated and counted.
  *
  * Nothing from the network is believed: a packet counts only from the server's address and port, in its kind's exact size,
  * as the answer to the question under way; a card goes through khr_air_card. Without the password nobody gets as far as
- * that. No step waits: the name is looked up by another thread (host/net.h), the password's key is made in slices. */
+ * that. No step waits: the name is looked up by another thread (host/net.h), the password's key is made in slices,
+ * and of X25519 (third_party/monocypher.c, some milliseconds on a Vita) there is one a VBlank. */
 #include "khr_post.h"
 
 #include <string.h>
 
-#define VERSION 1
+#include "../third_party/monocypher.h"
+
+#define VERSION 2
 #define HEAD 24 /* a sealed packet's */
-#define HELLO_SIZE 64
-#define LOGIN_SIZE 80
+#define HELLO_SIZE KHR_POST_HELLO_SIZE
+#define LOGIN_SIZE KHR_POST_LOGIN_SIZE
+#define WELCOME_SIZE KHR_POST_WELCOME_SIZE
 #define PACKETS_A_STEP 32
 #define ROUNDS_A_STEP 64
 /* in VBlanks */
@@ -215,10 +220,15 @@ static void later(KhrPost *p, int trouble)
     khr_net_close(p->net);
     p->net = NULL;
     p->asking = 0;
+    p->part = 0;
     p->failures++;
-    if (trouble == KHR_POST_NOT_LET_IN || trouble == KHR_POST_IS_BLOCKED || trouble == KHR_POST_IS_FULL)
+    crypto_wipe(p->passing, sizeof p->passing);
+    crypto_wipe(p->lasting, sizeof p->lasting);
+    crypto_wipe(p->chain, sizeof p->chain);
+    if (trouble == KHR_POST_NOT_LET_IN || trouble == KHR_POST_IS_BLOCKED || trouble == KHR_POST_IS_FULL || trouble == KHR_POST_IS_ANOTHER)
         wait = wait < 60 ? 60 : wait; /* (it will hardly be better sooner, and the server counts wrong passwords) */
-    khr_net_random(&chance, sizeof chance);
+    if (!khr_net_random(&chance, sizeof chance))
+        chance = 0;
     p->trouble = trouble;
     p->state = KHR_POST_WAITING;
     p->due = p->tick + wait * SECOND + chance % (3 * SECOND);
@@ -230,7 +240,11 @@ static void knock(KhrPost *p)
         later(p, KHR_POST_NO_NETWORK);
         return;
     }
-    khr_net_random(p->nonce, sizeof p->nonce);
+    if (!khr_net_random(p->nonce, sizeof p->nonce)) {
+        later(p, KHR_POST_NO_RANDOM);
+        return;
+    }
+    p->is_another = 0;
     memset(p->out, 0, HELLO_SIZE);
     head(p->out, KHR_POST_HELLO, HELLO_SIZE);
     memcpy(p->out + 8, p->nonce, sizeof p->nonce);
@@ -249,42 +263,135 @@ static void start(KhrPost *p)
         khr_net_lookup(p->host);
 }
 
-/* The room's key is there: the session's, then who we are. The server gets a key of its own from each player, made from the
- * player's secret and the room's key, so that no server can pass for the player at another. */
+/* --- a login -------------------------------------------------------------------------------------------------------------- */
+
+/* The order of Noise's IK pattern, as in WireGuard, with the room's key at the start:
+ *   first    the room's key, all that was said so far, and what the player's passing key and the server's lasting key come to
+ *   second   first, the player's lasting key as it goes over the line (encrypted), and what the two lasting keys come to
+ *   session  second, the whole login, the server's passing key, and what that comes to with each of the player's keys */
+static void made_of(uint8_t out[32], const uint8_t key[32], const char *label, const void *a, unsigned int a_size, const void *b, unsigned int b_size,
+                    const void *c, unsigned int c_size, const void *d, unsigned int d_size)
+{
+    KhrHmacKey k;
+    KhrHmac h;
+    khr_hmac_key(&k, key, 32);
+    khr_hmac_begin(&h, &k);
+    khr_hmac_add(&h, label, (unsigned int)strlen(label));
+    khr_hmac_add(&h, a, a_size);
+    khr_hmac_add(&h, b, b_size);
+    khr_hmac_add(&h, c, c_size);
+    khr_hmac_add(&h, d, d_size);
+    khr_hmac_end(&h, out);
+    crypto_wipe(&k, sizeof k);
+    crypto_wipe(&h, sizeof h);
+}
+
+void khr_post_first(uint8_t out[32], const uint8_t room[32], const uint8_t *login, const uint8_t salt[16], const uint8_t server[KHR_POST_KEY], const uint8_t shared[32])
+{
+    KhrSha256 s;
+    uint8_t said[32];
+    khr_sha256_begin(&s);
+    khr_sha256_add(&s, login, 80);
+    khr_sha256_add(&s, salt, 16);
+    khr_sha256_add(&s, server, KHR_POST_KEY);
+    khr_sha256_end(&s, said);
+    made_of(out, room, "first", said, 32, shared, 32, "", 0, "", 0);
+}
+
+void khr_post_second(uint8_t out[32], const uint8_t first[32], const uint8_t *login, const uint8_t shared[32])
+{
+    made_of(out, first, "second", login + 80, KHR_POST_KEY, shared, 32, "", 0, "", 0);
+}
+
+static void keys_of(KhrPostKeys *k, const uint8_t key[32], char side)
+{
+    KhrHmacKey session;
+    khr_hmac_key(&session, key, 32);
+    khr_post_keys(k, &session, side);
+    crypto_wipe(&session, sizeof session);
+}
+
+void khr_post_session(KhrPostKeys *up, KhrPostKeys *down, const uint8_t second[32], const uint8_t *login, const uint8_t passing[KHR_POST_KEY],
+                      const uint8_t shared[32], const uint8_t shared_lasting[32])
+{
+    KhrSha256 s;
+    uint8_t said[32], key[32];
+    khr_sha256_begin(&s);
+    khr_sha256_add(&s, login, 128);
+    khr_sha256_end(&s, said);
+    made_of(key, second, "session", said, 32, passing, KHR_POST_KEY, shared, 32, shared_lasting, 32);
+    keys_of(up, key, 'c');
+    keys_of(down, key, 's');
+    crypto_wipe(key, sizeof key);
+}
+
+/* X25519; 0 when the other side's key is one of the few that come to nothing whatever the secret. */
+static int agree(uint8_t out[32], const uint8_t secret[KHR_POST_KEY], const uint8_t theirs[KHR_POST_KEY])
+{
+    uint8_t any = 0;
+    int i;
+    crypto_x25519(out, secret, theirs);
+    for (i = 0; i < 32; i++)
+        any |= out[i];
+    return any != 0;
+}
+
+/* The room's key is there: one part a VBlank, then it is sent. */
 static void log_in(KhrPost *p)
 {
-    KhrHmacKey room, session, secret;
-    KhrHmac h;
-    uint8_t key[32], mac[32];
-    khr_hmac_key(&room, p->room, 32);
-    khr_hmac_begin(&h, &room);
-    khr_hmac_add(&h, "session", 7);
-    khr_hmac_add(&h, p->nonce, sizeof p->nonce);
-    khr_hmac_add(&h, p->stamp, sizeof p->stamp);
-    khr_hmac_add(&h, p->cookie, sizeof p->cookie);
-    khr_hmac_add(&h, p->salt, sizeof p->salt);
-    khr_hmac_end(&h, key);
-    khr_hmac_key(&session, key, 32);
-    khr_post_keys(&p->up, &session, 'c');
-    khr_post_keys(&p->down, &session, 's');
-    khr_hmac_key(&secret, p->secret, sizeof p->secret);
-    khr_hmac_begin(&h, &secret);
-    khr_hmac_add(&h, "player", 6);
-    khr_hmac_add(&h, p->room, 32);
-    khr_hmac_end(&h, key);
-    memset(p->out, 0, LOGIN_SIZE);
-    head(p->out, KHR_POST_LOGIN, LOGIN_SIZE);
-    memcpy(p->out + 8, p->nonce, 16);
-    memcpy(p->out + 24, p->stamp, 4);
-    memcpy(p->out + 32, p->cookie, 16);
-    memcpy(p->out + 48, key, 16);
-    stream(p->out + 48, 16, 0, &p->up);
-    mac_of(mac, p->out, 64, &p->up);
-    memcpy(p->out + 64, mac, KHR_POST_MAC);
-    memset(key, 0, sizeof key);
-    p->counter = 0;
-    p->state = KHR_POST_LOGGING_IN;
-    ask(p, LOGIN_SIZE);
+    uint8_t shared[32], key[32], mac[32];
+    KhrPostKeys k;
+    switch (p->part++) {
+    case 0: /* a passing key of this login's own */
+        if (!khr_net_random(p->passing, sizeof p->passing)) {
+            later(p, KHR_POST_NO_RANDOM);
+            return;
+        }
+        memset(p->out, 0, LOGIN_SIZE);
+        head(p->out, KHR_POST_LOGIN, LOGIN_SIZE);
+        memcpy(p->out + 8, p->nonce, 16);
+        memcpy(p->out + 24, p->stamp, 4);
+        memcpy(p->out + 32, p->cookie, 16);
+        crypto_x25519_public_key(p->out + 48, p->passing);
+        return;
+    case 1:
+        if (!agree(shared, p->passing, p->heard)) {
+            later(p, KHR_POST_NOT_LET_IN);
+            return;
+        }
+        khr_post_first(p->chain, p->room, p->out, p->salt, p->heard, shared);
+        crypto_wipe(shared, sizeof shared);
+        return;
+    case 2: /* the lasting key: another one for each server, so that two of them cannot tell that it is the same player */
+        memset(key, 0, sizeof key);
+        memcpy(key, p->secret, sizeof p->secret);
+        made_of(p->lasting, key, "player", p->heard, KHR_POST_KEY, "", 0, "", 0, "", 0);
+        crypto_x25519_public_key(p->out + 80, p->lasting);
+        keys_of(&k, p->chain, 'c');
+        stream(p->out + 80, KHR_POST_KEY, 0, &k);
+        break;
+    default:
+        if (!agree(shared, p->lasting, p->heard)) {
+            later(p, KHR_POST_NOT_LET_IN);
+            return;
+        }
+        khr_post_second(p->chain, p->chain, p->out, shared);
+        keys_of(&k, p->chain, 'c');
+        mac_of(mac, p->out, 112, &k);
+        memcpy(p->out + 112, mac, KHR_POST_MAC);
+        /* last, the proof of the password, which the server can look at before all that costs it something */
+        made_of(key, p->room, "gate", "", 0, "", 0, "", 0, "", 0);
+        made_of(mac, key, "", p->out, 128, "", 0, "", 0, "", 0);
+        memcpy(p->out + 128, mac, KHR_POST_MAC);
+        p->counter = 0;
+        p->part = 0;
+        p->state = KHR_POST_LOGGING_IN;
+        ask(p, LOGIN_SIZE);
+        break;
+    }
+    crypto_wipe(&k, sizeof k);
+    crypto_wipe(shared, sizeof shared);
+    crypto_wipe(key, sizeof key);
 }
 
 static void post(KhrPost *p)
@@ -328,7 +435,13 @@ static void hear(KhrPost *p, uint8_t *data, unsigned int size)
     case KHR_POST_KNOCKING:
         if (!is_head(data, size, KHR_POST_CHALLENGE, HELLO_SIZE) || memcmp(data + 8, p->nonce, 16) != 0)
             return;
+        if (p->have_known && !khr_same_secret(data + 64, p->known, KHR_POST_KEY)) {
+            p->is_another = 1; /* not the server of before: it is told nothing (the right one's answer may still come) */
+            return;
+        }
         p->asking = 0;
+        p->part = 0;
+        memcpy(p->heard, data + 64, KHR_POST_KEY);
         memcpy(p->stamp, data + 24, 4);
         memcpy(p->cookie, data + 32, 16);
         memcpy(p->salt, data + 48, 16);
@@ -342,13 +455,10 @@ static void hear(KhrPost *p, uint8_t *data, unsigned int size)
         }
         return;
     case KHR_POST_LOGGING_IN:
-        if (!khr_post_unseal(data, size, KHR_POST_WELCOME, p->cookie, 0, 16, &p->down) || refused(p, plain[0]))
+        if (p->part || !is_head(data, size, KHR_POST_WELCOME, WELCOME_SIZE) || memcmp(data + 8, p->cookie, 8) != 0)
             return;
-        p->state = KHR_POST_ON;
-        p->trouble = KHR_POST_NO_TROUBLE;
-        p->failures = 0;
-        answered(p);
-        p->due = p->tick; /* the first card at once */
+        memcpy(p->welcome, data, WELCOME_SIZE); /* looked at in the next steps */
+        p->part = 1;
         return;
     case KHR_POST_ON:
         if (!p->asking)
@@ -383,6 +493,46 @@ static void hear(KhrPost *p, uint8_t *data, unsigned int size)
     default:
         return;
     }
+}
+
+/* The server's answer to the login. If it is not the server's, the question goes on. */
+static void look_at_welcome(KhrPost *p)
+{
+    static const uint8_t nothing[15];
+    uint8_t shared[32], mac[32], *w = p->welcome;
+    int good;
+    if (p->part == 1) {
+        good = agree(shared, p->passing, w + 24);
+        memcpy(p->shared, shared, sizeof shared);
+        crypto_wipe(shared, sizeof shared);
+        p->part = good ? 2 : 0;
+        return;
+    }
+    p->part = 0;
+    good = agree(shared, p->lasting, w + 24);
+    khr_post_session(&p->up, &p->down, p->chain, p->out, w + 24, p->shared, shared);
+    crypto_wipe(shared, sizeof shared);
+    crypto_wipe(p->shared, sizeof p->shared);
+    mac_of(mac, w, WELCOME_SIZE - KHR_POST_MAC, &p->down);
+    if (!good || get32(w + 16) || get32(w + 20) || !khr_same_secret(mac, w + WELCOME_SIZE - KHR_POST_MAC, KHR_POST_MAC))
+        return;
+    stream(w + 56, 16, 0, &p->down);
+    if (memcmp(w + 57, nothing, sizeof nothing) != 0)
+        return;
+    if (!p->have_known) {
+        memcpy(p->known, p->heard, KHR_POST_KEY);
+        p->have_known = p->met = 1;
+    }
+    if (refused(p, w[56]))
+        return;
+    crypto_wipe(p->passing, sizeof p->passing);
+    crypto_wipe(p->lasting, sizeof p->lasting);
+    crypto_wipe(p->chain, sizeof p->chain);
+    p->state = KHR_POST_ON;
+    p->trouble = KHR_POST_NO_TROUBLE;
+    p->failures = 0;
+    answered(p);
+    p->due = p->tick; /* the first card at once */
 }
 
 void khr_post_step(KhrPost *p)
@@ -425,9 +575,15 @@ void khr_post_step(KhrPost *p)
             memset(&p->making, 0, sizeof p->making);
             p->have_room = 1;
         }
-        if (p->have_room)
+        else if (p->have_room)
             log_in(p);
         return;
+    case KHR_POST_LOGGING_IN:
+        if (p->part) {
+            look_at_welcome(p);
+            return;
+        }
+        break;
     default:
         break;
     }
@@ -436,14 +592,14 @@ void khr_post_step(KhrPost *p)
             say(p);
         else
             /* no answer to the password, though there was one to the knock: it is not this room's */
-            later(p, p->state == KHR_POST_LOGGING_IN ? KHR_POST_NOT_LET_IN : KHR_POST_NO_ANSWER);
+            later(p, p->state == KHR_POST_LOGGING_IN ? KHR_POST_NOT_LET_IN : p->state == KHR_POST_KNOCKING && p->is_another ? KHR_POST_IS_ANOTHER : KHR_POST_NO_ANSWER);
     } else if (p->state == KHR_POST_ON && !p->asking && due(p, p->due) && (p->forget || p->have_mine))
         post(p);
 }
 
 /* --- for the game's side -------------------------------------------------------------------------------------------------- */
 
-int khr_post_open(KhrPost *p, const char *address, const char *password, const uint8_t secret[16])
+int khr_post_open(KhrPost *p, const char *address, const char *password, const uint8_t secret[16], const uint8_t *known)
 {
     const unsigned int loss = p->loss;
     memset(p, 0, sizeof *p);
@@ -452,9 +608,22 @@ int khr_post_open(KhrPost *p, const char *address, const char *password, const u
         return 0;
     strcpy(p->password, password);
     memcpy(p->secret, secret, sizeof p->secret);
-    khr_net_random(&p->dice, sizeof p->dice);
+    if (known) {
+        memcpy(p->known, known, KHR_POST_KEY);
+        p->have_known = 1;
+    }
+    if (loss && !khr_net_random(&p->dice, sizeof p->dice))
+        p->dice = 1;
     start(p);
     return 1;
+}
+
+void khr_post_accept(KhrPost *p)
+{
+    p->have_known = 0;
+    p->trouble = KHR_POST_NO_TROUBLE;
+    p->failures = 0;
+    p->due = p->tick;
 }
 
 void khr_post_close(KhrPost *p)
@@ -469,6 +638,7 @@ void khr_post_close(KhrPost *p)
     khr_net_close(p->net);
     p->net = NULL;
     p->asking = 0;
+    p->part = 0;
     p->have_card = 0;
     p->state = KHR_POST_OFF;
 }

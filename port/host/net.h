@@ -33,7 +33,7 @@ uint16_t khr_net_port(uint16_t port); /* a port's number as KhrNetAddress has it
 void khr_net_lookup(const char *name);
 int khr_net_looked_up(uint32_t *ip);
 
-/* Bytes nobody can guess. */
-void khr_net_random(void *out, unsigned int size);
+/* Bytes nobody can guess: 1. 0 when the system has none to give; then `out` is no secret and must not be used as one. */
+int khr_net_random(void *out, unsigned int size);
 
 #endif

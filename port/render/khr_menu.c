@@ -35,7 +35,7 @@ enum { PAGE_MAIN, PAGE_DISPLAY, PAGE_OVERLAYS, PAGE_PERF, PAGE_QUIT, PAGE_MOVE, 
 enum {
     IT_RESUME, IT_DISPLAY, IT_CONTROLS, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_EXTRAS, IT_MODS, IT_QUIT, /* main */
     IT_LETTERS, IT_TAG_WIFI, IT_ONLINE, IT_SPEED, IT_SAVES,               /* extras */
-    IT_TAG_ONLINE, IT_SERVER, IT_ROOM, IT_FORGET,                         /* Tag Mode online */
+    IT_TAG_ONLINE, IT_SERVER, IT_ROOM, IT_FORGET, IT_TRUST,               /* Tag Mode online */
     IT_SHORTCUTS, IT_BUTTONS,                                             /* controls */
     IT_BUTTON, IT_BUTTON_LAST = IT_BUTTON + KHR_BUTTONS - 1, IT_BUTTONS_RESET, /* buttons */
     IT_NO_SAVES, IT_SAVE, IT_SAVE_LAST = IT_SAVE + KHR_SAVES - 1,         /* save backups */
@@ -71,7 +71,7 @@ static const int page_items[PAGE_COUNT][ROWS + 1] = {
     {IT_NO_SAVES, -1}, /* or the backups there are: item_at */
     {IT_KEEP, IT_GO_BACK, -1},
     {IT_CHEAT, IT_CHEAT + 1, IT_CHEAT + 2, IT_CHEAT + 3, IT_CHEAT + 4, IT_CHEAT + 5, -1},
-    {IT_TAG_ONLINE, IT_SERVER, IT_ROOM, IT_FORGET, -1},
+    {IT_TAG_ONLINE, IT_SERVER, IT_ROOM, IT_FORGET, IT_TRUST, -1},
 };
 static const char *const page_titles[PAGE_COUNT] = {"Settings", "Display", "Minimap", "Performance", "Quit game",
                                                     "Move minimap", "Sound", "Mods", "Restart", "Hot keys", "Extras", "Controls", "Buttons",
@@ -346,6 +346,7 @@ static void select_item(int item)
     case IT_SERVER:
     case IT_ROOM: type(item); break;
     case IT_FORGET: khr_online_forget(); break;
+    case IT_TRUST: khr_online_accept(); break;
     case IT_KEEP: go(PAGE_SAVES); break;
     case IT_GO_BACK:
         if (khr_backup_go_back(sel[PAGE_SAVES]))
@@ -563,6 +564,11 @@ static void item_text(int item, const char **label, const char **value, const ch
         *greyed = !*khr_setting("tag_server", "");
         *value = khr_online_forgetting() ? "Under way" : NULL;
         *desc = khr_online_forgetting() ? "The server is asked as you play on, until it has done it." : "Takes your avatar off the server, and turns this off.";
+        break;
+    case IT_TRUST:
+        *label = "Trust the server anew";
+        *greyed = !khr_online_is_another();
+        *desc = *greyed ? "Only for when the server says it is another one than before." : "Only if its host told you that the server was set up anew.";
         break;
     case IT_LETTERS:
         *label = "Avatar letters";
@@ -1037,7 +1043,7 @@ static void render_menu(void)
             const int vw = text_width(&khr_font_item, value);
             const int vx = px + PANEL_W - 54 - vw;
             text(&khr_font_item, vx, y + (row_h - 28) / 2, value, greyed ? GREY : chosen ? GOLD : 0xe6ecff, 255);
-            if (chosen && !greyed && it != IT_SERVER && it != IT_ROOM && it != IT_FORGET) {
+            if (chosen && !greyed && it != IT_SERVER && it != IT_ROOM && it != IT_FORGET && it != IT_TRUST) {
                 arrow(vx - 14, y + row_h / 2, -1, GOLD);
                 arrow(px + PANEL_W - 38, y + row_h / 2, 1, GOLD);
             }

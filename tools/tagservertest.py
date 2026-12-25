@@ -124,9 +124,10 @@ class Server:
 class Peers:
     """Players first..first+n-1 for so many seconds."""
 
-    def __init__(self, a, port, first, n, seconds, password=PASSWORD, host="127.0.0.1", more=()):
+    def __init__(self, a, port, first, n, seconds, password=PASSWORD, host="127.0.0.1", more=(), known=""):
         self.process = subprocess.Popen([a.peer, "%s:%d" % (host, port), password, str(first), str(n), str(seconds), str(60 * SPEED), *more],
-                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, stdin=subprocess.DEVNULL)
+                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, stdin=subprocess.DEVNULL,
+                                        env=dict(os.environ, **({"POST_PEER_KNOWN": known} if known else {})))
 
     def end(self):
         out = self.process.communicate()[0]
@@ -135,6 +136,7 @@ class Peers:
         self.stations = {x[3] for x in lines if x[1:2] == ["met"]}
         self.troubles = {int(x[3]) for x in lines if x[1:2] == ["state"]}
         self.forgotten = sum(x[1:] == ["forgotten"] for x in lines)
+        self.keys = {x[2] for x in lines if x[1:2] == ["key"]}
         self.on = sum(x[1:3] == ["state", "6"] for x in lines)
         self.code = self.process.returncode
         return self
@@ -189,6 +191,27 @@ def password(a):
     p = Peers(a, s.port, 0, 2, 5, password="another password").end()
     s.stop()
     return p.met == [] and p.on == 0 and p.troubles == {0, 4} and "is here" not in s.said() and "another" not in s.said()
+
+
+def another(a):
+    """The server's lasting key: the same after a new password, and a game that knows it tells another server nothing."""
+    s = Server(a, "another")
+    first = Peers(a, s.port, 0, 2, 3).end()
+    s.stop()
+    ini = s.dir / "khrevita_tag_server.ini"
+    ini.write_text(ini.read_text().replace(PASSWORD, "walnut-harbour-kite"))
+    s.start()
+    key = "".join(first.keys)
+    again = Peers(a, s.port, 0, 1, 3, password="walnut-harbour-kite", known=key).end()
+    s.stop()
+    (s.dir / "khrevita_tag_server.key").unlink()
+    s.start()
+    refused = Peers(a, s.port, 0, 1, 5, password="walnut-harbour-kite", known=key).end()
+    before = s.said().split("made a new one")[-1]
+    new = Peers(a, s.port, 0, 1, 3, password="walnut-harbour-kite").end()
+    s.stop()
+    return (len(first.keys) == 1 and len(key) == 64 and again.on == 1 and not again.keys and refused.on == 0 and 7 in refused.troubles and "is here" not in before
+            and new.on == 1 and new.keys and new.keys != first.keys)
 
 
 def full(a):
@@ -291,7 +314,7 @@ def gone(a):
     return ended(c) & has(c, []) and b"did not answer" in c.log.read_bytes()
 
 
-QUICK = [two, later, bad, killed, password, full, twenty, names, forget]
+QUICK = [two, later, bad, killed, password, another, full, twenty, names, forget]
 GAME = [mail, both, beside, gone]
 
 

@@ -10,9 +10,11 @@ friend who was there before and one who never was come in as the game does (the 
   hello    HELLO from addresses never seen
   forged   LOGIN with a cookie that is none
   guess    wrong passwords from one address, with real cookies, as many as it can
+  logins   somebody with the password, from a hundred addresses: logins that pass for right until the server has done its costly part
   member   a player with the password who asks without a pause and logs in again whenever put out
-Nothing but localhost is ever sent to. About 50 seconds, two busy processes."""
+Nothing but localhost is ever sent to. About a minute, two busy processes."""
 import argparse
+import hashlib
 import importlib.util
 import multiprocessing
 import os
@@ -30,7 +32,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PASSWORD = "purple-otter-canoe"
-KINDS = ["none", "junk", "hello", "forged", "guess", "member"]
+KINDS = ["none", "junk", "hello", "forged", "guess", "logins", "member"]
 
 
 def load(path):
@@ -58,17 +60,27 @@ class Friend:
         return None
 
     def login_packet(self, r):
-        ts, nonce, stamp, cookie, salt = self.ts, r[8:24], r[24:28], r[32:48], r[48:]
+        ts, nonce, stamp, cookie, salt, server = self.ts, r[8:24], r[24:28], r[32:48], r[48:64], r[64:]
         self.room = self.room or ts.room_key(self.password, salt)
-        self.up, self.down = ts.session_keys(self.room, nonce, stamp, cookie, salt)
         self.name, self.counter = cookie[:8], 0
-        p = ts.head(ts.LOGIN, 80) + nonce + stamp + bytes(4) + cookie + self.up.stream(ts.digest(b"%d" % self.n, self.room)[:16], 0)
-        return p + self.up.sign(p)
+        self.passing, self.lasting = secrets.token_bytes(32), hashlib.sha256(b"%d" % self.n).digest()
+        p = ts.head(ts.LOGIN, 144) + nonce + stamp + bytes(4) + cookie + ts.public(self.passing)
+        first = ts.first_key(self.room, p, salt, server, ts.x25519(self.passing, server))
+        p += ts.Keys(first, b"c").stream(ts.public(self.lasting), 0)
+        self.second = ts.second_key(first, p, ts.x25519(self.lasting, server))
+        p += ts.Keys(self.second, b"c").sign(p)
+        self.asked = p + ts.gate(self.room, p)
+        return self.asked
+
+    def welcomed(self, r):
+        ts = self.ts
+        self.up, self.down = ts.session_keys(self.second, self.asked, r[24:56], ts.x25519(self.passing, r[24:56]), ts.x25519(self.lasting, r[24:56]))
+        return self.down.good(r) and self.down.stream(r[56:72], 0)[0] == ts.OK
 
     def login(self):
-        r = self.ask(self.ts.head(self.ts.HELLO, 64) + secrets.token_bytes(16) + bytes(40))
+        r = self.ask(self.ts.head(self.ts.HELLO, 96) + secrets.token_bytes(16) + bytes(72))
         r = r and self.ask(self.login_packet(r))
-        return r and self.down.stream(r[24:-16], 0)[0] == self.ts.OK
+        return r and self.welcomed(r)
 
     def question(self, want=1):
         card = bytearray(128)
@@ -92,8 +104,8 @@ def flood(path, port, kind, seconds, sent):
             s.connect(("127.0.0.1", port))
             s.setblocking(False)
             socks.append(s)
-        packets = [{"junk": secrets.token_bytes(64), "hello": ts.head(ts.HELLO, 64) + secrets.token_bytes(16) + bytes(40),
-                    "forged": ts.head(ts.LOGIN, 80) + secrets.token_bytes(16) + struct.pack("<II", int(time.monotonic()), 0) + secrets.token_bytes(48)}[kind] for _ in range(100)]
+        packets = [{"junk": secrets.token_bytes(64), "hello": ts.head(ts.HELLO, 96) + secrets.token_bytes(16) + bytes(72),
+                    "forged": ts.head(ts.LOGIN, 144) + secrets.token_bytes(16) + struct.pack("<II", int(time.monotonic()), 0) + secrets.token_bytes(112)}[kind] for _ in range(100)]
         while time.monotonic() < end:
             for p in packets:
                 n += 1
@@ -101,18 +113,39 @@ def flood(path, port, kind, seconds, sent):
                     socks[n % 200].send(p)
                 except OSError:
                     pass
+    elif kind == "logins":
+        ready = []
+        for i in range(100):
+            me = Friend(ts, port, 7, "127.9.0.%d" % (i + 1))
+            r = me.ask(ts.head(ts.HELLO, 96) + secrets.token_bytes(16) + bytes(72), (0.2,))
+            if r:
+                me.room = ready[0][0].room if ready else None
+                p = me.login_packet(r)[:80]
+                ready.append((me, [p + junk + ts.gate(me.room, p + junk) for junk in (secrets.token_bytes(48) for _ in range(100))]))
+        while time.monotonic() < end:
+            for i in range(100):
+                for me, packets in ready:
+                    n += 1
+                    try:
+                        me.s.send(packets[i])
+                    except OSError:
+                        pass
     else:
         me = Friend(ts, port, 7, "127.9.9.9", PASSWORD if kind == "member" else "wrong password")
         while time.monotonic() < end:
-            r = me.ask(ts.head(ts.HELLO, 64) + secrets.token_bytes(16) + bytes(40), (0.05,))
+            r = me.ask(ts.head(ts.HELLO, 96) + secrets.token_bytes(16) + bytes(72), (0.05,))
             n += 1
             if not r or r[5] != ts.CHALLENGE:
                 continue
             for _ in range(1 if kind == "member" else 200):
                 me.password, me.room = secrets.token_hex(4) if kind == "guess" else PASSWORD, secrets.token_bytes(32) if kind == "guess" else me.room
-                me.s.send(me.login_packet(r))
+                packet = me.login_packet(r)
+                me.s.send(packet)
                 n += 1
             if kind == "member":
+                r = me.ask(packet, (0.1,))
+                if not r or len(r) != 88 or not me.welcomed(r):
+                    continue
                 me.s.settimeout(0.05)
                 for _ in range(300):
                     me.s.send(me.question())

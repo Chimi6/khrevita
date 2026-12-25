@@ -250,7 +250,7 @@ int khr_net_looked_up(uint32_t *ip)
     return state;
 }
 
-void khr_net_random(void *out, unsigned int size)
+int khr_net_random(void *out, unsigned int size)
 {
     const int f = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
     ssize_t got = f >= 0 ? read(f, out, size) : -1;
@@ -258,6 +258,7 @@ void khr_net_random(void *out, unsigned int size)
         close(f);
     if (got != (ssize_t)size) {
         fprintf(stderr, "khrevita: no random bytes\n");
-        abort();
+        return 0;
     }
+    return 1;
 }
