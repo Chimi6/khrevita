@@ -1135,6 +1135,64 @@ static void switch_threads(void)
     CHECK(khr_mods_sound_drive(0, khr_mods_sound_find(KHR_MODS_SEQ, 0, 0), 9999, 1, 0, 0, 1.0f) == 0);
 }
 
+/* --- what the audio side hears of the thread that reads files --- */
+
+/* A sound whose every sample tells which file it is from and which frame: `base` + the frame, over again after 8,000. */
+static size_t steps(uint8_t *out, uint32_t frames, int base)
+{
+    const size_t n = wav(out, frames, 16);
+    uint32_t i;
+    for (i = 0; i < frames; i++)
+        mods_put16(out + 44 + i * 2, (uint32_t)base + i % 8000);
+    return n;
+}
+
+/* Frames voice 0 still plays, asked for until nothing more comes for half a second. */
+static int frames_left(unsigned int serial)
+{
+    static float l[256], r[256];
+    int heard = 0, quiet, k;
+    for (quiet = 0; quiet < 500;) {
+        memset(l, 0, sizeof l), memset(r, 0, sizeof r);
+        khr_mods_sound_drive(0, -1, serial, 0, 0, 0, 1.0f);
+        khr_mods_sound_mix(l, r, 256, 48000);
+        for (k = 0; k < 256 && l[k] != 0; k++)
+            heard++;
+        quiet = k ? 0 : quiet + 1;
+        usleep(1000);
+    }
+    return heard;
+}
+
+/* A sound started where music has begun again, whose original is over before the thread has opened its file. */
+static void sound_after_music(void)
+{
+    static uint8_t w[600000];
+    static float l[256], r[256];
+    int music = -1, effect = -1, i, frames = 0, k;
+    setenv("KHR_MODS_THREADS", "1", 1);
+    put_file("A/sounds/seq/tune.wav", w, steps(w, 100000, 1000));
+    put_file("A/sounds/seqarc/box/CLICK.wav", w, steps(w, 120000, 11000));
+    begin();
+    for (i = 0; i < 2000 && ((music = khr_mods_sound_find(KHR_MODS_SEQ, 0, 0)) < 0 ||
+                             (effect = khr_mods_sound_find(KHR_MODS_SEQARC, 0, 0)) < 0); i++)
+        usleep(1000);
+    CHECK(i < 2000);
+    for (i = 0; i < 5000 && frames < 110000; i++) {
+        khr_mods_sound_drive(0, music, 1, 1, 0, 0, 1.0f);
+        memset(l, 0, sizeof l), memset(r, 0, sizeof r);
+        khr_mods_sound_mix(l, r, 256, 48000);
+        for (k = 0; k < 256 && l[k] != 0; k++)
+            frames++;
+        usleep(500);
+    }
+    CHECK(frames >= 110000);
+    usleep(50000); /* the thread has filled up and sleeps */
+    khr_mods_sound_drive(0, effect, 2, 1, 0, 0, 1.0f);
+    frames = frames_left(2);
+    CHECK(frames > 119000 && frames <= 120000);
+}
+
 /* Files with bytes changed at random: whatever is made of them, nothing may stop the program. */
 static void damaged(void)
 {
@@ -1380,7 +1438,7 @@ int main(int argc, char **argv)
     } tests[] = {T(no_mods), T(whole_file), T(entries), T(conflict), T(conflict_same_order), T(turned_off), T(broken_manifest),
                  T(wrong_sizes), T(wrong_kind), T(missing), T(outside), T(odd_names), T(text), T(text_nowhere),
                  T(compressed_already), T(textures), T(textures_made), T(textures_kept), T(sounds_play), T(threads), T(sounds_bad), T(switch_file),
-                 T(switch_held), T(switch_set), T(switch_resident), T(switch_new), T(switch_gone), T(switch_random), T(switch_threads), T(read_again), T(none_kept), T(look_while_reading)};
+                 T(switch_held), T(switch_set), T(switch_resident), T(switch_new), T(switch_gone), T(switch_random), T(switch_threads), T(sound_after_music), T(read_again), T(none_kept), T(look_while_reading)};
     const int n = (int)(sizeof tests / sizeof *tests);
     int i, bad = 0;
     char scratch[256];

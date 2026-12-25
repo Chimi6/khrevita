@@ -546,7 +546,8 @@ int khr_mods_sound_drive(int voice, int sound, unsigned int serial, int playing,
     v->playing = playing;
     v->paused = paused;
     v->gain = gain;
-    if (!playing && (stopped || sounds[v->sound]->loop_end || (!sounds[v->sound]->kept && v->passes))) {
+    /* (`passes` is of the sound before until the thread has taken this one up) */
+    if (!playing && (stopped || sounds[v->sound]->loop_end || (!sounds[v->sound]->kept && __atomic_load_n(&v->have, __ATOMIC_ACQUIRE) == v->want && v->passes))) {
         v->sound = -1; /* stopped, or a loop whose original has ended; a longer file plays on to its end */
         return 1;
     }
