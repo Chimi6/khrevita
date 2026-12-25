@@ -16,6 +16,7 @@ What you get
 - Real widescreen, with the bottom screen as a small map you can move or hide.
 - 3D at up to the Vita's full 960x544.
 - Mods: textures, music, text. [How to use and make them](docs/mods.md).
+- Menus on one screen: the DS spread them over two, here each is one full 960x544 picture. [Prefer two?](#one-screen-menus)
 - Widescreen fields with the commands and health out in the corners (or in the middle like the DS, your pick).
 - Built-in cheats, all off until you want them: no damage, strong attacks, EXP x4, munny x10 and more. They're under Mods > Cheats.
 - The 100-floor Avatar Sector, [no DS friends required](#the-avatar-menu-floors-without-streetpass).
@@ -25,6 +26,18 @@ The menu
 
 **Press Start + Select together** at any time. That's where the power modes, screen layout, minimap, sound, mods and the fps
 counter live. The game pauses while it's open, and your choices are kept.
+
+### One screen menus
+
+The main menu, save and load, the matrices, the shop, config, the quests, Select a World, the rewards and the title are laid out as one screen.
+That's the default. If you like to see both DS screens, go to **Start + Select > Display > Game menus** and pick another:
+
+- **One screen**: what you get out of the box.
+- **Side by side**: both DS screens, the same size.
+- **Big and small**: one large, the other small beside it.
+
+You can also put **Game menus** on a hot key and flip through them while you play. Touch works in all of them, wherever the DS took it.
+Tag Mode, the Avatar Menu, the Debug Reports and the Theater still show both screens side by side.
 
 Speed vs battery
 ----------------

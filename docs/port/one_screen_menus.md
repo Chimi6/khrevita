@@ -6,7 +6,7 @@ scaled up. This document says what each menu is made of, how a layout takes it a
 
 Built so far: the main menu, the save point's menu, save and load, the three matrices, the shop, config, the tutorials, the quest list, Select a World, the rewards and system
 sector questions, the title. They are the default
-(`menus=one`, Display > Game menus: One screen); a menu without one is shown side by side. The other two choices never use them. Not built: Tag Mode, the Avatar Menu, the Debug Reports, the Theater.
+(`menus=one`, Display > Game menus: One screen); a menu without one is shown side by side. The other two choices never use them. Not in 1.2: Tag Mode, the Avatar Menu and the Avatar Sector's floors (branch `onemenu`, for 1.3). Not built: the Debug Reports, the Theater, the battle report.
 
 ## Tools
 
@@ -125,6 +125,17 @@ Kept against drawn afresh, every frame of `matrix1.txt`, `shop1.txt`, `quest1.tx
 switched at random: 0 pixels differ but in the save screen's frame 2182, where the game has all layers off within a white fade (kept: white, as in software; afresh: a black flash), and in twelve frames
 of the quest list closing (three of them held against software: the kept picture is the same as it). With the smooth filter the frames of a fade differ, since it filters before the fade instead of after.
 
+On the console (build 3f74a21, Performance, the save of `traverse50.txt`):
+
+| | `one` | `big` |
+|---|---|---|
+| Main menu and Stat Matrix, standing | 59.8 fps, `present` 0.5 ms (3 to 13 before, 16 to 20 in the first build's main menu), 14 ms idle a frame | |
+| A cursor move, longest frame | 17 to 18 ms, no VBlank missed | |
+| Main menu to matrix | 29 to 30 ms, none missed | 33 ms, one missed |
+| Back to the main menu | 32 ms, none missed | |
+
+No program was compiled in play. Not measured yet: the main menu's opening from a field, the save screens, Select a World, Auto's clocks.
+
 Memory: the picture 2 MiB, the grounds 2.25 MiB, the parts up to 1.5 MiB, all on the GPU and made when a layout first asks. They are not given back in fields. With `menus=side` or `big` there is none of it.
 
 Switches to compare with: `KHR_LAYOUT_KEEP=0` (everything anew, as before), `KHR_LAYOUT_GROUNDS=0` (no grounds kept). `KHR_PROF` adds the pixel counts to each report
@@ -139,6 +150,10 @@ categories, a scroll bar, the difficulty dial; hot keys (Next view, Full screen,
 Two things to mind in a layout: a part of a screen faded to black altogether is empty, not black (`khr_part_dark`: the text of the menu before
 stood as black dots on the other screen's ground); and a source of 256 dots over 448 pixels has pixels exactly between two dots, which GPUs round either way: 255 has none, and
 putting a piece a tenth of a pixel aside (`-14.1`) helps at 2.5x or 5.5x.
+
+The shop's list takes no touch on the DS (143 taps over the whole lower screen change nothing), so there is nothing to map.
+
+After a floor of the Avatar Sector the game leaves the lower screen black; the rewards then stand in the middle (`lower-dark` in `onerewards.txt`).
 
 **Dragging the Stat Matrix's board** works as on the DS, which starts it only once the finger has moved 4 dots both across and down
 (`UpdateMatrixMenu`: `distX >= 4 && distY >= 4`): a drag dead level or upright does nothing there either. After that it follows in any direction.
