@@ -39,7 +39,7 @@ int khr_gl3d_build_between(KhrGl3dBuilt *built, KhrG3dInterp *work, const KhrG3d
  * from the list, which must then have its polygons). */
 /* The same by two threads, each a half (khr_g3d_between_plan before, _end when both are done; `second` is the one to use) */
 typedef struct KhrGl3dHalf {
-    void *room[12];
+    void *room[24];
 } KhrGl3dHalf;
 void khr_gl3d_between_half(KhrGl3dBuilt *built, KhrG3dInterp *work, const KhrG3dList *older, const KhrG3dList *newer, int second,
                            KhrG3dList *spare, int textures_on, int columns, KhrGl3dHalf *half);
