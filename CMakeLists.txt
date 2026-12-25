@@ -409,7 +409,7 @@ if(VITA)
     set(khr_shaders FILE ${KHR_ROOT}/port/host/vita/shaders shaders)
   endif()
   vita_create_vpk(khrevita.vpk ${KHR_VITA_TITLEID} eboot.bin
-    VERSION 01.20
+    VERSION 01.30
     NAME "khReVita"
     FILE ${KHR_ROOT}/port/host/vita/sce_sys/icon0.png sce_sys/icon0.png
     FILE ${KHR_ROOT}/port/host/vita/sce_sys/livearea sce_sys/livearea
