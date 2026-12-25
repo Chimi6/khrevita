@@ -175,6 +175,7 @@ set(KHR_PORT_SOURCES
   port/gfx/g3d_interp.c
   port/gfx/g3d_bench.c
   port/gpu/gpu2d.c
+  port/gpu/parts.c
   port/gpu/gpu3d.c
   port/gpu/texdecode.c
   port/gpu/vram_map.c
@@ -490,6 +491,7 @@ add_executable(draw_replay
   port/gfx/g3d_interp.c
   port/gfx/g3d_queue.c
   port/gpu/gpu2d.c
+  port/gpu/parts.c
   port/gpu/gpu3d.c
   port/gpu/texdecode.c
   port/render/khr_gl3d.c port/render/khr_hud.c
