@@ -1003,6 +1003,7 @@ def test_a_real_window(tmp_path):
     for how in ("stop", "close"):
         pid, fd = pty.fork()
         if pid == 0:
+            signal.signal(signal.SIGHUP, signal.SIG_DFL)  # (nohup takes it away from all below it)
             os.execv(sys.executable, start(tmp_path, "--port", str(port)))
         said = []
 
