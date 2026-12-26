@@ -88,12 +88,15 @@ unsigned long long khr_host_counter(void) { return 0; }
 unsigned long long khr_host_counter_hz(void) { return 1; }
 int khr_host_confirm_is_cross(void) { return 1; }
 int khr_tag_letters(void) { return khr_setting_int("tag_letters", 0); }
+static int owner_changes;
+void khr_owner_changed(void) { owner_changes++; }
 int khr_tag_wifi(void) { return khr_setting_int("tag_wifi", 1); }
 /* Tag Mode online: whatever stands there, and a keyboard that types at random */
 #include "../runtime/khr_online.h"
 static const char *status = "";
 static int another, forgetting, text_state;
 static char text_now[KHR_TEXT_MAX];
+static size_t text_most;
 int khr_online_on(void) { return *khr_setting("tag_server", "") && *khr_setting("tag_password", ""); }
 int khr_online_set_server(const char *s) { return strlen(s) > 3 ? khr_setting_set("tag_server", s), 1 : 0; }
 void khr_online_set_password(const char *s) { khr_setting_set("tag_password", s); }
@@ -104,7 +107,9 @@ void khr_online_accept(void) { another = !another; }
 const char *khr_online_status(void) { return status; }
 void khr_host_text_start(const char *title, const char *text, int most, int address)
 {
-    (void)title, (void)most, (void)address;
+    (void)title, (void)address;
+    text_most = (size_t)most;
+    CHECK(strlen(text) <= text_most, "%s: %d letters to begin with, %d have room", title, (int)strlen(text), most);
     snprintf(text_now, sizeof text_now, "%s", text);
     text_state = KHR_TEXT_TYPING;
 }
@@ -158,7 +163,7 @@ static void look_at_page(void)
         item_text(it, &label, &value, &desc, &greyed);
         CHECK(*label != '?' && *desc, "%s, row %d: no words", page_titles[page], i);
         if (it < IT_MOD) { /* (a mod's name is cut to its room) */
-            const int arrows = value && it != IT_SERVER && it != IT_ROOM && it != IT_FORGET && it != IT_TRUST; /* one stands before the value */
+            const int arrows = value && line_of(it) < 0 && it != IT_FORGET && it != IT_TRUST; /* one stands before the value */
             const int room = PANEL_W - 32 - text_width(&khr_font_item, label) - (value ? 54 + text_width(&khr_font_item, value) : 38);
             CHECK(room >= (arrows ? 22 : 8), "%s: %d dots between \"%s\" and \"%s\"", page_titles[page], room, label, value ? value : "");
         }
@@ -200,7 +205,7 @@ int main(void)
         status = said[throw_(sizeof said / sizeof *said)];
         if (khr_menu_typing()) {
             const size_t n = strlen(text_now);
-            if (throw_(8) && n + 1 < sizeof text_now)
+            if (throw_(8) && n < text_most)
                 text_now[n] = "aW.7m"[throw_(5)], text_now[n + 1] = 0;
             else
                 text_state = 2 + (int)throw_(3); /* done, left as it was, no keyboard */
@@ -225,6 +230,7 @@ int main(void)
     for (p = 0; p < PAGE_COUNT; p++)
         for (k = 0; k < item_count(p) && k < 12; k++)
             CHECK(seen[p][k], "%s: row %d was never reached", page_titles[p], k);
+    CHECK(owner_changes > 10 && strlen(khr_setting("player_name", "")) <= KHR_OWNER_NAME, "the avatar's name or note was typed %d times", owner_changes);
     CHECK(opened > 100 && photos > 10, "opened %d times, photo mode asked for %d times", opened, photos);
     /* from every page the button that goes back leads out */
     for (p = 0; p < PAGE_COUNT; p++) {

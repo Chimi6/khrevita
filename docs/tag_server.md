@@ -14,6 +14,8 @@ Ask whoever runs the server for the **address** and the **room password**. Then 
 2. **Password**: the room password.
 3. **Online**: On.
 
+Your name and a note of up to 26 letters go along with your avatar. Set them under **Start + Select > Extras > Avatar name** and **Avatar note**, before you open the Avatar Menu.
+
 Now go to Tag Mode. The first friend's letter usually hangs on a balloon within half a minute, more come about one a minute. The same friend comes back when
 their name or their avatar's look has changed, a day later at the earliest. If a letter got lost (you left without opening it, or didn't save),
 the same avatar can come again after three days. Letters you still have are never doubled.

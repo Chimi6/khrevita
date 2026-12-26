@@ -35,6 +35,24 @@ static void owner_text(unsigned int at, unsigned int length_at, int max, const c
     W16(length_at, n);
 }
 
+/* Both as the settings have them now. Without a name it is "Sora", as a DS cannot be without one. */
+static void owner_texts(void)
+{
+    const char *name = khr_setting("player_name", "");
+    memset(khr_hw_shared + 0xc80 + 0x06, 0, 0x52 - 0x06); /* (a shorter one leaves nothing of the one before) */
+    owner_text(0xc80 + 0x06, 0xc80 + 0x1a, KHR_OWNER_NAME, *name || khr_headless() ? name : "Sora");
+    owner_text(0xc80 + 0x1c, 0xc80 + 0x50, KHR_OWNER_MESSAGE, khr_setting("player_message", ""));
+}
+
+extern unsigned char data_0206085c[]; /* the game's handoff between scenes; +0x68 bit 0: it has the owner's texts, censored, and asks no more */
+
+/* The settings menu has changed one: the Avatar Menu takes them the next time it opens (InitProfilePanel_020613e0). */
+void khr_owner_changed(void)
+{
+    owner_texts();
+    data_0206085c[0x68] &= (unsigned char)~1u;
+}
+
 /* TickConnectState_02072a9c (patch): in Tag Mode, about twice a second, the game rolls one in 5000 for an avatar that
  * no DS sent: some 40 minutes a letter. The setting tag_letters=<seconds> asks for one that often on average (50 at
  * least; 0: the DS's odds). Nobody comes by with a DS here, so it is 5 minutes unless chosen otherwise (menu > Extras); in headless runs the DS's. */
@@ -97,8 +115,7 @@ int khr_shared_init(const char *rom_path)
     khr_hw_shared[0xc80 + 0x62] = 0xe0;
     khr_hw_shared[0xc80 + 0x63] = 0xa0;
     W16(0xc80 + 0x64, 1);       /* language: English */
-    owner_text(0xc80 + 0x06, 0xc80 + 0x1a, 10, khr_setting("player_name", khr_headless() ? "" : "Sora"));
-    owner_text(0xc80 + 0x1c, 0xc80 + 0x50, 26, khr_setting("player_message", ""));
+    owner_texts();
 
     /* PXI: the FIFO tags the ARM7 has callbacks for (0x02ffff8c; the ARM9's own
      * are at 0x02ffff88). The runtime stands in for the ARM7: every tag. */

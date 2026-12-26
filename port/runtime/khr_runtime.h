@@ -22,6 +22,9 @@ void khr_irq_async(void);
 void khr_movie_step(const void *timer); /* khr_movie_watch.c */
 int khr_movie_shown(void); /* 1: a film plays */
 unsigned int khr_movie_pictures(void); /* film pictures decoded since the start */
+/* khr_shared.c: the DS owner's nickname and message, which the avatar's card carries (settings player_name, player_message) */
+enum { KHR_OWNER_NAME = 10, KHR_OWNER_MESSAGE = 26 };
+void khr_owner_changed(void);
 int khr_tag_letters(void); /* khr_shared.c: seconds a balloon letter takes in Tag Mode with nobody near, 0: the DS's odds */
 int khr_overlay_there(int id); /* khr_overlay.c: the overlay is loaded */
 unsigned int khr_overlay_loaded(int id); /* a number for this load of it, another each time; 0: it is not there */

@@ -35,7 +35,7 @@ enum { PAGE_MAIN, PAGE_DISPLAY, PAGE_OVERLAYS, PAGE_PERF, PAGE_QUIT, PAGE_MOVE, 
 
 enum {
     IT_RESUME, IT_DISPLAY, IT_CONTROLS, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_EXTRAS, IT_MODS, IT_QUIT, /* main */
-    IT_LETTERS, IT_TAG_WIFI, IT_ONLINE, IT_SPEED, IT_PHOTO, IT_SAVES,     /* extras */
+    IT_NAME, IT_MESSAGE, IT_LETTERS, IT_TAG_WIFI, IT_ONLINE, IT_SPEED, IT_PHOTO, IT_SAVES, /* extras */
     IT_TAG_ONLINE, IT_SERVER, IT_ROOM, IT_FORGET, IT_TRUST,               /* Tag Mode online */
     IT_SHORTCUTS, IT_BUTTONS, IT_STICK_CAMERA,                            /* controls */
     IT_BUTTON, IT_BUTTON_LAST = IT_BUTTON + KHR_BUTTONS - 1, IT_BUTTONS_RESET, /* buttons */
@@ -67,7 +67,7 @@ static const int page_items[PAGE_COUNT][ROWS + 1] = {
     {IT_STICK + KHR_FLICK_UP, IT_STICK + KHR_FLICK_DOWN, IT_STICK + KHR_FLICK_LEFT, IT_STICK + KHR_FLICK_RIGHT,
      IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_UP, IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_DOWN, IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_LEFT,
      IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_RIGHT, -1},
-    {IT_LETTERS, IT_TAG_WIFI, IT_ONLINE, IT_SPEED, IT_PHOTO, IT_SAVES, -1},
+    {IT_NAME, IT_MESSAGE, IT_LETTERS, IT_TAG_WIFI, IT_ONLINE, IT_SPEED, IT_PHOTO, IT_SAVES, -1},
     {IT_STICK_CAMERA, IT_SHORTCUTS, IT_BUTTONS, -1},
     {IT_BUTTON, IT_BUTTON + 1, IT_BUTTON + 2, IT_BUTTON + 3, IT_BUTTON + 4, IT_BUTTON + 5, IT_BUTTONS_RESET, -1},
     {IT_NO_SAVES, -1}, /* or the backups there are: item_at */
@@ -108,12 +108,36 @@ int khr_menu_typing(void)
     return typing != 0;
 }
 
+/* What can be typed: the setting, the row's name, the keyboard's title and the most letters */
+static const struct {
+    int item, most;
+    const char *key, *label, *title;
+} lines[] = {{IT_SERVER, 95, "tag_server", "Server", "Server address"},
+             {IT_ROOM, 63, "tag_password", "Password", "Room password"},
+             {IT_NAME, KHR_OWNER_NAME, "player_name", "Avatar name", "Avatar name"},
+             {IT_MESSAGE, KHR_OWNER_MESSAGE, "player_message", "Avatar note", "Avatar note"}};
+
+static int line_of(int item) /* -1: nothing to type there */
+{
+    int i;
+    for (i = 0; i < (int)(sizeof lines / sizeof *lines); i++)
+        if (lines[i].item == item)
+            return i;
+    return -1;
+}
+
 static void type(int item)
 {
+    const int l = line_of(item);
+    const char *was = khr_setting(lines[l].key, "");
+    size_t n = 0;
     typing = item;
     typing_trouble = NULL;
-    snprintf(typed, sizeof typed, "%s", khr_setting(item == IT_SERVER ? "tag_server" : "tag_password", ""));
-    khr_host_text_start(item == IT_SERVER ? "Server address" : "Room password", typed, item == IT_SERVER ? 95 : 63, item == IT_SERVER);
+    for (; *was && n < (size_t)lines[l].most; was++) /* (settings.txt may have letters that the keyboard does not give) */
+        if (*was >= 32 && *was < 127)
+            typed[n++] = *was;
+    typed[n] = 0;
+    khr_host_text_start(lines[l].title, typed, lines[l].most, item == IT_SERVER);
 }
 
 void khr_menu_step(void)
@@ -133,6 +157,10 @@ void khr_menu_step(void)
         typing_trouble = "That is no address. Like example.org, or 203.0.113.7:27260.";
     if (state == KHR_TEXT_DONE && typing == IT_ROOM)
         khr_online_set_password(typed);
+    if (state == KHR_TEXT_DONE && (typing == IT_NAME || typing == IT_MESSAGE)) {
+        khr_setting_set(lines[line_of(typing)].key, typed);
+        khr_owner_changed();
+    }
     if (state == KHR_TEXT_FAILED)
         typing_trouble = "The keyboard did not open. Set it in settings.txt instead.";
     memset(typed, 0, sizeof typed);
@@ -354,7 +382,9 @@ static void select_item(int item)
     case IT_SAVES: go(PAGE_SAVES); break;
     case IT_ONLINE: go(PAGE_ONLINE); break;
     case IT_SERVER:
-    case IT_ROOM: type(item); break;
+    case IT_ROOM:
+    case IT_NAME:
+    case IT_MESSAGE: type(item); break;
     case IT_FORGET: khr_online_forget(); break;
     case IT_TRUST: khr_online_accept(); break;
     case IT_KEEP: go(PAGE_SAVES); break;
@@ -558,25 +588,36 @@ static void item_text(int item, const char **label, const char **value, const ch
         break;
     }
     case IT_SERVER:
-    case IT_ROOM: {
-        const char *key = item == IT_SERVER ? "tag_server" : "tag_password";
-        const char *set = khr_setting(key, "");
-        size_t from = 0;
-        *label = item == IT_SERVER ? "Server" : "Password";
+    case IT_ROOM:
+    case IT_NAME:
+    case IT_MESSAGE: {
+        const char *set = khr_setting(lines[line_of(item)].key, "");
+        const int room = PANEL_W - 32 - 54 - 12;
+        size_t from = 0, k;
+        *label = lines[line_of(item)].label;
+        if (item == IT_NAME && !*set)
+            set = "Sora";
         if (typing == item)
             snprintf(buf, sizeof buf, "%.61s_", strlen(typed) > 60 ? typed + strlen(typed) - 60 : typed);
         else if (item == IT_ROOM || !*set)
             snprintf(buf, sizeof buf, "%s", *set ? "Set" : "Not set");
-        else
-            snprintf(buf, sizeof buf, "%.63s", set);
-        while (buf[from] && text_width(&khr_font_item, buf + from) > PANEL_W - 206)
+        else {
+            for (k = 0; *set && k + 1 < sizeof buf; set++)
+                if ((*set & 0xc0) != 0x80) /* one '?' for each letter the font has not */
+                    buf[k++] = *set >= 32 && *set < 127 ? *set : '?';
+            buf[k] = 0;
+        }
+        while (buf[from] && text_width(&khr_font_item, buf + from) > room - text_width(&khr_font_item, *label))
             from++;
         if (from) /* a long one: its end, behind two dots */
             buf[from] = buf[from + 1] = '.';
         *value = buf + from;
         *desc = typing == item ? "Type it, then Enter. Escape: leave it as it was."
                 : typing_trouble ? typing_trouble
-                : item == IT_SERVER ? "The address the server's host gave you: a name or numbers." : "The room password the server's host gave you.";
+                : item == IT_SERVER ? "The address the server's host gave you: a name or numbers."
+                : item == IT_ROOM   ? "The room password the server's host gave you."
+                : item == IT_NAME   ? "The name others see on your avatar. Shows the next time you open the Avatar Menu."
+                                    : "What your avatar says to players you meet. Shows the next time you open the Avatar Menu.";
         break;
     }
     case IT_FORGET:
@@ -1082,7 +1123,7 @@ static void render_menu(void)
             const int vw = text_width(&khr_font_item, value);
             const int vx = px + PANEL_W - 54 - vw;
             text(&khr_font_item, vx, y + (row_h - 28) / 2, value, greyed ? GREY : chosen ? GOLD : 0xe6ecff, 255);
-            if (chosen && !greyed && it != IT_SERVER && it != IT_ROOM && it != IT_FORGET && it != IT_TRUST) {
+            if (chosen && !greyed && line_of(it) < 0 && it != IT_FORGET && it != IT_TRUST) {
                 arrow(vx - 14, y + row_h / 2, -1, GOLD);
                 arrow(px + PANEL_W - 38, y + row_h / 2, 1, GOLD);
             }

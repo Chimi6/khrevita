@@ -150,6 +150,9 @@ So khReVita speeds that up. Pick under **Start + Select > Extras > Avatar letter
 avatars the way two DS systems did. Only your avatar, its name and its message are sent, only on your own network, only while you're in
 Tag Mode. Off switch: **Extras > Tag Mode Wi-Fi**. (On a PC, the firewall has to allow UDP port 27259.)
 
+**Leave a note.** Your avatar carries a name and a short note of up to 26 letters to everybody it meets. On the DS both came from the
+system settings. Here you type them under **Start + Select > Extras > Avatar name** and **Avatar note**, before you open the Avatar Menu.
+
 **Friends far away count too**, if one of you hosts a Tag Mode server. That's the next part.
 
 Host a Tag Mode server

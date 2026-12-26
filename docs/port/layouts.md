@@ -144,7 +144,7 @@ by the app when a setting changes; unknown keys are kept, so the format grows wi
 | `tag_key` | made by the program at the first use: how the server knows this player again. Whoever has it is this player there |
 | `tag_known1` to `tag_known8` | made by the program: the Tag Mode servers met so far, the latest first: 16 digits for address and port, then the server's own key. A server with another key at that address is told nothing until Trust the server anew forgets the line |
 | `tag_forget` | 1 while the server has still to delete this player's card (Delete my card) |
-| `player_name`, `player_message` | the DS owner's nickname (10 characters, default Sora) and message (26) |
+| `player_name`, `player_message` | the DS owner's nickname (10 characters, default Sora) and message (26); Extras > Avatar name, Avatar note |
 
 A tap in the rear touch pad's top right corner shows or hides the bottom screen (`bottom`).
 
@@ -281,7 +281,7 @@ only when the menu changes.
 | Settings (main) | Resume; Display >; Controls >; Sound >; Performance >; Extras >; Mods >; Quit game |
 | Display | Layout mode (Auto / Locked); Field view (Widescreen / 4:3 centred / 4:3 + side screen / Stretch); HUD and text >; Minimap >; Game menus (One screen / Side by side / Big and small); Swap screens (Off / On); Filter (Crisp / Smooth) |
 | HUD and text (under Display) | HUD (At the edges / In the middle); HUD size (Normal / Large / Extra large; greyed but in Widescreen with the HUD at the edges); Talk text (Normal / Large) |
-| Extras | Avatar letters (Original / Faster / Fast: how often Tag Mode finds a letter with nobody near; `tag_letters`); Tag Mode Wi-Fi (On / Off; `tag_wifi`); Tag Mode online >; Game speed (Normal / 2x); Photo mode; Save backups > (the last 8, the newest first; choosing one asks first) |
+| Extras | Avatar name; Avatar note (typed; the DS had both in its own system settings; `player_name`, `player_message`; the Avatar Menu takes them as it opens); Avatar letters (Original / Faster / Fast: how often Tag Mode finds a letter with nobody near; `tag_letters`); Tag Mode Wi-Fi (On / Off; `tag_wifi`); Tag Mode online >; Game speed (Normal / 2x); Photo mode; Save backups > (the last 8, the newest first; choosing one asks first) |
 | Tag Mode online (under Extras) | Online (On / Off; how the connection stands); Server; Password (each typed: the Vita's keyboard dialog, the keyboard on Linux); Delete my card; Trust the server anew (only when another one answers at the address) |
 | Controls | Right stick (Hot keys / Camera; `stick_camera`); Hot keys >; Buttons > (circle, cross, triangle, square, L, R; Reset buttons) |
 | Hot keys (under Controls) | Right stick up, down, left, right, and the same with Select held: Nothing / Swap screens / Next view / Minimap / FPS counter / Power mode / Full screen / Speed 2x / Smooth or crisp / Interpolation / Layout mode / Game menus / Mute sound (not kept) |
