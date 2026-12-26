@@ -11,6 +11,10 @@ run side by side (each on a port of its own) and take some four minutes together
   killed  one copy is killed as soon as they are linked: the other goes on, leaves Tag Mode and saves
   frozen  one copy stands still from then on (no goodbye, its sockets open): the same
   alone   one copy, the network on: no letter, it leaves and saves
+  note    b has a letter of a's from yesterday with another note (twice, and others round them): the balloon is opened, the later one has the new note and
+          nothing else has changed; no scratch card
+  today   the same, but the letter is from today: it stays as it is
+  crowd   90 letters, a's in the middle; left with the balloon hanging: still 90, the note in its place
 Pictures, logs and saves go to --out (game data: under build/). Standard library only."""
 import argparse
 import os
@@ -29,8 +33,28 @@ PEOPLE = {  # name, message, and changes to the save's avatar: bits of its secon
     "a": ("Riku", "Hi from A", ()),
     "b": ("Kairi", "Greetings from B, to all!", ((8, 8, 0x30), (26, 6, 5))),
 }
-SHOTS = {"tag1.txt": "3380,3600,5000,7000,8700,8950,9350,9700,10000", "tag2.txt": "3380,3600,5000,7000,8450,8700,9040,9500,10850,11550,11900"}
-TRIALS = {"plain": "tag2.txt", "loss": "tag1.txt", "killed": "tag1.txt", "frozen": "tag1.txt", "alone": "tag1.txt"}
+SHOTS = {"tag1.txt": "3380,3600,5000,7000,8700,8950,9350,9700,10000", "tag2.txt": "3380,3600,5000,7000,8450,8700,9040,9500,10850,11550,11900",
+         "tag3.txt": "3380,6950,7150,7400,7800,8700,10000"}
+TRIALS = {"plain": "tag2.txt", "loss": "tag1.txt", "killed": "tag1.txt", "frozen": "tag1.txt", "alone": "tag1.txt",
+          "note": "tag3.txt", "today": "tag1.txt", "crowd": "tag1.txt"}
+NOTES = ("note", "today", "crowd")
+DAY = "2026-12-24T12:00:00"
+YESTERDAY, TODAY = savedit.pack_date(2026, 12, 23), savedit.pack_date(2026, 12, 24)
+
+
+def letter_from(other, message, met):
+    """A letter of that copy's avatar, its floor seen and cleared."""
+    return dict(name=PEOPLE[other.who][0], message=message, parts=other.parts, met=met, title=3, level=2, challenge=7, code=4, seen=1, cleared=1, emblem=5)
+
+
+def put_letters(path, count, places):
+    """So many letters in the save, made up but for `places`: {index: record}."""
+    save = savedit.Save(path.read_bytes())
+    save.slots[0].set_avatar_floors(count)
+    for i, letter in places.items():
+        save.slots[0].set_record(i, letter)
+    save.store(0)
+    path.write_bytes(bytes(save.raw))
 
 
 def prepare(source, out, changes):
@@ -46,21 +70,32 @@ def prepare(source, out, changes):
 
 
 class Copy:
-    def __init__(self, a, trial, number, who, wifi=1, loss=None, script=None, more=None):
+    def __init__(self, a, trial, number, who, wifi=1, loss=None, script=None, more=None, kept=None, message=None, binary=None, begin=True):
+        """`kept`: the save of an earlier visit, to go on from; `message`: another note than the one in PEOPLE; `binary`: another build."""
         loss = loss if loss is not None else 20 if trial == "loss" else 0
         self.who, self.dir = who, a.out / trial / who
         self.dir.mkdir(parents=True, exist_ok=True)
         self.save = self.dir / "game.sav"
-        name, message, changes = PEOPLE[who]
-        prepare(a.save, self.save, changes)
+        name, first, changes = PEOPLE[who]
+        self.message = first if message is None else message
+        if kept:
+            shutil.copyfile(kept, self.save)
+        else:
+            prepare(a.save, self.save, changes)
         self.parts = bytes(savedit.Save(self.save.read_bytes()).slots[0].data[savedit.MY_PARTS:savedit.MY_PARTS + 16])
         script = script or TRIALS[trial]
-        env = dict(os.environ, KHR_HEADLESS="1", KHR_FAST="0", KHR_RTC="2026-12-24T12:00:00", KHR_INPUT="@tools/input/" + script,
-                   KHR_DUMP_FRAME=SHOTS[script], KHR_DUMP_DIR=str(self.dir), KHR_SAVE=str(self.save), KHR_SET_TAG_WIFI=str(wifi),
-                   KHR_SET_PLAYER_NAME=name, KHR_SET_PLAYER_MESSAGE=message, KHR_TAG_PORT=str(a.port + number),
-                   KHR_TAG_LOSS=str(loss), **(more or {}))
-        self.log = self.dir / "log.txt"
-        self.process = subprocess.Popen([a.binary, a.rom], cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        self.env = dict(os.environ, KHR_HEADLESS="1", KHR_FAST="0", KHR_RTC=DAY, KHR_INPUT="@tools/input/" + script,
+                        KHR_DUMP_FRAME=SHOTS[script], KHR_DUMP_DIR=str(self.dir), KHR_SAVE=str(self.save), KHR_SET_TAG_WIFI=str(wifi),
+                        KHR_SET_PLAYER_NAME=name, KHR_SET_PLAYER_MESSAGE=self.message, KHR_TAG_PORT=str(a.port + number),
+                        KHR_TAG_LOSS=str(loss))
+        self.env.update(more or {})
+        self.log, self.command = self.dir / "log.txt", [binary or a.binary, a.rom]
+        if begin:
+            self.begin()
+
+    def begin(self):
+        self.before = self.letters()
+        self.process = subprocess.Popen(self.command, cwd=ROOT, env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                         stderr=self.log.open("wb"))
 
     def linked(self):
@@ -72,8 +107,12 @@ class Copy:
 
 
 def is_from(letter, other):
-    name, message, _ = PEOPLE[other.who]
-    return (letter["name"], letter["message"], letter["parts"]) == (name, message, other.parts)
+    return (letter["name"], letter["message"], letter["parts"]) == (PEOPLE[other.who][0], other.message, other.parts)
+
+
+def renewed(copy, at, other, day):
+    """The letters as before, but for this one, which has the other's note now and the day."""
+    return copy.letters() == [dict(x, message=other.message, met=day) if i == at else x for i, x in enumerate(copy.before)]
 
 
 def main():
@@ -86,8 +125,15 @@ def main():
     ap.add_argument("--trials", nargs="+", choices=list(TRIALS), default=list(TRIALS))
     a = ap.parse_args()
     a.out, a.save = a.out.resolve(), a.save.resolve()
-    runs = {t: [Copy(a, t, i, w) for w in ("a" if t == "alone" else "ab")] for i, t in enumerate(a.trials)}
+    runs = {t: [Copy(a, t, i, w, begin=False, script="tag1.txt" if t == "note" and w == "a" else None) for w in ("a" if t == "alone" else "ab")]
+            for i, t in enumerate(a.trials)}
     everyone = [c for copies in runs.values() for c in copies]
+    for t in NOTES:
+        if t in runs:
+            old = letter_from(runs[t][0], "Before", TODAY if t == "today" else YESTERDAY)
+            put_letters(runs[t][1].save, 90 if t == "crowd" else 5, {40: old} if t == "crowd" else {1: old, 3: old})
+    for c in everyone:
+        c.begin()
     struck, end = set(), time.time() + 300
     try:
         while time.time() < end and any(c.process.poll() is None for t, copies in runs.items() for c in copies if c.who == "a" or t not in struck):
@@ -115,7 +161,10 @@ def main():
                                                 "; ".join("%s: %s" % (x["name"], x["message"]) for x in letters) or "none"))
             if id(c) in late or c.process.returncode != 0:
                 problems.append("%s did not end well" % c.who)
-            if t in ("plain", "loss") and good != [True]:
+            if t in NOTES and c.who == "b":
+                if not (c.letters() == c.before if t == "today" else renewed(c, 40 if t == "crowd" else 3, other, TODAY)):
+                    problems.append("b's letters are not as they should be")
+            elif t in ("plain", "loss") + NOTES and good != [True]:
                 problems.append("%s has not the other's letter" % c.who)
             if t in ("killed", "frozen") and (len(letters) > 1 or not all(good)):
                 problems.append("%s has a wrong letter" % c.who)
