@@ -243,6 +243,15 @@ int khr_mods_tex_find(KhrTexId id)
     return n >= 0 ? n : find(id.texels, 0, 1);
 }
 
+int khr_mods_tex_has(uint32_t texels)
+{
+    int i;
+    for (i = 0; i < picture_count; i++)
+        if (pictures[i]->texels == texels && pictures[i]->wanted)
+            return 1;
+    return dump != NULL;
+}
+
 /* --- decoding --- */
 
 static int stale(const Picture *p)

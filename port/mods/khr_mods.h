@@ -56,6 +56,8 @@ int khr_mods_tex_changed(void);
 KhrTexId khr_mods_tex_id(const KhrVramPages *vram, uint32_t param, uint32_t pltt);
 /* The replacement's number for it, -1 for none. */
 int khr_mods_tex_find(KhrTexId id);
+/* Whether a mod that is on replaces a texture with these texels, whatever its palette, or textures are being dumped (the game's thread). */
+int khr_mods_tex_has(uint32_t texels);
 /* A replacement as it goes to the GPU: `levels` sizes, each half of the one before, one after the other. */
 enum { KHR_TEX_RGBA, KHR_TEX_DXT1, KHR_TEX_DXT5 };
 typedef struct KhrModPicture {
