@@ -1,0 +1,25 @@
+# Tag Mode over the network (port/runtime/khr_note.c): a letter that is there already gets the new note, and is shown without a scratch card.
+--- a/src/ov015/panel_state/OpenResultPanel_02071ab4.c
++++ b/src/ov015/panel_state/OpenResultPanel_02071ab4.c
+@@ -35,6 +35,8 @@
+ extern void func_ov002_020621e4(void);
+ extern void SetupResultPanel_0207509c(int bonus, int rank, PlayerCard *card);
+ 
++extern int khr_note_keep(const void *card);
++extern void khr_note_open(void);
+ void OpenResultPanel_02071ab4(void) {
+     int bonus;
+     int rank;
+@@ -45,6 +47,12 @@
+     data_ov015_0207e960->confirmShown = FALSE;
+     if (DispatchContextCommand_02066c78(5, 0, 0, NULL)) {
+         StopSeqArcOrDefault_0204d960(2, 0xd, 4);
++    }
++    if (khr_note_keep(&data_ov015_0207e960->cards[data_ov015_0207e960->selectedCard])) {
++        InitPanelMainScreen_0206e730();
++        khr_note_open();
++        data_ov015_0207e960->inputLocked = FALSE;
++        return;
+     }
+     func_ov015_0206fa98();
+     UpdatePlayerCounter_0206f5d8();

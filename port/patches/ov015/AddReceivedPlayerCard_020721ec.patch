@@ -1,0 +1,21 @@
+# Tag Mode over the network (port/runtime/khr_note.c): the card of an avatar whose letter is there is taken when its player has written another note.
+--- a/src/ov015/wireless/AddReceivedPlayerCard_020721ec.c
++++ b/src/ov015/wireless/AddReceivedPlayerCard_020721ec.c
+@@ -47,6 +47,7 @@
+ extern BOOL MacAddressesEqual_0206f4f8(u8 *macA, u8 *macB);
+ extern WirelessContext *data_ov015_0207e960;
+ 
++extern int khr_note_wanted(const void *card, unsigned int today);
+ BOOL AddReceivedPlayerCard_020721ec(PlayerCard *incoming) {
+     CardInfo info;
+     PlayerCard card;
+@@ -72,6 +73,9 @@
+         func_ov002_02066c78(0, i, 0, &existing);
+         if (compareByteStrings_02021c54(existing.ownName, card.ownName, 0x16) == 0
+             && compareByteStrings_02021c54((u8 *)existing.header, (u8 *)card.header, 0x10) == 0) {
++            if (khr_note_wanted(&card, data_ov015_0207e960->unk_F0 | data_ov015_0207e960->unk_F4 << 7 | data_ov015_0207e960->unk_F8 << 11)) {
++                break;
++            }
+             return FALSE;
+         }
+     }

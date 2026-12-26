@@ -110,6 +110,13 @@ void khr_backup_request(unsigned int data, unsigned int err);
 void khr_wm_request(void *request); /* khr_wm.c: the wireless manager (PXI tag 10) ... */
 void khr_wm_vblank(void);           /* ... whose answers go out at VBlank */
 void khr_wm_overlay(int id, int loaded); /* an overlay was loaded or goes: Tag Mode's has a MAC address */
+int khr_wm_from_server(const unsigned char station[6]); /* a card's station: a server handed it over */
+int khr_note_wanted(const void *card, unsigned int today); /* khr_note.c: a friend's new note in Tag Mode (patches in port/patches/ov015) */
+int khr_note_keep(const void *card);
+void khr_note_open(void);
+int khr_note_reading(void);
+int khr_note_step(void);
+void khr_note_reset(void); /* Tag Mode begins or ends */
 int khr_tag_wifi(void);             /* the setting tag_wifi: Tag Mode finds other copies on the local network */
 void khr_rtc_request(unsigned int data); /* khr_rtc.c: the real-time clock (PXI tag 5) */
 
