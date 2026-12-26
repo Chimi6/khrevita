@@ -1,7 +1,7 @@
 khReVita
 ========
 
-Kingdom Hearts Re:coded, running natively on the PS Vita. 60 fps, widescreen, sharper 3D, no emulator.
+Kingdom Hearts Re:coded, running natively on the PS Vita. 60 fps, widescreen, sharper 3D, no emulator. Battery Optimized.
 
 I wanted to play Re:coded on my Vita. The normal answer is an emulator. The abnormal answer is to take the
 [matching decompilation](https://github.com/kh-recoded-decomp/kh-recoded-decomp), compile the actual game for the
