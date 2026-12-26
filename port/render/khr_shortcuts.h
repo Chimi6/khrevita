@@ -48,12 +48,21 @@ void khr_fast_play_set(int on);
 enum { KHR_BUTTONS = 6, KHR_PRESSES = 9 };
 /* The host's keys as the game gets them. */
 unsigned int khr_buttons_map(unsigned int keys);
-int khr_buttons_press(int button);                  /* 0 to KHR_PRESSES - 1 */
+int khr_buttons_press(int button);                  /* 0 to KHR_PRESSES - 1, the button that confirms counted in */
 void khr_buttons_set_press(int button, int press);
 void khr_buttons_reset(void);
 const char *khr_buttons_title(int button);          /* "Circle" */
 const char *khr_buttons_press_title(int press);     /* "A", the last "Nothing" */
+/* The button that presses this one of the DS's (0 to KHR_PRESSES - 1), the one in the same place if it does; -1: none. */
+int khr_buttons_presser(int press);
 /* The first of the DS's A, B, X, Y, L and R that no button presses, or NULL. */
 const char *khr_buttons_missing(void);
+
+/* Which button confirms in the game (the setting `confirm_button`): circle, as the DS's A lies; cross: the two trade what they press, whatever
+ * that is; or as the console has it. The settings of the buttons themselves stay as they are. */
+enum { KHR_CONFIRM_CIRCLE, KHR_CONFIRM_CROSS, KHR_CONFIRM_CONSOLE, KHR_CONFIRM_COUNT };
+int khr_confirm(void);
+void khr_confirm_set(int c);
+int khr_console_confirm_is_cross(void); /* the console's own choice (khr_menu.c) */
 
 #endif

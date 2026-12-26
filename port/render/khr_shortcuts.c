@@ -346,27 +346,72 @@ static void read_buttons(void)
     }
 }
 
+/* Which button confirms: with cross, circle and cross trade what they press. The settings of the two stay as they are. */
+static const char *const confirm_names[KHR_CONFIRM_COUNT] = {"circle", "cross", "console"};
+static int confirm = -1; /* (-1: not read yet) */
+
+int khr_confirm(void)
+{
+    if (confirm < 0) {
+        const char *v = khr_setting("confirm_button", "");
+        int i;
+        confirm = KHR_CONFIRM_CIRCLE;
+        for (i = 0; i < KHR_CONFIRM_COUNT; i++)
+            if (!strcmp(v, confirm_names[i]))
+                confirm = i;
+    }
+    return confirm;
+}
+
+void khr_confirm_set(int c)
+{
+    confirm = c;
+    khr_setting_set("confirm_button", confirm_names[c]);
+}
+
+/* The button whose setting counts for this one. */
+static int set_for(int button)
+{
+    const int c = khr_confirm();
+    return button < 2 && (c == KHR_CONFIRM_CROSS || (c == KHR_CONFIRM_CONSOLE && khr_console_confirm_is_cross())) ? 1 - button : button;
+}
+
 int khr_buttons_press(int button)
 {
     if (press[0] < 0)
         read_buttons();
-    return press[button];
+    return press[set_for(button)];
 }
 
 void khr_buttons_set_press(int button, int to)
 {
     if (press[0] < 0)
         read_buttons();
+    button = set_for(button);
     press[button] = to;
     khr_setting_set(button_keys[button], press_names[to]);
+}
+
+int khr_buttons_presser(int to)
+{
+    int i;
+    if (to < KHR_BUTTONS && khr_buttons_press(to) == to)
+        return to;
+    for (i = 0; i < KHR_BUTTONS && khr_buttons_press(i) != to; i++)
+        ;
+    return i < KHR_BUTTONS ? i : -1;
 }
 
 void khr_buttons_reset(void)
 {
     int i;
+    if (press[0] < 0)
+        read_buttons();
     for (i = 0; i < KHR_BUTTONS; i++)
-        if (khr_buttons_press(i) != i)
-            khr_buttons_set_press(i, i);
+        if (press[i] != i) {
+            press[i] = i;
+            khr_setting_set(button_keys[i], press_names[i]);
+        }
 }
 
 unsigned int khr_buttons_map(unsigned int keys)

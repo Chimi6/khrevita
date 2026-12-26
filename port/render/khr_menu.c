@@ -37,7 +37,7 @@ enum {
     IT_RESUME, IT_DISPLAY, IT_CONTROLS, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_EXTRAS, IT_MODS, IT_QUIT, /* main */
     IT_NAME, IT_MESSAGE, IT_LETTERS, IT_TAG_WIFI, IT_ONLINE, IT_SPEED, IT_PHOTO, IT_SAVES, /* extras */
     IT_TAG_ONLINE, IT_SERVER, IT_ROOM, IT_FORGET, IT_TRUST,               /* Tag Mode online */
-    IT_SHORTCUTS, IT_BUTTONS, IT_STICK_CAMERA,                            /* controls */
+    IT_SHORTCUTS, IT_BUTTONS, IT_STICK_CAMERA, IT_CONFIRM,                /* controls */
     IT_BUTTON, IT_BUTTON_LAST = IT_BUTTON + KHR_BUTTONS - 1, IT_BUTTONS_RESET, /* buttons */
     IT_NO_SAVES, IT_SAVE, IT_SAVE_LAST = IT_SAVE + KHR_SAVES - 1,         /* save backups */
     IT_KEEP, IT_GO_BACK,                                                  /* going back to one */
@@ -68,7 +68,7 @@ static const int page_items[PAGE_COUNT][ROWS + 1] = {
      IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_UP, IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_DOWN, IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_LEFT,
      IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_RIGHT, -1},
     {IT_NAME, IT_MESSAGE, IT_LETTERS, IT_TAG_WIFI, IT_ONLINE, IT_SPEED, IT_PHOTO, IT_SAVES, -1},
-    {IT_STICK_CAMERA, IT_SHORTCUTS, IT_BUTTONS, -1},
+    {IT_STICK_CAMERA, IT_SHORTCUTS, IT_BUTTONS, IT_CONFIRM, -1},
     {IT_BUTTON, IT_BUTTON + 1, IT_BUTTON + 2, IT_BUTTON + 3, IT_BUTTON + 4, IT_BUTTON + 5, IT_BUTTONS_RESET, -1},
     {IT_NO_SAVES, -1}, /* or the backups there are: item_at */
     {IT_KEEP, IT_GO_BACK, -1},
@@ -233,8 +233,8 @@ int khr_menu_interp(void)
     return interp_setting();
 }
 
-/* Which button confirms: the console's own choice (cross in America and Europe, circle in Japan), or KHR_CONFIRM=cross|circle. */
-int khr_menu_confirm_is_cross(void)
+/* Which button confirms on the console (cross in America and Europe, circle in Japan), or KHR_CONFIRM=cross|circle. */
+int khr_console_confirm_is_cross(void)
 {
     static int cross = -1;
     if (cross < 0) {
@@ -242,6 +242,12 @@ int khr_menu_confirm_is_cross(void)
         cross = env ? !strcmp(env, "cross") : khr_host_confirm_is_cross();
     }
     return cross;
+}
+
+/* In this menu: as on the console, unless cross was chosen for the game. (Circle is what the game has at first: it says nothing of the menu.) */
+int khr_menu_confirm_is_cross(void)
+{
+    return khr_confirm() == KHR_CONFIRM_CROSS || khr_console_confirm_is_cross();
 }
 
 int khr_menu_active(void)
@@ -317,6 +323,7 @@ static int change(int item, int dir)
     }
     switch (item) {
     case IT_STICK_CAMERA: khr_stick_camera_set(!khr_stick_camera_on()); return 1;
+    case IT_CONFIRM: khr_confirm_set((khr_confirm() + KHR_CONFIRM_COUNT + dir) % KHR_CONFIRM_COUNT); return 1;
     case IT_SPEED: khr_fast_play_set(!khr_fast_play()); return 1;
     case IT_MODE: khr_layout_set_auto(!khr_layout_auto()); return 1;
     case IT_VIEW: khr_layout_set_view((khr_layout_view() + KHR_VIEW_COUNT + dir) % KHR_VIEW_COUNT); return 1;
@@ -703,6 +710,15 @@ static void item_text(int item, const char **label, const char **value, const ch
         *desc = khr_stick_camera_on() ? "Turns the camera in fields. Its four hot keys are on Select + D-pad now."
                                       : "Four hot keys, and four more with Select held.";
         break;
+    case IT_CONFIRM: {
+        const int by = khr_buttons_presser(0), c = khr_confirm();
+        *label = "Confirm button";
+        *value = c == KHR_CONFIRM_CIRCLE ? "Circle" : c == KHR_CONFIRM_CROSS ? "Cross" : "Same as console";
+        if (by >= 0)
+            snprintf(buf, sizeof buf, "%s is the DS's A button in the game now.", khr_buttons_title(by));
+        *desc = by >= 0 ? buf : "No button presses A now.";
+        break;
+    }
     case IT_PHOTO: *label = "Photo mode"; *desc = "The game stands still, and a free camera looks round. Also to choose as a hot key."; break;
     case IT_SPEED:
         *label = "Game speed";

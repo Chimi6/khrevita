@@ -104,6 +104,9 @@ The game never used the right stick, so khReVita does. Flick it, or hold **Selec
 Change any of them in **Start + Select > Controls > Hot keys**, where there's more to pick from: smooth or crisp picture, 60 fps interpolation, layout mode,
 game menus layout and mute. Under **Controls > Buttons** you pick what each button does.
 
+**Circle confirms, like A on the DS.** Rather have Cross? Set **Controls > Confirm button** to Cross, and the two trade places in the game.
+"Same as console" goes with whatever your Vita uses.
+
 **Want the camera on the right stick?** Set **Controls > Right stick** to Camera. The hot keys then all need **Select** held: the ones from the stick
 alone move to the D-pad.
 

@@ -131,6 +131,7 @@ by the app when a setting changes; unknown keys are kept, so the format grows wi
 | `select_up`, `select_down`, `select_left`, `select_right` | the same with Select held; missing or unknown: `speed`, `fps`, `tree`, `power` |
 | `stick_camera` | 0 (default) or 1: the right stick turns the camera ("The right stick as the camera" below) |
 | `button_circle`, `button_cross`, `button_triangle`, `button_square`, `button_l`, `button_r` | the DS button it presses: `a`, `b`, `x`, `y`, `l`, `r`, `start`, `select`, `none`; missing or unknown: `a`, `b`, `x`, `y`, `l`, `r` |
+| `confirm_button` | `circle` (default; also missing or unknown), `cross` or `console`: which button confirms in the game ("Confirm button" below) |
 | `interp` | 1 (default) or 0: 60 fps interpolation (`KHR_INTERP` overrides it) |
 | `fps` | 0 (default) or 1: the fps counter |
 | `hud` | `edges` (default) or `middle`: Widescreen's commands, health and counters at the picture's edges, or where the DS has them (Display > HUD and text > HUD) |
@@ -200,6 +201,11 @@ It turns by the game's inverted axes too (Config): the same way as the right sti
 
 **Buttons** (Controls > Buttons, `khr_buttons_map`): which DS button each of circle, cross, triangle, square, L and R presses. Applied after the menu's chord and the hot keys; the
 settings menu keeps its own. A DS button that nothing presses any more is named under the list.
+
+**Confirm button** (Controls > Confirm button, `confirm_button`): with Cross, circle and cross trade what they press in the game, whatever their
+settings say, so at first cross is A and circle B. Same as console does that where the system's own button is cross. The settings of the buttons
+themselves are not touched, and the Buttons page shows what each really presses (a change made there goes to the setting that counts for that button).
+Circle is the default: nobody's controls change with an update. The settings menu's own buttons go by the console, and by cross once Cross is chosen here.
 
 **Map / tree** (`tree`): a tap of the game's own TREE / MAP button (224, 150 on the bottom screen, 6 VBlanks), so it does what the button does and nothing while the game hides it.
 With the bottom screen out of sight it is shown first.
@@ -283,7 +289,7 @@ only when the menu changes.
 | HUD and text (under Display) | HUD (At the edges / In the middle); HUD size (Normal / Large / Extra large; greyed but in Widescreen with the HUD at the edges); Talk text (Normal / Large) |
 | Extras | Avatar name; Avatar note (typed; the DS had both in its own system settings; `player_name`, `player_message`; the Avatar Menu takes them as it opens); Avatar letters (Original / Faster / Fast: how often Tag Mode finds a letter with nobody near; `tag_letters`); Tag Mode Wi-Fi (On / Off; `tag_wifi`); Tag Mode online >; Game speed (Normal / 2x); Photo mode; Save backups > (the last 8, the newest first; choosing one asks first) |
 | Tag Mode online (under Extras) | Online (On / Off; how the connection stands); Server; Password (each typed: the Vita's keyboard dialog, the keyboard on Linux); Delete my card; Trust the server anew (only when another one answers at the address) |
-| Controls | Right stick (Hot keys / Camera; `stick_camera`); Hot keys >; Buttons > (circle, cross, triangle, square, L, R; Reset buttons) |
+| Controls | Right stick (Hot keys / Camera; `stick_camera`); Hot keys >; Buttons > (circle, cross, triangle, square, L, R; Reset buttons); Confirm button (Circle / Cross / Same as console; `confirm_button`; says which button is A now) |
 | Hot keys (under Controls) | Right stick up, down, left, right, and the same with Select held: Nothing / Swap screens / Next view / Minimap / FPS counter / Power mode / Full screen / Speed 2x / Smooth or crisp / Interpolation / Layout mode / Game menus / Mute sound (not kept) |
 | Minimap (under Display) | Minimap (On / Off: `bottom` and `minimap` together); Move minimap (the D-pad moves the box 8 dots a press over the live picture, a gold frame round it and a small bar at the bottom; circle or cross when done); Reset position |
 | Sound | Master volume, Music, Effects and voices (0-100 %, steps of 10; `volume`, `volume_music`, `volume_sfx` in `settings.txt`; greyed with the sound off; heard when the menu closes: the game, and so its sound, is held while it is open; docs/port/sound.md "Volumes") |
@@ -291,7 +297,7 @@ only when the menu changes.
 | Mods | Cheats > (No damage, Strong attacks, Fast clock gauge, Extra SP, EXP x4, Munny x10; all off); each mod found, by name: On / Off (`mod:<folder>` in `settings.txt`; docs/mods.md). Below: its description, or once something was changed "Start khReVita again to use the changes." Seven rows, scrolling, with the place in the list in the title band; "No mods found" when there is none |
 | Quit game | "Quit Kingdom Hearts Re:coded?": No, keep playing (first) / Yes, quit |
 
-**Which button selects** is the console's own setting (`SCE_SYSTEM_PARAM_ID_ENTER_BUTTON`): cross in America and Europe, circle in Japan; the legend
+**Which button selects** is the console's own setting (`SCE_SYSTEM_PARAM_ID_ENTER_BUTTON`): cross in America and Europe, circle in Japan, or cross once Controls > Confirm button is Cross; the legend
 shows it (below, circle selects). `KHR_CONFIRM=cross|circle` sets it for a run. **The menu's picture** takes the Vita 21-34 ms a press (was 125-185):
 a panel's row is one colour over mostly one colour, so each blend is worked out once and kept while the pixel under it stays the same. `KHR_TRACE_MENU=1` times it.
 
