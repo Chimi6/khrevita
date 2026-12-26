@@ -17,8 +17,10 @@ Ask whoever runs the server for the **address** and the **room password**. Then 
 Your name and a note of up to 26 letters go along with your avatar. Set them under **Start + Select > Extras > Avatar name** and **Avatar note**, before you open the Avatar Menu.
 
 Now go to Tag Mode. The first friend's letter usually hangs on a balloon within half a minute, more come about one a minute. The same friend comes back when
-their name or their avatar's look has changed, a day later at the earliest. If a letter got lost (you left without opening it, or didn't save),
-the same avatar can come again after three days. Letters you still have are never doubled.
+their name or their avatar's look has changed, a day later at the earliest.
+A new note comes too, at most one a day from each friend: open the balloon to read it, and it's in the letter you already have (nothing to scratch this time, and no second floor).
+For that, the server and the game that gets the note need version 1.3.2 or later. With an older server a new note takes three days; an older game just keeps the old note. If a letter got lost (you left without opening it, or didn't save),
+the same avatar can come again after three days. Letters you still have are never doubled. Two friends with the same name and exactly the same avatar share one letter, so give your avatar a look of its own.
 
 If the keyboard doesn't open, put the same things into `ux0:data/khrevita/settings.txt` while khReVita is closed:
 

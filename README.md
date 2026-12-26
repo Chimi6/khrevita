@@ -152,6 +152,8 @@ Tag Mode. Off switch: **Extras > Tag Mode Wi-Fi**. (On a PC, the firewall has to
 
 **Leave a note.** Your avatar carries a name and a short note of up to 26 letters to everybody it meets. On the DS both came from the
 system settings. Here you type them under **Start + Select > Extras > Avatar name** and **Avatar note**, before you open the Avatar Menu.
+Write a new one whenever you like: friends who already have your letter get it the next time you meet in Tag Mode, once a day at most.
+It arrives on a balloon and goes into the letter they have. (Their game needs version 1.3.2 or later, and so does the server if you use one.)
 
 **Friends far away count too**, if one of you hosts a Tag Mode server. That's the next part.
 
