@@ -1,0 +1,26 @@
+# Tag Mode over the network (port/runtime/khr_note.c): a letter shown for its new note has no scratch card to run or to free.
+--- a/src/ov015/panel_state/func_ov015_02071bec.c
++++ b/src/ov015/panel_state/func_ov015_02071bec.c
+@@ -19,11 +19,19 @@
+ extern void func_ov015_02070af8(int mode);
+ extern PanelState *data_ov015_0207e960;
+ 
++extern int khr_note_reading(void);
++extern int khr_note_step(void);
+ void func_ov015_02071bec(void) {
+-    if (func_ov015_02075320() != 0) {
+-        return;
++    if (khr_note_reading()) {
++        if (khr_note_step() != 0) {
++            return;
++        }
++    } else {
++        if (func_ov015_02075320() != 0) {
++            return;
++        }
++        ReleaseWorkBuffer_020752f4();
+     }
+-    ReleaseWorkBuffer_020752f4();
+     data_ov015_0207e960->flagE1_3 = 0;
+     data_ov015_0207e960->flagE2_1 = 0;
+     data_ov015_0207e960->flagE1_4 = 0;

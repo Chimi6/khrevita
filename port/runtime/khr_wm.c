@@ -136,6 +136,11 @@ static void see(const uint8_t *card, int way)
     seen_next = (seen_next + 1) % (sizeof seen / sizeof seen[0]);
 }
 
+int khr_wm_from_server(const unsigned char id[6])
+{
+    return memcmp(caller.e.station.id, id, sizeof caller.e.station.id) == 0;
+}
+
 /* A scan: is there a card to be met now? */
 static int caller_found(KhrStation *s)
 {
@@ -154,6 +159,8 @@ static int caller_found(KhrStation *s)
  * parts depend on it). */
 void khr_wm_overlay(int id, int loaded)
 {
+    if (id == TAG_MODE)
+        khr_note_reset();
     if (id == TAG_MODE && loaded)
         memset(seen, 0, sizeof seen);
     if (id != TAG_MODE || (loaded && !khr_tag_wifi() && khr_headless()))
@@ -270,7 +277,7 @@ static void air_close(void)
 }
 
 /* The caller's side of the link: it takes us, then says its card a few times, as anybody on air does. Whether the game had it
- * is seen by its list of those it met; when not, it holds that letter already, or the balloons were taken meanwhile. */
+ * is seen by its list of those it met; when not, it holds that letter already with the same note, or the balloons were taken meanwhile. */
 static void caller_vblank(void)
 {
     const uint8_t *s = caller.e.station.id;

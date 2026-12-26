@@ -13,6 +13,11 @@ if tag:1
 columns 234.6667 0 545
 include onecard
 shape lower to 234.75 0.08 725.3333 544
+if tag:3
+columns 640 0 545
+shape upper 250 20 1 1 to 0 0 960 544
+shape upper 0 0 256 192 to 0 32 640 480
+shape lower to 640 152 320 240
 if tag:2
 columns 384 0 433
 shape upper 250 20 1 1 to 0 0 384 432

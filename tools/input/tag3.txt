@@ -1,0 +1,24 @@
+# Tag Mode with another copy or a server (tools/tagtest.py, tools/tagservertest.py, on the real clock), from a save that holds the
+# other one's letter: as tag1.txt, but the balloon is opened and the new note read, no scratch card comes, and it goes on; a save.
+1660-1664 DOWN
+1700-1705 A
+2000-2003 A
+2100-2103 LEFT
+2140-2143 A
+2750-2753 UP
+2800-2803 A
+2950-2953 A
+3050-3053 A
+3150-3153 START
+3350-3353 LEFT
+3400-3403 A
+7000-7003 A
+7500-7503 A
+8800-8803 B
+9000-9003 LEFT
+9040-9043 A
+9400-9403 UP
+9440-9443 A
+9540-9543 LEFT
+9580-9583 A
+9800-9803 A

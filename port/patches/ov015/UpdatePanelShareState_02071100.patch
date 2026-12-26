@@ -1,0 +1,20 @@
+# Tag Mode over the network (port/runtime/khr_note.c): leaving with a balloon unopened puts a new note into the letter that is there, not a second letter beside it.
+--- a/src/ov015/panel_state/UpdatePanelShareState_02071100.c
++++ b/src/ov015/panel_state/UpdatePanelShareState_02071100.c
+@@ -71,6 +71,7 @@
+ extern void StopSeqArcOrDefault_0204d960(int bank, int seq, int fade);
+ extern void func_020254dc(void);
+ 
++extern int khr_note_keep(const void *card);
+ void UpdatePanelShareState_02071100(void)
+ {
+     WidgetIdList ids;
+@@ -193,7 +194,7 @@
+         if (data_ov015_0207e960->hostMode == 1 && func_ov002_0206655c()) {
+             for (slot = 0; slot < 3; slot++) {
+                 data_ov015_0207e960->slotIndex = slot;
+-                if (TestContextFlagBit_0206f460(slot)) {
++                if (TestContextFlagBit_0206f460(slot) && !khr_note_keep(&data_ov015_0207e960->slots[slot])) {
+                     func_ov015_0206fa98();
+                     UpdatePlayerCounter_0206f5d8();
+                     DispatchContextCommand_02066c78(0x80000001, &data_ov015_0207e960->slots[slot], 0, 0);

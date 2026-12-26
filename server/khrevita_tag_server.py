@@ -61,7 +61,7 @@ COOKIE_LASTS = 20  # seconds between a CHALLENGE and its LOGIN
 SILENCE = 60  # a session without a word this long is over
 HERE = 20  # a player heard this lately is here now
 CARD_EVERY = 60  # seconds between two cards for one player
-CHANGED_AFTER = 20 * 3600  # a player's card again for one who had it before: when it looks otherwise ...
+CHANGED_AFTER = 20 * 3600  # a player's card again for one who had it before: when it looks otherwise or has another note ...
 SAME_AFTER = 72 * 3600  # ... and when it does not (the letter may have been lost; the game passes over one it still has)
 ASK_AGAIN = 5  # the seconds a player is told to wait; the game goes by its own five
 USED_MAX = 4096
@@ -201,6 +201,11 @@ def clean_card(card):
 def look(card):
     """What the game knows an avatar by: its parts and its name. It refuses a letter that has both of one it holds."""
     return hashlib.sha256(card[:0x26]).hexdigest()[:16]
+
+
+def note(card):
+    """The card's note, by a short number; nothing for none (a friend's letter then keeps the note it has)."""
+    return hashlib.sha256(card[0x26:0x5C]).hexdigest()[:16] if any(card[0x26:0x5C]) else ""
 
 
 def words(card, at, most):
@@ -398,13 +403,13 @@ def write_whole(path, d):
 class Player:
     def __init__(self, key, seen, card=None, blocked=False, met=None):
         self.key, self.seen, self.blocked = key, seen, blocked
-        self.met = met or {}  # who -> [the look their card had, when]
+        self.met = met or {}  # who -> [the look their card had, when, its note]
         self.next_card = 0.0  # (not kept)
         self.was = ""  # the name of one the host has blocked, whose card is gone
         self.leave(card)
 
     def leave(self, card):
-        self.card, self.look = card, look(card) if card else None
+        self.card, self.look, self.note = card, look(card) if card else None, note(card) if card else ""
 
     def name(self):
         """For the host's screen. The player has written it: at most ten characters, none that a terminal obeys."""
@@ -438,11 +443,15 @@ class Book:
                 if not is_id(who):
                     raise ValueError("player")
                 card = clean_card(bytes.fromhex(p["card"]).ljust(CARD, b"\0")[:CARD]) if p["card"] else None
-                met = {str(k): [str(v[0]), float(v[1])] for k, v in p["met"].items()}
+                met = {str(k): [str(v[0]), float(v[1])] + [str(n) for n in v[2:3]] for k, v in p["met"].items()}
                 if not all(map(math.isfinite, [float(p["seen"])] + [m[1] for m in met.values()])):
                     raise ValueError("time")
                 self.players[who] = Player(str(p["key"]), float(p["seen"]), card, bool(p["blocked"]), met)
                 self.players[who].was = str(p.get("was", ""))
+            for p in self.players.values():
+                for who, m in p.met.items():
+                    if len(m) < 3:  # (written by a server before 1.3.2: taken for the note there is now)
+                        m.append(self.players[who].note if who in self.players else "")
             self.outside = d.get("outside") is True
         except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
             if isinstance(e, OSError):
@@ -452,7 +461,7 @@ class Book:
 
     def write(self):
         players = {who: {"key": p.key, "seen": int(p.seen), "card": p.card.hex() if p.card else "", "blocked": p.blocked, "was": p.was,
-                         "met": {k: [v[0], int(v[1])] for k, v in p.met.items()}} for who, p in self.players.items()}
+                         "met": {k: [v[0], int(v[1]), v[2]] for k, v in p.met.items()}} for who, p in self.players.items()}
         d = {"version": 1, "salt": self.salt.hex(), "secret": self.secret.hex(), "room": self.room, "outside": self.outside, "players": players}
         write_whole(self.path, d)
         self.dirty = False
@@ -464,7 +473,8 @@ class Book:
         return raw.hex()
 
     def tag(self, who):
-        return digest(self.secret, b"tag", who.encode(), self.players[who].look.encode())[:8]
+        p = self.players[who]
+        return digest(self.secret, b"tag", who.encode(), p.look.encode(), p.note.encode())[:8]
 
     def remove(self, who):
         self.players.pop(who, None)
@@ -496,7 +506,7 @@ class Book:
 class Session:
     def __init__(self, name, address, who, up, down, now):
         self.name, self.address, self.who, self.up, self.down = name, address, who, up, down
-        self.heard, self.counter, self.question, self.answer, self.tag = now, 0, None, None, bytes(8)
+        self.heard, self.counter, self.question, self.answer, self.tag, self.given = now, 0, None, None, bytes(8), None
         self.questions, self.repeats = Bucket(10, 2, now), Bucket(10, 2, now)
 
 
@@ -784,20 +794,25 @@ class Server:
         whose = self.choose(s.who, here) if plain[8] == 1 and me.card and now >= me.next_card else None
         if whose is None:
             return reply + bytes(8 + CARD)
-        card = bytearray(self.book.players[whose].card)
+        p = self.book.players[whose]
+        card, s.given = bytearray(p.card), (self.book.tag(whose), whose, p.look, p.note)
         card[0x5E:0x64] = bytes.fromhex(whose)
-        return bytes([status, 1]) + reply[2:] + self.book.tag(whose) + bytes(card)
+        return bytes([status, 1]) + reply[2:] + s.given[0] + bytes(card)
 
     def choose(self, who, here):
-        """Whose card comes next: none that looks like one they had in the last days, or like their own; nobody twice a day.
+        """Whose card comes next: none that looks like one they had in the last days, or like their own, unless the same player has
+        written another note since (the game puts it into the letter it has); nobody twice a day.
         Those who are here first, then those never met, then the latest visitor."""
         me, now = self.book.players[who], self.book.wall()
         looks = {m[0] for m in me.met.values() if now - m[1] < SAME_AFTER} | {me.look}
         best = None
         for other, p in self.book.players.items():
-            if other == who or p.blocked or not p.card or p.look in looks:
+            if other == who or p.blocked or not p.card:
                 continue
             met = me.met.get(other)
+            renewed = met and met[0] == p.look != me.look and p.note not in ("", met[2])
+            if p.look in looks and not renewed:
+                continue
             if met and now - met[1] < CHANGED_AFTER:
                 continue
             rank = (other in here, met is None, p.seen)
@@ -811,18 +826,21 @@ class Server:
         if not me or tag == s.tag:
             return
         s.tag = tag
-        for other, p in self.book.players.items():
-            if p.card and other != who and self.book.tag(other) == tag:
-                before, wall = me.met.get(other), self.book.wall()
-                if before and before[0] == p.look and wall - before[1] < SAME_AFTER:
-                    return  # (said again after a new login)
-                me.met[other] = [p.look, wall]
-                if len(me.met) > MET_MAX:
-                    del me.met[min(me.met, key=lambda k: me.met[k][1])]
-                me.next_card = now + CARD_EVERY
-                self.book.dirty = True
-                self.log("player %s met %s" % (who, other), plain="%s has got %s's card." % (self.call(who), self.call(other)))
-                return
+        given = s.given
+        if not given or given[0] != tag:  # (said again after a new login)
+            given = next(((tag, o, p.look, p.note) for o, p in self.book.players.items() if p.card and o != who and self.book.tag(o) == tag), None)
+        if not given or given[1] not in self.book.players:
+            return
+        # (as it was handed over: its player may have changed it since)
+        other, before, wall = given[1], me.met.get(given[1]), self.book.wall()
+        if before and before[0] == given[2] and before[2] == given[3] and wall - before[1] < SAME_AFTER:
+            return
+        me.met[other] = [given[2], wall, given[3]]
+        if len(me.met) > MET_MAX:
+            del me.met[min(me.met, key=lambda k: me.met[k][1])]
+        me.next_card = now + CARD_EVERY
+        self.book.dirty = True
+        self.log("player %s met %s" % (who, other), plain="%s has got %s's card." % (self.call(who), self.call(other)))
 
     def end(self, s, why):
         self.sessions.pop(s.name, None)

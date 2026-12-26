@@ -51,7 +51,7 @@ the layout. A new choice is taken once it has held 8 frames (2 between layouts m
 | `title-menu` | the title's menu shows (`khr_layout.c`) |
 | `results:<n>` | the screens after a system sector's floor are at state n (3: the rewards; others: wager, outcome, questions) |
 | `status-focus` | a list on that page has the buttons ("Toggle screens") |
-| `tag:<n>` | Tag Mode shows page n: 0 its settings and "Save?", 1 the sky with the balloons, 2 a letter with its scratch card |
+| `tag:<n>` | Tag Mode shows page n: 0 its settings and "Save?", 1 the sky with the balloons, 2 a letter with its scratch card, 3 a letter with a new note |
 | `sector:<n>` | the Avatar Sector shows page n: 0 the floors, 1 a floor's challenge before it or what it brought, 2 the floors with a tenth one chosen (nobody's: words in place of a card) |
 | `lower-dark` | the game leaves the lower screen black beside a lit upper one |
 | `always`, `never` | a rule with `never` only loads a layout (for `KHR_LAYOUT`) |

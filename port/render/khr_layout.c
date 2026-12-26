@@ -1207,12 +1207,12 @@ static int results_mode(void)
 
 extern unsigned char *data_ov015_0207e960; /* Tag Mode's state (InitPanelState); its first byte: which of its steps runs */
 
-/* What Tag Mode shows: 0 the floor code and challenge to choose, and saving before it starts, 1 the sky, 2 a letter with its scratch card; -1: it is not there */
+/* What Tag Mode shows: 0 the floor code and challenge to choose, and saving before it starts, 1 the sky, 2 a letter with its scratch card, 3 a letter with a new note (khr_note.c); -1: it is not there */
 static int tag_mode(void)
 {
     static const signed char page[8] = {0, 0, 1, 1, 1, 2, 1, 0};
     const signed char step = (signed char)(khr_overlay_there(15) && data_ov015_0207e960 ? data_ov015_0207e960[0] : -1);
-    return step >= 0 && step < 8 ? page[step] : -1;
+    return step < 0 || step >= 8 ? -1 : page[step] == 2 && khr_note_reading() ? 3 : page[step];
 }
 
 extern unsigned char *data_ov013_02074ce0[8]; /* the Avatar Sector's state (InitPanelScene); its first byte: which of its steps runs */

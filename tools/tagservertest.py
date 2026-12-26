@@ -19,12 +19,17 @@ With --rom, copies of the game, headless on the real clock, with tag_wifi off, s
   both     two at once, on a bad line: each has the other's letter
   beside   two at once with tag_wifi on as well: one letter each, not two
   gone     no server at all: Tag Mode as ever, no letter, a save
+  note     both meet; a day later (the server's file set back) the one has another note, and the other comes again: the letter they have gets it, with
+           the balloon opened, and with it left hanging beside a new friend's. With --old-game and --old-server (1.3.1's, or another's before notes): that
+           game leaves its letter as it is and still gets the new friend's; that server brings the note after three days
 Logs, pictures and saves go to --out (game data: under build/). Standard library only; nothing leaves this machine."""
 import argparse
 import heapq
+import json
 import os
 import random
 import select
+import shutil
 import signal
 import socket
 import subprocess
@@ -89,11 +94,13 @@ class Line(threading.Thread):
 class Server:
     running = []  # all that were started, so that none outlives the test
 
-    def __init__(self, a, name, speed=SPEED, **settings):
-        self.dir, self.speed = a.out / name, speed
+    def __init__(self, a, name, speed=SPEED, program=SERVER, book=None, **settings):
+        self.dir, self.speed, self.program = a.out / name, speed, program
         self.dir.mkdir(parents=True, exist_ok=True)
         for old in self.dir.glob("khrevita_tag_server.*"):
             old.unlink()
+        if book:
+            (self.dir / "khrevita_tag_server.json").write_text(json.dumps(book))
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.bind(("127.0.0.1", 0))
         self.port = s.getsockname()[1]
@@ -104,7 +111,7 @@ class Server:
         self.start()
 
     def start(self):
-        self.process = subprocess.Popen([sys.executable, str(SERVER), "--dir", str(self.dir), "--bind", "127.0.0.1", "--test-speed", str(self.speed)],
+        self.process = subprocess.Popen([sys.executable, str(self.program), "--dir", str(self.dir), "--bind", "127.0.0.1", "--test-speed", str(self.speed)],
                                         stdout=self.log, stderr=self.log, stdin=subprocess.DEVNULL)
         Server.running.append(self.process)
         while "listening" not in self.said() and self.process.poll() is None:
@@ -259,9 +266,9 @@ def forget(a):
 # --- the game itself ----------------------------------------------------------------------------------------------------------
 
 
-def copy(a, trial, number, who, port, loss=0, wifi=0, script="tag1.txt"):
-    more = dict(KHR_SET_TAG_ONLINE="1", KHR_SET_TAG_SERVER="127.0.0.1:%d" % port, KHR_SET_TAG_PASSWORD=PASSWORD, KHR_SET_TAG_KEY=("0" + who) * 16)
-    return tagtest.Copy(a, trial, number, who, wifi=wifi, loss=loss, script=script, more=more)
+def copy(a, trial, number, who, port, loss=0, wifi=0, script="tag1.txt", day=tagtest.DAY, **also):
+    more = dict(KHR_SET_TAG_ONLINE="1", KHR_SET_TAG_SERVER="127.0.0.1:%d" % port, KHR_SET_TAG_PASSWORD=PASSWORD, KHR_SET_TAG_KEY=("0" + who) * 16, KHR_RTC=day)
+    return tagtest.Copy(a, trial, number, who, wifi=wifi, loss=loss, script=script, more=more, **also)
 
 
 def ended(c):
@@ -314,8 +321,63 @@ def gone(a):
     return ended(c) & has(c, []) and b"did not answer" in c.log.read_bytes()
 
 
+def hours_later(s, hours):
+    """The stopped server's file, as if so much time had passed since."""
+    book = json.loads((s.dir / "khrevita_tag_server.json").read_text())
+    for p in book["players"].values():
+        p["seen"] -= hours * 3600
+        for met in p["met"].values():
+            met[1] -= hours * 3600
+    return book
+
+
+def note(a):
+    s = Server(a, "note", speed=1)
+    pair = [copy(a, "note", 4, w, s.port) for w in "ab"]
+    ok = all([ended(c) for c in pair])
+    s.stop()
+    if not (ok and has(pair[0], pair[1:]) and has(pair[1], pair[:1])):
+        return False
+    # b's save: the letter between others, its floor seen and cleared
+    b = pair[1].save
+    tagtest.put_letters(b, 5, {2: tagtest.letter_from(pair[0], pair[0].message, tagtest.TODAY)})
+    # the next day a has another note, and somebody b does not know comes too
+    s = Server(a, "note", speed=1, book=hours_later(s, 21))
+    first = copy(a, "note/changed", 4, "a", s.port, kept=pair[0].save, message="A new day, a new note :)")
+    end = time.time() + 120
+    while b"connected" not in first.log.read_bytes() and time.time() < end:
+        time.sleep(0.5)
+    time.sleep(8)
+    first.process.kill()
+    first.process.wait()
+    s.stop()
+    alone = hours_later(s, 0)
+    s.start()
+    Peers(a, s.port, 5, 1, 2).end()
+    s.stop()
+    crowd = hours_later(s, 0)
+    day, stamp = "2026-12-25T12:00:00", tagtest.savedit.pack_date(2026, 12, 25)
+    runs = {"open": (Server(a, "note/open/server", speed=1, book=alone), dict(script="tag3.txt")), "hang": (Server(a, "note/hang/server", speed=1, book=crowd), {})}
+    if a.old_game:
+        runs["oldgame"] = Server(a, "note/oldgame/server", speed=1, book=crowd), dict(binary=a.old_game)
+    if a.old_server:
+        runs["oldserver"] = Server(a, "note/oldserver/server", speed=1, program=a.old_server, book=hours_later(s, 73)), {}
+    copies = {t: copy(a, "note/" + t, 4, "b", r.port, kept=b, day=day, **more) for t, (r, more) in runs.items()}
+    for t, c in copies.items():
+        good = ended(c)
+        runs[t][0].stop()
+        now = c.letters()
+        new, c.letters = now[5:], lambda now=now: now[:5]
+        good &= c.letters() == c.before if t == "oldgame" else tagtest.renewed(c, 2, first, stamp)
+        if t != "oldserver":  # (there the stranger's card may come first)
+            good &= [x["name"] for x in new] == ([] if t == "open" else ["N005"])
+        print("note     %-9s %s: %s" % (t, "ok" if good else "FAILED", "; ".join("%s: %s" % (x["name"], x["message"]) for x in now)))
+        ok &= good
+    return ok
+
+
 QUICK = [two, later, bad, killed, password, another, full, twenty, names, forget]
-GAME = [mail, both, beside, gone]
+GAME = [mail, both, beside, gone, note]
 
 
 def main():
@@ -324,6 +386,8 @@ def main():
     ap.add_argument("--rom")
     ap.add_argument("--save", type=Path, help="a save with slot 1 in use")
     ap.add_argument("--binary", default="build/linux/khrevita")
+    ap.add_argument("--old-game", help="a build before 1.3.2, for the trial `note`")
+    ap.add_argument("--old-server", help="a server's file before 1.3.2, likewise")
     ap.add_argument("--out", type=Path, default=ROOT / "build/tagservertest")
     ap.add_argument("--trials", nargs="+", choices=[t.__name__ for t in QUICK + GAME])
     a = ap.parse_args()

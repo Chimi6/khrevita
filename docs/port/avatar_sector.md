@@ -162,6 +162,24 @@ as anybody near could on the DS. A public Wi-Fi often keeps its machines from ea
 
 Not checked: two machines, the Vita (`docs/port/vita.md` "To try: Tag Mode over Wi-Fi"), a third copy in the game itself (the made-up network has six).
 
+### A new note
+
+The DS refuses a card whose avatar (parts and name) has a letter in the save, whatever its note says. In the port a card with another note is taken once more (`port/runtime/khr_note.c`, four
+patches in `port/patches/ov015`):
+
+- `AddReceivedPlayerCard_020721ec`: the balloon hangs as any other. On the local network only if the letter's "Last Met" is not today, which makes it one note a day; a server counts its 20 hours itself.
+- `OpenResultPanel_02071ab4`, `func_ov015_02071bec`: opening it puts the note and the day into **the letter that is there** and shows it: "You met ...! There is a new note for you." There is no scratch card, no
+  floor, and nothing is counted (letters, happiness, virus), so there is nothing to farm. In the one-screen layout this is page `tag:3`.
+- `UpdatePanelShareState_02071100`: leaving with the balloon unopened keeps the note as it keeps any letter.
+
+The rest of the record stays: place, floor code and challenge, looked at, cleared, title and trophies. The letter is looked for again when the balloon is opened: if it is gone by then (a 91st letter pushed it out),
+the card becomes an ordinary letter. Of several letters alike the last one is meant. Notes are compared as the save keeps them (12 bits a character). An empty note is none: the letter keeps the one it has. Avatars that
+the game makes up are left out, so without a network nothing changes. The record does not say whose it is: two friends with the same name and parts are one letter, and the note is that of whoever was met last.
+
+The server keeps with each meeting the note that was handed over (a third entry in the file's `met`; older files are read, and the note the player has then counts as the one the others had; older servers read the new file).
+Only the same player's new note is passed on under this rule, not that of another who looks alike. The packets are as before. A 1.3 or 1.3.1 game refuses the card and says it had it, as it always did: the server is done with that note
+after one minute's turn. With a 1.3 server the note comes by the rule of three days.
+
 ### Over the internet
 
 With the setting `tag_online` (off; Extras > Tag Mode online) Tag Mode also takes cards from a server that one of the players runs: `server/khrevita_tag_server.py`
@@ -183,7 +201,7 @@ port 14, and does the rest as ever: its checks, the balloon, the letter with its
 or one is being opened, nobody is found and the card waits. A friend in the same room is met on Wi-Fi and through the server under two station numbers: `khr_wm.c` compares name and parts, so one balloon hangs, not two.
 
 **The rules** (server, `choose`). One card a minute for a player; the game's side takes none within 45 s, whatever the server says. Those present first, then those never met, then the latest visitor. A card is "the same" by what the game itself goes by, the avatar's
-parts and name: the same one comes again after three days at the earliest (a letter may have been lost unopened or unsaved; the game passes over one it still has), one that looks otherwise after 20 hours. A card that looks like the player's own is never handed out.
+parts and name: the same one comes again after three days at the earliest (a letter may have been lost unopened or unsaved; the game passes over one it still has), one that looks otherwise, or has another note, after 20 hours ("A new note" below). A card that looks like the player's own is never handed out.
 
 **Who is who.** `tag_key` in `settings.txt`, 16 random bytes made at the first use, stands for the player. It never leaves the console. An HMAC of it with a server's lasting key is the player's lasting secret for that server; the server learns the public key to it, which proves nothing by itself and differs from server to server, so two servers cannot tell that it
 is the same player and none can pass for the player anywhere. For the others the server makes a station number of the public key with a secret of its own. The server's lasting key is in `khrevita_tag_server.key` (0600) and outlives a new password; a damaged file stops the start and is never replaced

@@ -169,6 +169,10 @@ def name(card):
     return card[0x10:0x26].decode("utf-16-le").rstrip("\0")
 
 
+def note(card):
+    return card and card[0x26:0x5C].decode("utf-16-le").rstrip("\0")
+
+
 def test_a_card_waits_for_who_comes_later():
     w = World()
     a, b = Player(w, 1), Player(w, 2)
@@ -220,6 +224,114 @@ def test_a_changed_look_comes_next_day():
     w.t += 20 * 3600
     b.login()
     assert name(b.meet()) == "P3"
+
+
+def test_a_changed_note_comes_next_day():
+    """Once, to those who had the card; the day is the server's clock."""
+    w = World()
+    a, b = Player(w, 1), Player(w, 2)
+    a.login(), a.post(), b.login(), b.meet()
+    a.card = make_card(1, "new")
+    a.post()
+    w.t += ts.CHANGED_AFTER - 10
+    b.login()
+    assert b.post() == (ts.OK, None)
+    w.t += 10
+    b.login()
+    assert note(b.meet()) == "new"
+    a.login()
+    for hours in range(0, 72, 6):  # the same one: only by the rule for lost letters
+        b.login()
+        assert b.post() == (ts.OK, None), hours
+        w.t += 6 * 3600
+    b.tag = bytes(8)
+    b.login()
+    assert note(b.meet()) == "new"
+
+
+def test_a_note_taken_away_or_put_back_is_no_new_one():
+    w = World()
+    a, b = Player(w, 1), Player(w, 2)
+    a.login(), a.post(), b.login(), b.meet()
+    for message in ("", "hi"):
+        a.card = make_card(1, message)
+        a.login(), a.post()
+        w.t += 25 * 3600
+        b.login()
+        assert b.post() == (ts.OK, None)
+    a.card = make_card(1, "bye")
+    a.login(), a.post()
+    assert note(b.meet()) == "bye"
+
+
+def test_a_note_changed_while_the_card_is_on_its_way():
+    """The game has the first one; the second is another day's."""
+    w = World()
+    a, b = Player(w, 1), Player(w, 2)
+    a.login(), a.post(), b.login()
+    assert note(b.post()[1]) == "hi"
+    b.tag = b.offered
+    a.card = make_card(1, "second")
+    a.post()
+    assert b.post() == (ts.OK, None)
+    w.t += 25 * 3600
+    b.login()
+    assert note(b.meet()) == "second"
+
+
+def test_a_new_note_is_not_in_the_way_of_others():
+    """A game before 1.3.2 refuses the letter it has, and says that it had the card: that is the end of it, and the next card comes."""
+    w = World()
+    a, b, old = Player(w, 1), Player(w, 2), Player(w, 3)
+    a.login(), a.post(), old.login(), old.meet()
+    a.card = make_card(1, "new")
+    a.post()
+    w.t += 25 * 3600
+    b.login(), b.post(0), old.login()
+    got = []
+    for _ in range(100):
+        card = old.meet()
+        if card:
+            got.append(name(card))
+        w.t += 5
+    assert sorted(got) == ["P1", "P2"]
+
+
+def test_a_new_note_of_one_who_looks_like_another():
+    """Two of one name and look: another's note is not taken for a new one of the first."""
+    w = World()
+    a, b, c = Player(w, 1), Player(w, 2, card=make_card(1, "another's")), Player(w, 3)
+    a.login(), a.post(), c.login(), c.meet()
+    b.login(), b.post()
+    w.t += 25 * 3600
+    c.login()
+    assert c.post() == (ts.OK, None)
+    a.login(), a.post()
+    a.card = make_card(1, "new")
+    a.post()
+    assert note(c.meet()) == "new"
+
+
+def test_a_file_of_an_older_server(tmp_path):
+    """It says nothing of notes: the one there now counts as the one they had."""
+    path = tmp_path / "book.json"
+    w = World(path)
+    a, b = Player(w, 1), Player(w, 2)
+    a.login(), a.post(), b.login(), b.meet()
+    w.book.write()
+    d = json.loads(path.read_text())
+    for p in d["players"].values():
+        assert all(len(m) == 3 for m in p["met"].values())
+        p["met"] = {k: m[:2] for k, m in p["met"].items()}
+    path.write_text(json.dumps(d))
+    again = World(path)
+    again.t = w.t + 25 * 3600
+    a.w = b.w = again
+    b.login()
+    assert b.post() == (ts.OK, None)
+    a.card = make_card(1, "new")
+    a.login(), a.post()
+    assert note(b.meet()) == "new"
 
 
 def test_one_a_minute_and_the_present_first():
@@ -1044,7 +1156,7 @@ def test_the_file(tmp_path):
     w.book.write()
     again = World(path)
     again.t = w.t
-    assert {k: vars(p) for k, p in again.book.players.items()} == {k: dict(vars(p), next_card=0.0, met={i: [m[0], int(m[1])] for i, m in p.met.items()}, seen=int(p.seen))
+    assert {k: vars(p) for k, p in again.book.players.items()} == {k: dict(vars(p), next_card=0.0, met={i: [m[0], int(m[1]), m[2]] for i, m in p.met.items()}, seen=int(p.seen))
                                                                     for k, p in w.book.players.items()}
     b.w = c.w = again
     assert b.login() == ts.OK and b.post() == (ts.OK, None) and c.login() == ts.BLOCKED
