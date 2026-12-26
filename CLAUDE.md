@@ -386,7 +386,7 @@ then ask the user what to start.
   player's latest card, and the game (`runtime/khr_post.c`, `khr_online.c`; off by default, Extras > Tag Mode online) makes ordinary meetings of them. `post_test`, `tools/tests/test_tag_server.py`, `tools/tagservertest.py`. Not yet tried on the console,
   nor over a real router.
 - A friend's new note (branch `notes`; `docs/port/avatar_sector.md` "A new note"): a friend who has the letter gets a changed note on a balloon, once a day at most, over Wi-Fi or the server, and it goes into that letter
-  (`runtime/khr_note.c`, four patches in ov015; no scratch card, no second floor). `note_test`, new trials in `tools/tagtest.py` and `tools/tagservertest.py` (also with 1.3.1's game and server). Not yet tried on the console.
+  (`runtime/khr_note.c`, four patches in ov015; no scratch card, no second floor). `note_test`, new trials in `tools/tagtest.py` and `tools/tagservertest.py` (also with 1.3.1's game and server). Version 1.3.2; the owner got a new note on the console, over the server.
 - Lighter mod textures (branch `modspeed`; `docs/port/mods.md` "Light textures"): compressed, with smaller sizes, kept on the card; setting `mod_textures`. On the Vita a pack of 72 textures shows whole at the cost of no mods (`docs/port/vita.md`).
 - Many polygons (branch `hipoly`; `docs/port/vita.md` "Many polygons: to measure"): the CPU's work for each polygon and vertex of the 3D is a fifth to a quarter less, counted under qemu, no picture changed. Not yet measured on the Vita.
 - The right stick as the camera, and photo mode (branch `stickcam`; `docs/port/layouts.md`): Controls > Right stick: Camera (off by default) turns the game's own camera by the stick's amount, the hot keys then
