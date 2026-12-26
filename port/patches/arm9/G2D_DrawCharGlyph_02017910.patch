@@ -1,0 +1,20 @@
+# button-icons: the characters of the DS's buttons are drawn as the buttons that press them (render/khr_icons.c).
+--- a/src/arm9/library_nns_g2d/G2D_DrawCharGlyph_02017910.c
++++ b/src/arm9/library_nns_g2d/G2D_DrawCharGlyph_02017910.c
+@@ -4,6 +4,8 @@
+ extern u16 G2D_FindGlyphIndex_02016a10(const NNSG2dFont *pFont, u16 c);
+ extern const NNSG2dCharWidths *G2D_GetGlyphWidths_02016a58(const NNSG2dFont *pFont, u16 idx);
+ 
++const u8 *khr_icon_glyph(unsigned int c, const u8 *image, int width, int height, int depth); /* port */
++
+ static inline const u8 *GetGlyphImageFromIndex(const NNSG2dFont *pFont, u16 idx)
+ {
+     const NNSG2dFontGlyph *pGlyph = pFont->pRes->pGlyph;
+@@ -32,6 +34,7 @@
+ 
+     GetGlyph(&glyph, pFont, ccode);
+     pFontGlyph = pFont->pRes->pGlyph;
++    glyph.image = khr_icon_glyph(ccode, glyph.image, pFontGlyph->cellWidth, pFontGlyph->cellHeight, pFontGlyph->bpp); /* port */
+ 
+     switch (pFontGlyph->flags) {
+     case 0:

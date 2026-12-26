@@ -47,6 +47,7 @@
 #include "khr_render3d.h"
 #include "khr_gl2d.h"
 #include "khr_hud.h"
+#include "khr_icons.h"
 #include "khr_layout.h"
 #include "khr_menu.h"
 #include "khr_photo.h"
@@ -1408,6 +1409,7 @@ static void gpu_vblank(int last_dump)
 static void gpu_loaded(void)
 {
     Frame *f = &fr;
+    khr_icons_vram();
     build_pages_of(&f->pages3d);
     if (threaded) {
         khr_prof_begin(KHR_PROF_HANDOFF);
@@ -1974,6 +1976,7 @@ static void picture_begin(int last_dump)
         }
     }
 
+    khr_icons_vram();
     if (render2d != R2D_SOFT && !gl_failed2d && khr_host_gl_current()) {
         gpu_vblank(last_dump);
         return;
@@ -1995,6 +1998,7 @@ static void soft_loaded(void)
     kept_input(&in);
     top_is_a = (kept->io[0x305] & 0x80) != 0;
     if (rd32_io(kept->io) & 8) { /* DISPCNT: BG0 is the 3D */
+        khr_icons_vram();
         build_pages(); /* the textures' pages as they are now */
         khr_prof_begin(KHR_PROF_3D);
         khr_render3d(khr_g3d_shown(), kept->io, &pages, layer3d);

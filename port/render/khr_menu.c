@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "khr_font.h"
+#include "khr_icons.h"
 #include "khr_layout.h"
 #include "../mods/khr_mods.h"
 #include "khr_photo.h"
@@ -37,7 +38,7 @@ enum {
     IT_RESUME, IT_DISPLAY, IT_CONTROLS, IT_OVERLAYS, IT_SOUND, IT_PERF, IT_EXTRAS, IT_MODS, IT_QUIT, /* main */
     IT_NAME, IT_MESSAGE, IT_LETTERS, IT_TAG_WIFI, IT_ONLINE, IT_SPEED, IT_PHOTO, IT_SAVES, /* extras */
     IT_TAG_ONLINE, IT_SERVER, IT_ROOM, IT_FORGET, IT_TRUST,               /* Tag Mode online */
-    IT_SHORTCUTS, IT_BUTTONS, IT_STICK_CAMERA, IT_CONFIRM,                /* controls */
+    IT_SHORTCUTS, IT_BUTTONS, IT_STICK_CAMERA, IT_CONFIRM, IT_ICONS,      /* controls */
     IT_BUTTON, IT_BUTTON_LAST = IT_BUTTON + KHR_BUTTONS - 1, IT_BUTTONS_RESET, /* buttons */
     IT_NO_SAVES, IT_SAVE, IT_SAVE_LAST = IT_SAVE + KHR_SAVES - 1,         /* save backups */
     IT_KEEP, IT_GO_BACK,                                                  /* going back to one */
@@ -68,7 +69,7 @@ static const int page_items[PAGE_COUNT][ROWS + 1] = {
      IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_UP, IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_DOWN, IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_LEFT,
      IT_STICK + KHR_FLICK_SELECT + KHR_FLICK_RIGHT, -1},
     {IT_NAME, IT_MESSAGE, IT_LETTERS, IT_TAG_WIFI, IT_ONLINE, IT_SPEED, IT_PHOTO, IT_SAVES, -1},
-    {IT_STICK_CAMERA, IT_SHORTCUTS, IT_BUTTONS, IT_CONFIRM, -1},
+    {IT_STICK_CAMERA, IT_SHORTCUTS, IT_BUTTONS, IT_CONFIRM, IT_ICONS, -1},
     {IT_BUTTON, IT_BUTTON + 1, IT_BUTTON + 2, IT_BUTTON + 3, IT_BUTTON + 4, IT_BUTTON + 5, IT_BUTTONS_RESET, -1},
     {IT_NO_SAVES, -1}, /* or the backups there are: item_at */
     {IT_KEEP, IT_GO_BACK, -1},
@@ -271,6 +272,7 @@ static void close_menu(void)
     khr_layout_preview_field(0);
     version++;
     khr_mods_apply();
+    khr_icons_changed(); /* (a mod's pictures come before ours) */
     fprintf(stderr, "khrevita: settings menu closed\n");
 }
 
@@ -324,6 +326,7 @@ static int change(int item, int dir)
     switch (item) {
     case IT_STICK_CAMERA: khr_stick_camera_set(!khr_stick_camera_on()); return 1;
     case IT_CONFIRM: khr_confirm_set((khr_confirm() + KHR_CONFIRM_COUNT + dir) % KHR_CONFIRM_COUNT); return 1;
+    case IT_ICONS: khr_icons_set(!khr_icons_on()); return 1;
     case IT_SPEED: khr_fast_play_set(!khr_fast_play()); return 1;
     case IT_MODE: khr_layout_set_auto(!khr_layout_auto()); return 1;
     case IT_VIEW: khr_layout_set_view((khr_layout_view() + KHR_VIEW_COUNT + dir) % KHR_VIEW_COUNT); return 1;
@@ -700,7 +703,7 @@ static void item_text(int item, const char **label, const char **value, const ch
         *desc = khr_layout_menus() == KHR_MENUS_ONE ? "Both screens' contents laid out as one."
                 : khr_layout_menus() == KHR_MENUS_SIDE ? "Both screens at the same size." : "One screen large, the other beside it. Swap: a hot key.";
         break;
-    case IT_CONTROLS: *label = "Controls"; *desc = "The right stick, the hot keys, and what each button does."; break;
+    case IT_CONTROLS: *label = "Controls"; *desc = "The right stick, the hot keys, the buttons and their icons."; break;
     case IT_SHORTCUTS: *label = "Hot keys"; *desc = khr_stick_camera_on() ? "Select held, and the D-pad or the right stick." : "The right stick, alone and with Select held."; break;
     case IT_BUTTONS: *label = "Buttons"; *desc = "Which DS button each of the Vita's presses."; break;
     case IT_BUTTONS_RESET: *label = "Reset buttons"; *desc = "Each button as it was at first. This menu's buttons never change."; break;
@@ -719,6 +722,11 @@ static void item_text(int item, const char **label, const char **value, const ch
         *desc = by >= 0 ? buf : "No button presses A now.";
         break;
     }
+    case IT_ICONS:
+        *label = "Button icons";
+        *value = khr_icons_on() ? "Vita" : "DS";
+        *desc = khr_icons_on() ? "The game shows the Vita's buttons. Words already on screen change later." : "The game shows the DS's A, B, X and Y. Words already on screen change later.";
+        break;
     case IT_PHOTO: *label = "Photo mode"; *desc = "The game stands still, and a free camera looks round. Also to choose as a hot key."; break;
     case IT_SPEED:
         *label = "Game speed";

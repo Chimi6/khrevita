@@ -209,6 +209,7 @@ set(KHR_PORT_SOURCES
   port/render/khr_layout.c
   port/render/khr_menu.c
   port/render/khr_shortcuts.c
+  port/render/khr_icons.c
   port/render/khr_photo.c
   port/render/khr_power.c
   port/render/khr_battery.c
@@ -592,6 +593,13 @@ target_include_directories(shortcuts_test PRIVATE port/include port/runtime)
 target_link_options(shortcuts_test PRIVATE ${KHR_ARCH_FLAGS})
 target_link_libraries(shortcuts_test PRIVATE m)
 add_test(NAME shortcuts_test COMMAND shortcuts_test)
+# The Vita's buttons in the game's texts and pictures (port/tests/icons_test.c includes them).
+add_executable(icons_test port/tests/icons_test.c)
+target_compile_options(icons_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)
+target_include_directories(icons_test PRIVATE port/include port/runtime)
+target_link_options(icons_test PRIVATE ${KHR_ARCH_FLAGS})
+target_link_libraries(icons_test PRIVATE m)
+add_test(NAME icons_test COMMAND icons_test)
 # The settings menu's pages (port/tests/menu_test.c includes render/khr_menu.c).
 add_executable(menu_test port/tests/menu_test.c port/render/khr_shortcuts.c)
 target_compile_options(menu_test PRIVATE ${KHR_ARCH_FLAGS} -O1 -g -Wall)

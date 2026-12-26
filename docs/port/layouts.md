@@ -132,6 +132,7 @@ by the app when a setting changes; unknown keys are kept, so the format grows wi
 | `stick_camera` | 0 (default) or 1: the right stick turns the camera ("The right stick as the camera" below) |
 | `button_circle`, `button_cross`, `button_triangle`, `button_square`, `button_l`, `button_r` | the DS button it presses: `a`, `b`, `x`, `y`, `l`, `r`, `start`, `select`, `none`; missing or unknown: `a`, `b`, `x`, `y`, `l`, `r` |
 | `confirm_button` | `circle` (default; also missing or unknown), `cross` or `console`: which button confirms in the game ("Confirm button" below) |
+| `button_icons` | `vita` (default) or `ds`: whose buttons the game shows ("Button icons" below; headless runs show the DS's unless `KHR_ICONS=vita`) |
 | `interp` | 1 (default) or 0: 60 fps interpolation (`KHR_INTERP` overrides it) |
 | `fps` | 0 (default) or 1: the fps counter |
 | `hud` | `edges` (default) or `middle`: Widescreen's commands, health and counters at the picture's edges, or where the DS has them (Display > HUD and text > HUD) |
@@ -206,6 +207,20 @@ settings menu keeps its own. A DS button that nothing presses any more is named 
 settings say, so at first cross is A and circle B. Same as console does that where the system's own button is cross. The settings of the buttons
 themselves are not touched, and the Buttons page shows what each really presses (a change made there goes to the setting that counts for that button).
 Circle is the default: nobody's controls change with an update. The settings menu's own buttons go by the console, and by cross once Cross is chosen here.
+
+**Button icons** (Controls > Button icons, `button_icons`; `render/khr_icons.c`): the game's A, B, X and Y become the symbol of the Vita's button that
+really presses them, by the two settings above (`khr_buttons_presser`: the button in the same place if it does, else the first that does). L and R stay
+letters unless another button presses them. A letter that nothing presses stays too, and so do START, SELECT and the D-pad. The symbols are drawn by the port:
+
+- Texts: the fonts have a character for each button (U+3349 A, U+3314 B, U+3322 X, U+334D Y, U+3318 L, U+3327 R). `G2D_DrawCharGlyph` (a patch) draws ours in its place,
+  so a change shows with the next text drawn; words already on the screen stay as they are.
+- The HUD (`ui/btl/btl_*.p2`): the X and A discs of the command list, its "L+", and the small yellow L, A, B, X and Y beside the arrows.
+- The prompts, 32x32 textures: the ring of the finish commands (`btlui.p2` 108 to 111, A, B, X, Y) and the turn battles' (`w_*.p2` 13 and 14, Y and A).
+
+The last two are changed in VRAM, where every layout and HUD size takes them from. Once a VBlank the pieces written since the last one are looked through for a word of
+each picture's frame, then compared by checksum; a change of the settings looks through all of it, so it shows as the menu closes. What is not the game's own picture (a mod's font or
+sheet) has another checksum and is left alone, and a texture that a mod replaces keeps the game's texels, by which the mod's is found. `KHR_ICONS=vita|ds` goes
+before the setting. `port/tests/icons_test.c` tests all of it on made-up pictures. The page tabs "L" and "R" in the menus' pictures always stay letters.
 
 **Map / tree** (`tree`): a tap of the game's own TREE / MAP button (224, 150 on the bottom screen, 6 VBlanks), so it does what the button does and nothing while the game hides it.
 With the bottom screen out of sight it is shown first.
@@ -289,7 +304,7 @@ only when the menu changes.
 | HUD and text (under Display) | HUD (At the edges / In the middle); HUD size (Normal / Large / Extra large; greyed but in Widescreen with the HUD at the edges); Talk text (Normal / Large) |
 | Extras | Avatar name; Avatar note (typed; the DS had both in its own system settings; `player_name`, `player_message`; the Avatar Menu takes them as it opens); Avatar letters (Original / Faster / Fast: how often Tag Mode finds a letter with nobody near; `tag_letters`); Tag Mode Wi-Fi (On / Off; `tag_wifi`); Tag Mode online >; Game speed (Normal / 2x); Photo mode; Save backups > (the last 8, the newest first; choosing one asks first) |
 | Tag Mode online (under Extras) | Online (On / Off; how the connection stands); Server; Password (each typed: the Vita's keyboard dialog, the keyboard on Linux); Delete my card; Trust the server anew (only when another one answers at the address) |
-| Controls | Right stick (Hot keys / Camera; `stick_camera`); Hot keys >; Buttons > (circle, cross, triangle, square, L, R; Reset buttons); Confirm button (Circle / Cross / Same as console; `confirm_button`; says which button is A now) |
+| Controls | Right stick (Hot keys / Camera; `stick_camera`); Hot keys >; Buttons > (circle, cross, triangle, square, L, R; Reset buttons); Confirm button (Circle / Cross / Same as console; `confirm_button`; says which button is A now); Button icons (Vita / DS; `button_icons`) |
 | Hot keys (under Controls) | Right stick up, down, left, right, and the same with Select held: Nothing / Swap screens / Next view / Minimap / FPS counter / Power mode / Full screen / Speed 2x / Smooth or crisp / Interpolation / Layout mode / Game menus / Mute sound (not kept) |
 | Minimap (under Display) | Minimap (On / Off: `bottom` and `minimap` together); Move minimap (the D-pad moves the box 8 dots a press over the live picture, a gold frame round it and a small bar at the bottom; circle or cross when done); Reset position |
 | Sound | Master volume, Music, Effects and voices (0-100 %, steps of 10; `volume`, `volume_music`, `volume_sfx` in `settings.txt`; greyed with the sound off; heard when the menu closes: the game, and so its sound, is held while it is open; docs/port/sound.md "Volumes") |
