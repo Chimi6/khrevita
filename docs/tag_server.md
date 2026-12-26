@@ -96,6 +96,16 @@ To stop it, type `stop`, press Ctrl+C or close the window. The cards are kept.
 
 If something's wrong, it tells you what to do about it.
 
+### Updating the server
+
+1. Type `stop` in the server's window.
+2. Download the new `khrevita_tag_server.py` from the [releases page](https://github.com/Chimi6/khrevita/releases) and put it over the old one, in the same folder. The name has to stay the same: if your browser
+   saved it as `khrevita_tag_server (1).py`, rename it.
+3. Start it again.
+
+Replace only that one file. The password, the settings and everybody's cards are in the other files beside it, and they stay. Your friends don't have to change anything. The server doesn't
+tell you when there's a new version, so have a look when a new khReVita comes out. The release notes say if the server changed.
+
 ### Windows' firewall
 
 Do this once, before the first start. Right-click the Start button, choose **Terminal (Admin)** and paste:
