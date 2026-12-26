@@ -1275,6 +1275,18 @@ def test_a_real_window(tmp_path):
     assert p.wait(10) == 0 and password.encode() not in (tmp_path / "log").read_bytes() and b"stopped" in (tmp_path / "log").read_bytes()
 
 
+def test_the_log_without_pythons_buffer(tmp_path):
+    """python -u and PYTHONUNBUFFERED, as containers often have it: the same lines."""
+    with open(tmp_path / "log", "wb") as f:
+        p = subprocess.Popen(start(tmp_path, "--port", "0"), stdin=subprocess.DEVNULL, stdout=f, stderr=f, env=dict(os.environ, PYTHONUNBUFFERED="1"))
+    try:
+        assert until(lambda: b"listening" in (tmp_path / "log").read_bytes()), (tmp_path / "log").read_bytes()
+    finally:
+        p.send_signal(signal.SIGTERM)
+        assert p.wait(10) == 0
+    assert b"stopped" in (tmp_path / "log").read_bytes() and b"Traceback" not in (tmp_path / "log").read_bytes()
+
+
 def test_a_window_that_stands_still(tmp_path, monkeypatch):
     """Ctrl+S, or a click into the window on Windows: friends must not notice, and the server must end when told to."""
     real_curve(monkeypatch)

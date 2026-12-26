@@ -971,7 +971,7 @@ def write_out(text):
     if not sys.stdout:
         return  # (Windows' pythonw has none)
     data = memoryview(text.encode(getattr(sys.stdout, "encoding", None) or "utf-8", "replace"))
-    raw = sys.stdout.buffer.raw
+    raw = getattr(sys.stdout.buffer, "raw", sys.stdout.buffer)  # (python -u, PYTHONUNBUFFERED: there is no such buffer)
     while data:
         data = data[raw.write(data) or 0:]
 
