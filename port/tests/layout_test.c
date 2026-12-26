@@ -46,6 +46,8 @@ GLuint khr_gl_program(const char *n, const char *const *v, const char *const *f,
 }
 int khr_movie_shown(void) { return 0; }
 int khr_overlay_there(int id) { return there[id]; }
+static int new_note;
+int khr_note_reading(void) { return new_note; }
 unsigned int khr_overlay_loaded(int id) { return (unsigned int)there[id]; }
 int khr_overlay_newer(int a, int b) { return there[a] > there[b]; }
 const char *khr_setting(const char *key, const char *otherwise) { return strcmp(key, "menus") ? otherwise : menus; }
@@ -276,6 +278,10 @@ int main(int argc, char **argv)
         CHECK(d == 0 || d == 1000);
     }
     CHECK(slide(200, 9, 1) == 4); /* outside the card: its edge */
+    new_note = 1; /* a friend's new note: the letter large, the other screen beside it to be touched */
+    frames(6);
+    CHECK(touch(640 + 125, 152 + 125) == 100100 && touch(300, 300) == -1);
+    new_note = 0;
 
     /* the Avatar Sector: the floors, a tenth one, a floor's challenge */
     scene(13, 0);

@@ -95,7 +95,7 @@ a dot that differs is see-through.
 | `oneconfig.txt`, `onequests.txt` | config and the quest list, on `onestatus.txt` |
 | `onetutorials.txt`, `oneworlds.txt`, `onerewards.txt` | the tutorials; Select a World; the screens after a system sector's floor |
 | `oneavatar.txt`, `onecustomize.txt` | the Avatar Menu (the menu at 2.5x, the logo beside it, the help along the bottom); Customize Avatar at 2.5x with the categories beside it |
-| `onetag.txt` | the settings at 2.5x with their words at the left; the sky at the picture's full height (2.83x) beside the player's card (`onecard.txt`); the letter beside its scratch card at 2.25x, the message along the bottom |
+| `onetag.txt` | the settings at 2.5x with their words at the left; the sky at the picture's full height (2.83x) beside the player's card (`onecard.txt`); the letter beside its scratch card at 2.25x, the message along the bottom; a letter with a friend's new note at 2.5x, the other screen small beside it |
 | `onefloors.txt` | the floors at full height beside the card of the chosen one's avatar; a floor's challenge or what it brought at full height, the list's rows beside it |
 | `onelogos.txt`, `onetitle.txt` | the logos and the title |
 | `onematrix.txt` | the board's whole screen at 2x at the left, the status page at the right, the chosen chip's text at 3x along the bottom |
