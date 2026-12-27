@@ -107,8 +107,8 @@ game menus layout and mute. Under **Controls > Buttons** you pick what each butt
 **The game shows your Vita's buttons.** Where it used to say A, B, X or Y, it now shows circle, cross, triangle or square, and if you change
 what a button does, the pictures follow. Miss the DS letters? Set **Controls > Button icons** to DS.
 
-**Circle confirms, like A on the DS.** Rather have Cross? Set **Controls > Confirm button** to Cross, and the two trade places in the game.
-"Same as console" goes with whatever your Vita uses.
+**Circle confirms, like A on the DS.** Rather have Cross? Set **Controls > Confirm button** to Western, and the two trade places in the game.
+Japanese, the default, puts them back.
 
 **Want the camera on the right stick?** Set **Controls > Right stick** to Camera. The hot keys then all need **Select** held: the ones from the stick
 alone move to the D-pad.

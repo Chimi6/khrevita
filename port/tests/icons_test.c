@@ -44,10 +44,9 @@ void khr_vram_written(const volatile void *dst, unsigned long size)
     for (g = at >> 10; g <= (at + size - 1) >> 10; g++)
         khr_vram_grain_write[g] = khr_vram_writes;
 }
-static int headless, console_cross;
+static int headless;
 static uint32_t modded;
 int khr_headless(void) { return headless; }
-int khr_console_confirm_is_cross(void) { return console_cross; }
 int khr_mods_tex_has(uint32_t texels) { return texels == modded; }
 int khr_layout_swap(void) { return 0; }
 void khr_layout_set_swap(int v) { (void)v; }
@@ -104,21 +103,13 @@ static void test_mapping(void)
     /* an old file, or none: as it always was */
     restart();
     CHECK(khr_confirm() == KHR_CONFIRM_CIRCLE && pressed_by("012345"));
-    for (console_cross = 0; console_cross < 2; console_cross++)
-        CHECK(khr_buttons_map(KHR_KEY_A) == KHR_KEY_A && khr_buttons_map(KHR_KEY_B | KHR_KEY_UP) == (KHR_KEY_B | KHR_KEY_UP));
+    CHECK(khr_buttons_map(KHR_KEY_A) == KHR_KEY_A && khr_buttons_map(KHR_KEY_B | KHR_KEY_UP) == (KHR_KEY_B | KHR_KEY_UP));
     /* cross */
     khr_confirm_set(KHR_CONFIRM_CROSS);
     CHECK(pressed_by("102345") && khr_buttons_map(KHR_KEY_A) == KHR_KEY_B && khr_buttons_map(KHR_KEY_B) == KHR_KEY_A);
     CHECK(khr_buttons_map(KHR_KEY_X | KHR_KEY_Y | KHR_KEY_L | KHR_KEY_R) == (KHR_KEY_X | KHR_KEY_Y | KHR_KEY_L | KHR_KEY_R));
     restart();
     CHECK(khr_confirm() == KHR_CONFIRM_CROSS && !strcmp(khr_setting("confirm_button", ""), "cross") && nkept == 1);
-    /* as the console */
-    khr_confirm_set(KHR_CONFIRM_CONSOLE);
-    restart();
-    console_cross = 0;
-    CHECK(pressed_by("012345"));
-    console_cross = 1;
-    CHECK(pressed_by("102345"));
     /* the buttons' own settings, from a file: each choice there and back leaves them alone */
     khr_setting_set("button_circle", "y");
     khr_setting_set("button_l", "start");

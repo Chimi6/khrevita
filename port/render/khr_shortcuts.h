@@ -59,10 +59,9 @@ int khr_buttons_presser(int press);
 const char *khr_buttons_missing(void);
 
 /* Which button confirms in the game (the setting `confirm_button`): circle, as the DS's A lies; cross: the two trade what they press, whatever
- * that is; or as the console has it. The settings of the buttons themselves stay as they are. */
-enum { KHR_CONFIRM_CIRCLE, KHR_CONFIRM_CROSS, KHR_CONFIRM_CONSOLE, KHR_CONFIRM_COUNT };
+ * that is. The menu calls them Japanese and Western. The settings of the buttons themselves stay as they are. */
+enum { KHR_CONFIRM_CIRCLE, KHR_CONFIRM_CROSS, KHR_CONFIRM_COUNT };
 int khr_confirm(void);
 void khr_confirm_set(int c);
-int khr_console_confirm_is_cross(void); /* the console's own choice (khr_menu.c) */
 
 #endif

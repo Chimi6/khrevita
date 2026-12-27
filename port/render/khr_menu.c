@@ -235,7 +235,7 @@ int khr_menu_interp(void)
 }
 
 /* Which button confirms on the console (cross in America and Europe, circle in Japan), or KHR_CONFIRM=cross|circle. */
-int khr_console_confirm_is_cross(void)
+static int console_confirm_is_cross(void)
 {
     static int cross = -1;
     if (cross < 0) {
@@ -248,7 +248,7 @@ int khr_console_confirm_is_cross(void)
 /* In this menu: as on the console, unless cross was chosen for the game. (Circle is what the game has at first: it says nothing of the menu.) */
 int khr_menu_confirm_is_cross(void)
 {
-    return khr_confirm() == KHR_CONFIRM_CROSS || khr_console_confirm_is_cross();
+    return khr_confirm() == KHR_CONFIRM_CROSS || console_confirm_is_cross();
 }
 
 int khr_menu_active(void)
@@ -714,12 +714,14 @@ static void item_text(int item, const char **label, const char **value, const ch
                                       : "Four hot keys, and four more with Select held.";
         break;
     case IT_CONFIRM: {
-        const int by = khr_buttons_presser(0), c = khr_confirm();
+        const int by = khr_buttons_presser(0), back = khr_buttons_presser(1);
         *label = "Confirm button";
-        *value = c == KHR_CONFIRM_CIRCLE ? "Circle" : c == KHR_CONFIRM_CROSS ? "Cross" : "Same as console";
-        if (by >= 0)
-            snprintf(buf, sizeof buf, "%s is the DS's A button in the game now.", khr_buttons_title(by));
-        *desc = by >= 0 ? buf : "No button presses A now.";
+        *value = khr_confirm() == KHR_CONFIRM_CROSS ? "Western" : "Japanese";
+        if (by >= 0 && back >= 0)
+            snprintf(buf, sizeof buf, "%s confirms and %s goes back in the game.", khr_buttons_title(by), khr_buttons_title(back));
+        else if (by >= 0)
+            snprintf(buf, sizeof buf, "%s confirms in the game.", khr_buttons_title(by));
+        *desc = by >= 0 ? buf : "No button confirms in the game now.";
         break;
     }
     case IT_ICONS:

@@ -347,7 +347,7 @@ static void read_buttons(void)
 }
 
 /* Which button confirms: with cross, circle and cross trade what they press. The settings of the two stay as they are. */
-static const char *const confirm_names[KHR_CONFIRM_COUNT] = {"circle", "cross", "console"};
+static const char *const confirm_names[KHR_CONFIRM_COUNT] = {"circle", "cross"};
 static int confirm = -1; /* (-1: not read yet) */
 
 int khr_confirm(void)
@@ -372,8 +372,7 @@ void khr_confirm_set(int c)
 /* The button whose setting counts for this one. */
 static int set_for(int button)
 {
-    const int c = khr_confirm();
-    return button < 2 && (c == KHR_CONFIRM_CROSS || (c == KHR_CONFIRM_CONSOLE && khr_console_confirm_is_cross())) ? 1 - button : button;
+    return button < 2 && khr_confirm() == KHR_CONFIRM_CROSS ? 1 - button : button;
 }
 
 int khr_buttons_press(int button)
