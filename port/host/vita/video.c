@@ -318,6 +318,10 @@ unsigned int khr_host_poll(void)
     if (pad.buttons || stick_keys(pad.lx, pad.ly) || stick_keys(pad.rx, pad.ry))
         last_input = sceKernelGetProcessTimeWide();
     buttons = pad.buttons; /* Start and Select as they are: the display tells the menu's chord apart */
+    if (khr_host_buttons_swapped()) { /* back to the button that is really pressed */
+        buttons &= ~(unsigned int)(SCE_CTRL_CIRCLE | SCE_CTRL_CROSS);
+        buttons |= (pad.buttons & SCE_CTRL_CIRCLE ? SCE_CTRL_CROSS : 0) | (pad.buttons & SCE_CTRL_CROSS ? SCE_CTRL_CIRCLE : 0);
+    }
     for (i = 0; i < sizeof map / sizeof map[0]; i++)
         if (buttons & map[i].button)
             keys |= map[i].key;

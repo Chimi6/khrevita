@@ -44,7 +44,8 @@ void khr_vram_written(const volatile void *dst, unsigned long size)
     for (g = at >> 10; g <= (at + size - 1) >> 10; g++)
         khr_vram_grain_write[g] = khr_vram_writes;
 }
-static int headless;
+static int headless, swapped;
+int khr_host_buttons_swapped(void) { return swapped; }
 static uint32_t modded;
 int khr_headless(void) { return headless; }
 int khr_mods_tex_has(uint32_t texels) { return texels == modded; }
@@ -135,6 +136,20 @@ static void test_mapping(void)
     khr_setting_set("confirm_button", "nonsense");
     restart();
     CHECK(khr_confirm() == KHR_CONFIRM_CIRCLE && pressed_by("012345"));
+    /* circle and cross swapped by the system: cross confirms, as before the port knew, until something is chosen; what is chosen counts */
+    swapped = 1;
+    restart();
+    CHECK(khr_confirm() == KHR_CONFIRM_CROSS && pressed_by("102345") && khr_buttons_map(KHR_KEY_B) == KHR_KEY_A);
+    khr_setting_set("confirm_button", "circle");
+    restart();
+    CHECK(khr_confirm() == KHR_CONFIRM_CIRCLE && pressed_by("012345") && khr_buttons_map(KHR_KEY_A) == KHR_KEY_A);
+    khr_setting_set("confirm_button", "cross");
+    restart();
+    CHECK(khr_confirm() == KHR_CONFIRM_CROSS && pressed_by("102345"));
+    swapped = 0;
+    khr_setting_set("confirm_button", "nonsense");
+    restart();
+    CHECK(khr_confirm() == KHR_CONFIRM_CIRCLE);
 }
 
 /* Four bytes of `p` changed so that its checksum is `want` (it is linear in its bits). */

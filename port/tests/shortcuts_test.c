@@ -58,6 +58,7 @@ void khr_setting_set_int(const char *key, int value)
     *(!strcmp(key, "interp") ? &interp : &camera_setting) = value;
 }
 int khr_setting_int(const char *key, int otherwise) { return !strcmp(key, "stick_camera") ? camera_setting : otherwise; }
+int khr_host_buttons_swapped(void) { return 0; }
 static int photos;
 void khr_photo_request(void) { photos++; }
 /* the game's side of the stick as the camera */

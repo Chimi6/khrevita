@@ -23,6 +23,7 @@
 #include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/power.h>
+#include <psp2/registrymgr.h>
 #include <psp2/rtc.h>
 #include <psp2/system_param.h>
 #include <vitaGL.h>
@@ -154,7 +155,25 @@ void khr_host_get_clocks(int mhz[4])
     mhz[3] = scePowerGetGpuXbarClockFrequency();
 }
 
-/* The system's own choice, by the console's region: the button that opens an app on its home screen. */
+/* The system can change what the buttons press, in every app (Settings > Accessibility > Button Assignment): with circle and cross swapped an app
+ * is told of cross when circle is pressed. Its list has a byte for each button, the number of the one it presses: circle is 11, cross 12.
+ * Read once, at the start. */
+int khr_host_buttons_swapped(void)
+{
+    static int swapped = -1;
+    if (swapped < 0) {
+        unsigned char list[16];
+        int enabled = 0;
+        memset(list, 0, sizeof list);
+        swapped = sceRegMgrGetKeyInt("/CONFIG/ACCESSIBILITY", "keyremap_enable", &enabled) >= 0 && enabled == 1 &&
+                  sceRegMgrGetKeyBin("/CONFIG/ACCESSIBILITY", "keyremap_data", list, sizeof list) >= 0 && list[11] == 12 && list[12] == 11;
+        fprintf(stderr, "khrevita: the system's button assignment: circle and cross %s\n", swapped ? "swapped" : "as they are");
+    }
+    return swapped;
+}
+
+/* The system's own choice, by the console's region: the button that opens an app on its home screen. (With the two swapped it is the other
+ * one that is pressed for it.) */
 int khr_host_confirm_is_cross(void)
 {
     SceAppUtilInitParam init;
@@ -165,7 +184,7 @@ int khr_host_confirm_is_cross(void)
     sceAppUtilInit(&init, &boot); /* (fails when it was done already: no harm) */
     if (sceAppUtilSystemParamGetInt(SCE_SYSTEM_PARAM_ID_ENTER_BUTTON, &button) < 0)
         button = SCE_SYSTEM_PARAM_ENTER_BUTTON_CROSS;
-    return button == SCE_SYSTEM_PARAM_ENTER_BUTTON_CROSS;
+    return (button == SCE_SYSTEM_PARAM_ENTER_BUTTON_CROSS) != khr_host_buttons_swapped();
 }
 
 int khr_host_battery(KhrBattery *b)

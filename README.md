@@ -108,7 +108,8 @@ game menus layout and mute. Under **Controls > Buttons** you pick what each butt
 what a button does, the pictures follow. Miss the DS letters? Set **Controls > Button icons** to DS.
 
 **Circle confirms, like A on the DS.** Rather have Cross? Set **Controls > Confirm button** to Western, and the two trade places in the game.
-Japanese, the default, puts them back.
+Japanese, the default, puts them back. If you swapped the two for every app in the Vita's own settings (**Accessibility > Button Assignment**), khReVita
+knows, and shows the button you really press.
 
 **Want the camera on the right stick?** Set **Controls > Right stick** to Camera. The hot keys then all need **Select** held: the ones from the stick
 alone move to the D-pad.

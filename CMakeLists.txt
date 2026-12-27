@@ -405,7 +405,7 @@ if(VITA)
   target_link_options(khrevita PRIVATE -Wl,--wrap=shark_compile_shader_extended) # port/host/vita/shacccg_ext.c
   target_link_libraries(khrevita PRIVATE vitaGL vitashark mathneon SceShaccCg_stub
     SceKernelDmacMgr_stub SceGxm_stub SceDisplay_stub SceCtrl_stub SceTouch_stub SceAppMgr_stub SceAppUtil_stub
-    SceCommonDialog_stub SceSysmodule_stub SceIme_stub ScePower_stub SceRtc_stub SceKernelThreadMgr_stub SceAudio_stub SceNet_stub SceNetCtl_stub m c)
+    SceCommonDialog_stub SceSysmodule_stub SceIme_stub ScePower_stub SceRegistryMgr_stub SceRtc_stub SceKernelThreadMgr_stub SceAudio_stub SceNet_stub SceNetCtl_stub m c)
   set(KHR_VITA_TITLEID KHRV00001 CACHE STRING "Vita title id")
   set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
   vita_create_self(eboot.bin khrevita UNSAFE)
