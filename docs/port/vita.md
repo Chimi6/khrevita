@@ -20,8 +20,8 @@ volumes in the settings menu's Sound page). The save is `ux0:data/khrevita/recod
 | front touch | the DS's touch screen, through the layout (the bottom screen's box or side screen, the side-by-side view) |
 | rear touch, top right corner (tap) | the bottom screen's overlay box on or off |
 
-The settings menu (docs/port/layouts.md "Settings menu"): up/down to choose, left/right to change, circle to select,
-cross to go back, Start to close. Pages: Display (layout mode Auto/Locked, field view Widescreen / 4:3 centred / 4:3 +
+The settings menu (docs/port/layouts.md "Settings menu"): up/down to choose, left/right to change, the console's own confirm button to select
+(cross in America and Europe, circle in Japan; its last line shows it), the other to go back, Start to close. Pages: Display (layout mode Auto/Locked, field view Widescreen / 4:3 centred / 4:3 +
 side screen / Stretch, the minimap, the game menus' view, swap screens, filter Crisp/Smooth), Controls (the right stick, hot keys, buttons, which button confirms, the Vita's or the DS's button icons), Extras (avatar letters, game speed, photo mode, save backups), the minimap's page (on/off,
 moved with the D-pad over the live picture, reset), Sound, Performance (power mode, 60 fps interpolation, fps counter:
 "Power modes" below) and Quit game

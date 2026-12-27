@@ -208,9 +208,10 @@ settings say, so at first cross is A and circle B. The settings of the buttons
 themselves are not touched, and the Buttons page shows what each really presses (a change made there goes to the setting that counts for that button).
 The system can swap the two for every app (Settings > Accessibility > Button Assignment): `khr_host_buttons_swapped` reads that at the start from the registry
 (`/CONFIG/ACCESSIBILITY`: `keyremap_enable`, and `keyremap_data`, a byte for each button with the number of the one it presses, circle 11 and cross 12), and
-`khr_host_poll` gives the button really pressed. With the two swapped and nothing chosen here, Western is the default, so those controls stay as they were too. Other
+`khr_host_poll` gives the button really pressed. Other
 changes made there are not looked at: the icons then show the button the system tells of.
-Japanese (circle) is the default: nobody's controls change with an update. The settings menu's own buttons go by the console, and by cross once Western is chosen here.
+Japanese (circle) is the default on every console, whatever its region: the names are only those of the two habits. An update changes nobody's controls but those of players who
+had the two swapped in the system's settings: circle, as the menu says, is then the circle they press. The settings menu's own buttons go by the console, and by cross once Western is chosen here.
 
 **Button icons** (Controls > Button icons, `button_icons`; `render/khr_icons.c`): the game's A, B, X and Y become the symbol of the Vita's button that
 really presses them, by the two settings above (`khr_buttons_presser`: the button in the same place if it does, else the first that does). L and R stay

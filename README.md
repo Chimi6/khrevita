@@ -83,7 +83,7 @@ Controls
 
 | Vita | Does |
 |---|---|
-| Circle, Cross, Triangle, Square | A, B, X, Y, in the same spots as on the DS (you can change them) |
+| Circle, Cross, Triangle, Square | A (attack, confirm), B (jump, back), X (use a command), Y, in the same spots as on the DS (you can change them) |
 | D-pad or left stick | Move |
 | L / R | Command shortcuts / camera behind Sora |
 | Right stick | Hot keys, or the camera if you like; see below |
@@ -107,9 +107,16 @@ game menus layout and mute. Under **Controls > Buttons** you pick what each butt
 **The game shows your Vita's buttons.** Where it used to say A, B, X or Y, it now shows circle, cross, triangle or square, and if you change
 what a button does, the pictures follow. Miss the DS letters? Set **Controls > Button icons** to DS.
 
-**Circle confirms, like A on the DS.** Rather have Cross? Set **Controls > Confirm button** to Western, and the two trade places in the game.
-Japanese, the default, puts them back. If you swapped the two for every app in the Vita's own settings (**Accessibility > Button Assignment**), khReVita
-knows, and shows the button you really press.
+**Circle or Cross to confirm: your pick.** **Controls > Confirm button** has two choices, and they're only names for the button style. Either works on any Vita:
+
+| Confirm button | Attack / confirm | Jump / go back |
+|---|---|---|
+| **Japanese** (the default) | Circle | Cross |
+| **Western** | Cross | Circle |
+
+Japanese is where the DS had its A and B, so it's the default everywhere. The khReVita menu itself goes by your Vita, and always shows which button
+selects. Did you swap Circle and Cross in the Vita's own settings (**Accessibility > Button Assignment**)? khReVita sees that when it starts, and
+goes by the button you really press.
 
 **Want the camera on the right stick?** Set **Controls > Right stick** to Camera. The hot keys then all need **Select** held: the ones from the stick
 alone move to the D-pad.

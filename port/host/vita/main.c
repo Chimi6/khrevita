@@ -158,7 +158,7 @@ void khr_host_get_clocks(int mhz[4])
 /* The system can change what the buttons press, in every app (Settings > Accessibility > Button Assignment): with circle and cross swapped an app
  * is told of cross when circle is pressed. Its list has a byte for each button, the number of the one it presses: circle is 11, cross 12.
  * Read once, at the start. */
-int khr_host_buttons_swapped(void)
+int khr_host_buttons_swapped(void) /* (video.c: khr_host_poll) */
 {
     static int swapped = -1;
     if (swapped < 0) {

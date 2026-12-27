@@ -86,11 +86,6 @@ int khr_host_confirm_is_cross(void)
     return 0;
 }
 
-int khr_host_buttons_swapped(void)
-{
-    return 0;
-}
-
 int khr_host_battery(KhrBattery *b)
 {
     (void)b;
