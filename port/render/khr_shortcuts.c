@@ -355,7 +355,8 @@ int khr_confirm(void)
     if (confirm < 0) {
         const char *v = khr_setting("confirm_button", "");
         int i;
-        confirm = KHR_CONFIRM_CIRCLE;
+        /* (nothing chosen yet: who swapped the two for every app goes on confirming with cross, as before) */
+        confirm = khr_host_buttons_swapped() ? KHR_CONFIRM_CROSS : KHR_CONFIRM_CIRCLE;
         for (i = 0; i < KHR_CONFIRM_COUNT; i++)
             if (!strcmp(v, confirm_names[i]))
                 confirm = i;

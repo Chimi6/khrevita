@@ -114,9 +114,9 @@ what a button does, the pictures follow. Miss the DS letters? Set **Controls > B
 | **Japanese** (the default) | Circle | Cross |
 | **Western** | Cross | Circle |
 
-Japanese is where the DS had its A and B, so it's the default everywhere. The khReVita menu itself goes by your Vita, and always shows which button
+Japanese is where the DS had its A and B, so it's the default. The khReVita menu itself goes by your Vita, and always shows which button
 selects. Did you swap Circle and Cross in the Vita's own settings (**Accessibility > Button Assignment**)? khReVita sees that when it starts, and
-goes by the button you really press.
+goes by the button you really press. You start on Western then, so your controls stay the way they were.
 
 **Want the camera on the right stick?** Set **Controls > Right stick** to Camera. The hot keys then all need **Select** held: the ones from the stick
 alone move to the D-pad.

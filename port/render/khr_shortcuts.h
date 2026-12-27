@@ -62,6 +62,7 @@ const char *khr_buttons_missing(void);
  * that is. The menu calls them Japanese and Western. The settings of the buttons themselves stay as they are. */
 enum { KHR_CONFIRM_CIRCLE, KHR_CONFIRM_CROSS, KHR_CONFIRM_COUNT };
 int khr_confirm(void);
+int khr_host_buttons_swapped(void); /* the Vita's: circle and cross swapped for every app; khr_host_poll gives the button really pressed all the same */
 void khr_confirm_set(int c);
 
 #endif

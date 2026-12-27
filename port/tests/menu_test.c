@@ -87,6 +87,7 @@ unsigned long khr_frame_number(void) { return 1000; }
 unsigned long long khr_host_counter(void) { return 0; }
 unsigned long long khr_host_counter_hz(void) { return 1; }
 int khr_host_confirm_is_cross(void) { return 1; }
+int khr_host_buttons_swapped(void) { return 0; }
 SWITCH(khr_icons_on, khr_icons_set, 1)
 void khr_icons_changed(void) {}
 int khr_tag_letters(void) { return khr_setting_int("tag_letters", 0); }
